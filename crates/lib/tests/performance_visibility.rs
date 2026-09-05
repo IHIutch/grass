@@ -107,6 +107,44 @@ test!(
     grass::Options::default().style(grass::OutputStyle::Compressed)
 );
 
+// A declaration both BEFORE and AFTER a nested rule in the same style
+// rule. Uses a VISIBLE nested rule: an all-invisible variant of this shape
+// (declaration, empty ruleset, declaration) is a separately-documented
+// pre-existing mismatch versus dart-sass (grass merges the two
+// declarations into one `.a` block; dart-sass keeps two), which this plan
+// does not fix (out of scope -- see the executor report's NOTES). A
+// visible nested rule sidesteps that gap: both sides already agree a real
+// split is required, so this exercises the cache surviving a
+// query-then-insert-before, mutation, query-then-insert-after sequence
+// without touching the unrelated bug.
+test!(
+    declaration_before_and_after_a_visible_nested_rule,
+    "
+    .a {
+        color: red;
+        .visible {
+            color: green;
+        }
+        background: blue;
+    }
+    ",
+    ".a {\n  color: red;\n}\n.a .visible {\n  color: green;\n}\n.a {\n  background: blue;\n}\n"
+);
+test!(
+    declaration_before_and_after_a_visible_nested_rule_compressed,
+    "
+    .a {
+        color: red;
+        .visible {
+            color: green;
+        }
+        background: blue;
+    }
+    ",
+    ".a{color:red}.a .visible{color:green}.a{background:blue}",
+    grass::Options::default().style(grass::OutputStyle::Compressed)
+);
+
 // `@at-root` bubbles a rule all the way out; the empty siblings before it
 // must still be invisible, and the at-root rule counts as a following
 // sibling of `.a` for splitting purposes.
@@ -200,6 +238,42 @@ fn load_css_clone_then_declaration_compressed() {
     let input = "@use \"sass:meta\";\n.a {\n  @include meta.load-css(\"performance_visibility_load_css_template_compressed\");\n  color: green;\n}\n";
     assert_eq!(
         ".a .tpl{color:red}.a{color:green}",
+        &grass::from_string(
+            input.to_string(),
+            &grass::Options::default().style(grass::OutputStyle::Compressed)
+        )
+        .expect(input)
+    );
+}
+
+// The SAME template loaded/cloned twice (`load-css` reuse, the actual
+// module-reuse scenario this plan's scope names) from within one style
+// rule, followed by a declaration. Two calls to the same template from two
+// DIFFERENT top-level rules hits a separately-documented pre-existing
+// blank-line mismatch versus dart-sass (grass omits a blank line dart-sass
+// inserts between them) unrelated to this plan; calling it twice from
+// within the SAME rule sidesteps that gap entirely -- both sides agree.
+#[test]
+fn load_css_same_template_reused_twice_then_declaration() {
+    tempfile!(
+        "performance_visibility_load_css_reused_template.scss",
+        ".tpl {\n  .empty1 {}\n  .empty2 {}\n  color: red;\n}\n"
+    );
+    let input = "@use \"sass:meta\";\n.a {\n  @include meta.load-css(\"performance_visibility_load_css_reused_template\");\n  @include meta.load-css(\"performance_visibility_load_css_reused_template\");\n  color: green;\n}\n";
+    assert_eq!(
+        ".a .tpl {\n  color: red;\n}\n.a .tpl {\n  color: red;\n}\n.a {\n  color: green;\n}\n",
+        &grass::from_string(input.to_string(), &grass::Options::default()).expect(input)
+    );
+}
+#[test]
+fn load_css_same_template_reused_twice_then_declaration_compressed() {
+    tempfile!(
+        "performance_visibility_load_css_reused_template_compressed.scss",
+        ".tpl {\n  .empty1 {}\n  .empty2 {}\n  color: red;\n}\n"
+    );
+    let input = "@use \"sass:meta\";\n.a {\n  @include meta.load-css(\"performance_visibility_load_css_reused_template_compressed\");\n  @include meta.load-css(\"performance_visibility_load_css_reused_template_compressed\");\n  color: green;\n}\n";
+    assert_eq!(
+        ".a .tpl{color:red}.a .tpl{color:red}.a{color:green}",
         &grass::from_string(
             input.to_string(),
             &grass::Options::default().style(grass::OutputStyle::Compressed)
