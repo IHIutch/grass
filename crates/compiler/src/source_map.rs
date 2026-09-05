@@ -31,11 +31,101 @@ pub(crate) struct RawMapping {
 /// mapping's column by 2, not 1 (see `crates/lib/tests/cli_source_map.rs`).
 /// Built entirely from `codemap`'s public API (`File::line_span`/
 /// `File::source_slice`), so this needs no patch to the pinned dependency.
-pub(crate) fn utf16_column(file: &codemap::File, line: usize, pos: codemap::Pos) -> usize {
+///
+/// Superseded on the hot path by [`Utf16ColumnIndex`] (Plan 154): this scans
+/// the line's text prefix on every call, which makes mapped compilation
+/// quadratic in the number of mapped positions on one long source line.
+/// Kept as the reference implementation `Utf16ColumnIndex`'s unit tests
+/// check every boundary against.
+#[cfg(test)]
+fn utf16_column(file: &codemap::File, line: usize, pos: codemap::Pos) -> usize {
     let line_span = file.line_span(line);
     let byte_col = (pos - line_span.low()) as usize;
     let line_text = file.source_slice(line_span);
     line_text[..byte_col].encode_utf16().count()
+}
+
+/// A maps-only, per-file UTF-16 column lookup that avoids rescanning a
+/// source line's text for every mapped position on it (Plan 154).
+///
+/// `codemap::File::find_line_col`'s column is a prefix `chars().count()`
+/// scan (Unicode scalar values, which [`utf16_column`] then corrects to
+/// UTF-16 code units by re-scanning the same prefix with `encode_utf16`).
+/// Doing either scan once per mapping makes a stylesheet with many mapped
+/// positions on one long line quadratic in that line's mapping count.
+///
+/// Instead, this indexes only the file's non-ASCII characters once (a
+/// single linear pass over the whole file, built lazily on first use per
+/// file), each contributing a `(byte length in UTF-8) - (length in UTF-16
+/// code units)` correction: 1 or 2 for a 2- or 3-byte BMP character (1
+/// UTF-16 unit), 2 for a 4-byte supplementary-plane character (a UTF-16
+/// surrogate pair, 2 units). A position's UTF-16 column is then its byte
+/// column minus the *change* in cumulative correction between the line's
+/// start and the position itself — found by binary search over the sparse
+/// correction table rather than a full rescan. An ASCII-only file builds an
+/// empty table, making every lookup an immediate `0` before the binary
+/// search even runs.
+#[derive(Debug, Default)]
+pub(crate) struct Utf16ColumnIndex {
+    /// `(end_pos, cumulative_correction)` for each non-ASCII character in
+    /// the file, sorted by `end_pos` (each character's byte offset
+    /// immediately after itself) since characters are visited in source
+    /// order. `cumulative_correction` is the running total of
+    /// `utf8_len - utf16_len` for every non-ASCII character up to and
+    /// including this one. `usize`, not `u32`, to stay correct against
+    /// `codemap::Pos`/file-length arithmetic (`u64`/`usize`) without an
+    /// overflow ceiling of its own; the tuple's alignment is already
+    /// dictated by `codemap::Pos`, so a narrower second field would not
+    /// shrink it anyway.
+    corrections: Vec<(codemap::Pos, usize)>,
+}
+
+impl Utf16ColumnIndex {
+    pub(crate) fn build(file: &codemap::File) -> Self {
+        let mut corrections = Vec::new();
+        let mut cumulative: usize = 0;
+        let mut pos = file.span.low();
+
+        for ch in file.source().chars() {
+            let utf8_len = ch.len_utf8() as u64;
+            pos = pos + utf8_len;
+
+            if utf8_len > 1 {
+                let utf16_len = ch.len_utf16() as u64;
+                cumulative += (utf8_len - utf16_len) as usize;
+                corrections.push((pos, cumulative));
+            }
+        }
+
+        Self { corrections }
+    }
+
+    /// Cumulative correction for every non-ASCII character strictly before
+    /// `pos` (i.e. whose `end_pos <= pos`); `0` before the file's first
+    /// non-ASCII character, or throughout an ASCII-only file.
+    fn correction_at(&self, pos: codemap::Pos) -> usize {
+        if self.corrections.is_empty() {
+            // The overwhelmingly common case (every ASCII source file):
+            // skip the binary search entirely.
+            return 0;
+        }
+
+        match self.corrections.binary_search_by(|(end, _)| end.cmp(&pos)) {
+            Ok(i) => self.corrections[i].1,
+            Err(0) => 0,
+            Err(i) => self.corrections[i - 1].1,
+        }
+    }
+
+    /// UTF-16 column of `pos`, given `line_low` (the start of `pos`'s
+    /// line — `file.line_span(line).low()`). Matches [`utf16_column`]
+    /// exactly (see that function's unit tests), without rescanning the
+    /// line's text.
+    pub(crate) fn column_for(&self, line_low: codemap::Pos, pos: codemap::Pos) -> usize {
+        let byte_col = (pos - line_low) as usize;
+        let correction = self.correction_at(pos) - self.correction_at(line_low);
+        byte_col - correction
+    }
 }
 
 /// Encode a single signed value as Base64 VLQ, appending to `out`.
@@ -418,5 +508,136 @@ mod tests {
         let serialized: serde_json::Value =
             serde_json::from_str(&data.to_json(None, true)).unwrap();
         assert_eq!(data.to_json_value(None, true), serialized);
+    }
+
+    // ---- Utf16ColumnIndex vs. the utf16_column reference scan (Plan 154) ----
+
+    /// Every valid char-boundary position on `line` of `file`, as absolute
+    /// `codemap::Pos` values: `0..=line_text.len()` (inclusive of the line's
+    /// end boundary, which exercises the EOF/end-of-line edge for the last
+    /// line of a file with no trailing newline).
+    fn char_boundary_positions(file: &codemap::File, line: usize) -> Vec<codemap::Pos> {
+        let line_span = file.line_span(line);
+        let line_text = file.source_slice(line_span);
+        let mut positions: Vec<codemap::Pos> = line_text
+            .char_indices()
+            .map(|(byte_off, _)| line_span.low() + byte_off as u64)
+            .collect();
+        positions.push(line_span.low() + line_text.len() as u64);
+        positions
+    }
+
+    /// Asserts `Utf16ColumnIndex::column_for` matches the `utf16_column`
+    /// reference scan at every char boundary of every line of `file`,
+    /// queried in a scrambled (non-monotonic) order — the index must not
+    /// depend on being queried front-to-back.
+    fn assert_index_matches_reference(file: &Arc<codemap::File>) {
+        let index = Utf16ColumnIndex::build(file);
+
+        let mut cases = Vec::new();
+        for line in 0..file.num_lines() {
+            let line_low = file.line_span(line).low();
+            for pos in char_boundary_positions(file, line) {
+                cases.push((line, line_low, pos));
+            }
+        }
+
+        // Scramble: reverse, then interleave from both ends. A purely
+        // forward or purely backward order could accidentally pass even a
+        // buggy incremental implementation; this can't.
+        let mut scrambled = Vec::with_capacity(cases.len());
+        let (mut lo, mut hi) = (0, cases.len());
+        while lo < hi {
+            hi -= 1;
+            scrambled.push(cases[hi]);
+            if lo < hi {
+                scrambled.push(cases[lo]);
+                lo += 1;
+            }
+        }
+
+        for (line, line_low, pos) in scrambled {
+            let expected = utf16_column(file, line, pos);
+            let actual = index.column_for(line_low, pos);
+            assert_eq!(
+                actual,
+                expected,
+                "column_for mismatch at line {line}, pos {pos:?} (file {:?})",
+                file.name()
+            );
+        }
+    }
+
+    #[test]
+    fn utf16_index_matches_reference_ascii_only() {
+        let file = test_file("in.scss", "a {\n  b: c;\n}\n.d {\n  e: fghij;\n}\n");
+        assert_index_matches_reference(&file);
+        // Bounded-by-non-ASCII-size guarantee: an ASCII-only file builds an
+        // empty correction table, so every lookup is an immediate `None`.
+        assert!(Utf16ColumnIndex::build(&file).corrections.is_empty());
+    }
+
+    #[test]
+    fn utf16_index_matches_reference_mixed_unicode() {
+        // Mixes 2-byte BMP (é), 3-byte BMP (汉), and 4-byte supplementary
+        // (emoji, a UTF-16 surrogate pair) characters, some adjacent to each
+        // other and some at line start/end, across multiple lines.
+        let file = test_file(
+            "in.scss",
+            "a {\n  content: \"r\u{00e9}sum\u{00e9}\u{6c49}\u{1F600}\";\n}\n\u{1F600}\u{00e9}.b {\n  c: d;\n}\n",
+        );
+        assert_index_matches_reference(&file);
+        assert!(!Utf16ColumnIndex::build(&file).corrections.is_empty());
+    }
+
+    #[test]
+    fn utf16_index_matches_reference_crlf() {
+        let file = test_file(
+            "in.scss",
+            "a {\r\n  content: \"r\u{00e9}sum\u{00e9}\";\r\n}\r\n",
+        );
+        assert_index_matches_reference(&file);
+    }
+
+    #[test]
+    fn utf16_index_matches_reference_no_trailing_newline() {
+        let file = test_file("in.scss", "a {\n  content: \"r\u{00e9}sum\u{00e9}\";\n}");
+        assert_index_matches_reference(&file);
+    }
+
+    #[test]
+    fn utf16_index_reused_across_repeated_and_backwards_queries() {
+        // Simulates `record_mapping` revisiting the same file's index for
+        // out-of-order positions (e.g. non-monotonic provenance mappings):
+        // the SAME `Utf16ColumnIndex` instance, queried many times in a
+        // scrambled order, must keep matching the reference on every call.
+        let file = test_file(
+            "in.scss",
+            "\u{1F600}a { b: c; }\n.d\u{00e9} { e: f\u{1F600}g; }\n",
+        );
+        let index = Utf16ColumnIndex::build(&file);
+
+        let line0_low = file.line_span(0).low();
+        let line1_low = file.line_span(1).low();
+        let line0_end = char_boundary_positions(&file, 0);
+        let line1_end = char_boundary_positions(&file, 1);
+
+        // Query line 1 positions, then line 0, then line 1 again, then line
+        // 0 again -- deliberately non-monotonic and repeated.
+        for round in [1, 0, 1, 0] {
+            let (line_low, positions) = if round == 0 {
+                (line0_low, &line0_end)
+            } else {
+                (line1_low, &line1_end)
+            };
+            for &pos in positions {
+                let line = if round == 0 { 0 } else { 1 };
+                assert_eq!(
+                    index.column_for(line_low, pos),
+                    utf16_column(&file, line, pos),
+                    "mismatch on round for line {line}, pos {pos:?}"
+                );
+            }
+        }
     }
 }

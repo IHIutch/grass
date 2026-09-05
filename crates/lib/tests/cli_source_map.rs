@@ -585,6 +585,85 @@ fn emoji_before_mapped_token_uses_utf16_column() {
     );
 }
 
+// Ground truth: two accented BMP characters (2-byte UTF-8, 1 UTF-16 code
+// unit each -- unlike the emoji case above, which is 1 UTF-16 *surrogate
+// pair*) placed before a mapped token still need the byte-count correction
+// removed, just by a different amount per character. This is the
+// distinguishing regression for a byte-count-based column (wrong for BOTH
+// this case and the emoji case) versus a UTF-16-unit-based column (right
+// for both, by different per-character amounts) -- a scalar-count-based
+// column would coincidentally also get this case right (BMP chars are 1
+// scalar value and 1 UTF-16 unit), which is exactly why the emoji case
+// above is the one that distinguishes UTF-16 from scalar count. Verified
+// via:
+//   a {\n  content: "résumé"; color: red;\n}\n
+// -> dart mappings ";AAAA;EACE;EAAmB".
+#[test]
+fn accented_bmp_chars_before_mapped_token_use_utf16_column() {
+    let input = "a {\n  content: \"r\u{00e9}sum\u{00e9}\"; color: red;\n}\n";
+    let tmp = tempfile::tempdir().unwrap();
+    std::fs::write(tmp.path().join("in.scss"), input).unwrap();
+
+    let output = grass_cmd()
+        .current_dir(tmp.path())
+        .args(["in.scss", "out.css"])
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+
+    let map = std::fs::read_to_string(tmp.path().join("out.css.map")).unwrap();
+    assert!(
+        map.contains("\"mappings\":\";AAAA;EACE;EAAmB\""),
+        "got: {map}"
+    );
+}
+
+// Ground truth: CRLF line endings must not perturb columns -- `\r` is a
+// plain ASCII byte (1 byte, 1 UTF-16 unit, no correction), and codemap's
+// line spans put it at the END of its own line (before the following
+// `\n`), never inside a later line's byte-column arithmetic. Verified via
+// `a {\r\n  b: c;\r\n}\r\n` -> dart mappings "AAAA;EACE", byte-identical to
+// the plain-LF fixture.
+#[test]
+fn crlf_line_endings_do_not_shift_columns() {
+    let input = "a {\r\n  b: c;\r\n}\r\n";
+    let tmp = tempfile::tempdir().unwrap();
+    std::fs::write(tmp.path().join("in.scss"), input).unwrap();
+
+    let output = grass_cmd()
+        .current_dir(tmp.path())
+        .args(["in.scss", "out.css"])
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+
+    let map = std::fs::read_to_string(tmp.path().join("out.css.map")).unwrap();
+    assert!(map.contains("\"mappings\":\"AAAA;EACE\""), "got: {map}");
+}
+
+// Ground truth: a file with NO trailing newline still maps its last
+// declaration correctly -- codemap's `line_span` for the final line falls
+// back to `file.span.high()` (there is no following `\n` entry in
+// `lines`), an EOF boundary the lookup must handle like any other line end.
+// Verified via `a {\n  b: c;\n}` (no trailing `\n`) -> dart mappings
+// "AAAA;EACE", identical to the trailing-newline fixture.
+#[test]
+fn no_trailing_newline_maps_last_declaration() {
+    let input = "a {\n  b: c;\n}";
+    let tmp = tempfile::tempdir().unwrap();
+    std::fs::write(tmp.path().join("in.scss"), input).unwrap();
+
+    let output = grass_cmd()
+        .current_dir(tmp.path())
+        .args(["in.scss", "out.css"])
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+
+    let map = std::fs::read_to_string(tmp.path().join("out.css.map")).unwrap();
+    assert!(map.contains("\"mappings\":\"AAAA;EACE\""), "got: {map}");
+}
+
 // Ground truth: `Serializer::finish` prepends `@charset "UTF-8";\n` for
 // non-ASCII output *after* mappings are already collected relative to the
 // pre-prepend buffer. Every mapping's generated line must be shifted by +1
@@ -1448,6 +1527,42 @@ fn literal_rest_at_call_site_maps_to_itself() {
     );
     assert!(
         map.contains("\"mappings\":\"AAGA;EAFE,GAGW\""),
+        "got: {map}"
+    );
+}
+
+// ---- Non-monotonic (backwards) provenance across files (Plan 154) ----
+//
+// Three rules in `main.scss` alternate between two used modules
+// (`_a.scss`, `_b.scss`), so consecutive value-provenance mappings visit
+// file A, then file B, then file A again -- `src_file_idx`/`src_line` are
+// NOT monotonically increasing across the mappings array. This exercises
+// the per-file UTF-16 column index/cache being correctly re-used (not
+// dropped or corrupted) on a second, later visit to a file already seen
+// earlier in the compile. Ground truth: `npx sass@1.101.0 main.scss
+// main.css` on `@use "a";\n@use "b";\nr1 { x: a.$v; }\nr2 { y: b.$v; }\nr3
+// { z: a.$v; }\n` with `_a.scss: $v: p;` and `_b.scss: $v: q;` ->
+// mappings "AAEA;EAAK,GCFD;;;ADGJ;EAAK,GEHD;;;AFIJ;EAAK,GCJD", sources
+// ["main.scss","_a.scss","_b.scss"].
+#[test]
+fn backwards_provenance_revisits_earlier_file() {
+    let map = compile_to_map(
+        &[
+            (
+                "main.scss",
+                "@use \"a\";\n@use \"b\";\nr1 { x: a.$v; }\nr2 { y: b.$v; }\nr3 { z: a.$v; }\n",
+            ),
+            ("_a.scss", "$v: p;\n"),
+            ("_b.scss", "$v: q;\n"),
+        ],
+        &[],
+    );
+    assert!(
+        map.contains("\"sources\":[\"main.scss\",\"_a.scss\",\"_b.scss\"]"),
+        "got: {map}"
+    );
+    assert!(
+        map.contains("\"mappings\":\"AAEA;EAAK,GCFD;;;ADGJ;EAAK,GEHD;;;AFIJ;EAAK,GCJD\""),
         "got: {map}"
     );
 }
