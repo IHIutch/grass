@@ -129,6 +129,56 @@ if (!hasNative) {
   });
   assert.equal(precedingResult.css, ".preceding {\n  color: purple;\n}");
 
+  // compileString also exercises the native importer adapter directly, not just compile.
+  const compileStringRoot = join(root, "compile-string");
+  mkdirSync(compileStringRoot, { recursive: true });
+  writePackage(compileStringRoot, "cs-theme", { sass: "./theme.scss" }, {
+    "theme.scss": ".cs { color: teal; }\n",
+  });
+  const compileStringResult = grass.compileString('@use "pkg:cs-theme" as cs;', {
+    importers: [new grass.NodePackageImporter(compileStringRoot)],
+  });
+  assert.equal(compileStringResult.css, ".cs {\n  color: teal;\n}");
+
+  // Repeated compiles with the SAME importer must see package.json edits made
+  // BETWEEN compiles: a per-compilation cache must not survive past its compile.
+  const mutableRoot = join(root, "mutable");
+  mkdirSync(mutableRoot, { recursive: true });
+  const mutableEntry = join(mutableRoot, "entry.scss");
+  writeFileSync(mutableEntry, '@use "pkg:mutable-theme" as m; a { color: m.$color; }\n');
+  writePackage(mutableRoot, "mutable-theme", { sass: "./a.scss" }, {
+    "a.scss": "$color: red;\n",
+    "b.scss": "$color: blue;\n",
+  });
+  const mutableImporter = new grass.NodePackageImporter(mutableRoot);
+  const mutableFirst = grass.compile(mutableEntry, { importers: [mutableImporter] });
+  assert.equal(mutableFirst.css, "a {\n  color: red;\n}");
+  writeFileSync(
+    join(mutableRoot, "node_modules", "mutable-theme", "package.json"),
+    JSON.stringify({ name: "mutable-theme", sass: "./b.scss" })
+  );
+  const mutableSecond = grass.compile(mutableEntry, { importers: [mutableImporter] });
+  assert.equal(mutableSecond.css, "a {\n  color: blue;\n}");
+
+  // Nested node_modules: the closer package directory shadows an ancestor's,
+  // and each root's manifest must stay isolated from the other's cache entry.
+  const shadowRoot = join(root, "shadow");
+  const shadowNested = join(shadowRoot, "nested");
+  mkdirSync(shadowNested, { recursive: true });
+  writePackage(shadowRoot, "shadow-theme", { sass: "./outer.scss" }, {
+    "outer.scss": ".outer { color: black; }\n",
+  });
+  writePackage(shadowNested, "shadow-theme", { sass: "./inner.scss" }, {
+    "inner.scss": ".inner { color: white; }\n",
+  });
+  const shadowEntry = join(shadowNested, "entry.scss");
+  writeFileSync(shadowEntry, '@use "pkg:shadow-theme" as shadow;\n');
+  const shadowResult = grass.compile(shadowEntry, {
+    importers: [new grass.NodePackageImporter(shadowNested)],
+  });
+  assert.equal(shadowResult.css, referenceCss(shadowEntry));
+  assert.ok(shadowResult.css.includes(".inner"));
+
   // F-307(5): missing packages and blocked exports decline into Sass's normal error;
   // malformed package metadata is surfaced from the Node resolver.
   assert.throws(
@@ -149,12 +199,22 @@ if (!hasNative) {
   const invalidRoot = join(root, "invalid");
   mkdirSync(join(invalidRoot, "node_modules/invalid-theme"), { recursive: true });
   writeFileSync(join(invalidRoot, "node_modules/invalid-theme/package.json"), "{ invalid json");
+  const invalidImporter = new grass.NodePackageImporter(invalidRoot);
   assert.throws(
-    () => grass.compileString('@use "pkg:invalid-theme" as invalid;', {
-      importers: [new grass.NodePackageImporter(invalidRoot)],
-    }),
+    () => grass.compileString('@use "pkg:invalid-theme" as invalid;', { importers: [invalidImporter] }),
     /Unexpected token|JSON|parse/,
   );
+  // A parse exception must never be cached: a corrected recompile with the
+  // SAME importer succeeds once the manifest is fixed.
+  writeFileSync(
+    join(invalidRoot, "node_modules", "invalid-theme", "package.json"),
+    JSON.stringify({ name: "invalid-theme", sass: "./fixed.scss" })
+  );
+  writeFileSync(join(invalidRoot, "node_modules", "invalid-theme", "fixed.scss"), ".fixed { color: aqua; }\n");
+  const correctedResult = grass.compileString('@use "pkg:invalid-theme" as invalid;', {
+    importers: [invalidImporter],
+  });
+  assert.equal(correctedResult.css, ".fixed {\n  color: aqua;\n}");
 
   // F-307(8): sync and current callback-based async entrypoints use the same adapter.
   const asyncResult = await grass.compileStringAsync('@use "pkg:theme" as theme; a { color: theme.$color; }', {
@@ -163,6 +223,80 @@ if (!hasNative) {
   assert.equal(asyncResult.css, "a {\n  color: red;\n}");
   const asyncFileResult = await grass.compileAsync(exportsEntry, { importers: [importer] });
   assert.equal(asyncFileResult.css, exportsResult.css);
+
+  // Direct findFileUrl calls stay fresh across manifest edits: no caching on
+  // the public method itself, only inside the built-in per-compilation adapter.
+  const directRoot = join(root, "direct-fresh");
+  mkdirSync(directRoot, { recursive: true });
+  writePackage(directRoot, "direct-theme", { sass: "./one.scss" }, { "one.scss": "" });
+  const directImporter = new grass.NodePackageImporter(directRoot);
+  const directFirstUrl = directImporter.findFileUrl("pkg:direct-theme");
+  assert.ok(directFirstUrl.endsWith("one.scss"));
+  writeFileSync(
+    join(directRoot, "node_modules", "direct-theme", "package.json"),
+    JSON.stringify({ name: "direct-theme", sass: "./two.scss" })
+  );
+  writeFileSync(join(directRoot, "node_modules", "direct-theme", "two.scss"), "");
+  const directSecondUrl = directImporter.findFileUrl("pkg:direct-theme");
+  assert.ok(directSecondUrl.endsWith("two.scss"));
+
+  // Subclass override: the receiver and exactly two arguments must reach the
+  // overridden implementation, and overriding must bypass the built-in
+  // adapter's cache for that importer (never silently redefine override semantics).
+  const overrideRoot = join(root, "override");
+  mkdirSync(overrideRoot, { recursive: true });
+  writePackage(overrideRoot, "override-theme", { sass: "./theme.scss" }, {
+    "theme.scss": ".override { color: navy; }\n",
+  });
+  let overrideCalls = 0;
+  let overrideReceiverOk = true;
+  let overrideArgsOk = true;
+  let overriddenImporter;
+  class OverriddenImporter extends grass.NodePackageImporter {
+    findFileUrl(url, context) {
+      overrideCalls++;
+      if (this !== overriddenImporter) overrideReceiverOk = false;
+      if (arguments.length !== 2) overrideArgsOk = false;
+      return super.findFileUrl(url, context);
+    }
+  }
+  overriddenImporter = new OverriddenImporter(overrideRoot);
+  const overrideEntry = join(overrideRoot, "entry.scss");
+  writeFileSync(overrideEntry, '@use "pkg:override-theme" as o;\n');
+  const overrideResult = grass.compile(overrideEntry, { importers: [overriddenImporter] });
+  assert.equal(overrideResult.css, referenceCss(overrideEntry));
+  assert.equal(overrideCalls, 1);
+  assert.equal(overrideReceiverOk, true);
+  assert.equal(overrideArgsOk, true);
+
+  // Concurrent Promise.all compiles sharing ONE importer instance must resolve
+  // each compile's own base directory independently: no cross-compile cache
+  // may leak between compiles in flight together, even for the SAME package
+  // name resolved from two different roots. (compileString's `url` option is
+  // used verbatim as containingUrl for the entry's own loads — the one
+  // documented way to give two concurrent compiles distinct per-compile base
+  // directories through a single shared importer instance.)
+  const concurrentRoot = join(root, "concurrent");
+  const concurrentA = join(concurrentRoot, "a");
+  const concurrentB = join(concurrentRoot, "b");
+  mkdirSync(concurrentA, { recursive: true });
+  mkdirSync(concurrentB, { recursive: true });
+  writePackage(concurrentA, "concurrent-theme", { sass: "./theme.scss" }, { "theme.scss": "$color: red;\n" });
+  writePackage(concurrentB, "concurrent-theme", { sass: "./theme.scss" }, { "theme.scss": "$color: blue;\n" });
+  const concurrentImporter = new grass.NodePackageImporter(concurrentRoot);
+  const concurrentSource = '@use "pkg:concurrent-theme" as c; a { color: c.$color; }';
+  const [concurrentResultA, concurrentResultB] = await Promise.all([
+    grass.compileStringAsync(concurrentSource, {
+      importers: [concurrentImporter],
+      url: pathToFileURL(join(concurrentA, "entry.scss")).href,
+    }),
+    grass.compileStringAsync(concurrentSource, {
+      importers: [concurrentImporter],
+      url: pathToFileURL(join(concurrentB, "entry.scss")).href,
+    }),
+  ]);
+  assert.equal(concurrentResultA.css, "a {\n  color: red;\n}");
+  assert.equal(concurrentResultB.css, "a {\n  color: blue;\n}");
 
   // F-307(6): Node resolution is absent from browser and Workers bundles.
   const browser = await import("../browser.js");
