@@ -16,13 +16,14 @@ use crate::selector::ExtendedSelector;
 /// to invalidate:
 ///
 /// - [`CssTree::add_child`] / [`CssTree::link_child_to_parent`] append a
-///   child to `parent_to_child[parent_idx]`. This can only matter to a
-///   memoized query if `parent_idx` is the memoized node's OWN following
-///   siblings list -- i.e. `parent_idx` is the memoized node itself
-///   (appending to ITS children never changes whether it HAS a following
-///   sibling) or some other node's parent (a new sibling anywhere else).
-///   Both invalidate via [`CssTree::invalidate_suffix_cache_unless`] except
-///   the safe same-node case.
+///   child to `parent_to_child[parent_idx]`. [`CssTree::invalidate_suffix_cache_unless`]
+///   keeps the memo only when `parent_idx` is exactly the memoized node
+///   itself -- appending a child UNDER the memoized node can't change
+///   whether THAT node has a following sibling, since the query never
+///   looks at its own children. `parent_idx` being anything else (in
+///   particular the memoized node's own PARENT, i.e. a brand new sibling
+///   of the memoized node -- but conservatively also anywhere else in the
+///   tree) invalidates.
 /// - [`CssTree::get_mut`] hands out a `RefMut` the caller can do anything
 ///   with (rewrite a selector, blank a node to a tombstone via
 ///   `*get_mut(idx) = None`, ...); there's no way to inspect what a caller
@@ -31,13 +32,14 @@ use crate::selector::ExtendedSelector;
 ///   remember to.
 /// - [`CssTree::clone_subtree`] only ever mutates the tree by calling
 ///   `add_child` (once per cloned node); already covered.
-/// - [`CssTree::clone_subtree_hidden`] mints a brand-new `CssTreeIdx` via
-///   `add_stmt_inner` and manually appends to THAT new index's own
-///   `parent_to_child` entry, bypassing `add_child`. Safe without
-///   invalidating: `CssTreeIdx` values are never reused, so a freshly
-///   minted index can never equal an already-memoized queried node, and
-///   nothing has queried (or could have queried) a node that didn't exist
-///   yet, so this can't invalidate a stale answer either.
+/// - [`CssTree::clone_subtree_hidden`] mints brand-new `CssTreeIdx`es via
+///   `add_stmt_inner` and links them ONLY to each other (child to new
+///   parent), bypassing `add_child`. Safe without invalidating not merely
+///   because the ids are new, but because the whole cloned subtree stays
+///   detached: none of its nodes are ever linked in as a child of any
+///   EXISTING node, so it can't be reached by walking any already-queried
+///   node's sibling list -- it cannot be part of the suffix any memoized
+///   answer depends on.
 /// - [`CssTree::hide`] only inserts into `hidden`, which `finish()`'s final
 ///   output pass consults to drop nodes from the result. Neither
 ///   `is_stmt_visible` nor `has_visible_child` ever reads `hidden` -- it
@@ -733,5 +735,74 @@ mod tests {
             tree.recompute_count, 1,
             "hide() must not have forced a rescan -- it can't affect this query's answer"
         );
+    }
+
+    fn parse_selector(text: &str, span: codemap::Span) -> crate::selector::SelectorList {
+        let toks = crate::lexer::Lexer::new_from_string(text, span);
+        crate::selector::SelectorParser::new(toks, false, true, span)
+            .parse()
+            .unwrap()
+    }
+
+    #[test]
+    fn set_inner_on_a_shared_selector_needs_the_explicit_invalidate_hook() {
+        let mut codemap = codemap::CodeMap::new();
+        let file = codemap.add_file("test".into(), "test".into());
+        let span = file.span.subspan(0, 0);
+
+        // `:is(%ph)`: is_invisible() is true (its sole pseudo argument is an
+        // all-placeholder selector list) but contains_placeholder() only
+        // looks at top-level Placeholder components, not inside a Pseudo's
+        // argument -- so `is_stmt_visible`'s `!is_invisible() ||
+        // contains_placeholder()` guard starts false even though this
+        // ruleset will have a real child. This is the real shape of a
+        // selector `@extend` can flip from invisible to visible in place:
+        // `.other { @extend %ph; }` rewrites this exact pseudo argument to
+        // include `.other`.
+        let shared = ExtendedSelector::new(parse_selector(":is(%ph)", span));
+        // A second, independent handle to the SAME Rc<RefCell<SelectorList>>
+        // -- standing in for the copy `ExtensionStore` holds in its own
+        // registry, entirely separate from the tree's copy.
+        let handle = shared.clone();
+
+        let mut tree = CssTree::new();
+        let p = tree.add_child(comment(), CssTree::ROOT);
+        let follower = tree.add_child(
+            CssStmt::RuleSet {
+                selector: shared,
+                body: Vec::new(),
+                is_group_end: false,
+                source_span: None,
+            },
+            CssTree::ROOT,
+        );
+        // A real child, so the follower's visibility is governed entirely
+        // by the selector guard above, not by an empty has_visible_child.
+        tree.add_child(comment(), follower);
+
+        assert!(
+            !tree.has_following_sibling(p),
+            ":is(%ph) with no real alternative must be invisible"
+        );
+        let recompute_before = tree.recompute_count;
+
+        // Mutate the SEPARATE handle, not the tree's own copy, exactly as
+        // `ExtensionStore::add_extension`/`add_extensions`/
+        // `register_existing_selector` (crate::selector::extend) do via
+        // `ExtendedSelector::set_inner` -- entirely outside get_mut/add_child.
+        handle.set_inner(parse_selector(":is(%ph, .other)", span));
+
+        // No get_mut/add_child between the cached query above and here:
+        // only the explicit hook below can fix up the now-stale memo. This
+        // mirrors the visitor.rs call sites that invoke `set_inner`-driving
+        // extend functions and then call `invalidate_suffix_cache()`
+        // themselves.
+        tree.invalidate_suffix_cache();
+
+        assert!(
+            tree.has_following_sibling(p),
+            "set_inner on the shared handle must be observed once the explicit hook runs"
+        );
+        assert_eq!(tree.recompute_count, recompute_before + 1);
     }
 }
