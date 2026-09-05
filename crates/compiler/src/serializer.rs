@@ -1,6 +1,7 @@
 use std::{borrow::Cow, io::Write, sync::Arc};
 
 use codemap::{CodeMap, File, Span};
+use rustc_hash::FxHashMap;
 
 use crate::{
     ast::{CssStmt, MediaQuery, SassMixin, Style, SupportsRule},
@@ -167,6 +168,14 @@ struct MappingState {
     scan_pos: usize,
     dst_line: usize,
     dst_col: usize,
+    /// Lazily-built UTF-16 column index per distinct source file touched by
+    /// this compile, keyed by file identity (a raw `File` pointer — never
+    /// dereferenced as one, only compared/hashed — since two codemap files
+    /// can share a name; see `crate::source_map::Utf16ColumnIndex`). Built
+    /// once per file on first use, then reused for every later mapped
+    /// position in it, including a file revisited after other files were
+    /// mapped in between (Plan 154).
+    utf16_indices: FxHashMap<*const File, crate::source_map::Utf16ColumnIndex>,
 }
 
 /// Transcription of dart-sass's `_writeRounded` (`lib/src/visitor/serialize.dart:1237-1314`).
@@ -2271,7 +2280,15 @@ impl<'a> Serializer<'a> {
         }
         state.scan_pos = self.buffer.len();
 
-        let loc = map.look_up_pos(src_pos);
+        // `find_file` + `find_line` are both binary searches (over the
+        // codemap's non-overlapping file spans, and over one file's
+        // line-start table, respectively) — unlike `look_up_pos` (==
+        // `find_file` + `find_line_col`), neither scans the line's text.
+        // This keeps the same-line dedup check below free of a line-prefix
+        // scan for every mapping that ends up deduped away, and is why the
+        // line lookup happens before the (maps-only) UTF-16 column lookup.
+        let file = map.find_file(src_pos);
+        let src_line = file.find_line(src_pos);
 
         // dart-sass's `SourceMapBuffer._addEntry` drops any entry whose
         // source line AND generated line both match the previous entry's
@@ -2280,30 +2297,36 @@ impl<'a> Serializer<'a> {
         // per-declaration value mapping above invisible for same-line
         // literal/arithmetic values.
         if let Some(last) = state.mappings.last() {
-            if last.dst_line == state.dst_line && last.src_line == loc.position.line {
+            if last.dst_line == state.dst_line && last.src_line == src_line {
                 return;
             }
         }
 
-        let src_file_idx = match state
-            .sources
-            .iter()
-            .position(|name| name == loc.file.name())
-        {
+        let src_file_idx = match state.sources.iter().position(|name| name == file.name()) {
             Some(idx) => idx,
             None => {
-                state.sources.push(loc.file.name().to_owned());
-                state.sources_content.push(Arc::clone(&loc.file));
+                state.sources.push(file.name().to_owned());
+                state.sources_content.push(Arc::clone(file));
                 state.sources.len() - 1
             }
         };
+
+        // Maps-only UTF-16 column lookup (Plan 154): built once per
+        // distinct file (by identity, not name), then reused — including
+        // on a later mapping that revisits a file already seen earlier in
+        // this compile.
+        let index = state
+            .utf16_indices
+            .entry(Arc::as_ptr(file))
+            .or_insert_with(|| crate::source_map::Utf16ColumnIndex::build(file));
+        let src_col = index.column_for(file.line_span(src_line).low(), src_pos);
 
         state.mappings.push(crate::source_map::RawMapping {
             dst_line: state.dst_line,
             dst_col: state.dst_col,
             src_file_idx,
-            src_line: loc.position.line,
-            src_col: crate::source_map::utf16_column(&loc.file, loc.position.line, src_pos),
+            src_line,
+            src_col,
         });
     }
 
