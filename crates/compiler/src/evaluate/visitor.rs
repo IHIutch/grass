@@ -1129,6 +1129,9 @@ impl<'a> Visitor<'a> {
                 } = &mut *module
                 {
                     extension_store.add_extensions(&store_refs)?;
+                    // Propagating extensions can rewrite the visibility of
+                    // selectors already living in the tree via `set_inner`.
+                    self.css_tree.invalidate_suffix_cache();
                 }
             }
 
@@ -1991,6 +1994,11 @@ impl<'a> Visitor<'a> {
                                 // module's internal evaluation.
                                 *is_group_end = false;
                             }
+                            // `set_inner` above can change this node's
+                            // visibility, which the `has_following_sibling`
+                            // memo doesn't observe on its own.
+                            drop(stmt);
+                            visitor.css_tree.invalidate_suffix_cache();
                         }
                     }
                 }
@@ -2179,6 +2187,12 @@ impl<'a> Visitor<'a> {
                 }
             }
         }
+
+        // The block above (and `extend_cloned_selectors`/`resolve_parent_selectors`
+        // earlier in this function) can rewrite an already-registered selector's
+        // visibility in place via `set_inner`; drop the `has_following_sibling`
+        // memo so a later query re-observes it.
+        self.css_tree.invalidate_suffix_cache();
 
         if let Some(configuration) = configuration {
             Self::assert_configuration_is_empty(&configuration, true)?;
@@ -3738,6 +3752,11 @@ impl<'a> Visitor<'a> {
                 &self.media_queries,
                 extend_rule.span,
             )?;
+            // `@extend` can flip an already-registered selector (e.g. a
+            // placeholder ruleset that already sits in the tree) from
+            // invisible to visible via `set_inner`, which the
+            // `has_following_sibling` memo can't observe on its own.
+            self.css_tree.invalidate_suffix_cache();
         }
 
         Ok(None)

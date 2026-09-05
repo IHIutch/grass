@@ -16,6 +16,15 @@ pub(super) struct CssTree {
     child_position: FxHashMap<CssTreeIdx, usize>,
     /// Nodes hidden from output but preserved for cloning (load-css templates).
     hidden: FxHashSet<CssTreeIdx>,
+    /// Single-entry memo for `has_following_sibling`: (queried node, result).
+    /// The query only inspects the queried node's OWN siblings (never its
+    /// children), so appending children to the same queried node repeatedly
+    /// -- the common case of many declarations added to one style rule --
+    /// can reuse the cached answer. Any mutation that could change a
+    /// following sibling's visibility (a new sibling inserted, or an
+    /// existing selector rewritten by `@extend`) must invalidate it; see
+    /// `add_child`, `link_child_to_parent`, and `invalidate_suffix_cache`.
+    suffix_cache: Option<(CssTreeIdx, bool)>,
 }
 
 #[derive(Debug, Copy, Clone, Hash, Eq, PartialEq, PartialOrd, Ord)]
@@ -32,6 +41,7 @@ impl CssTree {
             child_to_parent: FxHashMap::default(),
             child_position: FxHashMap::default(),
             hidden: FxHashSet::default(),
+            suffix_cache: None,
         };
 
         tree.stmts.push(RefCell::new(None));
@@ -135,6 +145,7 @@ impl CssTree {
         children.push(child_idx);
         self.child_to_parent.insert(child_idx, parent_idx);
         self.child_position.insert(child_idx, pos);
+        self.invalidate_suffix_cache_unless(parent_idx);
         child_idx
     }
 
@@ -144,11 +155,44 @@ impl CssTree {
         children.push(child_idx);
         self.child_to_parent.insert(child_idx, parent_idx);
         self.child_position.insert(child_idx, pos);
+        self.invalidate_suffix_cache_unless(parent_idx);
     }
 
-    pub fn has_following_sibling(&self, child: CssTreeIdx) -> bool {
+    /// Drop the `has_following_sibling` memo unless `mutated_parent` is
+    /// exactly the memoized query's own node. Appending a child to the
+    /// memoized node itself can't change whether that node HAS a following
+    /// sibling (the query never looks at the node's own children), so that
+    /// one case is safe to keep; anything else -- a new sibling inserted
+    /// anywhere, including under a different parent -- can change some
+    /// live node's visibility and must invalidate.
+    fn invalidate_suffix_cache_unless(&mut self, mutated_parent: CssTreeIdx) {
+        if self
+            .suffix_cache
+            .is_some_and(|(cached, _)| cached == mutated_parent)
+        {
+            return;
+        }
+        self.suffix_cache = None;
+    }
+
+    /// Unconditionally drop the `has_following_sibling` memo. Call this
+    /// whenever a mutation can change a node's visibility without going
+    /// through `add_child`/`link_child_to_parent` -- currently only
+    /// `@extend` rewriting an already-registered, shared selector in place
+    /// (`ExtendedSelector::set_inner`, driven from outside this module).
+    pub fn invalidate_suffix_cache(&mut self) {
+        self.suffix_cache = None;
+    }
+
+    pub fn has_following_sibling(&mut self, child: CssTreeIdx) -> bool {
         if child == Self::ROOT {
             return false;
+        }
+
+        if let Some((cached_child, result)) = self.suffix_cache {
+            if cached_child == child {
+                return result;
+            }
         }
 
         let parent_idx = self.child_to_parent.get(&child).unwrap();
@@ -158,23 +202,27 @@ impl CssTree {
         let child_pos = self.child_position[&child];
 
         // Check if any sibling after `child` would produce visible output.
+        let mut result = false;
         for &sibling in &parent_children[child_pos + 1..] {
             let stmt = self.stmts[sibling.0].borrow();
             match &*stmt {
                 None => {
                     // Tombstone — represents a moved/merged node.
                     // Conservatively treat as a visible sibling.
-                    return true;
+                    result = true;
+                    break;
                 }
                 Some(s) => {
                     if self.is_stmt_visible(sibling, s) {
-                        return true;
+                        result = true;
+                        break;
                     }
                 }
             }
         }
 
-        false
+        self.suffix_cache = Some((child, result));
+        result
     }
 
     /// Check if a statement would produce visible output during tree building.
@@ -379,5 +427,150 @@ impl CssTree {
         self.stmts.push(RefCell::new(Some(stmt)));
 
         idx
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ast::MediaRule;
+
+    fn comment() -> CssStmt {
+        // Always visible (`is_stmt_visible`'s catch-all).
+        let mut codemap = codemap::CodeMap::new();
+        let file = codemap.add_file("test".into(), "test".into());
+        CssStmt::Comment(String::new(), file.span.subspan(0, 0))
+    }
+
+    fn empty_media() -> CssStmt {
+        // Invisible until it gains a CssTree child: `is_stmt_visible` for
+        // Media defers entirely to `has_visible_child`, which looks at
+        // `parent_to_child`, not `MediaRule::body` -- so this needs no
+        // query/span fields to behave like a real empty `@media {}`.
+        CssStmt::Media(
+            MediaRule {
+                query: Vec::new(),
+                body: Vec::new(),
+                query_span: None,
+                at_rule_span: None,
+            },
+            false,
+        )
+    }
+
+    #[test]
+    fn no_following_sibling_is_false_by_construction() {
+        let mut tree = CssTree::new();
+        let p = tree.add_child(comment(), CssTree::ROOT);
+        assert!(!tree.has_following_sibling(p));
+    }
+
+    #[test]
+    fn cached_false_is_reused_when_a_sibling_is_spliced_in_without_going_through_the_mutation_api()
+    {
+        let mut tree = CssTree::new();
+        let p = tree.add_child(comment(), CssTree::ROOT);
+        assert!(!tree.has_following_sibling(p));
+
+        // Splice a new, visible sibling into ROOT's children directly,
+        // bypassing `add_child`/`link_child_to_parent` and therefore the
+        // invalidation hook they carry. This is not a real mutation path in
+        // the visitor -- it exists only to prove the memo is consulted: if
+        // `has_following_sibling` recomputed from scratch every call, this
+        // sibling would flip the answer to `true` immediately.
+        let ghost = tree.add_stmt_inner(comment());
+        tree.parent_to_child
+            .entry(CssTree::ROOT)
+            .or_default()
+            .push(ghost);
+
+        assert!(
+            !tree.has_following_sibling(p),
+            "expected the memoized `false` to be reused, proving the query is cached"
+        );
+    }
+
+    #[test]
+    fn adding_a_child_under_a_different_parent_invalidates_the_cache() {
+        let mut tree = CssTree::new();
+        let p = tree.add_child(comment(), CssTree::ROOT);
+        assert!(!tree.has_following_sibling(p));
+
+        // A real new sibling of `p`, added through the public API this time.
+        tree.add_child(comment(), CssTree::ROOT);
+
+        assert!(
+            tree.has_following_sibling(p),
+            "a new visible sibling must invalidate the memoized answer"
+        );
+    }
+
+    #[test]
+    fn link_child_to_parent_invalidates_the_cache_like_add_child() {
+        let mut tree = CssTree::new();
+        let p = tree.add_child(comment(), CssTree::ROOT);
+        assert!(!tree.has_following_sibling(p));
+
+        let relinked = tree.add_stmt_inner(comment());
+        tree.link_child_to_parent(relinked, CssTree::ROOT);
+
+        assert!(tree.has_following_sibling(p));
+    }
+
+    #[test]
+    fn appending_children_to_the_queried_node_itself_keeps_the_cached_answer_correct() {
+        let mut tree = CssTree::new();
+        let p = tree.add_child(comment(), CssTree::ROOT);
+        assert!(!tree.has_following_sibling(p));
+
+        // Many "declarations" landing on `p` itself -- the hot path this
+        // cache exists for -- must never change whether `p` HAS a following
+        // sibling, since that query only inspects `p`'s siblings, not its
+        // children.
+        for _ in 0..64 {
+            tree.add_child(comment(), p);
+        }
+
+        assert!(!tree.has_following_sibling(p));
+    }
+
+    #[test]
+    fn a_following_sibling_that_gains_a_visible_child_is_detected_not_reused_stale() {
+        let mut tree = CssTree::new();
+        let p = tree.add_child(comment(), CssTree::ROOT);
+        let media = tree.add_child(empty_media(), CssTree::ROOT);
+
+        // The empty `@media {}` has no children yet, so it's invisible; the
+        // memo now holds (p, false).
+        assert!(!tree.has_following_sibling(p));
+
+        // Give the previously-empty media rule a real child -- the CssTree
+        // analogue of `@extend` flipping an already-registered selector from
+        // invisible to visible: a mutation to a node OTHER than `p` that
+        // changes an already-scanned follower's visibility.
+        tree.add_child(comment(), media);
+
+        assert!(
+            tree.has_following_sibling(p),
+            "must recompute rather than reuse the stale cached `false`"
+        );
+    }
+
+    #[test]
+    fn a_tombstoned_follower_is_conservatively_treated_as_visible() {
+        let mut tree = CssTree::new();
+        let p = tree.add_child(comment(), CssTree::ROOT);
+        let media = tree.add_child(empty_media(), CssTree::ROOT);
+
+        assert!(!tree.has_following_sibling(p));
+
+        // Tombstone the follower directly, mirroring what `finish()`'s
+        // `apply_children` does to a node it has already folded into its
+        // parent's body. `has_following_sibling` must treat a tombstoned
+        // successor as conservatively visible rather than skipping it.
+        *tree.stmts[media.0].borrow_mut() = None;
+        tree.invalidate_suffix_cache();
+
+        assert!(tree.has_following_sibling(p));
     }
 }
