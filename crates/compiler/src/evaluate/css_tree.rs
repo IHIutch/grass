@@ -5,6 +5,59 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use crate::ast::CssStmt;
 use crate::selector::ExtendedSelector;
 
+/// # `suffix_cache` invalidation: every mutation path, audited
+///
+/// `has_following_sibling` inspects exactly two things: `child_position`
+/// (to find the queried node's own slot in its parent's children) and the
+/// visibility (recursively, `is_stmt_visible`/`has_visible_child`) of every
+/// node after that slot. Anything that can change either of those for the
+/// currently memoized node must invalidate `suffix_cache`. Every way the
+/// tree or a statement's content changes, and why it does or doesn't need
+/// to invalidate:
+///
+/// - [`CssTree::add_child`] / [`CssTree::link_child_to_parent`] append a
+///   child to `parent_to_child[parent_idx]`. This can only matter to a
+///   memoized query if `parent_idx` is the memoized node's OWN following
+///   siblings list -- i.e. `parent_idx` is the memoized node itself
+///   (appending to ITS children never changes whether it HAS a following
+///   sibling) or some other node's parent (a new sibling anywhere else).
+///   Both invalidate via [`CssTree::invalidate_suffix_cache_unless`] except
+///   the safe same-node case.
+/// - [`CssTree::get_mut`] hands out a `RefMut` the caller can do anything
+///   with (rewrite a selector, blank a node to a tombstone via
+///   `*get_mut(idx) = None`, ...); there's no way to inspect what a caller
+///   will do with it before it does it, so it invalidates unconditionally
+///   on acquisition rather than trusting every current and future caller to
+///   remember to.
+/// - [`CssTree::clone_subtree`] only ever mutates the tree by calling
+///   `add_child` (once per cloned node); already covered.
+/// - [`CssTree::clone_subtree_hidden`] mints a brand-new `CssTreeIdx` via
+///   `add_stmt_inner` and manually appends to THAT new index's own
+///   `parent_to_child` entry, bypassing `add_child`. Safe without
+///   invalidating: `CssTreeIdx` values are never reused, so a freshly
+///   minted index can never equal an already-memoized queried node, and
+///   nothing has queried (or could have queried) a node that didn't exist
+///   yet, so this can't invalidate a stale answer either.
+/// - [`CssTree::hide`] only inserts into `hidden`, which `finish()`'s final
+///   output pass consults to drop nodes from the result. Neither
+///   `is_stmt_visible` nor `has_visible_child` ever reads `hidden` -- it
+///   cannot change any `has_following_sibling` answer while the tree is
+///   still being built. Safe without invalidating.
+/// - `add_stmt` is a thin wrapper around `add_child`; already covered.
+/// - Shared-selector mutation via `ExtendedSelector::set_inner` -- the
+///   `@extend` path (`ExtensionStore::add_extension`, `add_extensions`,
+///   `register_existing_selector`, all in `crate::selector::extend`) --
+///   mutates the selector's own `Rc<RefCell<SelectorList>>` directly and
+///   NEVER goes through this module's `stmts`/`get_mut` at all, so it
+///   cannot self-invalidate. The `crates/compiler/src/evaluate/visitor.rs`
+///   call sites that invoke these call `invalidate_suffix_cache()`
+///   explicitly immediately after.
+/// - The `pub` `parent_to_child`/`child_to_parent` maps are read directly
+///   from visitor.rs in several places (audited: every current access is a
+///   `.get(...)` read, never a write). A future direct write there would
+///   silently bypass this invalidation and is not caught by any test; this
+///   is a residual risk of the fields being `pub` rather than encapsulated,
+///   accepted here as out of scope for this perf fix.
 #[derive(Debug, Clone)]
 pub(super) struct CssTree {
     // None is tombstone
@@ -17,14 +70,15 @@ pub(super) struct CssTree {
     /// Nodes hidden from output but preserved for cloning (load-css templates).
     hidden: FxHashSet<CssTreeIdx>,
     /// Single-entry memo for `has_following_sibling`: (queried node, result).
-    /// The query only inspects the queried node's OWN siblings (never its
-    /// children), so appending children to the same queried node repeatedly
-    /// -- the common case of many declarations added to one style rule --
-    /// can reuse the cached answer. Any mutation that could change a
-    /// following sibling's visibility (a new sibling inserted, or an
-    /// existing selector rewritten by `@extend`) must invalidate it; see
-    /// `add_child`, `link_child_to_parent`, and `invalidate_suffix_cache`.
+    /// See the invalidation audit in this struct's doc comment.
     suffix_cache: Option<(CssTreeIdx, bool)>,
+    /// Test-only: counts full rescans (cache misses) in `has_following_sibling`,
+    /// so tests can prove a call was a cache HIT (memoized) rather than only
+    /// checking that its answer happens to be correct -- a correct answer
+    /// alone doesn't distinguish "reused the memo" from "recomputed and got
+    /// the same result anyway."
+    #[cfg(test)]
+    recompute_count: u32,
 }
 
 #[derive(Debug, Copy, Clone, Hash, Eq, PartialEq, PartialOrd, Ord)]
@@ -42,6 +96,8 @@ impl CssTree {
             child_position: FxHashMap::default(),
             hidden: FxHashSet::default(),
             suffix_cache: None,
+            #[cfg(test)]
+            recompute_count: 0,
         };
 
         tree.stmts.push(RefCell::new(None));
@@ -53,7 +109,14 @@ impl CssTree {
         self.stmts[idx.0].borrow()
     }
 
-    pub fn get_mut(&self, idx: CssTreeIdx) -> RefMut<'_, Option<CssStmt>> {
+    /// Hands out a mutable view of a statement. Unconditionally invalidates
+    /// the `has_following_sibling` memo: a caller holding this can rewrite
+    /// the statement into anything (change a selector's visibility, replace
+    /// it with a tombstone, ...), and there is no way to inspect what it
+    /// will do with the `RefMut` before it does it. Proactively invalidating
+    /// here means callers never need to remember to do it themselves.
+    pub fn get_mut(&mut self, idx: CssTreeIdx) -> RefMut<'_, Option<CssStmt>> {
+        self.suffix_cache = None;
         self.stmts[idx.0].borrow_mut()
     }
 
@@ -193,6 +256,11 @@ impl CssTree {
             if cached_child == child {
                 return result;
             }
+        }
+
+        #[cfg(test)]
+        {
+            self.recompute_count += 1;
         }
 
         let parent_idx = self.child_to_parent.get(&child).unwrap();
@@ -466,27 +534,28 @@ mod tests {
     }
 
     #[test]
-    fn cached_false_is_reused_when_a_sibling_is_spliced_in_without_going_through_the_mutation_api()
-    {
+    fn repeated_queries_on_the_same_node_hit_the_cache_not_a_rescan() {
         let mut tree = CssTree::new();
         let p = tree.add_child(comment(), CssTree::ROOT);
+
         assert!(!tree.has_following_sibling(p));
+        assert_eq!(
+            tree.recompute_count, 1,
+            "the first query for a node must do real work"
+        );
 
-        // Splice a new, visible sibling into ROOT's children directly,
-        // bypassing `add_child`/`link_child_to_parent` and therefore the
-        // invalidation hook they carry. This is not a real mutation path in
-        // the visitor -- it exists only to prove the memo is consulted: if
-        // `has_following_sibling` recomputed from scratch every call, this
-        // sibling would flip the answer to `true` immediately.
-        let ghost = tree.add_stmt_inner(comment());
-        tree.parent_to_child
-            .entry(CssTree::ROOT)
-            .or_default()
-            .push(ghost);
-
-        assert!(
-            !tree.has_following_sibling(p),
-            "expected the memoized `false` to be reused, proving the query is cached"
+        // Direct instrumentation, not just a correct-looking output: repeat
+        // the identical query several times and confirm `recompute_count`
+        // does NOT advance. A no-op/always-recompute implementation would
+        // also return `false` here (there is genuinely no following
+        // sibling), so checking the answer alone can't distinguish "reused
+        // the memo" from "recomputed and got the same result anyway."
+        for _ in 0..10 {
+            assert!(!tree.has_following_sibling(p));
+        }
+        assert_eq!(
+            tree.recompute_count, 1,
+            "repeated queries for the same, unchanged node must hit the cache"
         );
     }
 
@@ -495,6 +564,7 @@ mod tests {
         let mut tree = CssTree::new();
         let p = tree.add_child(comment(), CssTree::ROOT);
         assert!(!tree.has_following_sibling(p));
+        assert_eq!(tree.recompute_count, 1);
 
         // A real new sibling of `p`, added through the public API this time.
         tree.add_child(comment(), CssTree::ROOT);
@@ -503,6 +573,10 @@ mod tests {
             tree.has_following_sibling(p),
             "a new visible sibling must invalidate the memoized answer"
         );
+        assert_eq!(
+            tree.recompute_count, 2,
+            "the invalidated query must actually rescan, not coincidentally answer true"
+        );
     }
 
     #[test]
@@ -510,11 +584,42 @@ mod tests {
         let mut tree = CssTree::new();
         let p = tree.add_child(comment(), CssTree::ROOT);
         assert!(!tree.has_following_sibling(p));
+        assert_eq!(tree.recompute_count, 1);
 
         let relinked = tree.add_stmt_inner(comment());
         tree.link_child_to_parent(relinked, CssTree::ROOT);
 
         assert!(tree.has_following_sibling(p));
+        assert_eq!(tree.recompute_count, 2);
+    }
+
+    #[test]
+    fn clone_subtree_invalidates_the_cache_like_a_literal_add_child() {
+        let mut tree = CssTree::new();
+        let p = tree.add_child(comment(), CssTree::ROOT);
+        assert!(!tree.has_following_sibling(p));
+        assert_eq!(tree.recompute_count, 1);
+
+        // A template subtree parented under `p` ITSELF: adding it is safe
+        // and doesn't invalidate (children of `p` never affect whether `p`
+        // has a following sibling), so the memo survives until the clone.
+        let template_root = tree.add_child(comment(), p);
+        assert!(!tree.has_following_sibling(p));
+        assert_eq!(tree.recompute_count, 1);
+
+        // `clone_subtree` is the load-css/module-reuse path: it recurses
+        // through `add_child` for every node it creates rather than
+        // touching the maps directly, so cloning the template as a new
+        // ROOT child (a new sibling of `p`) must invalidate exactly like a
+        // literal nested rule would.
+        let mut selector_map = FxHashMap::default();
+        tree.clone_subtree(template_root, CssTree::ROOT, &mut selector_map);
+
+        assert!(
+            tree.has_following_sibling(p),
+            "cloning a visible template subtree as a new sibling of `p` must invalidate the memo"
+        );
+        assert_eq!(tree.recompute_count, 2);
     }
 
     #[test]
@@ -522,16 +627,25 @@ mod tests {
         let mut tree = CssTree::new();
         let p = tree.add_child(comment(), CssTree::ROOT);
         assert!(!tree.has_following_sibling(p));
+        assert_eq!(tree.recompute_count, 1);
 
         // Many "declarations" landing on `p` itself -- the hot path this
-        // cache exists for -- must never change whether `p` HAS a following
-        // sibling, since that query only inspects `p`'s siblings, not its
-        // children.
+        // cache exists for -- interleaved with the SAME query every
+        // insertion (mirroring add_child_to_current_parent's real call
+        // pattern: query, then insert, every declaration). `recompute_count`
+        // staying at 1 throughout proves every one of these queries was a
+        // cache hit, not merely that the final answer happens to be
+        // correct -- a query that recomputed from scratch every time would
+        // print the same (correct) `false` here just as well.
         for _ in 0..64 {
             tree.add_child(comment(), p);
+            assert!(!tree.has_following_sibling(p));
         }
 
-        assert!(!tree.has_following_sibling(p));
+        assert_eq!(
+            tree.recompute_count, 1,
+            "64 legal same-parent insertions, each followed by a query, must not cause a single rescan"
+        );
     }
 
     #[test]
@@ -543,6 +657,7 @@ mod tests {
         // The empty `@media {}` has no children yet, so it's invisible; the
         // memo now holds (p, false).
         assert!(!tree.has_following_sibling(p));
+        assert_eq!(tree.recompute_count, 1);
 
         // Give the previously-empty media rule a real child -- the CssTree
         // analogue of `@extend` flipping an already-registered selector from
@@ -554,6 +669,29 @@ mod tests {
             tree.has_following_sibling(p),
             "must recompute rather than reuse the stale cached `false`"
         );
+        assert_eq!(tree.recompute_count, 2);
+    }
+
+    #[test]
+    fn get_mut_invalidates_the_cache_even_with_no_explicit_invalidate_call() {
+        let mut tree = CssTree::new();
+        let p = tree.add_child(comment(), CssTree::ROOT);
+        let media = tree.add_child(empty_media(), CssTree::ROOT);
+
+        assert!(!tree.has_following_sibling(p));
+        assert_eq!(tree.recompute_count, 1);
+
+        // Tombstone the follower via the same public, general-purpose
+        // mutable-access API a real caller would use -- with NO explicit
+        // `invalidate_suffix_cache()` call here. `get_mut` itself must be
+        // the thing that invalidates; nothing else does in this test.
+        *tree.get_mut(media) = None;
+
+        assert!(
+            tree.has_following_sibling(p),
+            "get_mut must invalidate proactively on acquisition, not rely on the caller to remember"
+        );
+        assert_eq!(tree.recompute_count, 2);
     }
 
     #[test]
@@ -564,13 +702,36 @@ mod tests {
 
         assert!(!tree.has_following_sibling(p));
 
-        // Tombstone the follower directly, mirroring what `finish()`'s
-        // `apply_children` does to a node it has already folded into its
-        // parent's body. `has_following_sibling` must treat a tombstoned
-        // successor as conservatively visible rather than skipping it.
-        *tree.stmts[media.0].borrow_mut() = None;
-        tree.invalidate_suffix_cache();
+        // Tombstone the follower via `get_mut` (which invalidates on its
+        // own -- see `get_mut_invalidates_the_cache_even_with_no_explicit_invalidate_call`),
+        // mirroring what `finish()`'s `apply_children` does to a node it has
+        // already folded into its parent's body. `has_following_sibling`
+        // must treat a tombstoned successor as conservatively visible
+        // rather than skipping it.
+        *tree.get_mut(media) = None;
 
         assert!(tree.has_following_sibling(p));
+    }
+
+    #[test]
+    fn hide_does_not_invalidate_because_visibility_checks_never_consult_it() {
+        let mut tree = CssTree::new();
+        let p = tree.add_child(comment(), CssTree::ROOT);
+        let visible_sibling = tree.add_child(comment(), CssTree::ROOT);
+
+        assert!(tree.has_following_sibling(p));
+        assert_eq!(tree.recompute_count, 1);
+
+        // `hide` only affects `finish()`'s final output pass; neither
+        // `is_stmt_visible` nor `has_visible_child` reads the `hidden` set,
+        // so it provably cannot change a `has_following_sibling` answer
+        // while the tree is still being built, and the memo is left alone.
+        tree.hide(visible_sibling);
+
+        assert!(tree.has_following_sibling(p));
+        assert_eq!(
+            tree.recompute_count, 1,
+            "hide() must not have forced a rescan -- it can't affect this query's answer"
+        );
     }
 }

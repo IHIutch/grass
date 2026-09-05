@@ -1994,11 +1994,9 @@ impl<'a> Visitor<'a> {
                                 // module's internal evaluation.
                                 *is_group_end = false;
                             }
-                            // `set_inner` above can change this node's
-                            // visibility, which the `has_following_sibling`
-                            // memo doesn't observe on its own.
-                            drop(stmt);
-                            visitor.css_tree.invalidate_suffix_cache();
+                            // No explicit invalidate here: `get_mut` (used to
+                            // obtain `stmt` above) already invalidated the
+                            // `has_following_sibling` memo on acquisition.
                         }
                     }
                 }
@@ -2188,10 +2186,14 @@ impl<'a> Visitor<'a> {
             }
         }
 
-        // The block above (and `extend_cloned_selectors`/`resolve_parent_selectors`
-        // earlier in this function) can rewrite an already-registered selector's
-        // visibility in place via `set_inner`; drop the `has_following_sibling`
-        // memo so a later query re-observes it.
+        // `extend_cloned_selectors` above and `register_existing_selector`
+        // just above this line both rewrite an already-registered selector's
+        // content via `ExtendedSelector::set_inner`, entirely outside this
+        // module (`crate::selector::extend`) -- CssTree's `get_mut` never
+        // sees it, so it can't self-invalidate. Drop the memo explicitly so
+        // a later `has_following_sibling` query re-observes any visibility
+        // change. (The `resolve_parent_selectors` block above this already
+        // invalidated via `get_mut` when it mutated in place.)
         self.css_tree.invalidate_suffix_cache();
 
         if let Some(configuration) = configuration {
