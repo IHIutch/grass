@@ -25,7 +25,16 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR" && pwd)"
 source "$REPO_ROOT/bench/fixtures/resolve.sh"
 
-CARGO="${CARGO:-$HOME/.cargo/bin/cargo}"
+# Prefer cargo on PATH: some CI images install rustup through a package manager
+# (Homebrew on macos-15), so there is no ~/.cargo/bin. Fall back to rustup's
+# default location for shells that don't have cargo on PATH.
+if [ -z "${CARGO:-}" ]; then
+    if command -v cargo >/dev/null 2>&1; then
+        CARGO=cargo
+    else
+        CARGO="$HOME/.cargo/bin/cargo"
+    fi
+fi
 PGO_DIR="/tmp/grass-pgo-$$"
 if [ "${1:-}" = "--clean" ]; then
     rm -rf /tmp/grass-pgo-*
@@ -134,10 +143,22 @@ else
     exit 1
 fi
 
+# Print only the interesting lines of a successful build, but the full log on
+# failure. Piping straight into grep hid cargo's error (or a missing binary).
+cargo_build() {
+    local log
+    if ! log=$("$@" 2>&1); then
+        printf '%s\n' "$log" >&2
+        echo "Error: cargo build failed" >&2
+        exit 1
+    fi
+    grep -E "Compiling grass |Finished" <<< "$log" || true
+}
+
 echo "=== Step 1/4: Building instrumented binary ==="
 # mimalloc faults under PGO instrumentation on macOS arm64; profile collection
 # only needs code-path counters, so use the system allocator for this binary.
-RUSTFLAGS="-Cprofile-generate=$PGO_DIR" $CARGO build --release --no-default-features --features "commandline,random,stacker,custom-builtin-fns" 2>&1 | grep -E "Compiling grass |Finished"
+cargo_build env RUSTFLAGS="-Cprofile-generate=$PGO_DIR" "$CARGO" build --release --no-default-features --features "commandline,random,stacker,custom-builtin-fns"
 
 run_default_workload() {
     local entry="$1" load_path="$2"
@@ -178,7 +199,7 @@ $PROFDATA merge -o "$PGO_DIR/merged.profdata" "$PGO_DIR"/*.profraw
 echo "Merged $(ls "$PGO_DIR"/*.profraw | wc -l | tr -d ' ') profiles"
 
 echo "=== Step 4/4: Building PGO-optimized binary ==="
-RUSTFLAGS="-Cprofile-use=$PGO_DIR/merged.profdata" $CARGO build --release 2>&1 | grep -E "Compiling grass |Finished"
+cargo_build env RUSTFLAGS="-Cprofile-use=$PGO_DIR/merged.profdata" "$CARGO" build --release
 
 echo ""
 echo "PGO build complete: ./target/release/grass"
