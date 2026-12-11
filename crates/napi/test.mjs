@@ -7,8 +7,18 @@ import { readdirSync, writeFileSync, rmSync, mkdirSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 import { pathToFileURL } from "url";
-const nodeFile = readdirSync(new URL(".", import.meta.url)).find((f) => f.endsWith(".node"));
-assert(nodeFile, "no .node binary found — run `npx napi build --platform --release` first");
+// The macOS release job builds darwin-arm64 and darwin-x64 side by side, so
+// when several are present, test the one for this process's platform and
+// arch (x64 under Rosetta 2, arm64 natively).
+const nodeFiles = readdirSync(new URL(".", import.meta.url)).filter((f) => f.endsWith(".node"));
+assert(nodeFiles.length, "no .node binary found — run `npx napi build --platform --release` first");
+const platformPrefix = `grass.${process.platform}-${process.arch}`;
+const nodeFile =
+  nodeFiles.length === 1
+    ? nodeFiles[0]
+    : nodeFiles.find((f) => f === `${platformPrefix}.node` || f.startsWith(`${platformPrefix}-`));
+assert(nodeFile, `several .node binaries (${nodeFiles.join(", ")}) and none for ${process.platform}-${process.arch}`);
+console.log(`testing ${nodeFile}`);
 const binding = require(`./${nodeFile}`);
 
 // Export surface
