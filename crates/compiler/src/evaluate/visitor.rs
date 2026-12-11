@@ -3181,7 +3181,7 @@ impl<'a> Visitor<'a> {
                 named: SmallOrderedMap::default(),
                 separator: evaluated.separator,
                 span: evaluated.span,
-                touched: FxHashSet::default(),
+                touched: Default::default(),
                 spans: None,
             })
         })
@@ -4941,7 +4941,7 @@ impl<'a> Visitor<'a> {
                 named,
                 separator: ListSeparator::Undecided,
                 span,
-                touched: FxHashSet::default(),
+                touched: Default::default(),
                 spans,
             });
         }
@@ -5027,7 +5027,7 @@ impl<'a> Visitor<'a> {
                 named,
                 separator,
                 span: arguments.span,
-                touched: FxHashSet::default(),
+                touched: Default::default(),
                 spans,
             });
         }
@@ -5064,7 +5064,7 @@ impl<'a> Visitor<'a> {
                     named,
                     separator,
                     span: arguments.span,
-                    touched: FxHashSet::default(),
+                    touched: Default::default(),
                     spans,
                 })
             }

@@ -425,7 +425,7 @@ fn inner_rgb(
                         named: SmallOrderedMap::default(),
                         separator: ListSeparator::Comma,
                         span,
-                        touched: FxHashSet::default(),
+                        touched: Default::default(),
                         spans: None,
                     };
 

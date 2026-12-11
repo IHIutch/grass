@@ -133,7 +133,7 @@ pub(crate) fn hwb(mut args: ArgumentResult, visitor: &mut Visitor) -> SassResult
                     named: SmallOrderedMap::default(),
                     separator: ListSeparator::Comma,
                     span,
-                    touched: FxHashSet::default(),
+                    touched: Default::default(),
                     spans: None,
                 };
 
