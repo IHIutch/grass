@@ -1208,6 +1208,38 @@ fn watch_recompiles_entry_under_symlinked_load_path() {
     );
 }
 
+#[test]
+fn watch_preserves_load_path_nested_under_entry_directory() {
+    let root = tempfile::tempdir().unwrap();
+    let in_path = root.path().join("in.scss");
+    let out_path = root.path().join("out.css");
+    let load_path = root.path().join("vendor");
+    let partial = load_path.join("nested/_partial.scss");
+    std::fs::create_dir_all(partial.parent().unwrap()).unwrap();
+    std::fs::write(&in_path, "@use \"nested/partial\";").unwrap();
+    std::fs::write(&partial, "a { b: 1; }").unwrap();
+
+    let mut command = grass_cmd();
+    command
+        .args(["--watch", "--no-source-map", "-I"])
+        .arg(&load_path)
+        .args([&in_path, &out_path]);
+    let (_guard, watch_output) = spawn_watch_command(command);
+    assert!(
+        wait_for_watch_ready(&watch_output),
+        "watcher did not become ready within 10s"
+    );
+    assert!(std::fs::read_to_string(&out_path).unwrap().contains("b: 1"));
+
+    std::fs::write(&partial, "a { b: 2; }").unwrap();
+    assert!(
+        wait_for(Duration::from_secs(10), || {
+            std::fs::read_to_string(&out_path).is_ok_and(|css| css.contains("b: 2"))
+        }),
+        "editing a partial in the nested load path did not recompile"
+    );
+}
+
 // Negative counterpart to `watch_recompiles_on_variable_only_partial_in_sibling_dir`:
 // a `.scss` file that sits in a directory that's neither the entry file's
 // own directory tree, an `-I` load path, nor a loaded file's directory must

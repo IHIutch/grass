@@ -206,6 +206,21 @@ impl DepWatcher {
                     }
                     self.precise_dirs.remove(&d);
                 }
+
+                // A recursive load path below the fallback may have lost
+                // its registration too. Clear all overlapping roots before
+                // restoring any, since the roots can also overlap each other.
+                let nested_roots = || {
+                    self.load_path_roots
+                        .iter()
+                        .filter(|root| root.starts_with(dir))
+                };
+                for root in nested_roots() {
+                    let _ = self.watcher.unwatch(root);
+                }
+                for root in nested_roots() {
+                    let _ = self.watcher.watch(root, RecursiveMode::Recursive);
+                }
             }
             self.fallback_active = false;
         }
