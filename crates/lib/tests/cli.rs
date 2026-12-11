@@ -1240,6 +1240,102 @@ fn watch_preserves_load_path_nested_under_entry_directory() {
     );
 }
 
+// On Linux, removing the temporary recursive watch on the entry directory
+// tears down every inotify watch it reached, including directories outside
+// it reached through a symlink: inotify gives one watch per directory, so
+// `app/link -> ../shared` shares the load path's watch. The load path must
+// still be watched once the first compile succeeds.
+#[cfg(unix)]
+#[test]
+fn watch_keeps_load_path_reached_through_symlink_in_entry_directory() {
+    let root = tempfile::tempdir().unwrap();
+    let root = std::fs::canonicalize(root.path()).unwrap();
+    let app = root.join("app");
+    let shared = root.join("shared");
+    let dependency = shared.join("lib/_a.scss");
+    std::fs::create_dir_all(&app).unwrap();
+    std::fs::create_dir_all(dependency.parent().unwrap()).unwrap();
+    std::os::unix::fs::symlink("../shared", app.join("link")).unwrap();
+    let in_path = app.join("in.scss");
+    let out_path = root.join("out.css");
+    std::fs::write(&in_path, "@use \"lib/a\";\n").unwrap();
+    std::fs::write(&dependency, "a { b: 1; }\n").unwrap();
+
+    let mut command = grass_cmd();
+    command
+        .args(["--watch", "--no-source-map", "-I"])
+        .arg(&shared)
+        .args([&in_path, &out_path]);
+    let (_guard, watch_output) = spawn_watch_command(command);
+    assert!(
+        wait_for_watch_ready(&watch_output),
+        "watcher did not become ready within 10s"
+    );
+    let contains = |s: &'static str| {
+        let out_path = out_path.clone();
+        move || std::fs::read_to_string(&out_path).is_ok_and(|c| c.contains(s))
+    };
+    assert!(wait_for(Duration::from_secs(10), contains("b: 1")));
+
+    std::fs::write(&dependency, "a { b: 2; }\n").unwrap();
+    assert!(
+        wait_for(Duration::from_secs(10), contains("b: 2")),
+        "editing a dependency under the symlinked load path did not recompile"
+    );
+}
+
+// The same shared inotify watch, after error recovery: the error reinstalls
+// the recursive entry watch, which walks `app/alias -> ../pkg`; repairing the
+// entry removes it again. The dependency directory outside the entry must
+// still be watched afterwards.
+#[cfg(unix)]
+#[test]
+fn watch_keeps_symlinked_external_dependency_after_error_recovery() {
+    let root = tempfile::tempdir().unwrap();
+    let root = std::fs::canonicalize(root.path()).unwrap();
+    let app = root.join("app");
+    let pkg = root.join("pkg");
+    std::fs::create_dir_all(&app).unwrap();
+    std::fs::create_dir_all(&pkg).unwrap();
+    std::os::unix::fs::symlink("../pkg", app.join("alias")).unwrap();
+    let in_path = app.join("in.scss");
+    let out_path = root.join("out.css");
+    let partial = pkg.join("_partial.scss");
+    std::fs::write(&partial, "a { b: 1; }\n").unwrap();
+    std::fs::write(&in_path, "@use \"alias/partial\";\n").unwrap();
+
+    let (_guard, watch_output) = spawn_watch(&in_path, &out_path);
+    assert!(
+        wait_for_watch_ready(&watch_output),
+        "watcher did not become ready within 10s"
+    );
+    let contains = |s: &'static str| {
+        let out_path = out_path.clone();
+        move || std::fs::read_to_string(&out_path).is_ok_and(|c| c.contains(s))
+    };
+    assert!(wait_for(Duration::from_secs(10), contains("b: 1")));
+
+    std::fs::write(&in_path, "@use \"alias/partial\";\nc { d: ").unwrap();
+    assert!(
+        wait_for(Duration::from_secs(10), || {
+            std::fs::read_to_string(&out_path).is_ok_and(|c| c.starts_with("/* Error:"))
+        }),
+        "error CSS did not appear within 10s"
+    );
+
+    std::fs::write(&in_path, "@use \"alias/partial\";\nc { d: 1; }\n").unwrap();
+    assert!(
+        wait_for(Duration::from_secs(10), contains("d: 1")),
+        "recovery recompile did not appear within 10s"
+    );
+
+    std::fs::write(&partial, "a { b: 2; }\n").unwrap();
+    assert!(
+        wait_for(Duration::from_secs(10), contains("b: 2")),
+        "editing the symlinked dependency after recovery did not recompile"
+    );
+}
+
 // Negative counterpart to `watch_recompiles_on_variable_only_partial_in_sibling_dir`:
 // a `.scss` file that sits in a directory that's neither the entry file's
 // own directory tree, an `-I` load path, nor a loaded file's directory must
