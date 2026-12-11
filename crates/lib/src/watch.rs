@@ -428,7 +428,7 @@ fn compile_for_watch(args: &WatchArgs) -> WatchCompileResult {
 /// compile leaves the registrations unchanged, which needs only a stable
 /// disk.
 ///
-/// Returns what it printed and wrote, for tests.
+/// The returned report records what it printed and wrote in tests only.
 fn compile_and_watch(
     args: &WatchArgs,
     dep_watcher: &mut DepWatcher,
@@ -460,12 +460,15 @@ fn compile_and_watch(
     }
 }
 
-/// What one `compile_and_watch` call printed and wrote.
+/// What one `compile_and_watch` call printed and wrote. The bookkeeping
+/// exists only in tests; elsewhere this is empty.
 #[derive(Debug, Default)]
 struct BatchReport {
     /// The message of every diagnostic printed, in order.
+    #[cfg(test)]
     diagnostics: Vec<String>,
     /// How many outputs were written.
+    #[cfg(test)]
     writes: usize,
 }
 
@@ -484,6 +487,7 @@ impl BatchReport {
             if *occurrence > *printed_count {
                 *printed_count = *occurrence;
                 diagnostic.print();
+                #[cfg(test)]
                 self.diagnostics.push(diagnostic.message);
             }
         }
@@ -492,7 +496,10 @@ impl BatchReport {
     /// Writes the output and prints the `Compiled` line (or, on failure,
     /// the error -- see `write_rendered_output`).
     fn write_and_announce(&mut self, output: &RenderedOutput, args: &WatchArgs) -> io::Result<()> {
-        self.writes += 1;
+        #[cfg(test)]
+        {
+            self.writes += 1;
+        }
         if write_rendered_output(output, &args.write_config)? {
             println!(
                 "{} Compiled {} to {}.",
