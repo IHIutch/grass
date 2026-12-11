@@ -89,7 +89,7 @@ impl<'a> AstStyle<'a> {
 
 #[derive(Debug, Clone)]
 pub struct AstEach<'a> {
-    pub variables: Vec<Identifier>,
+    pub variables: &'a [Identifier],
     pub list: AstExpr<'a>,
     /// Span of `list`, kept alongside it since `AstExpr` doesn't carry its own
     /// span — needed so `without_slash` warnings for each assigned element
@@ -531,6 +531,48 @@ impl<'a> AstForwardRule<'a> {
     }
 }
 
+/// A parsed `@forward` rule as the AST stores it.
+///
+/// It mirrors [`AstForwardRule`] with arena slices in place of owned sets and
+/// strings: bumpalo never runs destructors, so the owned form leaked its sets
+/// and prefix on every compile (#9). The evaluator builds an owned
+/// `AstForwardRule` from it with [`AstForwardNode::to_rule`].
+#[derive(Debug, Clone, Copy)]
+pub struct AstForwardNode<'a> {
+    pub url: &'a Path,
+    /// Written order, which orders the forwarded members.
+    pub shown_mixins_and_functions: Option<&'a [Identifier]>,
+    pub shown_variables: Option<&'a [Identifier]>,
+    pub hidden_mixins_and_functions: Option<&'a [Identifier]>,
+    pub hidden_variables: Option<&'a [Identifier]>,
+    pub prefix: Option<&'a str>,
+    pub configuration: &'a [ConfiguredVariable<'a>],
+    pub span: Span,
+}
+
+impl<'a> AstForwardNode<'a> {
+    pub fn to_rule(&self) -> AstForwardRule<'a> {
+        AstForwardRule {
+            url: self.url,
+            shown_mixins_and_functions: self
+                .shown_mixins_and_functions
+                .map(|names| names.iter().copied().collect()),
+            shown_variables: self
+                .shown_variables
+                .map(|names| names.iter().copied().collect()),
+            hidden_mixins_and_functions: self
+                .hidden_mixins_and_functions
+                .map(|names| names.iter().copied().collect()),
+            hidden_variables: self
+                .hidden_variables
+                .map(|names| names.iter().copied().collect()),
+            prefix: self.prefix.map(str::to_owned),
+            configuration: self.configuration,
+            span: self.span,
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub enum AstSupportsCondition<'a> {
     Anything {
@@ -548,7 +590,7 @@ pub enum AstSupportsCondition<'a> {
     Negation(&'a AstSupportsCondition<'a>),
     Operation {
         left: &'a AstSupportsCondition<'a>,
-        operator: Option<String>,
+        operator: Option<&'a str>,
         right: &'a AstSupportsCondition<'a>,
     },
 }
@@ -592,7 +634,7 @@ pub enum AstStmt<'a> {
     Debug(AstDebugRule<'a>),
     ImportRule(AstImportRule<'a>),
     Use(&'a AstUseRule<'a>),
-    Forward(&'a AstForwardRule<'a>),
+    Forward(&'a AstForwardNode<'a>),
     Supports(&'a AstSupportsRule<'a>),
 }
 

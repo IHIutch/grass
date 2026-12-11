@@ -3,7 +3,8 @@ use std::{cell::Cell, path::Path};
 use codemap::Span;
 
 use crate::{
-    ast::*, deprecation::Deprecation, error::SassResult, lexer::Lexer, ContextFlags, Options, Token,
+    arena::AstArena, ast::*, deprecation::Deprecation, error::SassResult, lexer::Lexer,
+    ContextFlags, Options, Token,
 };
 
 use super::{BaseParser, StylesheetParser};
@@ -672,7 +673,7 @@ impl<'a> SassParser<'a> {
             }) => return Ok(None),
             Some(Token { kind: '$', .. }) => AstStmt::VariableDecl(
                 self.arena()
-                    .alloc(self.parse_variable_declaration_without_namespace(None, None)?),
+                    .alloc_node(self.parse_variable_declaration_without_namespace(None, None)?),
             ),
             Some(Token { kind: '/', .. }) => match self.toks.peek_n(1) {
                 Some(Token { kind: '/', .. }) => self.parse_silent_comment()?,

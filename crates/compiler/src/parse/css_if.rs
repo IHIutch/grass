@@ -1,6 +1,6 @@
 use codemap::Spanned;
 
-use crate::{ast::*, error::SassResult, Token};
+use crate::{arena::AstArena, ast::*, error::SassResult, Token};
 
 use super::StylesheetParser;
 
@@ -79,7 +79,8 @@ pub(crate) fn parse_css_if<'a>(
     parser.set_consume_newlines(was_consuming_newlines);
     let span = parser.toks_mut().span_from(start);
 
-    Ok(AstExpr::CssIf(parser.arena().alloc(CssIfExpression { clauses, span })).span(span))
+    let clauses = parser.arena().alloc_nodes(clauses);
+    Ok(AstExpr::CssIf(parser.arena().alloc_node(CssIfExpression { clauses, span })).span(span))
 }
 
 /// Detect whether we're looking at new CSS if() syntax vs legacy if().
@@ -221,7 +222,7 @@ fn parse_if_condition<'a>(parser: &mut impl StylesheetParser<'a>) -> SassResult<
             check_not_followed_by_combinator(parser)?;
             check_not_followed_by_raw(parser)?;
 
-            return Ok(IfCondition::Not(parser.arena().alloc(inner), span));
+            return Ok(IfCondition::Not(parser.arena().alloc_node(inner), span));
         }
         parser.toks_mut().set_cursor(start);
     }
@@ -383,7 +384,7 @@ fn parse_and_chain<'a>(
             break;
         }
     }
-    Ok(IfCondition::And(operands))
+    Ok(IfCondition::And(parser.arena().alloc_nodes(operands)))
 }
 
 fn parse_or_chain<'a>(
@@ -416,7 +417,7 @@ fn parse_or_chain<'a>(
             break;
         }
     }
-    Ok(IfCondition::Or(operands))
+    Ok(IfCondition::Or(parser.arena().alloc_nodes(operands)))
 }
 
 /// Parse an operand for `and`/`or`.
@@ -681,7 +682,7 @@ fn parse_condition_primary<'a>(
         parser.whitespace()?;
         parser.expect_char(')')?;
         parser.set_consume_newlines(was_consuming);
-        return Ok(IfCondition::Paren(parser.arena().alloc(inner)));
+        return Ok(IfCondition::Paren(parser.arena().alloc_node(inner)));
     }
 
     // `#{` → interpolation (may form function name if followed by `(`)

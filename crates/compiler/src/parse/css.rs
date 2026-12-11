@@ -3,7 +3,7 @@ use std::{cell::Cell, path::Path};
 use codemap::{Span, Spanned};
 
 use crate::{
-    ast::*, builtin::DISALLOWED_PLAIN_CSS_FUNCTION_NAMES, common::QuoteKind,
+    arena::AstArena, ast::*, builtin::DISALLOWED_PLAIN_CSS_FUNCTION_NAMES, common::QuoteKind,
     deprecation::Deprecation, error::SassResult, lexer::Lexer, ContextFlags, Options, Token,
 };
 
@@ -193,7 +193,7 @@ impl<'a> CssParser<'a> {
         });
 
         Ok(AstStmt::ImportRule(AstImportRule {
-            imports: self.arena().alloc_slice_fill_iter([import]),
+            imports: self.arena().alloc_nodes([import]),
         }))
     }
 
@@ -264,10 +264,10 @@ impl<'a> CssParser<'a> {
         }
 
         Ok(
-            AstExpr::InterpolatedFunction(self.arena.alloc(InterpolatedFunction {
+            AstExpr::InterpolatedFunction(self.arena.alloc_node(InterpolatedFunction {
                 name: identifier.finish(self.arena()),
                 arguments: ArgumentInvocation {
-                    positional: self.arena.alloc_slice_fill_iter(arguments),
+                    positional: self.arena.alloc_nodes(arguments),
                     named: &[],
                     rest: None,
                     keyword_rest: None,

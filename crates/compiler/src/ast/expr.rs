@@ -1,11 +1,11 @@
-use std::{iter::Iterator, rc::Rc};
+use std::{iter::Iterator, mem::ManuallyDrop};
 
 use bumpalo::Bump;
 use codemap::{Span, Spanned};
-use compact_str::CompactString;
 
 use crate::{
-    color::Color,
+    arena::AstArena,
+    color::{Color, ColorFormat},
     common::{BinaryOp, Brackets, Identifier, ListSeparator, QuoteKind, UnaryOp},
     unit::Unit,
     value::{CalculationName, Number},
@@ -40,8 +40,8 @@ pub enum IfConditionAtom<'a> {
 pub enum IfCondition<'a> {
     Atom(IfConditionAtom<'a>),
     Not(&'a IfCondition<'a>, Span),
-    And(Vec<IfCondition<'a>>),
-    Or(Vec<IfCondition<'a>>),
+    And(&'a [IfCondition<'a>]),
+    Or(&'a [IfCondition<'a>]),
     Paren(&'a IfCondition<'a>),
     /// The `else` keyword — always true
     Else,
@@ -57,7 +57,7 @@ pub struct IfClause<'a> {
 /// CSS-native `if()` expression with condition clauses
 #[derive(Debug, Clone)]
 pub struct CssIfExpression<'a> {
-    pub clauses: Vec<IfClause<'a>>,
+    pub clauses: &'a [IfClause<'a>],
     pub span: Span,
 }
 
@@ -74,7 +74,7 @@ pub struct FunctionCallExpr<'a> {
     pub name: Identifier,
     /// Original function name before underscore→dash normalization.
     /// Used for plain CSS function output to preserve the original casing/underscores.
-    pub original_name: CompactString,
+    pub original_name: &'a str,
     pub arguments: &'a ArgumentInvocation<'a>,
     pub span: Span,
     /// True if the function name was written with literal `--` prefix (CSS custom function).
@@ -103,11 +103,69 @@ pub struct CalculationWithFallbackExpr<'a> {
     pub calculation: AstExpr<'a>,
     /// The original calculation parse error, if the calculation syntax was
     /// invalid. A user-defined function still shadows this error.
-    pub calculation_error: Option<(String, Span)>,
+    pub calculation_error: Option<(&'a str, Span)>,
     /// The same call parsed as an ordinary function invocation, used when an
     /// override is found.
     pub invocation: &'a ArgumentInvocation<'a>,
     pub span: Span,
+}
+
+/// The unit of a number literal.
+///
+/// A literal's unit is always a single unit, never [`Unit::Complex`], so it
+/// owns no heap data. `Unit` as a type can own an `Arc`, though, which would
+/// make every `AstExpr` need dropping and keep it out of the drop-free arena
+/// (#9). `ManuallyDrop` records the invariant for the type system.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiteralUnit(ManuallyDrop<Unit>);
+
+impl LiteralUnit {
+    pub const NONE: Self = Self(ManuallyDrop::new(Unit::None));
+
+    /// Wraps a single unit. Returns `None` for [`Unit::Complex`], whose
+    /// `Arc` the `ManuallyDrop` would otherwise leak.
+    pub fn new(unit: Unit) -> Option<Self> {
+        match unit {
+            Unit::Complex(_) => None,
+            unit => Some(Self(ManuallyDrop::new(unit))),
+        }
+    }
+
+    pub fn unit(&self) -> &Unit {
+        &self.0
+    }
+}
+
+/// A hex or named color literal (`#abc`, `red`).
+///
+/// Stored as plain channels plus the source text rather than an
+/// `Rc<Color>`: the arena never runs destructors, so an `Rc` here leaked its
+/// allocation on every compile (#9). The evaluator builds the runtime
+/// [`Color`] from it on demand.
+#[derive(Debug, Clone, Copy)]
+pub struct AstColor<'a> {
+    pub red: f64,
+    pub green: f64,
+    pub blue: f64,
+    pub alpha: f64,
+    /// The literal source text to serialize the color as, or `None` to infer
+    /// a format (hex colors with alpha are not emitted as hex).
+    pub literal: Option<&'a str>,
+}
+
+impl AstColor<'_> {
+    pub(crate) fn to_color(self) -> Color {
+        Color::new_rgba(
+            Number(self.red),
+            Number(self.green),
+            Number(self.blue),
+            Number(self.alpha),
+            match self.literal {
+                Some(text) => ColorFormat::Literal(text.to_owned()),
+                None => ColorFormat::Infer,
+            },
+        )
+    }
 }
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -127,7 +185,7 @@ pub struct BinaryOpExpr<'a> {
 #[derive(Debug, Clone)]
 pub struct CalculationExpr<'a> {
     pub name: CalculationName,
-    pub args: Vec<AstExpr<'a>>,
+    pub args: &'a [AstExpr<'a>],
     pub span: Span,
 }
 
@@ -138,7 +196,7 @@ pub enum AstExpr<'a> {
     False,
     Calculation(&'a CalculationExpr<'a>),
     CalculationWithFallback(&'a CalculationWithFallbackExpr<'a>),
-    Color(Rc<Color>),
+    Color(&'a AstColor<'a>),
     CssIf(&'a CssIfExpression<'a>),
     FunctionCall(&'a FunctionCallExpr<'a>),
     If(&'a Ternary<'a>),
@@ -148,7 +206,7 @@ pub enum AstExpr<'a> {
     Null,
     Number {
         n: Number,
-        unit: Unit,
+        unit: LiteralUnit,
     },
     Paren(&'a AstExpr<'a>),
     ParentSelector,
@@ -267,7 +325,7 @@ impl<'a> AstExpr<'a> {
     }
 
     pub fn slash(left: Self, right: Self, span: Span, arena: &'a bumpalo::Bump) -> Self {
-        Self::BinaryOp(arena.alloc(BinaryOpExpr {
+        Self::BinaryOp(arena.alloc_node(BinaryOpExpr {
             lhs: left,
             op: BinaryOp::Div,
             rhs: right,

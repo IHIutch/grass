@@ -1,11 +1,11 @@
-use std::{iter::Iterator, marker::PhantomData, rc::Rc};
+use std::{iter::Iterator, marker::PhantomData};
 
 use codemap::{Span, Spanned};
-use compact_str::CompactString;
 
 use crate::{
+    arena::AstArena,
     ast::*,
-    color::{Color, ColorFormat, NAMED_COLORS},
+    color::NAMED_COLORS,
     common::{unvendor, BinaryOp, Brackets, Identifier, ListSeparator, QuoteKind, UnaryOp},
     deprecation::Deprecation,
     error::SassResult,
@@ -609,7 +609,7 @@ impl<'a, 'c, P: StylesheetParser<'a>> ValueParser<'a, 'c, P> {
             Ok(AstExpr::List(ListExpr {
                 elems: parser
                     .arena()
-                    .alloc_slice_fill_iter(self.comma_expressions.take().unwrap()),
+                    .alloc_nodes(self.comma_expressions.take().unwrap()),
                 separator: ListSeparator::Comma,
                 brackets: if self.inside_bracketed_list {
                     Brackets::Bracketed
@@ -629,7 +629,7 @@ impl<'a, 'c, P: StylesheetParser<'a>> ValueParser<'a, 'c, P> {
             Ok(AstExpr::List(ListExpr {
                 elems: parser
                     .arena()
-                    .alloc_slice_fill_iter(self.space_expressions.take().unwrap()),
+                    .alloc_nodes(self.space_expressions.take().unwrap()),
                 separator: ListSeparator::Space,
                 brackets: Brackets::Bracketed,
             })
@@ -641,7 +641,7 @@ impl<'a, 'c, P: StylesheetParser<'a>> ValueParser<'a, 'c, P> {
                 return Ok(AstExpr::List(ListExpr {
                     elems: parser
                         .arena()
-                        .alloc_slice_fill_iter([self.single_expression.take().unwrap()]),
+                        .alloc_nodes([self.single_expression.take().unwrap()]),
                     separator: ListSeparator::Undecided,
                     brackets: Brackets::Bracketed,
                 })
@@ -767,7 +767,7 @@ impl<'a, 'c, P: StylesheetParser<'a>> ValueParser<'a, 'c, P> {
                 Some(AstExpr::slash(left.node, right.node, span, parser.arena()).span(span));
         } else {
             self.single_expression = Some(
-                AstExpr::BinaryOp(parser.arena().alloc(BinaryOpExpr {
+                AstExpr::BinaryOp(parser.arena().alloc_node(BinaryOpExpr {
                     lhs: left.node,
                     op: operator,
                     rhs: right.node,
@@ -932,7 +932,7 @@ impl<'a, 'c, P: StylesheetParser<'a>> ValueParser<'a, 'c, P> {
 
             self.single_expression = Some(
                 AstExpr::List(ListExpr {
-                    elems: parser.arena().alloc_slice_fill_iter(space_expressions),
+                    elems: parser.arena().alloc_nodes(space_expressions),
                     separator: ListSeparator::Space,
                     brackets: Brackets::None,
                 })
@@ -967,7 +967,7 @@ impl<'a, 'c, P: StylesheetParser<'a>> ValueParser<'a, 'c, P> {
         parser.expect_char(')')?;
         parser.set_consume_newlines(restore_consume_newlines);
 
-        let pairs = parser.arena().alloc_slice_fill_iter(pairs);
+        let pairs = parser.arena().alloc_nodes(pairs);
 
         Ok(AstExpr::Map(AstSassMap(pairs)).span(parser.toks_mut().span_from(start)))
     }
@@ -1023,7 +1023,7 @@ impl<'a, 'c, P: StylesheetParser<'a>> ValueParser<'a, 'c, P> {
             parser
                 .flags_mut()
                 .set(ContextFlags::IN_PARENS, was_in_parentheses);
-            return Ok(AstExpr::Paren(parser.arena().alloc(first.node)).span(first.span));
+            return Ok(AstExpr::Paren(parser.arena().alloc_node(first.node)).span(first.span));
         }
 
         parser.whitespace()?;
@@ -1049,7 +1049,7 @@ impl<'a, 'c, P: StylesheetParser<'a>> ValueParser<'a, 'c, P> {
             .set(ContextFlags::IN_PARENS, was_in_parentheses);
 
         Ok(AstExpr::List(ListExpr {
-            elems: parser.arena().alloc_slice_fill_iter(expressions),
+            elems: parser.arena().alloc_nodes(expressions),
             separator: ListSeparator::Comma,
             brackets: Brackets::None,
         })
@@ -1124,7 +1124,7 @@ impl<'a, 'c, P: StylesheetParser<'a>> ValueParser<'a, 'c, P> {
             })
         ) {
             let color = self.parse_hex_color_contents(parser)?;
-            return Ok(AstExpr::Color(Rc::new(color)).span(parser.toks_mut().span_from(start)));
+            return Ok(AstExpr::Color(color).span(parser.toks_mut().span_from(start)));
         }
 
         let after_hash = parser.toks().cursor();
@@ -1132,7 +1132,7 @@ impl<'a, 'c, P: StylesheetParser<'a>> ValueParser<'a, 'c, P> {
         if is_hex_color(&ident) {
             parser.toks_mut().set_cursor(after_hash);
             let color = self.parse_hex_color_contents(parser)?;
-            return Ok(AstExpr::Color(Rc::new(color)).span(parser.toks_mut().span_from(after_hash)));
+            return Ok(AstExpr::Color(color).span(parser.toks_mut().span_from(after_hash)));
         }
 
         let mut buffer = InterpolationBuilder::new();
@@ -1159,7 +1159,7 @@ impl<'a, 'c, P: StylesheetParser<'a>> ValueParser<'a, 'c, P> {
         }
     }
 
-    fn parse_hex_color_contents(&mut self, parser: &mut P) -> SassResult<Color> {
+    fn parse_hex_color_contents(&mut self, parser: &mut P) -> SassResult<&'a AstColor<'a>> {
         let start = parser.toks().cursor();
 
         let digit1 = self.parse_hex_digit(parser)?;
@@ -1200,19 +1200,23 @@ impl<'a, 'c, P: StylesheetParser<'a>> ValueParser<'a, 'c, P> {
 
         // Don't emit four- or eight-digit hex colors as hex, since that's not
         // yet well-supported in browsers.
-        let format = if alpha == 1.0 {
-            ColorFormat::Literal(parser.toks_mut().raw_text(start - 1))
+        let literal = if alpha == 1.0 {
+            Some(
+                &*parser
+                    .arena()
+                    .alloc_str(&parser.toks_mut().raw_text(start - 1)),
+            )
         } else {
-            ColorFormat::Infer
+            None
         };
 
-        Ok(Color::new_rgba(
-            Number::from(red),
-            Number::from(green),
-            Number::from(blue),
-            Number(alpha),
-            format,
-        ))
+        Ok(parser.arena().alloc_node(AstColor {
+            red: f64::from(red),
+            green: f64::from(green),
+            blue: f64::from(blue),
+            alpha,
+            literal,
+        }))
     }
 
     fn parse_unary_operation(&mut self, parser: &mut P) -> SassResult<Spanned<AstExpr<'a>>> {
@@ -1229,7 +1233,7 @@ impl<'a, 'c, P: StylesheetParser<'a>> ValueParser<'a, 'c, P> {
 
         let span = op_span.merge(parser.toks().current_span());
 
-        Ok(AstExpr::UnaryOp(operator, parser.arena().alloc(operand.node), span).span(span))
+        Ok(AstExpr::UnaryOp(operator, parser.arena().alloc_node(operand.node), span).span(span))
     }
 
     fn expect_unary_operator(parser: &mut P) -> SassResult<UnaryOp> {
@@ -1324,7 +1328,7 @@ impl<'a, 'c, P: StylesheetParser<'a>> ValueParser<'a, 'c, P> {
 
         Ok(AstExpr::Number {
             n: Number::from(number),
-            unit,
+            unit: LiteralUnit::new(unit).expect("a number literal's unit is never complex"),
         }
         .span(parser.toks_mut().span_from(start)))
     }
@@ -1492,7 +1496,9 @@ impl<'a, 'c, P: StylesheetParser<'a>> ValueParser<'a, 'c, P> {
                             message,
                         ));
 
-                        return Ok(AstExpr::If(parser.arena().alloc(Ternary(call_args))).span(span));
+                        return Ok(
+                            AstExpr::If(parser.arena().alloc_node(Ternary(call_args))).span(span)
+                        );
                     }
                     Err(_) => {
                         parser.toks_mut().set_cursor(args_start);
@@ -1528,10 +1534,12 @@ impl<'a, 'c, P: StylesheetParser<'a>> ValueParser<'a, 'c, P> {
 
                 let span = parser.toks_mut().span_from(start);
 
-                return Ok(
-                    AstExpr::UnaryOp(UnaryOp::Not, parser.arena().alloc(value.node), span)
-                        .span(span),
-                );
+                return Ok(AstExpr::UnaryOp(
+                    UnaryOp::Not,
+                    parser.arena().alloc_node(value.node),
+                    span,
+                )
+                .span(span));
             }
 
             let lower_ref: &str = lower_owned.as_deref().unwrap_or(plain);
@@ -1545,13 +1553,13 @@ impl<'a, 'c, P: StylesheetParser<'a>> ValueParser<'a, 'c, P> {
                 }
 
                 if let Some(color) = NAMED_COLORS.get_by_name(lower_ref) {
-                    return Ok(AstExpr::Color(Rc::new(Color::new(
-                        color[0],
-                        color[1],
-                        color[2],
-                        color[3],
-                        plain.to_owned(),
-                    )))
+                    return Ok(AstExpr::Color(parser.arena().alloc_node(AstColor {
+                        red: f64::from(color[0]),
+                        green: f64::from(color[1]),
+                        blue: f64::from(color[2]),
+                        alpha: f64::from(color[3]) / 255.0,
+                        literal: Some(parser.arena().alloc_str(plain)),
+                    }))
                     .span(parser.toks_mut().span_from(start)));
                 }
             }
@@ -1598,11 +1606,11 @@ impl<'a, 'c, P: StylesheetParser<'a>> ValueParser<'a, 'c, P> {
                         plain
                     };
                     Ok(
-                        AstExpr::FunctionCall(parser.arena().alloc(FunctionCallExpr {
+                        AstExpr::FunctionCall(parser.arena().alloc_node(FunctionCallExpr {
                             namespace: None,
                             name: Identifier::from(plain),
-                            original_name: CompactString::from(original_name),
-                            arguments: parser.arena().alloc(arguments),
+                            original_name: parser.arena().alloc_str(original_name),
+                            arguments: parser.arena().alloc_node(arguments),
                             span: parser.toks_mut().span_from(start),
                             is_css_custom_function: is_css_custom,
                         }))
@@ -1610,14 +1618,14 @@ impl<'a, 'c, P: StylesheetParser<'a>> ValueParser<'a, 'c, P> {
                     )
                 } else {
                     let arguments = parser.parse_argument_invocation(false, false)?;
-                    Ok(
-                        AstExpr::InterpolatedFunction(parser.arena().alloc(InterpolatedFunction {
+                    Ok(AstExpr::InterpolatedFunction(parser.arena().alloc_node(
+                        InterpolatedFunction {
                             name: identifier.finish(parser.arena()),
                             arguments,
                             span: parser.toks_mut().span_from(start),
-                        }))
-                        .span(parser.toks_mut().span_from(start)),
-                    )
+                        },
+                    ))
+                    .span(parser.toks_mut().span_from(start)))
                 }
             }
             _ => Ok(AstExpr::String(
@@ -1714,11 +1722,11 @@ impl<'a, 'c, P: StylesheetParser<'a>> ValueParser<'a, 'c, P> {
         }
 
         Ok(
-            AstExpr::FunctionCall(parser.arena().alloc(FunctionCallExpr {
+            AstExpr::FunctionCall(parser.arena().alloc_node(FunctionCallExpr {
                 namespace: Some(namespace),
                 name: Identifier::from(&name),
-                original_name: CompactString::from(name),
-                arguments: parser.arena().alloc(args),
+                original_name: parser.arena().alloc_str(&name),
+                arguments: parser.arena().alloc_node(args),
                 span,
                 is_css_custom_function: false,
             }))
@@ -2120,7 +2128,7 @@ impl<'a, 'c, P: StylesheetParser<'a>> ValueParser<'a, 'c, P> {
                 if sign == '-' {
                     let span = parser.toks_mut().span_from(start);
                     Ok(
-                        AstExpr::UnaryOp(UnaryOp::Neg, parser.arena().alloc(value.node), span)
+                        AstExpr::UnaryOp(UnaryOp::Neg, parser.arena().alloc_node(value.node), span)
                             .span(span),
                     )
                 } else {
@@ -2147,7 +2155,7 @@ impl<'a, 'c, P: StylesheetParser<'a>> ValueParser<'a, 'c, P> {
                 parser.whitespace()?;
                 parser.expect_char(')')?;
 
-                Ok(AstExpr::Paren(parser.arena().alloc(value))
+                Ok(AstExpr::Paren(parser.arena().alloc_node(value))
                     .span(parser.toks_mut().span_from(start)))
             }
             Some(Token { kind: '#', .. })
@@ -2188,28 +2196,28 @@ impl<'a, 'c, P: StylesheetParser<'a>> ValueParser<'a, 'c, P> {
                         "pi" => {
                             return Ok(AstExpr::Number {
                                 n: Number(std::f64::consts::PI),
-                                unit: Unit::None,
+                                unit: LiteralUnit::NONE,
                             }
                             .span(parser.toks_mut().span_from(start)));
                         }
                         "e" => {
                             return Ok(AstExpr::Number {
                                 n: Number(std::f64::consts::E),
-                                unit: Unit::None,
+                                unit: LiteralUnit::NONE,
                             }
                             .span(parser.toks_mut().span_from(start)));
                         }
                         "infinity" => {
                             return Ok(AstExpr::Number {
                                 n: Number(f64::INFINITY),
-                                unit: Unit::None,
+                                unit: LiteralUnit::NONE,
                             }
                             .span(parser.toks_mut().span_from(start)));
                         }
                         "nan" => {
                             return Ok(AstExpr::Number {
                                 n: Number(f64::NAN),
-                                unit: Unit::None,
+                                unit: LiteralUnit::NONE,
                             }
                             .span(parser.toks_mut().span_from(start)));
                         }
@@ -2237,19 +2245,19 @@ impl<'a, 'c, P: StylesheetParser<'a>> ValueParser<'a, 'c, P> {
                     Ok(AstExpr::If(
                         parser
                             .arena()
-                            .alloc(Ternary(parser.parse_argument_invocation(false, false)?)),
+                            .alloc_node(Ternary(parser.parse_argument_invocation(false, false)?)),
                     )
                     .span(parser.toks_mut().span_from(start)))
                 } else {
                     let is_css_custom = ident.starts_with("--");
                     Ok(AstExpr::FunctionCall(
-                        parser.arena().alloc(FunctionCallExpr {
+                        parser.arena().alloc_node(FunctionCallExpr {
                             namespace: None,
                             name: Identifier::from(&ident),
-                            original_name: CompactString::from(ident),
+                            original_name: parser.arena().alloc_str(&ident),
                             arguments: parser
                                 .arena()
-                                .alloc(parser.parse_argument_invocation(false, false)?),
+                                .alloc_node(parser.parse_argument_invocation(false, false)?),
                             span: parser.toks_mut().span_from(start),
                             is_css_custom_function: is_css_custom,
                         }),
@@ -2276,7 +2284,7 @@ impl<'a, 'c, P: StylesheetParser<'a>> ValueParser<'a, 'c, P> {
 
                     let span = product.span.merge(rhs.span);
 
-                    product.node = AstExpr::BinaryOp(parser.arena().alloc(BinaryOpExpr {
+                    product.node = AstExpr::BinaryOp(parser.arena().alloc_node(BinaryOpExpr {
                         lhs: product.node,
                         op: if op == '*' {
                             BinaryOp::Mul
@@ -2330,7 +2338,7 @@ impl<'a, 'c, P: StylesheetParser<'a>> ValueParser<'a, 'c, P> {
 
                     let span = sum.span.merge(rhs.span);
 
-                    sum = AstExpr::BinaryOp(parser.arena().alloc(BinaryOpExpr {
+                    sum = AstExpr::BinaryOp(parser.arena().alloc_node(BinaryOpExpr {
                         lhs: sum.node,
                         op: if next == '+' {
                             BinaryOp::Plus
@@ -2417,7 +2425,13 @@ impl<'a, 'c, P: StylesheetParser<'a>> ValueParser<'a, 'c, P> {
         start: usize,
     ) -> Spanned<AstExpr<'a>> {
         let span = parser.toks_mut().span_from(start);
-        AstExpr::Calculation(parser.arena().alloc(CalculationExpr { name, args, span })).span(span)
+        let args = parser.arena().alloc_nodes(args);
+        AstExpr::Calculation(
+            parser
+                .arena()
+                .alloc_node(CalculationExpr { name, args, span }),
+        )
+        .span(span)
     }
 
     fn try_parse_calculation_inner(
@@ -2874,13 +2888,16 @@ impl<'a, 'c, P: StylesheetParser<'a>> ValueParser<'a, 'c, P> {
         calculation_error: Option<(String, Span)>,
     ) -> Spanned<AstExpr<'a>> {
         let span = calculation.span;
-        AstExpr::CalculationWithFallback(parser.arena().alloc(CalculationWithFallbackExpr {
-            name: Identifier::from(name),
-            calculation: calculation.node,
-            calculation_error,
-            invocation: parser.arena().alloc(invocation),
-            span,
-        }))
+        AstExpr::CalculationWithFallback(
+            parser.arena().alloc_node(CalculationWithFallbackExpr {
+                name: Identifier::from(name),
+                calculation: calculation.node,
+                calculation_error: calculation_error
+                    .map(|(message, span)| (&*parser.arena().alloc_str(&message), span)),
+                invocation: parser.arena().alloc_node(invocation),
+                span,
+            }),
+        )
         .span(span)
     }
 
