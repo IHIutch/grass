@@ -45,10 +45,11 @@
 //! Changing the watch set can miss an edit that lands while it changes (the
 //! poll watcher re-snapshots, FSEvents restarts its stream), so every
 //! compile that changes a registration is followed by another compile. That
-//! follow-up writes and announces only when its output or diagnostics
-//! differ (#58; see `compile_and_watch`). Watch compiles therefore collect
-//! their `@warn`/`@debug`/deprecation messages in a `BufferingLogger` and
-//! print them with the compile's result.
+//! follow-up writes and announces only when its output differs, and prints
+//! only diagnostics it hasn't already printed (#58; see
+//! `compile_and_watch`). Watch compiles therefore collect their
+//! `@warn`/`@debug`/deprecation messages in a `BufferingLogger` and print
+//! them through `StdLogger` with the compile's result.
 //!
 //! Events are filtered to paths with a `.scss`/`.sass` extension before
 //! triggering a recompile -- both to cut noise (editor swap files, the
@@ -64,7 +65,7 @@
 
 use std::{
     cell::RefCell,
-    collections::HashSet,
+    collections::{HashMap, HashSet},
     io::{self, Write},
     path::{Path, PathBuf},
     sync::mpsc::{channel, RecvTimeoutError},
@@ -77,7 +78,10 @@ use notify::{
 };
 
 use grass::{from_path_with_loaded_files, from_path_with_source_map, Options, SourceMapData};
-use grass_compiler::{codemap::SpanLoc, Logger};
+use grass_compiler::{
+    codemap::{LineCol, SpanLoc},
+    Logger, StdLogger,
+};
 
 use crate::{render_compile_result, write_rendered_output, RenderedOutput, WriteConfig};
 
@@ -323,7 +327,7 @@ pub(crate) fn run(args: WatchArgs) -> io::Result<()> {
     // registration (the fallback is already in place), so it needs the
     // forced follow-up. Edits made before subscription are then reflected
     // before the readiness banner is emitted.
-    compile_and_watch(&args, &mut dep_watcher, true)?;
+    let _ = compile_and_watch(&args, &mut dep_watcher, true)?;
     // Printed exactly once, right after the first compile attempt --
     // verified via npx sass@1.97.3 (present even when the initial compile
     // fails).
@@ -355,7 +359,7 @@ pub(crate) fn run(args: WatchArgs) -> io::Result<()> {
             continue;
         }
 
-        compile_and_watch(&args, &mut dep_watcher, false)?;
+        let _ = compile_and_watch(&args, &mut dep_watcher, false)?;
     }
 }
 
@@ -415,62 +419,81 @@ fn compile_for_watch(args: &WatchArgs) -> WatchCompileResult {
 /// compile reads every file after the new registrations are live, and the
 /// watcher reports anything later.
 ///
-/// A follow-up compile is written and announced only when its output or
-/// diagnostics differ from the last ones written. An ordinary error or
-/// recovery therefore still prints once, warnings included.
-/// `force_rescan` makes one follow-up even if nothing changed (startup, see
-/// `run`). The follow-ups stop once a compile leaves the registrations
-/// unchanged, which needs only a stable disk.
+/// A follow-up compile writes and announces its output only when it differs
+/// from the last output written, and prints only the diagnostic occurrences
+/// this batch hasn't printed yet. An ordinary error, recovery or warning
+/// therefore still prints once, and a follow-up that picks up a missed edit
+/// prints just what the edit changed. `force_rescan` makes one follow-up
+/// even if nothing changed (startup, see `run`). The follow-ups stop once a
+/// compile leaves the registrations unchanged, which needs only a stable
+/// disk.
+///
+/// Returns what it printed and wrote, for tests.
 fn compile_and_watch(
     args: &WatchArgs,
     dep_watcher: &mut DepWatcher,
     mut force_rescan: bool,
-) -> io::Result<()> {
+) -> io::Result<BatchReport> {
     dep_watcher.start_batch();
-    let (mut written, mut loaded_files) = compile_and_render(args);
-    written.write_and_announce(args)?;
+    let mut report = BatchReport::default();
+    let mut printed = PrintedDiagnostics::default();
+
+    let (compile_result, mut loaded_files) = compile_for_watch(args);
+    report.print_new(&mut printed, args.logger.take());
+    let mut written = render_compile_result(compile_result, &args.write_config);
+    report.write_and_announce(&written, args)?;
 
     loop {
         // `|`, not `||`: always consume the forced follow-up, so it adds a
         // compile only when nothing changed.
         if !(dep_watcher.update(loaded_files) | std::mem::take(&mut force_rescan)) {
-            return Ok(());
+            return Ok(report);
         }
-        let (outcome, files) = compile_and_render(args);
-        if outcome != written {
-            outcome.write_and_announce(args)?;
-            written = outcome;
+        let (compile_result, files) = compile_for_watch(args);
+        report.print_new(&mut printed, args.logger.take());
+        let output = render_compile_result(compile_result, &args.write_config);
+        if output != written {
+            report.write_and_announce(&output, args)?;
+            written = output;
         }
         loaded_files = files;
     }
 }
 
-/// Everything one compile prints or writes, rendered but not yet emitted, so
-/// `compile_and_watch` can tell whether a follow-up compile repeats the last
-/// one.
-#[derive(PartialEq)]
-struct Outcome {
+/// What one `compile_and_watch` call printed and wrote.
+#[derive(Debug, Default)]
+struct BatchReport {
+    /// The message of every diagnostic printed, in order.
     diagnostics: Vec<String>,
-    output: RenderedOutput,
+    /// How many outputs were written.
+    writes: usize,
 }
 
-fn compile_and_render(args: &WatchArgs) -> (Outcome, Option<Vec<PathBuf>>) {
-    let (compile_result, loaded_files) = compile_for_watch(args);
-    let outcome = Outcome {
-        diagnostics: args.logger.take(),
-        output: render_compile_result(compile_result, &args.write_config),
-    };
-    (outcome, loaded_files)
-}
-
-impl Outcome {
-    /// Prints the diagnostics, writes the output, and prints the `Compiled`
-    /// line (or, on failure, the error -- see `write_rendered_output`).
-    fn write_and_announce(&self, args: &WatchArgs) -> io::Result<()> {
-        for diagnostic in &self.diagnostics {
-            eprintln!("{diagnostic}");
+impl BatchReport {
+    /// Prints, through `StdLogger`, each occurrence in `diagnostics` beyond
+    /// what `printed` already holds. A diagnostic is the same one when it
+    /// has the same kind, message and location; a compile that emits it
+    /// twice prints it twice.
+    fn print_new(&mut self, printed: &mut PrintedDiagnostics, diagnostics: Vec<Diagnostic>) {
+        let mut seen: HashMap<DiagnosticKey, usize> = HashMap::new();
+        for diagnostic in diagnostics {
+            let key = diagnostic.key();
+            let occurrence = seen.entry(key.clone()).or_default();
+            *occurrence += 1;
+            let printed_count = printed.0.entry(key).or_default();
+            if *occurrence > *printed_count {
+                *printed_count = *occurrence;
+                diagnostic.print();
+                self.diagnostics.push(diagnostic.message);
+            }
         }
-        if write_rendered_output(&self.output, &args.write_config)? {
+    }
+
+    /// Writes the output and prints the `Compiled` line (or, on failure,
+    /// the error -- see `write_rendered_output`).
+    fn write_and_announce(&mut self, output: &RenderedOutput, args: &WatchArgs) -> io::Result<()> {
+        self.writes += 1;
+        if write_rendered_output(output, &args.write_config)? {
             println!(
                 "{} Compiled {} to {}.",
                 timestamp::now_utc_minute(),
@@ -484,52 +507,86 @@ impl Outcome {
     }
 }
 
-/// Collects a watch compile's `@warn`/`@debug`/deprecation messages instead
+/// How many times each diagnostic has been printed during one batch: the
+/// most occurrences any compile in the batch emitted.
+#[derive(Default)]
+struct PrintedDiagnostics(HashMap<DiagnosticKey, usize>);
+
+/// A diagnostic's identity across compiles. Each compile loads its own
+/// `codemap::File`s, so the location is compared by file name and position.
+type DiagnosticKey = (DiagnosticKind, String, String, LineCol);
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+enum DiagnosticKind {
+    Debug,
+    Warn,
+    Deprecation(String),
+}
+
+/// One `Logger` call, recorded so it can be printed later.
+#[derive(Debug)]
+struct Diagnostic {
+    kind: DiagnosticKind,
+    location: SpanLoc,
+    message: String,
+}
+
+impl Diagnostic {
+    fn key(&self) -> DiagnosticKey {
+        (
+            self.kind.clone(),
+            self.message.clone(),
+            self.location.file.name().to_owned(),
+            self.location.begin,
+        )
+    }
+
+    /// Prints it exactly as a single-shot compile would.
+    fn print(&self) {
+        let location = self.location.clone();
+        match &self.kind {
+            DiagnosticKind::Debug => StdLogger.debug(location, &self.message),
+            DiagnosticKind::Warn => StdLogger.warn(location, &self.message),
+            DiagnosticKind::Deprecation(id) => {
+                StdLogger.warn_deprecation(location, &self.message, id);
+            }
+        }
+    }
+}
+
+/// Records a watch compile's `@warn`/`@debug`/deprecation messages instead
 /// of printing them, so `compile_and_watch` can drop a follow-up compile's
-/// repeats. Each message is formatted exactly as `grass::StdLogger` prints
-/// it; keep the two in step.
+/// repeats. They are printed through `StdLogger`, like a single-shot
+/// compile's.
 #[derive(Debug, Default)]
-pub(crate) struct BufferingLogger(RefCell<Vec<String>>);
+pub(crate) struct BufferingLogger(RefCell<Vec<Diagnostic>>);
 
 impl BufferingLogger {
-    fn take(&self) -> Vec<String> {
+    fn take(&self) -> Vec<Diagnostic> {
         self.0.take()
     }
 
-    fn push(&self, message: String) {
-        self.0.borrow_mut().push(message);
+    fn record(&self, kind: DiagnosticKind, location: SpanLoc, message: &str) {
+        self.0.borrow_mut().push(Diagnostic {
+            kind,
+            location,
+            message: message.to_owned(),
+        });
     }
 }
 
 impl Logger for BufferingLogger {
     fn debug(&self, location: SpanLoc, message: &str) {
-        self.push(format!(
-            "{}:{} DEBUG: {}",
-            location.file.name(),
-            location.begin.line + 1,
-            message
-        ));
+        self.record(DiagnosticKind::Debug, location, message);
     }
 
     fn warn(&self, location: SpanLoc, message: &str) {
-        self.push(format!(
-            "Warning: {}\n    ./{}:{}:{}",
-            message,
-            location.file.name(),
-            location.begin.line + 1,
-            location.begin.column + 1
-        ));
+        self.record(DiagnosticKind::Warn, location, message);
     }
 
     fn warn_deprecation(&self, location: SpanLoc, message: &str, deprecation_id: &str) {
-        self.push(format!(
-            "DEPRECATION WARNING [{}]: {}\n    ./{}:{}:{}",
-            deprecation_id,
-            message,
-            location.file.name(),
-            location.begin.line + 1,
-            location.begin.column + 1
-        ));
+        let kind = DiagnosticKind::Deprecation(deprecation_id.to_owned());
+        self.record(kind, location, message);
     }
 }
 
@@ -652,10 +709,12 @@ mod test {
     }
 
     /// `app/in.scss` compiled to `out.css`, optionally with `lib` as a load
-    /// path, the way `run` drives a session.
+    /// path, the way `run` drives a session. `shared` is a sibling directory
+    /// nothing watches until a compile loads a file from it.
     struct Session {
         _root: tempfile::TempDir,
         app: PathBuf,
+        shared: PathBuf,
         lib: Option<PathBuf>,
         out: PathBuf,
         hook: Arc<Mutex<Option<Hook>>>,
@@ -669,6 +728,8 @@ mod test {
             let base = physical_dir(root.path());
             let app = base.join("app");
             std::fs::create_dir(&app).unwrap();
+            let shared = base.join("shared");
+            std::fs::create_dir(&shared).unwrap();
             let lib = load_path.then(|| base.join("lib"));
             if let Some(lib) = &lib {
                 std::fs::create_dir(lib).unwrap();
@@ -689,6 +750,7 @@ mod test {
                 out: base.join("out.css"),
                 _root: root,
                 app,
+                shared,
                 lib,
                 hook,
                 logger: BufferingLogger::default(),
@@ -712,6 +774,10 @@ mod test {
         }
 
         fn compile(&mut self, force_rescan: bool) -> String {
+            self.compile_with_report(force_rescan).0
+        }
+
+        fn compile_with_report(&mut self, force_rescan: bool) -> (String, BatchReport) {
             let input = self.input().to_string_lossy().into_owned();
             let output = self.out.to_string_lossy().into_owned();
             let load_paths: Vec<&Path> = self.lib.iter().map(PathBuf::as_path).collect();
@@ -736,12 +802,12 @@ mod test {
                 load_paths: &load_paths,
                 poll: false,
             };
-            compile_and_watch(&args, &mut self.dep_watcher, force_rescan).unwrap();
+            let report = compile_and_watch(&args, &mut self.dep_watcher, force_rescan).unwrap();
             assert!(
                 self.hook.lock().unwrap().is_none(),
                 "the armed edit never ran"
             );
-            std::fs::read_to_string(&self.out).unwrap()
+            (std::fs::read_to_string(&self.out).unwrap(), report)
         }
     }
 
@@ -772,6 +838,70 @@ mod test {
         session.edit_during_next_watch(session.input(), "a { b: f }");
         let css = session.compile(false);
         assert!(css.contains("b: f"), "stale output: {css}");
+    }
+
+    /// Starts a session whose entry warns, then switches the entry to also
+    /// `@use` `shared/_vars.scss`. Registering `shared` is the next `watch`
+    /// call, so an edit armed for it lands after the first compile of the
+    /// returned batch read `_vars.scss`.
+    fn session_adding_shared_dependency() -> Session {
+        let mut session = Session::new(Backend::Null, false);
+        std::fs::write(session.shared.join("_vars.scss"), "$x: 1;").unwrap();
+        std::fs::write(session.input(), "@warn 'entry';\na { b: c }").unwrap();
+        let (css, report) = session.compile_with_report(true);
+        assert!(css.contains("b: c"));
+        assert_eq!(report.diagnostics, ["\"entry\""], "startup prints once");
+        assert_eq!(report.writes, 1, "startup writes once");
+
+        std::fs::write(
+            session.input(),
+            "@use '../shared/vars';\n@warn 'entry';\na { b: vars.$x }",
+        )
+        .unwrap();
+        session
+    }
+
+    // A missed edit that changes only the CSS: the follow-up writes the new
+    // CSS but doesn't repeat the unchanged warning.
+    #[test]
+    fn follow_up_with_new_css_does_not_repeat_warnings() {
+        let mut session = session_adding_shared_dependency();
+        session.edit_during_next_watch(session.shared.join("_vars.scss"), "$x: 2;");
+        let (css, report) = session.compile_with_report(false);
+        assert!(css.contains("b: 2"), "stale output: {css}");
+        assert_eq!(report.diagnostics, ["\"entry\""]);
+        assert_eq!(report.writes, 2, "b: 1, then b: 2");
+    }
+
+    // A missed edit that changes only the diagnostics: the follow-up prints
+    // just the new warning and rewrites nothing.
+    #[test]
+    fn follow_up_with_new_warning_prints_only_that_warning() {
+        let mut session = session_adding_shared_dependency();
+        session.edit_during_next_watch(session.shared.join("_vars.scss"), "$x: 1;\n@warn 'vars';");
+        let (css, report) = session.compile_with_report(false);
+        assert!(css.contains("b: 1"), "unexpected output: {css}");
+        assert_eq!(report.diagnostics, ["\"entry\"", "\"vars\""]);
+        assert_eq!(report.writes, 1, "the CSS didn't change");
+    }
+
+    // A compile can emit the same diagnostic more than once (`@warn` is
+    // deduplicated per span, `@debug` is not). Each occurrence prints once,
+    // and a follow-up repeating them prints none again.
+    #[test]
+    fn repeated_occurrences_are_counted() {
+        let mut session = session_adding_shared_dependency();
+        session.edit_during_next_watch(session.shared.join("_vars.scss"), "$x: 2;");
+        std::fs::write(
+            session.input(),
+            "@use '../shared/vars';\n@mixin d { @debug 'twice'; }\n\
+             a { @include d; @include d; b: vars.$x }",
+        )
+        .unwrap();
+        let (css, report) = session.compile_with_report(false);
+        assert!(css.contains("b: 2"), "stale output: {css}");
+        assert_eq!(report.diagnostics, ["\"twice\"", "\"twice\""]);
+        assert_eq!(report.writes, 2);
     }
 
     /// #58's verification case on a real backend: an already loaded partial
