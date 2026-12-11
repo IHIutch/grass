@@ -1,8 +1,6 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use rustc_hash::FxHashMap;
-
 use crate::ast::{Configuration, ConfiguredValue};
 use crate::builtin::builtin_imports::*;
 
@@ -37,7 +35,7 @@ fn load_css(mut args: ArgumentResult, visitor: &mut Visitor) -> SassResult<()> {
     };
 
     let configuration = if let Some(with) = with {
-        let mut values = FxHashMap::default();
+        let mut values = crate::common::ScopeMap::default();
         let mut emitted_private_deprecation = false;
         for (key, value) in with {
             let name = Identifier::from(
@@ -296,6 +294,9 @@ pub(crate) fn declare(f: &mut Module) {
     f.insert_builtin("inspect", inspect);
     f.insert_builtin("type-of", type_of);
     f.insert_builtin("keywords", keywords);
+    f.insert_builtin("calc-name", calc_name);
+    f.insert_builtin("calc-args", calc_args);
+    f.insert_builtin("accepts-content", accepts_content);
     f.insert_builtin("global-variable-exists", global_variable_exists);
     f.insert_builtin("variable-exists", variable_exists);
     f.insert_builtin("function-exists", function_exists);
@@ -303,13 +304,10 @@ pub(crate) fn declare(f: &mut Module) {
     f.insert_builtin("content-exists", content_exists);
     f.insert_builtin("module-variables", module_variables);
     f.insert_builtin("module-functions", module_functions);
-    f.insert_builtin("get-function", get_function);
-    f.insert_builtin("call", call);
-    f.insert_builtin("calc-args", calc_args);
-    f.insert_builtin("calc-name", calc_name);
-    f.insert_builtin("get-mixin", get_mixin);
     f.insert_builtin("module-mixins", module_mixins);
-    f.insert_builtin("accepts-content", accepts_content);
+    f.insert_builtin("get-function", get_function);
+    f.insert_builtin("get-mixin", get_mixin);
+    f.insert_builtin("call", call);
 
     f.insert_builtin_mixin("load-css", load_css);
     f.insert_builtin_mixin_with_content("apply", apply);

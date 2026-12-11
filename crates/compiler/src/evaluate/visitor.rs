@@ -589,9 +589,9 @@ impl<'a> Visitor<'a> {
         let mut stack: Vec<Rc<RefCell<Module>>> = Vec::new();
         // DIAG(#278/#279): dedup sets so a scope-map shared by `new_closure()`
         // (module env + every closure it spawned) is only mutated once.
-        let mut seen_fn_maps: FxHashSet<*const RefCell<FxHashMap<Identifier, SassFunction>>> =
+        let mut seen_fn_maps: FxHashSet<*const RefCell<crate::common::ScopeMap<SassFunction>>> =
             FxHashSet::default();
-        let mut seen_mixin_maps: FxHashSet<*const RefCell<FxHashMap<Identifier, Mixin>>> =
+        let mut seen_mixin_maps: FxHashSet<*const RefCell<crate::common::ScopeMap<Mixin>>> =
             FxHashSet::default();
 
         stack.extend(self.modules.values().cloned());
@@ -1588,7 +1588,7 @@ impl<'a> Visitor<'a> {
         config: Rc<RefCell<Configuration>>,
         forward_rule: &AstForwardRule<'static>,
     ) -> SassResult<Rc<RefCell<Configuration>>> {
-        let mut new_values = FxHashMap::from_iter((*config).borrow().values.iter());
+        let mut new_values = crate::common::ScopeMap::from_iter((*config).borrow().values.iter());
 
         for variable in forward_rule.configuration {
             if variable.is_guarded {
@@ -2495,7 +2495,7 @@ impl<'a> Visitor<'a> {
         let configuration = if use_rule.configuration.is_empty() {
             Rc::new(RefCell::new(Configuration::empty()))
         } else {
-            let mut values = FxHashMap::default();
+            let mut values = crate::common::ScopeMap::default();
 
             for var in use_rule.configuration {
                 let value = self.visit_expr_ref(&var.expr.node)?;

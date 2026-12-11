@@ -96,7 +96,7 @@ use rustc_hash::FxHashSet;
 
 use crate::{
     ast::*,
-    common::{unvendor, Identifier, QuoteKind},
+    common::{unvendor, FxIndexSet, Identifier, QuoteKind},
     deprecation::Deprecation,
     error::SassResult,
     lexer::Lexer,
@@ -1870,8 +1870,8 @@ pub(crate) trait StylesheetParser<'a>: BaseParser + Sized {
             None
         };
 
-        let mut shown_mixins_and_functions: Option<FxHashSet<Identifier>> = None;
-        let mut shown_variables: Option<FxHashSet<Identifier>> = None;
+        let mut shown_mixins_and_functions: Option<FxIndexSet<Identifier>> = None;
+        let mut shown_variables: Option<FxIndexSet<Identifier>> = None;
         let mut hidden_mixins_and_functions: Option<FxHashSet<Identifier>> = None;
         let mut hidden_variables: Option<FxHashSet<Identifier>> = None;
 
@@ -1885,8 +1885,8 @@ pub(crate) trait StylesheetParser<'a>: BaseParser + Sized {
             self.set_consume_newlines(true);
             let members = self.parse_member_list()?;
             self.set_consume_newlines(false);
-            hidden_mixins_and_functions = Some(members.0);
-            hidden_variables = Some(members.1);
+            hidden_mixins_and_functions = Some(members.0.into_iter().collect());
+            hidden_variables = Some(members.1.into_iter().collect());
         }
 
         let config = self.parse_configuration(true)?;
@@ -1935,9 +1935,14 @@ pub(crate) trait StylesheetParser<'a>: BaseParser + Sized {
         ))
     }
 
-    fn parse_member_list(&mut self) -> SassResult<(FxHashSet<Identifier>, FxHashSet<Identifier>)> {
-        let mut identifiers = FxHashSet::default();
-        let mut variables = FxHashSet::default();
+    /// Members keep their written order: a `show` list orders the forwarded
+    /// module's members (see `LimitedMapView::safelist`).
+    #[allow(clippy::type_complexity)]
+    fn parse_member_list(
+        &mut self,
+    ) -> SassResult<(FxIndexSet<Identifier>, FxIndexSet<Identifier>)> {
+        let mut identifiers = FxIndexSet::default();
+        let mut variables = FxIndexSet::default();
 
         loop {
             self.set_consume_newlines(true);

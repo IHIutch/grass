@@ -5,6 +5,129 @@ use std::{
 
 use crate::interner::InternedString;
 
+/// Insertion-ordered map for scope members (variables, mixins, functions) and
+/// module configuration.
+///
+/// Dart-sass backs these with `LinkedHashMap`s, so member enumeration such as
+/// `meta.module-variables()` reports declaration order. That order must never
+/// depend on interned-identifier IDs, which shift with unrelated parsing and
+/// evaluation.
+///
+/// Lookups are the hot path (every variable read goes through one), and
+/// enumeration is rare, so this keeps a plain hash map and stamps each entry
+/// with an insertion sequence number instead of using `IndexMap`, whose extra
+/// indirection per lookup measured ~3.5% of Bootstrap's instructions. Ordered
+/// enumeration sorts by the stamp. Overwriting a key keeps its stamp, and
+/// removing then re-inserting a key moves it to the end, matching
+/// `LinkedHashMap`.
+#[derive(Debug, Clone)]
+pub(crate) struct ScopeMap<V> {
+    entries: rustc_hash::FxHashMap<Identifier, (u32, V)>,
+    next_seq: u32,
+}
+
+impl<V> Default for ScopeMap<V> {
+    fn default() -> Self {
+        Self {
+            entries: rustc_hash::FxHashMap::default(),
+            next_seq: 0,
+        }
+    }
+}
+
+impl<V> ScopeMap<V> {
+    #[inline]
+    pub fn get(&self, name: &Identifier) -> Option<&V> {
+        self.entries.get(name).map(|(_, value)| value)
+    }
+
+    #[inline]
+    pub fn contains_key(&self, name: &Identifier) -> bool {
+        self.entries.contains_key(name)
+    }
+
+    /// Insert or overwrite. An existing key keeps its position.
+    #[inline]
+    pub fn insert(&mut self, name: Identifier, value: V) -> Option<V> {
+        match self.entries.entry(name) {
+            std::collections::hash_map::Entry::Occupied(mut entry) => {
+                Some(mem::replace(&mut entry.get_mut().1, value))
+            }
+            std::collections::hash_map::Entry::Vacant(entry) => {
+                entry.insert((self.next_seq, value));
+                self.next_seq += 1;
+                None
+            }
+        }
+    }
+
+    pub fn remove(&mut self, name: &Identifier) -> Option<V> {
+        self.entries.remove(name).map(|(_, value)| value)
+    }
+
+    pub fn retain(&mut self, mut keep: impl FnMut(&Identifier, &mut V) -> bool) {
+        self.entries.retain(|name, (_, value)| keep(name, value));
+    }
+
+    #[inline]
+    pub fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    pub fn clear(&mut self) {
+        self.entries.clear();
+        self.next_seq = 0;
+    }
+
+    /// Values in arbitrary order, for mutation that doesn't observe order.
+    pub fn values_mut(&mut self) -> impl Iterator<Item = &mut V> {
+        self.entries.values_mut().map(|(_, value)| value)
+    }
+
+    /// Entries in insertion order. Allocates and sorts; not for hot paths.
+    pub fn iter(&self) -> impl Iterator<Item = (&Identifier, &V)> {
+        let mut ordered: Vec<_> = self
+            .entries
+            .iter()
+            .map(|(name, (seq, value))| (*seq, name, value))
+            .collect();
+        ordered.sort_unstable_by_key(|(seq, ..)| *seq);
+        ordered.into_iter().map(|(_, name, value)| (name, value))
+    }
+
+    /// Keys in insertion order. Allocates and sorts; not for hot paths.
+    pub fn keys(&self) -> impl Iterator<Item = &Identifier> {
+        self.iter().map(|(name, _)| name)
+    }
+
+    /// Keys in arbitrary order, for membership and set building.
+    #[inline]
+    pub fn keys_unordered(&self) -> impl Iterator<Item = &Identifier> {
+        self.entries.keys()
+    }
+}
+
+impl<V> std::ops::Index<&Identifier> for ScopeMap<V> {
+    type Output = V;
+
+    fn index(&self, name: &Identifier) -> &V {
+        self.get(name).expect("ScopeMap: no entry for key")
+    }
+}
+
+impl<V> FromIterator<(Identifier, V)> for ScopeMap<V> {
+    fn from_iter<I: IntoIterator<Item = (Identifier, V)>>(iter: I) -> Self {
+        let mut map = Self::default();
+        for (name, value) in iter {
+            map.insert(name, value);
+        }
+        map
+    }
+}
+
+/// Insertion-ordered set, for the same reason as [`ScopeMap`].
+pub(crate) type FxIndexSet<T> = indexmap::IndexSet<T, rustc_hash::FxBuildHasher>;
+
 /// Small insertion-ordered map keyed by [`Identifier`] (named/keyword-argument
 /// maps: `ArgumentInvocation::named`, `ArgumentResult::named`,
 /// `ArgList::keywords`). These maps are almost always tiny (a handful of

@@ -4,14 +4,14 @@ use std::{
     rc::Rc,
 };
 
-use rustc_hash::{FxHashMap, FxHashSet};
+use rustc_hash::FxHashSet;
 
 use codemap::{Span, Spanned};
 
 use crate::{
     ast::{ArgumentDeclaration, ArgumentInvocation, AstExpr, CssStmt},
     ast::{Interpolation, MediaQuery},
-    common::Identifier,
+    common::{FxIndexSet, Identifier, ScopeMap},
     deprecation::Deprecation,
     utils::{BaseMapView, LimitedMapView, MapView, UnprefixedMapView},
     value::Value,
@@ -363,7 +363,7 @@ impl Configuration {
     }
 
     pub fn first(&self) -> Option<Spanned<Identifier>> {
-        let name = *self.values.keys().first()?;
+        let name = *self.values.ordered_keys().first()?;
         let value = self.values.get(name)?;
 
         Some(Spanned {
@@ -380,7 +380,7 @@ impl Configuration {
         self.span.is_none()
     }
 
-    pub fn implicit(values: FxHashMap<Identifier, ConfiguredValue>) -> Self {
+    pub(crate) fn implicit(values: ScopeMap<ConfiguredValue>) -> Self {
         Self {
             values: Rc::new(BaseMapView(Rc::new(RefCell::new(values)))),
             original_config: None,
@@ -388,7 +388,7 @@ impl Configuration {
         }
     }
 
-    pub fn explicit(values: FxHashMap<Identifier, ConfiguredValue>, span: Span) -> Self {
+    pub(crate) fn explicit(values: ScopeMap<ConfiguredValue>, span: Span) -> Self {
         Self {
             values: Rc::new(BaseMapView(Rc::new(RefCell::new(values)))),
             original_config: None,
@@ -398,7 +398,7 @@ impl Configuration {
 
     pub fn empty() -> Self {
         Self {
-            values: Rc::new(BaseMapView(Rc::new(RefCell::new(FxHashMap::default())))),
+            values: Rc::new(BaseMapView(Rc::new(RefCell::new(ScopeMap::default())))),
             original_config: None,
             span: None,
         }
@@ -448,8 +448,8 @@ impl ConfiguredValue {
 #[derive(Debug, Clone)]
 pub struct AstForwardRule<'a> {
     pub url: &'a Path,
-    pub shown_mixins_and_functions: Option<FxHashSet<Identifier>>,
-    pub shown_variables: Option<FxHashSet<Identifier>>,
+    pub shown_mixins_and_functions: Option<FxIndexSet<Identifier>>,
+    pub shown_variables: Option<FxIndexSet<Identifier>>,
     pub hidden_mixins_and_functions: Option<FxHashSet<Identifier>>,
     pub hidden_variables: Option<FxHashSet<Identifier>>,
     pub prefix: Option<String>,
@@ -478,8 +478,8 @@ impl<'a> AstForwardRule<'a> {
 
     pub fn show(
         url: &'a Path,
-        shown_mixins_and_functions: FxHashSet<Identifier>,
-        shown_variables: FxHashSet<Identifier>,
+        shown_mixins_and_functions: FxIndexSet<Identifier>,
+        shown_variables: FxIndexSet<Identifier>,
         prefix: Option<String>,
         configuration: &'a [ConfiguredVariable<'a>],
         span: Span,
