@@ -8,7 +8,7 @@
 //!   attempt, success or failure);
 //! - each subsequent compile (triggered by a relevant file change) only
 //!   prints its own `[timestamp] Compiled <input> to <output>.` line (or,
-//!   on failure, the error -- already handled by `write_compile_result`,
+//!   on failure, the error -- already handled by `write_rendered_output`,
 //!   which also does the error-CSS overwrite/delete) and keeps watching;
 //! - Ctrl-C (SIGINT) is left to the default OS disposition (exit 130,
 //!   verified via npx) -- no signal handler is installed.
@@ -45,8 +45,10 @@
 //! Changing the watch set can miss an edit that lands while it changes (the
 //! poll watcher re-snapshots, FSEvents restarts its stream), so every
 //! compile that changes a registration is followed by another compile. That
-//! follow-up writes and announces only when its outcome differs (#58; see
-//! `compile_and_watch`).
+//! follow-up writes and announces only when its output or diagnostics
+//! differ (#58; see `compile_and_watch`). Watch compiles therefore collect
+//! their `@warn`/`@debug`/deprecation messages in a `BufferingLogger` and
+//! print them with the compile's result.
 //!
 //! Events are filtered to paths with a `.scss`/`.sass` extension before
 //! triggering a recompile -- both to cut noise (editor swap files, the
@@ -61,6 +63,7 @@
 //! dependency beyond the `notify` this feature was scoped to add.
 
 use std::{
+    cell::RefCell,
     collections::HashSet,
     io::{self, Write},
     path::{Path, PathBuf},
@@ -74,13 +77,16 @@ use notify::{
 };
 
 use grass::{from_path_with_loaded_files, from_path_with_source_map, Options, SourceMapData};
+use grass_compiler::{codemap::SpanLoc, Logger};
 
-use crate::{write_compile_result, WriteConfig};
+use crate::{render_compile_result, write_rendered_output, RenderedOutput, WriteConfig};
 
 pub(crate) struct WatchArgs<'a> {
     pub(crate) input: &'a str,
     pub(crate) output: &'a str,
+    /// Must log through `logger`.
     pub(crate) options: &'a Options<'a>,
+    pub(crate) logger: &'a BufferingLogger,
     pub(crate) write_config: WriteConfig<'a>,
     pub(crate) load_paths: &'a [&'a std::path::Path],
     pub(crate) poll: bool,
@@ -109,6 +115,9 @@ struct DepWatcher {
     /// Whether `entry_dir` currently has the failure-fallback recursive
     /// watch installed (see the module doc comment).
     fallback_active: bool,
+    /// Whether installing the fallback already failed during the current
+    /// event batch (see `start_batch`).
+    fallback_failed: bool,
 }
 
 impl DepWatcher {
@@ -125,6 +134,7 @@ impl DepWatcher {
             load_path_roots: HashSet::new(),
             precise_dirs: HashSet::new(),
             fallback_active: false,
+            fallback_failed: false,
         };
 
         for load_path in load_paths {
@@ -158,6 +168,14 @@ impl DepWatcher {
         Ok(this)
     }
 
+    /// Allows one more attempt at installing the fallback. A failed attempt
+    /// still counts as a change, because FSEvents restarts its stream even
+    /// when adding the path fails; `update` then skips further attempts until
+    /// the next batch, so the follow-up compiles still terminate.
+    fn start_batch(&mut self) {
+        self.fallback_failed = false;
+    }
+
     /// Whether a recursive load-path root already watches `dir`.
     fn covered_by_root(&self, dir: &Path) -> bool {
         self.load_path_roots
@@ -169,26 +187,28 @@ impl DepWatcher {
     /// compile succeeded and returned `SourceMapData`; `None` on a failed
     /// compile.
     ///
-    /// Returns whether any registration changed. The caller then compiles
-    /// again, because a change can miss an edit (see `compile_and_watch`).
-    /// The result reports only changes that leave the watcher in a
-    /// different state, so calling `update` again with the same files
-    /// returns `false` and the caller's follow-up compiles terminate.
+    /// Returns whether it called `watch` or `unwatch`, successfully or not.
+    /// The caller then compiles again, because any such call can miss an
+    /// edit (see `compile_and_watch`). Calling `update` again with the same
+    /// files makes no call and returns `false`, so the caller's follow-up
+    /// compiles terminate. A failed fallback is retried only in the next
+    /// batch (see `start_batch`).
     fn update(&mut self, loaded_files: Option<Vec<PathBuf>>) -> bool {
         let Some(files) = loaded_files.filter(|f| !f.is_empty()) else {
             // Compile failed, or (defensively) reported no loaded files at
             // all -- neither should leave us with less coverage than we
             // already had, so keep whatever was watched before.
-            if let Some(dir) = self.entry_dir.clone() {
-                if !self.fallback_active
-                    && !self.covered_by_root(&dir)
-                    && self.watcher.watch(&dir, RecursiveMode::Recursive).is_ok()
-                {
-                    self.fallback_active = true;
-                    return true;
-                }
+            let Some(dir) = self.entry_dir.clone() else {
+                return false;
+            };
+            if self.fallback_active || self.fallback_failed || self.covered_by_root(&dir) {
+                return false;
             }
-            return false;
+            match self.watcher.watch(&dir, RecursiveMode::Recursive) {
+                Ok(()) => self.fallback_active = true,
+                Err(_) => self.fallback_failed = true,
+            }
+            return true;
         };
 
         // Drop the failure-fallback watch on `entry_dir` *before* applying
@@ -362,7 +382,7 @@ fn event_is_relevant(evt: &notify::Result<Event>) -> bool {
 }
 
 /// Compile once for watch mode. Explicit source-map requests retain the
-/// source-map result used by `write_compile_result`; ordinary watch compiles
+/// source-map result used by `render_compile_result`; ordinary watch compiles
 /// use the dependency-only path so serializer mapping state stays disabled.
 fn compile_for_watch(args: &WatchArgs) -> WatchCompileResult {
     if args.write_config.generate_source_map {
@@ -395,20 +415,20 @@ fn compile_for_watch(args: &WatchArgs) -> WatchCompileResult {
 /// compile reads every file after the new registrations are live, and the
 /// watcher reports anything later.
 ///
-/// A follow-up compile is written and announced only when its outcome
-/// differs from the last one written. An ordinary error or recovery
-/// therefore still prints once. `force_rescan` makes one follow-up even if
-/// nothing changed (startup, see `run`). The follow-ups stop once a compile
-/// leaves the registrations unchanged, which needs only a stable disk.
+/// A follow-up compile is written and announced only when its output or
+/// diagnostics differ from the last ones written. An ordinary error or
+/// recovery therefore still prints once, warnings included.
+/// `force_rescan` makes one follow-up even if nothing changed (startup, see
+/// `run`). The follow-ups stop once a compile leaves the registrations
+/// unchanged, which needs only a stable disk.
 fn compile_and_watch(
     args: &WatchArgs,
     dep_watcher: &mut DepWatcher,
     mut force_rescan: bool,
 ) -> io::Result<()> {
-    let embed_sources = args.write_config.embed_sources;
-    let (compile_result, mut loaded_files) = compile_for_watch(args);
-    let mut written = Outcome::of(&compile_result, embed_sources);
-    write_and_announce(args, compile_result)?;
+    dep_watcher.start_batch();
+    let (mut written, mut loaded_files) = compile_and_render(args);
+    written.write_and_announce(args)?;
 
     loop {
         // `|`, not `||`: always consume the forced follow-up, so it adds a
@@ -416,57 +436,101 @@ fn compile_and_watch(
         if !(dep_watcher.update(loaded_files) | std::mem::take(&mut force_rescan)) {
             return Ok(());
         }
-        let (compile_result, files) = compile_for_watch(args);
-        let outcome = Outcome::of(&compile_result, embed_sources);
+        let (outcome, files) = compile_and_render(args);
         if outcome != written {
-            write_and_announce(args, compile_result)?;
+            outcome.write_and_announce(args)?;
             written = outcome;
         }
         loaded_files = files;
     }
 }
 
-/// What a compile wrote, for telling whether a follow-up compile in
-/// `compile_and_watch` has anything new to write. The source map is rendered
-/// before `write_compile_result` rewrites its `sources`. That rewrite is
-/// the same for every compile in a session, so equal JSON here means an
-/// equal map file.
+/// Everything one compile prints or writes, rendered but not yet emitted, so
+/// `compile_and_watch` can tell whether a follow-up compile repeats the last
+/// one.
 #[derive(PartialEq)]
-enum Outcome {
-    Compiled { css: String, map: Option<String> },
-    Failed(String),
+struct Outcome {
+    diagnostics: Vec<String>,
+    output: RenderedOutput,
+}
+
+fn compile_and_render(args: &WatchArgs) -> (Outcome, Option<Vec<PathBuf>>) {
+    let (compile_result, loaded_files) = compile_for_watch(args);
+    let outcome = Outcome {
+        diagnostics: args.logger.take(),
+        output: render_compile_result(compile_result, &args.write_config),
+    };
+    (outcome, loaded_files)
 }
 
 impl Outcome {
-    fn of(result: &grass::Result<(String, Option<SourceMapData>)>, embed_sources: bool) -> Self {
-        match result {
-            Ok((css, map)) => Self::Compiled {
-                css: css.clone(),
-                map: map.as_ref().map(|m| m.to_json(None, embed_sources)),
-            },
-            Err(e) => Self::Failed(e.to_string()),
+    /// Prints the diagnostics, writes the output, and prints the `Compiled`
+    /// line (or, on failure, the error -- see `write_rendered_output`).
+    fn write_and_announce(&self, args: &WatchArgs) -> io::Result<()> {
+        for diagnostic in &self.diagnostics {
+            eprintln!("{diagnostic}");
         }
+        if write_rendered_output(&self.output, &args.write_config)? {
+            println!(
+                "{} Compiled {} to {}.",
+                timestamp::now_utc_minute(),
+                args.input,
+                args.output
+            );
+        }
+        // On failure, the error was already printed to stderr;
+        // watch mode just keeps going.
+        io::stdout().flush()
     }
 }
 
-/// Writes one compile's result and prints its `Compiled` line (or, on
-/// failure, lets `write_compile_result` print the error).
-fn write_and_announce(
-    args: &WatchArgs,
-    compile_result: grass::Result<(String, Option<SourceMapData>)>,
-) -> io::Result<()> {
-    if write_compile_result(compile_result, &args.write_config)? {
-        println!(
-            "{} Compiled {} to {}.",
-            timestamp::now_utc_minute(),
-            args.input,
-            args.output
-        );
-    }
-    // On failure, the error was already printed to stderr by
-    // `write_compile_result`; watch mode just keeps going.
+/// Collects a watch compile's `@warn`/`@debug`/deprecation messages instead
+/// of printing them, so `compile_and_watch` can drop a follow-up compile's
+/// repeats. Each message is formatted exactly as `grass::StdLogger` prints
+/// it; keep the two in step.
+#[derive(Debug, Default)]
+pub(crate) struct BufferingLogger(RefCell<Vec<String>>);
 
-    io::stdout().flush()
+impl BufferingLogger {
+    fn take(&self) -> Vec<String> {
+        self.0.take()
+    }
+
+    fn push(&self, message: String) {
+        self.0.borrow_mut().push(message);
+    }
+}
+
+impl Logger for BufferingLogger {
+    fn debug(&self, location: SpanLoc, message: &str) {
+        self.push(format!(
+            "{}:{} DEBUG: {}",
+            location.file.name(),
+            location.begin.line + 1,
+            message
+        ));
+    }
+
+    fn warn(&self, location: SpanLoc, message: &str) {
+        self.push(format!(
+            "Warning: {}\n    ./{}:{}:{}",
+            message,
+            location.file.name(),
+            location.begin.line + 1,
+            location.begin.column + 1
+        ));
+    }
+
+    fn warn_deprecation(&self, location: SpanLoc, message: &str, deprecation_id: &str) {
+        self.push(format!(
+            "DEPRECATION WARNING [{}]: {}\n    ./{}:{}:{}",
+            deprecation_id,
+            message,
+            location.file.name(),
+            location.begin.line + 1,
+            location.begin.column + 1
+        ));
+    }
 }
 
 fn notify_to_io_err(e: notify::Error) -> io::Error {
@@ -528,33 +592,38 @@ mod timestamp {
 mod test {
     use std::sync::{Arc, Mutex};
 
-    use notify::{EventHandler, WatcherKind};
+    use notify::{EventHandler, NullWatcher, WatcherKind};
 
     use super::*;
     use crate::SourceMapUrls;
 
     type Hook = Box<dyn FnOnce() + Send>;
 
-    /// Registers nothing, but runs an armed hook inside the next `watch`
-    /// call: an edit that lands while a registration is being made, the
-    /// window in which notify's backends can miss it (#58).
-    struct FakeWatcher(Arc<Mutex<Option<Hook>>>);
+    /// Delegates to `inner`, but first runs an armed hook inside the next
+    /// `watch` call: an edit that lands while a registration is being made,
+    /// the window in which notify's backends can miss it (#58). Running it
+    /// before the real `watch` puts the edit ahead of a poll snapshot and
+    /// inside FSEvents' stopped stream.
+    struct HookedWatcher {
+        inner: Box<dyn Watcher>,
+        hook: Arc<Mutex<Option<Hook>>>,
+    }
 
-    impl Watcher for FakeWatcher {
+    impl Watcher for HookedWatcher {
         fn new<F: EventHandler>(_: F, _: NotifyConfig) -> notify::Result<Self> {
             Err(notify::Error::generic("constructed directly in tests"))
         }
 
-        fn watch(&mut self, _: &Path, _: RecursiveMode) -> notify::Result<()> {
-            let hook = self.0.lock().unwrap().take();
+        fn watch(&mut self, path: &Path, mode: RecursiveMode) -> notify::Result<()> {
+            let hook = self.hook.lock().unwrap().take();
             if let Some(hook) = hook {
                 hook();
             }
-            Ok(())
+            self.inner.watch(path, mode)
         }
 
-        fn unwatch(&mut self, _: &Path) -> notify::Result<()> {
-            Ok(())
+        fn unwatch(&mut self, path: &Path) -> notify::Result<()> {
+            self.inner.unwatch(path)
         }
 
         fn kind() -> WatcherKind {
@@ -562,54 +631,99 @@ mod test {
         }
     }
 
+    #[derive(Clone, Copy)]
+    enum Backend {
+        Null,
+        Poll,
+        Native,
+    }
+
+    impl Backend {
+        /// Events are dropped: the tests check what `compile_and_watch`
+        /// writes without another event.
+        fn watcher(self) -> Box<dyn Watcher> {
+            let config = NotifyConfig::default().with_poll_interval(Duration::from_millis(100));
+            match self {
+                Self::Null => Box::new(NullWatcher),
+                Self::Poll => Box::new(PollWatcher::new(|_| {}, config).unwrap()),
+                Self::Native => Box::new(RecommendedWatcher::new(|_| {}, config).unwrap()),
+            }
+        }
+    }
+
+    /// `app/in.scss` compiled to `out.css`, optionally with `lib` as a load
+    /// path, the way `run` drives a session.
     struct Session {
-        dir: tempfile::TempDir,
+        _root: tempfile::TempDir,
+        app: PathBuf,
+        lib: Option<PathBuf>,
+        out: PathBuf,
         hook: Arc<Mutex<Option<Hook>>>,
+        logger: BufferingLogger,
         dep_watcher: DepWatcher,
     }
 
     impl Session {
-        fn new() -> Self {
-            let dir = tempfile::tempdir().unwrap();
+        fn new(backend: Backend, load_path: bool) -> Self {
+            let root = tempfile::tempdir().unwrap();
+            let base = physical_dir(root.path());
+            let app = base.join("app");
+            std::fs::create_dir(&app).unwrap();
+            let lib = load_path.then(|| base.join("lib"));
+            if let Some(lib) = &lib {
+                std::fs::create_dir(lib).unwrap();
+            }
             let hook = Arc::new(Mutex::new(None));
+            let load_paths: Vec<&Path> = lib.iter().map(PathBuf::as_path).collect();
             let dep_watcher = DepWatcher::new(
-                Box::new(FakeWatcher(Arc::clone(&hook))),
-                Some(dir.path().to_path_buf()),
-                &[],
-                dir.path(),
+                Box::new(HookedWatcher {
+                    inner: backend.watcher(),
+                    hook: Arc::clone(&hook),
+                }),
+                Some(app.clone()),
+                &load_paths,
+                &base,
             )
             .unwrap();
             Self {
-                dir,
+                out: base.join("out.css"),
+                _root: root,
+                app,
+                lib,
                 hook,
+                logger: BufferingLogger::default(),
                 dep_watcher,
             }
         }
 
-        fn path(&self, name: &str) -> PathBuf {
-            self.dir.path().join(name)
+        fn input(&self) -> PathBuf {
+            self.app.join("in.scss")
         }
 
-        fn write_input(&self, contents: &str) {
-            std::fs::write(self.path("in.scss"), contents).unwrap();
+        fn partial(&self) -> PathBuf {
+            self.lib.as_ref().unwrap().join("_partial.scss")
         }
 
-        /// The next registration change writes `contents` to the input.
-        fn edit_during_next_watch(&self, contents: &'static str) {
-            let input = self.path("in.scss");
+        /// The next `watch` call writes `contents` to `path` first.
+        fn edit_during_next_watch(&self, path: PathBuf, contents: &'static str) {
             *self.hook.lock().unwrap() = Some(Box::new(move || {
-                std::fs::write(input, contents).unwrap();
+                std::fs::write(path, contents).unwrap();
             }));
         }
 
         fn compile(&mut self, force_rescan: bool) -> String {
-            let input = self.path("in.scss").to_string_lossy().into_owned();
-            let output = self.path("out.css").to_string_lossy().into_owned();
-            let options = Options::default().dependency_tracking(true);
+            let input = self.input().to_string_lossy().into_owned();
+            let output = self.out.to_string_lossy().into_owned();
+            let load_paths: Vec<&Path> = self.lib.iter().map(PathBuf::as_path).collect();
+            let options = Options::default()
+                .load_paths(&load_paths)
+                .dependency_tracking(true)
+                .logger(&self.logger);
             let args = WatchArgs {
                 input: &input,
                 output: &output,
                 options: &options,
+                logger: &self.logger,
                 write_config: WriteConfig {
                     output_arg: Some(&output),
                     error_css_enabled: true,
@@ -619,15 +733,15 @@ mod test {
                     embed_sources: false,
                     source_map_urls: SourceMapUrls::Relative,
                 },
-                load_paths: &[],
-                poll: true,
+                load_paths: &load_paths,
+                poll: false,
             };
             compile_and_watch(&args, &mut self.dep_watcher, force_rescan).unwrap();
             assert!(
                 self.hook.lock().unwrap().is_none(),
                 "the armed edit never ran"
             );
-            std::fs::read_to_string(self.path("out.css")).unwrap()
+            std::fs::read_to_string(&self.out).unwrap()
         }
     }
 
@@ -636,12 +750,12 @@ mod test {
     // snapshot would absorb it, so only a follow-up compile can see it.
     #[test]
     fn edit_during_error_fallback_registration_is_compiled() {
-        let mut session = Session::new();
-        session.write_input("a { b: c }");
+        let mut session = Session::new(Backend::Null, false);
+        std::fs::write(session.input(), "a { b: c }").unwrap();
         assert!(session.compile(true).contains("b: c"));
 
-        session.write_input("a { b: ");
-        session.edit_during_next_watch("a { b: e }");
+        std::fs::write(session.input(), "a { b: ").unwrap();
+        session.edit_during_next_watch(session.input(), "a { b: e }");
         let css = session.compile(false);
         assert!(css.contains("b: e"), "stale output: {css}");
     }
@@ -650,25 +764,57 @@ mod test {
     // directories.
     #[test]
     fn edit_during_recovery_registration_is_compiled() {
-        let mut session = Session::new();
-        session.write_input("a { b: ");
+        let mut session = Session::new(Backend::Null, false);
+        std::fs::write(session.input(), "a { b: ").unwrap();
         assert!(session.compile(true).starts_with("/* Error:"));
 
-        session.write_input("a { b: e }");
-        session.edit_during_next_watch("a { b: f }");
+        std::fs::write(session.input(), "a { b: e }").unwrap();
+        session.edit_during_next_watch(session.input(), "a { b: f }");
         let css = session.compile(false);
         assert!(css.contains("b: f"), "stale output: {css}");
+    }
+
+    /// #58's verification case on a real backend: an already loaded partial
+    /// in a separate load path changes after recovery unwatches the load
+    /// path and before it is registered again. The final CSS must reflect it
+    /// without another filesystem event.
+    fn assert_load_path_edit_during_recovery_is_compiled(backend: Backend) {
+        let mut session = Session::new(backend, true);
+        std::fs::write(session.partial(), "$x: 1;").unwrap();
+        let entry = "@use 'partial';\na { b: partial.$x }";
+        std::fs::write(session.input(), entry).unwrap();
+        assert!(session.compile(true).contains("b: 1"));
+
+        std::fs::write(session.input(), "@use 'partial';\na { b: ").unwrap();
+        assert!(session.compile(false).starts_with("/* Error:"));
+
+        // Recovery drops the fallback and unwatches the load path; the
+        // load path's re-registration is the next `watch` call.
+        std::fs::write(session.input(), entry).unwrap();
+        session.edit_during_next_watch(session.partial(), "$x: 2;");
+        let css = session.compile(false);
+        assert!(css.contains("b: 2"), "stale output: {css}");
+    }
+
+    #[test]
+    fn load_path_edit_during_recovery_is_compiled_when_polling() {
+        assert_load_path_edit_during_recovery_is_compiled(Backend::Poll);
+    }
+
+    #[test]
+    fn load_path_edit_during_recovery_is_compiled_with_native_watcher() {
+        assert_load_path_edit_during_recovery_is_compiled(Backend::Native);
     }
 
     // `compile_and_watch` compiles again until `update` reports no change,
     // so reapplying the same outcome must report none.
     #[test]
     fn update_reports_only_real_registration_changes() {
-        let mut session = Session::new();
-        let entry = Some(vec![session.path("in.scss")]);
-        let other = session.path("other");
+        let mut session = Session::new(Backend::Null, false);
+        let entry = Some(vec![session.input()]);
+        let other = session.app.join("other");
         std::fs::create_dir(&other).unwrap();
-        let with_partial = Some(vec![session.path("in.scss"), other.join("_p.scss")]);
+        let with_partial = Some(vec![session.input(), other.join("_p.scss")]);
         let update = |session: &mut Session, files: &Option<Vec<PathBuf>>| {
             session.dep_watcher.update(files.clone())
         };
@@ -688,5 +834,48 @@ mod test {
         assert!(update(&mut session, &with_partial), "recovering");
         assert!(update(&mut session, &entry), "a directory no longer needed");
         assert!(!update(&mut session, &entry), "settled");
+    }
+
+    /// Fails every `watch`, like FSEvents adding a path that cannot be
+    /// watched (it still restarts its stream).
+    struct FailingWatcher;
+
+    impl Watcher for FailingWatcher {
+        fn new<F: EventHandler>(_: F, _: NotifyConfig) -> notify::Result<Self> {
+            Ok(Self)
+        }
+
+        fn watch(&mut self, _: &Path, _: RecursiveMode) -> notify::Result<()> {
+            Err(notify::Error::generic("cannot watch"))
+        }
+
+        fn unwatch(&mut self, _: &Path) -> notify::Result<()> {
+            Ok(())
+        }
+
+        fn kind() -> WatcherKind {
+            WatcherKind::NullWatcher
+        }
+    }
+
+    // A failed fallback attempt still restarts FSEvents' stream, so it
+    // earns one follow-up compile, but no retry until the next batch.
+    #[test]
+    fn failed_fallback_attempt_is_retried_once_per_batch() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut dep_watcher = DepWatcher {
+            watcher: Box::new(FailingWatcher),
+            entry_dir: Some(dir.path().to_path_buf()),
+            load_path_roots: HashSet::new(),
+            precise_dirs: HashSet::new(),
+            fallback_active: false,
+            fallback_failed: false,
+        };
+
+        assert!(dep_watcher.update(None), "the failed attempt");
+        assert!(!dep_watcher.update(None), "no retry in the same batch");
+        dep_watcher.start_batch();
+        assert!(dep_watcher.update(None), "retried in the next batch");
+        assert!(!dep_watcher.fallback_active);
     }
 }
