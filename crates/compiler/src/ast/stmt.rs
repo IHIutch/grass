@@ -11,7 +11,7 @@ use codemap::{Span, Spanned};
 use crate::{
     ast::{ArgumentDeclaration, ArgumentInvocation, AstExpr, CssStmt},
     ast::{Interpolation, MediaQuery},
-    common::Identifier,
+    common::{FxIndexSet, Identifier, ScopeMap},
     deprecation::Deprecation,
     utils::{BaseMapView, LimitedMapView, MapView, UnprefixedMapView},
     value::Value,
@@ -363,7 +363,7 @@ impl Configuration {
     }
 
     pub fn first(&self) -> Option<Spanned<Identifier>> {
-        let name = *self.values.keys().first()?;
+        let name = *self.values.ordered_keys().first()?;
         let value = self.values.get(name)?;
 
         Some(Spanned {
@@ -381,6 +381,16 @@ impl Configuration {
     }
 
     pub fn implicit(values: FxHashMap<Identifier, ConfiguredValue>) -> Self {
+        Self::implicit_ordered(values.into_iter().collect())
+    }
+
+    pub fn explicit(values: FxHashMap<Identifier, ConfiguredValue>, span: Span) -> Self {
+        Self::explicit_ordered(values.into_iter().collect(), span)
+    }
+
+    /// Like [`Configuration::implicit`], keeping `values`' insertion order
+    /// (dart-sass reports the first unused configured variable by it).
+    pub(crate) fn implicit_ordered(values: ScopeMap<ConfiguredValue>) -> Self {
         Self {
             values: Rc::new(BaseMapView(Rc::new(RefCell::new(values)))),
             original_config: None,
@@ -388,7 +398,8 @@ impl Configuration {
         }
     }
 
-    pub fn explicit(values: FxHashMap<Identifier, ConfiguredValue>, span: Span) -> Self {
+    /// Like [`Configuration::explicit`], keeping `values`' insertion order.
+    pub(crate) fn explicit_ordered(values: ScopeMap<ConfiguredValue>, span: Span) -> Self {
         Self {
             values: Rc::new(BaseMapView(Rc::new(RefCell::new(values)))),
             original_config: None,
@@ -398,7 +409,7 @@ impl Configuration {
 
     pub fn empty() -> Self {
         Self {
-            values: Rc::new(BaseMapView(Rc::new(RefCell::new(FxHashMap::default())))),
+            values: Rc::new(BaseMapView(Rc::new(RefCell::new(ScopeMap::default())))),
             original_config: None,
             span: None,
         }
@@ -448,8 +459,8 @@ impl ConfiguredValue {
 #[derive(Debug, Clone)]
 pub struct AstForwardRule<'a> {
     pub url: &'a Path,
-    pub shown_mixins_and_functions: Option<FxHashSet<Identifier>>,
-    pub shown_variables: Option<FxHashSet<Identifier>>,
+    pub shown_mixins_and_functions: Option<FxIndexSet<Identifier>>,
+    pub shown_variables: Option<FxIndexSet<Identifier>>,
     pub hidden_mixins_and_functions: Option<FxHashSet<Identifier>>,
     pub hidden_variables: Option<FxHashSet<Identifier>>,
     pub prefix: Option<String>,
@@ -476,18 +487,21 @@ impl<'a> AstForwardRule<'a> {
         }
     }
 
+    /// The shown sets keep their iteration order, which orders the forwarded
+    /// members (pass an ordered set to match a `show` clause). Generic so an
+    /// `FxHashSet` still works, as before the sets became ordered.
     pub fn show(
         url: &'a Path,
-        shown_mixins_and_functions: FxHashSet<Identifier>,
-        shown_variables: FxHashSet<Identifier>,
+        shown_mixins_and_functions: impl IntoIterator<Item = Identifier>,
+        shown_variables: impl IntoIterator<Item = Identifier>,
         prefix: Option<String>,
         configuration: &'a [ConfiguredVariable<'a>],
         span: Span,
     ) -> Self {
         Self {
             url,
-            shown_mixins_and_functions: Some(shown_mixins_and_functions),
-            shown_variables: Some(shown_variables),
+            shown_mixins_and_functions: Some(shown_mixins_and_functions.into_iter().collect()),
+            shown_variables: Some(shown_variables.into_iter().collect()),
             hidden_mixins_and_functions: None,
             hidden_variables: None,
             prefix,
@@ -594,7 +608,9 @@ pub struct StyleSheet<'a> {
     /// Variables declared with `!global` anywhere in the stylesheet.
     /// These create variable slots in the module scope even if never executed,
     /// defaulting to `null`. This matches dart-sass's `_globalVariables` behavior.
-    pub pre_declared_global_variables: FxHashSet<Identifier>,
+    /// In AST walk order: these are materialized into the module scope, and
+    /// scope order is observable through `meta.module-variables()`.
+    pub pre_declared_global_variables: FxIndexSet<Identifier>,
 
     /// Top-level `!default` variable declarations. Used by execute() to detect
     /// configuration conflicts: a module "could be configured" if it has `!default`
@@ -616,7 +632,7 @@ impl<'a> StyleSheet<'a> {
             is_plain_css,
             uses: Vec::new(),
             forwards: Vec::new(),
-            pre_declared_global_variables: FxHashSet::default(),
+            pre_declared_global_variables: FxIndexSet::default(),
             configurable_variables: FxHashSet::default(),
             parse_time_warnings: Vec::new(),
         }
@@ -626,7 +642,7 @@ impl<'a> StyleSheet<'a> {
     /// and record their names. In dart-sass, these create variable slots
     /// in the module scope even if the declaration is never executed.
     pub fn collect_pre_declared_global_variables(&mut self) {
-        let mut globals = FxHashSet::default();
+        let mut globals = FxIndexSet::default();
         collect_globals_from_stmts(self.body, &mut globals);
         self.pre_declared_global_variables = globals;
     }
@@ -645,13 +661,13 @@ impl<'a> StyleSheet<'a> {
     }
 }
 
-fn collect_globals_from_stmts<'a>(stmts: &[AstStmt<'a>], globals: &mut FxHashSet<Identifier>) {
+fn collect_globals_from_stmts<'a>(stmts: &[AstStmt<'a>], globals: &mut FxIndexSet<Identifier>) {
     for stmt in stmts {
         collect_globals_from_stmt(stmt, globals);
     }
 }
 
-fn collect_globals_from_stmt<'a>(stmt: &AstStmt<'a>, globals: &mut FxHashSet<Identifier>) {
+fn collect_globals_from_stmt<'a>(stmt: &AstStmt<'a>, globals: &mut FxIndexSet<Identifier>) {
     match stmt {
         AstStmt::VariableDecl(decl) => {
             if decl.is_global {

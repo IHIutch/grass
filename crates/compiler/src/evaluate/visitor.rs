@@ -589,9 +589,9 @@ impl<'a> Visitor<'a> {
         let mut stack: Vec<Rc<RefCell<Module>>> = Vec::new();
         // DIAG(#278/#279): dedup sets so a scope-map shared by `new_closure()`
         // (module env + every closure it spawned) is only mutated once.
-        let mut seen_fn_maps: FxHashSet<*const RefCell<FxHashMap<Identifier, SassFunction>>> =
+        let mut seen_fn_maps: FxHashSet<*const RefCell<crate::common::ScopeMap<SassFunction>>> =
             FxHashSet::default();
-        let mut seen_mixin_maps: FxHashSet<*const RefCell<FxHashMap<Identifier, Mixin>>> =
+        let mut seen_mixin_maps: FxHashSet<*const RefCell<crate::common::ScopeMap<Mixin>>> =
             FxHashSet::default();
 
         stack.extend(self.modules.values().cloned());
@@ -1588,7 +1588,7 @@ impl<'a> Visitor<'a> {
         config: Rc<RefCell<Configuration>>,
         forward_rule: &AstForwardRule<'static>,
     ) -> SassResult<Rc<RefCell<Configuration>>> {
-        let mut new_values = FxHashMap::from_iter((*config).borrow().values.iter());
+        let mut new_values = crate::common::ScopeMap::from_iter((*config).borrow().values.iter());
 
         for variable in forward_rule.configuration {
             if variable.is_guarded {
@@ -1620,9 +1620,9 @@ impl<'a> Visitor<'a> {
 
         Ok(Rc::new(RefCell::new(
             if !(*config).borrow().is_implicit() || (*config).borrow().is_empty() {
-                Configuration::explicit(new_values, forward_rule.span)
+                Configuration::explicit_ordered(new_values, forward_rule.span)
             } else {
-                Configuration::implicit(new_values)
+                Configuration::implicit_ordered(new_values)
             },
         )))
     }
@@ -2495,7 +2495,7 @@ impl<'a> Visitor<'a> {
         let configuration = if use_rule.configuration.is_empty() {
             Rc::new(RefCell::new(Configuration::empty()))
         } else {
-            let mut values = FxHashMap::default();
+            let mut values = crate::common::ScopeMap::default();
 
             for var in use_rule.configuration {
                 let value = self.visit_expr_ref(&var.expr.node)?;
@@ -2511,7 +2511,10 @@ impl<'a> Visitor<'a> {
                 );
             }
 
-            Rc::new(RefCell::new(Configuration::explicit(values, use_rule.span)))
+            Rc::new(RefCell::new(Configuration::explicit_ordered(
+                values,
+                use_rule.span,
+            )))
         };
 
         let span = use_rule.span;
@@ -3181,7 +3184,7 @@ impl<'a> Visitor<'a> {
                 named: SmallOrderedMap::default(),
                 separator: evaluated.separator,
                 span: evaluated.span,
-                touched: FxHashSet::default(),
+                touched: Default::default(),
                 spans: None,
             })
         })
@@ -4941,7 +4944,7 @@ impl<'a> Visitor<'a> {
                 named,
                 separator: ListSeparator::Undecided,
                 span,
-                touched: FxHashSet::default(),
+                touched: Default::default(),
                 spans,
             });
         }
@@ -5027,7 +5030,7 @@ impl<'a> Visitor<'a> {
                 named,
                 separator,
                 span: arguments.span,
-                touched: FxHashSet::default(),
+                touched: Default::default(),
                 spans,
             });
         }
@@ -5064,7 +5067,7 @@ impl<'a> Visitor<'a> {
                     named,
                     separator,
                     span: arguments.span,
-                    touched: FxHashSet::default(),
+                    touched: Default::default(),
                     spans,
                 })
             }

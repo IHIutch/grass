@@ -3,8 +3,8 @@ use std::{cell::RefCell, mem};
 
 use rustc_hash::FxHashMap;
 
-fn new_scope_map<K, V>() -> FxHashMap<K, V> {
-    FxHashMap::default()
+fn new_scope_map<V>() -> ScopeMap<V> {
+    ScopeMap::default()
 }
 
 use codemap::{Span, Spanned};
@@ -12,7 +12,7 @@ use codemap::{Span, Spanned};
 use crate::{
     ast::Mixin,
     builtin::GLOBAL_FUNCTIONS,
-    common::Identifier,
+    common::{Identifier, ScopeMap},
     error::SassResult,
     value::{SassFunction, Value},
 };
@@ -26,9 +26,9 @@ use crate::{
 #[allow(clippy::type_complexity)]
 #[derive(Debug, Default, Clone)]
 pub(crate) struct Scopes {
-    variables: Vec<Rc<RefCell<FxHashMap<Identifier, Value>>>>,
-    mixins: Vec<Rc<RefCell<FxHashMap<Identifier, Mixin>>>>,
-    functions: Vec<Rc<RefCell<FxHashMap<Identifier, SassFunction>>>>,
+    variables: Vec<Rc<RefCell<ScopeMap<Value>>>>,
+    mixins: Vec<Rc<RefCell<ScopeMap<Mixin>>>>,
+    functions: Vec<Rc<RefCell<ScopeMap<SassFunction>>>>,
     pub last_variable_index: Option<(Identifier, usize)>,
     /// Shared by all closure scopes for one compilation. It contains only empty
     /// maps, so it cannot form an environment -> pool -> environment cycle.
@@ -50,12 +50,12 @@ pub(crate) struct Scopes {
 #[allow(clippy::type_complexity)]
 #[derive(Debug, Default)]
 struct ScopePool {
-    variables: Vec<Rc<RefCell<FxHashMap<Identifier, Value>>>>,
-    mixins: Vec<Rc<RefCell<FxHashMap<Identifier, Mixin>>>>,
-    functions: Vec<Rc<RefCell<FxHashMap<Identifier, SassFunction>>>>,
-    variable_vecs: Vec<Vec<Rc<RefCell<FxHashMap<Identifier, Value>>>>>,
-    mixin_vecs: Vec<Vec<Rc<RefCell<FxHashMap<Identifier, Mixin>>>>>,
-    function_vecs: Vec<Vec<Rc<RefCell<FxHashMap<Identifier, SassFunction>>>>>,
+    variables: Vec<Rc<RefCell<ScopeMap<Value>>>>,
+    mixins: Vec<Rc<RefCell<ScopeMap<Mixin>>>>,
+    functions: Vec<Rc<RefCell<ScopeMap<SassFunction>>>>,
+    variable_vecs: Vec<Vec<Rc<RefCell<ScopeMap<Value>>>>>,
+    mixin_vecs: Vec<Vec<Rc<RefCell<ScopeMap<Mixin>>>>>,
+    function_vecs: Vec<Vec<Rc<RefCell<ScopeMap<SassFunction>>>>>,
 }
 
 impl Scopes {
@@ -78,7 +78,7 @@ impl Scopes {
             self.variable_spans = Some(Box::new(
                 self.variables
                     .iter()
-                    .map(|_| Rc::new(RefCell::new(new_scope_map())))
+                    .map(|_| Rc::new(RefCell::new(FxHashMap::default())))
                     .collect(),
             ));
         }
@@ -109,16 +109,16 @@ impl Scopes {
         }
     }
 
-    pub fn global_variables(&self) -> Rc<RefCell<FxHashMap<Identifier, Value>>> {
+    pub fn global_variables(&self) -> Rc<RefCell<ScopeMap<Value>>> {
         debug_assert_eq!(self.len(), self.variables.len());
         Rc::clone(&self.variables[0])
     }
 
-    pub fn global_functions(&self) -> Rc<RefCell<FxHashMap<Identifier, SassFunction>>> {
+    pub fn global_functions(&self) -> Rc<RefCell<ScopeMap<SassFunction>>> {
         Rc::clone(&self.functions[0])
     }
 
-    pub fn global_mixins(&self) -> Rc<RefCell<FxHashMap<Identifier, Mixin>>> {
+    pub fn global_mixins(&self) -> Rc<RefCell<ScopeMap<Mixin>>> {
         Rc::clone(&self.mixins[0])
     }
 
@@ -166,7 +166,7 @@ impl Scopes {
         self.mixins.push(mixin);
         self.functions.push(func);
         if let Some(spans) = &mut self.variable_spans {
-            spans.push(Rc::new(RefCell::new(new_scope_map())));
+            spans.push(Rc::new(RefCell::new(FxHashMap::default())));
         }
     }
 
@@ -210,22 +210,22 @@ impl Scopes {
     }
 
     /// Direct access to variable Vec for env.rs forward/import operations
-    pub fn variables(&self) -> &Vec<Rc<RefCell<FxHashMap<Identifier, Value>>>> {
+    pub fn variables(&self) -> &Vec<Rc<RefCell<ScopeMap<Value>>>> {
         &self.variables
     }
 
     /// Mutable access to variable Vec for env.rs forward/import operations
-    pub fn variables_mut(&mut self) -> &mut Vec<Rc<RefCell<FxHashMap<Identifier, Value>>>> {
+    pub fn variables_mut(&mut self) -> &mut Vec<Rc<RefCell<ScopeMap<Value>>>> {
         &mut self.variables
     }
 
     /// Direct access to function Vec for env.rs forward/import operations
-    pub fn functions_mut(&mut self) -> &mut Vec<Rc<RefCell<FxHashMap<Identifier, SassFunction>>>> {
+    pub fn functions_mut(&mut self) -> &mut Vec<Rc<RefCell<ScopeMap<SassFunction>>>> {
         &mut self.functions
     }
 
     /// Direct access to mixin Vec for env.rs forward/import operations
-    pub fn mixins_mut(&mut self) -> &mut Vec<Rc<RefCell<FxHashMap<Identifier, Mixin>>>> {
+    pub fn mixins_mut(&mut self) -> &mut Vec<Rc<RefCell<ScopeMap<Mixin>>>> {
         &mut self.mixins
     }
 }

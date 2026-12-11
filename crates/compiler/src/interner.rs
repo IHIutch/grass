@@ -1,4 +1,5 @@
 use lasso::{Rodeo, Spur};
+use rustc_hash::FxBuildHasher;
 
 use std::cell::RefCell;
 use std::fmt::{self, Display};
@@ -7,8 +8,13 @@ use std::fmt::{self, Display};
 // Each thread gets its own Rodeo, which is sound because cargo test runs tests on
 // separate threads. In production (single-threaded compilation), there is exactly
 // one Rodeo instance with zero synchronization cost.
+//
+// Hashed with Fx rather than lasso's default SipHash: interning sits on the
+// parse and evaluation hot paths, and the rest of the compiler already keys
+// identifier maps with Fx.
 thread_local! {
-    static STRINGS: RefCell<Rodeo<Spur>> = RefCell::new(Rodeo::default());
+    static STRINGS: RefCell<Rodeo<Spur, FxBuildHasher>> =
+        RefCell::new(Rodeo::with_hasher(FxBuildHasher));
 }
 
 /// Keys index a **thread-local** interning table (see `STRINGS` above).

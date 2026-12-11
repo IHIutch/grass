@@ -7,7 +7,7 @@ use codemap::{Span, Spanned};
 use crate::{
     ast::{ArgumentResult, AstForwardRule, BuiltinMixin, Mixin, SassMixin},
     builtin::Builtin,
-    common::Identifier,
+    common::{FxIndexSet, Identifier, ScopeMap},
     error::SassResult,
     evaluate::{Environment, Visitor},
     selector::ExtensionStore,
@@ -150,7 +150,7 @@ impl ForwardedModule {
     fn forwarded_map<T: Clone + fmt::Debug + 'static>(
         mut map: Rc<dyn MapView<Value = T>>,
         prefix: Option<&str>,
-        safelist: Option<&FxHashSet<Identifier>>,
+        safelist: Option<&FxIndexSet<Identifier>>,
         blocklist: Option<&FxHashSet<Identifier>>,
     ) -> Rc<dyn MapView<Value = T>> {
         debug_assert!(safelist.is_none() || blocklist.is_none());
@@ -208,9 +208,9 @@ pub(crate) struct ModuleScope {
 impl ModuleScope {
     pub fn new() -> Self {
         Self {
-            variables: Rc::new(BaseMapView(Rc::new(RefCell::new(FxHashMap::default())))),
-            mixins: Rc::new(BaseMapView(Rc::new(RefCell::new(FxHashMap::default())))),
-            functions: Rc::new(BaseMapView(Rc::new(RefCell::new(FxHashMap::default())))),
+            variables: Rc::new(BaseMapView(Rc::new(RefCell::new(ScopeMap::default())))),
+            mixins: Rc::new(BaseMapView(Rc::new(RefCell::new(ScopeMap::default())))),
+            functions: Rc::new(BaseMapView(Rc::new(RefCell::new(ScopeMap::default())))),
         }
     }
 }

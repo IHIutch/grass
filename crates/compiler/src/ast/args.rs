@@ -187,6 +187,39 @@ pub(crate) struct ArgumentSpans {
     pub callable_node: Span,
 }
 
+/// Positional indices already consumed through [`ArgumentResult::get_positional`].
+///
+/// Consuming a positional argument leaves a [`Value::Null`] gravestone, which
+/// is indistinguishable from a genuine Sass `null`, so
+/// [`ArgumentResult::get_variadic`] consults this to skip consumed slots only.
+/// Builtins nearly always read a few leading positions, so indices below 64
+/// live in a bitmask and only larger ones spill into an allocated set.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct ConsumedPositions {
+    low: u64,
+    overflow: Option<Box<FxHashSet<usize>>>,
+}
+
+impl ConsumedPositions {
+    #[inline]
+    fn insert(&mut self, idx: usize) {
+        if idx < 64 {
+            self.low |= 1 << idx;
+        } else {
+            self.overflow.get_or_insert_with(Box::default).insert(idx);
+        }
+    }
+
+    #[inline]
+    fn contains(&self, idx: usize) -> bool {
+        if idx < 64 {
+            self.low & (1 << idx) != 0
+        } else {
+            self.overflow.as_ref().is_some_and(|set| set.contains(&idx))
+        }
+    }
+}
+
 /// Function arguments that have been evaluated
 ///
 /// Arguments may be passed either positionally or by name. Positional arguments
@@ -197,8 +230,7 @@ pub struct ArgumentResult {
     pub(crate) named: SmallOrderedMap<Identifier, Value>,
     pub(crate) separator: ListSeparator,
     pub(crate) span: Span,
-    // todo: hack
-    pub(crate) touched: FxHashSet<usize>,
+    pub(crate) touched: ConsumedPositions,
     /// `None` unless source maps are enabled (see [`ArgumentSpans`]).
     pub(crate) spans: Option<Box<ArgumentSpans>>,
 }
@@ -208,6 +240,11 @@ impl ArgumentResult {
     ///
     /// Removes the argument
     pub fn get_named<T: Into<Identifier>>(&mut self, val: T) -> Option<Spanned<Value>> {
+        // Most calls pass no named arguments; skip converting (and interning)
+        // the parameter name when there is nothing to look it up in.
+        if self.named.is_empty() {
+            return None;
+        }
         self.named.shift_remove(&val.into()).map(|n| Spanned {
             node: n,
             span: self.span,
@@ -352,11 +389,10 @@ impl ArgumentResult {
             ..
         } = self;
 
-        // todo: complete hack, we shouldn't have the `touched` set
         let args = positional
             .into_iter()
             .enumerate()
-            .filter(|(idx, _)| !touched.contains(idx))
+            .filter(|(idx, _)| !touched.contains(*idx))
             .map(|(_, node)| Spanned { node, span })
             .collect();
 

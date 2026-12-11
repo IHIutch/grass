@@ -125,7 +125,7 @@ fn inner_hsl(
                     named: SmallOrderedMap::default(),
                     separator: ListSeparator::Comma,
                     span: args.span(),
-                    touched: FxHashSet::default(),
+                    touched: Default::default(),
                     spans: None,
                 };
 

@@ -2,7 +2,7 @@ use std::{cell::RefCell, fmt, rc::Rc};
 
 use rustc_hash::{FxHashMap, FxHashSet};
 
-use crate::common::Identifier;
+use crate::common::{FxIndexSet, Identifier, ScopeMap};
 
 pub(crate) trait MapView: fmt::Debug {
     type Value;
@@ -15,7 +15,13 @@ pub(crate) trait MapView: fmt::Debug {
     }
     fn contains_key(&self, k: Identifier) -> bool;
     // todo: wildly ineffecient to return vec here, because of the arbitrary nesting of Self
+    /// Keys in arbitrary order. Cheap; for membership and set building.
     fn keys(&self) -> Vec<Identifier>;
+    /// Keys in declaration order, matching dart-sass's `LinkedHashMap`-backed
+    /// views. Use only where order is observable (member enumeration,
+    /// "first" diagnostics): it sorts.
+    fn ordered_keys(&self) -> Vec<Identifier>;
+    /// Entries in declaration order (see [`MapView::ordered_keys`]).
     fn iter(&self) -> Vec<(Identifier, Self::Value)>;
 }
 
@@ -40,13 +46,17 @@ impl<T> MapView for Rc<dyn MapView<Value = T>> {
         (**self).keys()
     }
 
+    fn ordered_keys(&self) -> Vec<Identifier> {
+        (**self).ordered_keys()
+    }
+
     fn iter(&self) -> Vec<(Identifier, Self::Value)> {
         (**self).iter()
     }
 }
 
 #[derive(Debug)]
-pub(crate) struct BaseMapView<T>(pub Rc<RefCell<FxHashMap<Identifier, T>>>);
+pub(crate) struct BaseMapView<T>(pub Rc<RefCell<ScopeMap<T>>>);
 
 impl<T> Clone for BaseMapView<T> {
     fn clone(&self) -> Self {
@@ -123,6 +133,8 @@ impl<T: fmt::Debug + Clone> MapView for BaseMapView<T> {
     }
 
     fn remove(&self, name: Identifier) -> Option<Self::Value> {
+        // The remaining members keep their declaration order, like removal
+        // from dart-sass's `LinkedHashMap`.
         (*self.0).borrow_mut().remove(&name)
     }
 
@@ -131,15 +143,19 @@ impl<T: fmt::Debug + Clone> MapView for BaseMapView<T> {
     }
 
     fn keys(&self) -> Vec<Identifier> {
-        let mut keys: Vec<_> = (*self.0).borrow().keys().copied().collect();
-        keys.sort();
-        keys
+        (*self.0).borrow().keys_unordered().copied().collect()
+    }
+
+    fn ordered_keys(&self) -> Vec<Identifier> {
+        (*self.0).borrow().keys().copied().collect()
     }
 
     fn iter(&self) -> Vec<(Identifier, Self::Value)> {
-        let mut entries: Vec<_> = (*self.0).borrow().clone().into_iter().collect();
-        entries.sort_by_key(|(k, _)| *k);
-        entries
+        (*self.0)
+            .borrow()
+            .iter()
+            .map(|(k, v)| (*k, v.clone()))
+            .collect()
     }
 }
 
@@ -168,6 +184,14 @@ impl<V: fmt::Debug + Clone, T: MapView<Value = V> + Clone> MapView for Unprefixe
     fn keys(&self) -> Vec<Identifier> {
         self.0
             .keys()
+            .into_iter()
+            .filter_map(|key| self.2.unprefixed(&self.1, key))
+            .collect()
+    }
+
+    fn ordered_keys(&self) -> Vec<Identifier> {
+        self.0
+            .ordered_keys()
             .into_iter()
             .filter_map(|key| self.2.unprefixed(&self.1, key))
             .collect()
@@ -216,6 +240,14 @@ impl<V: fmt::Debug + Clone, T: MapView<Value = V> + Clone> MapView for PrefixedM
             .collect()
     }
 
+    fn ordered_keys(&self) -> Vec<Identifier> {
+        self.0
+            .ordered_keys()
+            .into_iter()
+            .map(|key| self.2.prefixed(&self.1, key))
+            .collect()
+    }
+
     fn iter(&self) -> Vec<(Identifier, Self::Value)> {
         unimplemented!()
     }
@@ -233,20 +265,36 @@ impl<V: fmt::Debug + Clone, T: MapView<Value = V> + Clone> MapView for PrefixedM
 /// This is unmodifiable *except for the [remove] method*, which is used for
 /// `@used with` to mark configured variables as used.
 #[derive(Debug, Clone)]
-pub(crate) struct LimitedMapView<V: fmt::Debug + Clone, T: MapView<Value = V> + Clone>(
-    pub T,
-    pub FxHashSet<Identifier>,
-);
+pub(crate) struct LimitedMapView<V: fmt::Debug + Clone, T: MapView<Value = V> + Clone> {
+    map: T,
+    keys: FxIndexSet<Identifier>,
+    key_order: LimitedKeyOrder,
+}
+
+/// Where a [`LimitedMapView`]'s declaration order comes from.
+#[derive(Debug, Clone, Copy)]
+enum LimitedKeyOrder {
+    /// `show`: the clause's order, already the order of `keys`.
+    Safelist,
+    /// `hide`: the underlying map's order, filtered to `keys`.
+    Underlying,
+}
 
 impl<V: fmt::Debug + Clone, T: MapView<Value = V> + Clone> LimitedMapView<V, T> {
-    pub fn safelist(map: T, keys: &FxHashSet<Identifier>) -> Self {
+    /// Keys keep the safelist's order (the order of the `show` clause), as
+    /// dart-sass's `Set.intersection` does.
+    pub fn safelist(map: T, keys: &FxIndexSet<Identifier>) -> Self {
         let keys = keys
             .iter()
             .copied()
             .filter(|key| map.contains_key(*key))
             .collect();
 
-        Self(map, keys)
+        Self {
+            map,
+            keys,
+            key_order: LimitedKeyOrder::Safelist,
+        }
     }
 
     pub fn blocklist(map: T, blocklist: &FxHashSet<Identifier>) -> Self {
@@ -256,50 +304,66 @@ impl<V: fmt::Debug + Clone, T: MapView<Value = V> + Clone> LimitedMapView<V, T> 
             .filter(|key| !blocklist.contains(key))
             .collect();
 
-        Self(map, keys)
+        Self {
+            map,
+            keys,
+            key_order: LimitedKeyOrder::Underlying,
+        }
     }
 }
 
 impl<V: fmt::Debug + Clone, T: MapView<Value = V> + Clone> MapView for LimitedMapView<V, T> {
     type Value = V;
     fn get(&self, name: Identifier) -> Option<Self::Value> {
-        if !self.1.contains(&name) {
+        if !self.keys.contains(&name) {
             return None;
         }
 
-        self.0.get(name)
+        self.map.get(name)
     }
 
     fn remove(&self, name: Identifier) -> Option<Self::Value> {
-        if !self.1.contains(&name) {
+        if !self.keys.contains(&name) {
             return None;
         }
 
-        self.0.remove(name)
+        self.map.remove(name)
     }
 
     fn insert(&self, name: Identifier, value: Self::Value) -> Option<Self::Value> {
-        if !self.1.contains(&name) {
+        if !self.keys.contains(&name) {
             return None;
         }
 
-        self.0.insert(name, value)
+        self.map.insert(name, value)
     }
 
     fn len(&self) -> usize {
-        self.1.len()
+        self.keys.len()
     }
 
     fn contains_key(&self, name: Identifier) -> bool {
-        if !self.1.contains(&name) {
+        if !self.keys.contains(&name) {
             return false;
         }
 
-        self.0.contains_key(name)
+        self.map.contains_key(name)
     }
 
     fn keys(&self) -> Vec<Identifier> {
-        self.1.iter().copied().collect()
+        self.keys.iter().copied().collect()
+    }
+
+    fn ordered_keys(&self) -> Vec<Identifier> {
+        match self.key_order {
+            LimitedKeyOrder::Safelist => self.keys(),
+            LimitedKeyOrder::Underlying => self
+                .map
+                .ordered_keys()
+                .into_iter()
+                .filter(|key| self.keys.contains(key))
+                .collect(),
+        }
     }
 
     fn iter(&self) -> Vec<(Identifier, Self::Value)> {
@@ -386,15 +450,28 @@ impl<V: fmt::Debug + Clone> MapView for MergedMapView<V> {
     }
 
     fn keys(&self) -> Vec<Identifier> {
-        let mut keys: Vec<_> = self.unique_keys.iter().copied().collect();
-        keys.sort();
+        self.unique_keys.iter().copied().collect()
+    }
+
+    /// First-occurrence order across `maps`, matching dart-sass's
+    /// `MergedMapView`, whose `LinkedHashMap` keeps a key where it was first
+    /// set even when a later map shadows its value.
+    fn ordered_keys(&self) -> Vec<Identifier> {
+        let mut seen = FxHashSet::default();
+        let mut keys = Vec::with_capacity(self.unique_keys.len());
+        for map in &self.maps {
+            for key in map.ordered_keys() {
+                if seen.insert(key) {
+                    keys.push(key);
+                }
+            }
+        }
         keys
     }
 
     fn iter(&self) -> Vec<(Identifier, Self::Value)> {
-        let mut keys: Vec<_> = self.unique_keys.iter().copied().collect();
-        keys.sort();
-        keys.into_iter()
+        self.ordered_keys()
+            .into_iter()
             .map(|name| (name, self.get(name).unwrap()))
             .collect()
     }
@@ -405,7 +482,7 @@ mod merged_map_view_tests {
     use super::*;
 
     fn stub(entries: &[(&str, i32)]) -> Rc<dyn MapView<Value = i32>> {
-        let map: FxHashMap<Identifier, i32> = entries
+        let map: ScopeMap<i32> = entries
             .iter()
             .map(|(k, v)| (Identifier::from(*k), *v))
             .collect();
@@ -512,6 +589,14 @@ impl<V: fmt::Debug + Clone, T: MapView<Value = V> + Clone> MapView for PublicMem
             .keys()
             .iter()
             .copied()
+            .filter(Identifier::is_public)
+            .collect()
+    }
+
+    fn ordered_keys(&self) -> Vec<Identifier> {
+        self.0
+            .ordered_keys()
+            .into_iter()
             .filter(Identifier::is_public)
             .collect()
     }

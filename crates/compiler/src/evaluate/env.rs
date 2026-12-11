@@ -181,7 +181,8 @@ impl Environment {
             }
 
             // Remove existing member definitions that are now shadowed by the
-            // forwarded modules.
+            // forwarded modules. `ScopeMap::remove` leaves the survivors in
+            // declaration order.
             for variable in &forwarded_var_names {
                 self.scopes
                     .variables_mut()
@@ -212,7 +213,7 @@ impl Environment {
     }
 
     pub fn to_implicit_configuration(&self) -> Configuration {
-        let mut configuration = FxHashMap::default();
+        let mut configuration = crate::common::ScopeMap::default();
 
         // Match dart-sass: iterate scope levels from global (0) to innermost,
         // interleaving module variables and scope-local variables per level.
@@ -252,7 +253,7 @@ impl Environment {
             }
         }
 
-        Configuration::implicit(configuration)
+        Configuration::implicit_ordered(configuration)
     }
 
     pub fn forward_module(
@@ -622,15 +623,15 @@ impl Environment {
         }
     }
 
-    pub fn global_vars(&self) -> Rc<RefCell<FxHashMap<Identifier, Value>>> {
+    pub fn global_vars(&self) -> Rc<RefCell<crate::common::ScopeMap<Value>>> {
         self.scopes.global_variables()
     }
 
-    pub fn global_mixins(&self) -> Rc<RefCell<FxHashMap<Identifier, Mixin>>> {
+    pub fn global_mixins(&self) -> Rc<RefCell<crate::common::ScopeMap<Mixin>>> {
         self.scopes.global_mixins()
     }
 
-    pub fn global_functions(&self) -> Rc<RefCell<FxHashMap<Identifier, SassFunction>>> {
+    pub fn global_functions(&self) -> Rc<RefCell<crate::common::ScopeMap<SassFunction>>> {
         self.scopes.global_functions()
     }
 
@@ -754,8 +755,16 @@ impl Environment {
                     .insert(namespace, module, span)?;
             }
             None => {
-                for name in (*self.scopes.global_variables()).borrow().keys() {
-                    if (*module).borrow().var_exists(*name) {
+                let globals = self.scopes.global_variables();
+                let conflicts = |name: &&Identifier| (*module).borrow().var_exists(**name);
+                // Probe unordered; only on a conflict pay for declaration
+                // order, so the reported name is the first one dart-sass hits.
+                if (*globals)
+                    .borrow()
+                    .keys_unordered()
+                    .any(|name| conflicts(&name))
+                {
+                    if let Some(name) = (*globals).borrow().keys().find(conflicts) {
                         return Err((
                             format!("This module and the new module both define a variable named \"${name}\".")
                         , span).into());
@@ -956,19 +965,19 @@ fn collect_inner(module: &Rc<RefCell<Module>>, result: &mut ForwardedMemberSourc
 
             // Add locally defined PUBLIC members (not already claimed by forwarded modules)
             let local_vars = env.scopes.global_variables();
-            for name in (*local_vars).borrow().keys() {
+            for name in (*local_vars).borrow().keys_unordered() {
                 if name.is_public() {
                     result.variables.entry(*name).or_insert(source_ptr);
                 }
             }
             let local_fns = env.scopes.global_functions();
-            for name in (*local_fns).borrow().keys() {
+            for name in (*local_fns).borrow().keys_unordered() {
                 if name.is_public() {
                     result.functions.entry(*name).or_insert(source_ptr);
                 }
             }
             let local_mixins = env.scopes.global_mixins();
-            for name in (*local_mixins).borrow().keys() {
+            for name in (*local_mixins).borrow().keys_unordered() {
                 if name.is_public() {
                     result.mixins.entry(*name).or_insert(source_ptr);
                 }
