@@ -186,41 +186,29 @@ impl DepWatcher {
         // of the stale recursive one (`notify` keys a path's watch by path,
         // not by registration order).
         //
-        // Installing the fallback replaced any precise registration of
-        // `entry_dir` itself (same key), and backends that watch a recursive
-        // tree per directory drop the subdirectories' watches along with it.
-        // Forget every precise directory at or below `entry_dir` so the diff
-        // below reinstalls the ones still needed.
+        // Removing the fallback can also take down registrations it merely
+        // overlapped: it replaced a precise registration of `entry_dir`
+        // itself (same key), and inotify tears down every directory the
+        // recursive walk reached -- including directories *outside*
+        // `entry_dir` reached through a symlink, whose single per-directory
+        // watch a load-path root or a precise directory shares. Which ones
+        // survived depends on the backend, so re-register them all: clear
+        // every root before restoring any (roots can overlap each other),
+        // and forget every precise directory so the diff below reinstalls
+        // the ones still needed. This runs only after the first compile and
+        // after recovering from a failure.
         if self.fallback_active {
             if let Some(dir) = &self.entry_dir {
                 let _ = self.watcher.unwatch(dir);
-                let overlapped: Vec<PathBuf> = self
-                    .precise_dirs
-                    .iter()
-                    .filter(|d| d.starts_with(dir))
-                    .cloned()
-                    .collect();
-                for d in overlapped {
-                    if d != *dir {
-                        let _ = self.watcher.unwatch(&d);
-                    }
-                    self.precise_dirs.remove(&d);
-                }
-
-                // A recursive load path below the fallback may have lost
-                // its registration too. Clear all overlapping roots before
-                // restoring any, since the roots can also overlap each other.
-                let nested_roots = || {
-                    self.load_path_roots
-                        .iter()
-                        .filter(|root| root.starts_with(dir))
-                };
-                for root in nested_roots() {
-                    let _ = self.watcher.unwatch(root);
-                }
-                for root in nested_roots() {
-                    let _ = self.watcher.watch(root, RecursiveMode::Recursive);
-                }
+            }
+            for dir in self.precise_dirs.drain() {
+                let _ = self.watcher.unwatch(&dir);
+            }
+            for root in &self.load_path_roots {
+                let _ = self.watcher.unwatch(root);
+            }
+            for root in &self.load_path_roots {
+                let _ = self.watcher.watch(root, RecursiveMode::Recursive);
             }
             self.fallback_active = false;
         }
