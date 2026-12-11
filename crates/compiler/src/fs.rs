@@ -19,8 +19,10 @@ use rustc_hash::{FxHashMap, FxHashSet};
 /// re-touching the filesystem:
 /// - a name is DEFINITELY a plain (non-symlink) file/dir, because it was seen
 ///   as one, byte-exact, in the listing; or
-/// - a name is DEFINITELY absent, because no case-insensitive variant of it
-///   appears anywhere in the listing at all.
+/// - an ASCII name is DEFINITELY absent, because no case-insensitive variant
+///   of it appears anywhere in the listing at all. (A non-ASCII name's
+///   absence is never proven: filesystems may fold its case or Unicode
+///   normalization in ways a lowercase comparison doesn't model.)
 ///
 /// Anything else (a same-named symlink, a case-only variant match, or a
 /// file/dir mismatch) is ambiguous and callers must fall back to a direct
@@ -98,9 +100,15 @@ impl DirListing {
         }
     }
 
-    fn has_case_variant(&self, name: &OsStr) -> bool {
-        self.names_by_lower
-            .contains_key(&name.to_string_lossy().to_lowercase())
+    /// Whether `name` may name a listed entry. Only an ASCII name's absence
+    /// is provable: a case-insensitive filesystem may also fold non-ASCII
+    /// case or Unicode normalization (`e` plus a combining accent opens an
+    /// on-disk `é`), which a lowercase comparison doesn't model.
+    fn may_contain(&self, name: &OsStr) -> bool {
+        !name.as_encoded_bytes().is_ascii()
+            || self
+                .names_by_lower
+                .contains_key(&name.to_string_lossy().to_lowercase())
     }
 
     /// The on-disk spelling of the entry `name` refers to, or `None` if no
@@ -138,7 +146,7 @@ impl DirListing {
         if self.plain_files.contains(name) {
             return Some(true);
         }
-        if !self.has_case_variant(name) {
+        if !self.may_contain(name) {
             return Some(false);
         }
         None
@@ -150,7 +158,7 @@ impl DirListing {
         if self.plain_dirs.contains(name) {
             return Some(true);
         }
-        if !self.has_case_variant(name) {
+        if !self.may_contain(name) {
             return Some(false);
         }
         None
@@ -336,8 +344,13 @@ impl FsCache {
             return cached.clone();
         }
         let result = if fs.is_local_filesystem() {
-            self.canonicalize_local(fs, path)
-                .unwrap_or_else(|| path.to_path_buf())
+            let absolute = absolute_normalized(path);
+            match self.real_path(fs, &absolute) {
+                // `real_path` already memoized it under this very key.
+                Some(real) if absolute == path => return real,
+                Some(real) => real,
+                None => path.to_path_buf(),
+            }
         } else {
             fs.canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
         };
@@ -380,7 +393,12 @@ impl FsCache {
         if !self.has_listing(parent) {
             if !CASE_INSENSITIVE_PLATFORM {
                 // Only existence matters: ancestors are already lexical.
-                return (fs.is_file(path) || fs.is_dir(path)).then(|| path.to_path_buf());
+                if !(fs.is_file(path) || fs.is_dir(path)) {
+                    return None;
+                }
+                self.canonical
+                    .insert(path.as_os_str().to_os_string(), path.to_path_buf());
+                return Some(path.to_path_buf());
             }
             if std::fs::canonicalize(path).is_ok_and(|real| without_verbatim_prefix(real) == path) {
                 self.canonical
@@ -418,8 +436,7 @@ impl FsCache {
 /// Like dart-sass's `_realCasePath`: an ordinary entry takes the basename
 /// `realpath` reports, which covers case variants beyond ASCII and Unicode
 /// normalization differences; a symlink keeps the spelling it was given.
-/// Without `symlink_metadata` (an unlistable directory) the given spelling
-/// is kept if the entry exists.
+/// On case-sensitive platforms only existence is checked.
 fn on_disk_name(fs: &dyn Fs, path: &Path) -> Option<OsString> {
     let name = path.file_name()?.to_os_string();
     if !CASE_INSENSITIVE_PLATFORM {
@@ -458,7 +475,7 @@ fn without_verbatim_prefix(path: PathBuf) -> PathBuf {
 /// `path` made absolute against the current directory, with `.` and `..`
 /// removed lexically. On Windows the drive letter is uppercased, as dart-sass
 /// does. If the current directory is unavailable, `path` is only normalized.
-fn absolute_normalized(path: &Path) -> PathBuf {
+pub(crate) fn absolute_normalized(path: &Path) -> PathBuf {
     let absolute = if path.is_absolute() {
         Cow::Borrowed(path)
     } else {
@@ -503,4 +520,82 @@ pub(crate) fn normalize_path(path: &Path) -> PathBuf {
         }
     }
     result
+}
+
+/// `given` with the case of its trailing plain components taken from
+/// `canonical` (its canonical form), for displaying an entry the way
+/// dart-sass does without making a relative path absolute.
+///
+/// The run of normal components after `given`'s last `.`, `..` or root
+/// survives lexical normalization unchanged, so it lines up one-to-one with
+/// the end of `canonical`. Anything before that run is kept as given, and
+/// `given` is returned untouched when no tail component changes.
+pub(crate) fn with_canonical_tail(given: &Path, canonical: &Path) -> PathBuf {
+    let given_parts: Vec<Component<'_>> = given.components().collect();
+    let tail_len = given_parts
+        .iter()
+        .rev()
+        .take_while(|c| matches!(c, Component::Normal(_)))
+        .count();
+    let canonical_tail: Vec<Component<'_>> = canonical.components().rev().take(tail_len).collect();
+    let unchanged = given_parts
+        .iter()
+        .rev()
+        .take(tail_len)
+        .eq(canonical_tail.iter());
+    // Rebuilding from components would also collapse separators (an
+    // importer URL like `my://entry.scss`), so only rebuild when a
+    // component's spelling actually changes.
+    if unchanged
+        || canonical_tail.len() != tail_len
+        || !canonical_tail
+            .iter()
+            .all(|c| matches!(c, Component::Normal(_)))
+    {
+        return given.to_path_buf();
+    }
+    let head = &given_parts[..given_parts.len() - tail_len];
+    head.iter()
+        .copied()
+        .chain(canonical_tail.into_iter().rev())
+        .collect()
+}
+
+#[cfg(test)]
+mod with_canonical_tail_tests {
+    use std::path::{Path, PathBuf};
+
+    use super::with_canonical_tail;
+
+    fn tail(given: &str, canonical: &str) -> PathBuf {
+        with_canonical_tail(Path::new(given), Path::new(canonical))
+    }
+
+    #[test]
+    fn unchanged_path_is_returned_byte_for_byte() {
+        // An importer URL with no file behind it canonicalizes to itself;
+        // rebuilding it from components would collapse `//`.
+        assert_eq!(
+            tail("my://entry.scss", "my://entry.scss"),
+            PathBuf::from("my://entry.scss")
+        );
+        assert_eq!(tail("stdin", "stdin"), PathBuf::from("stdin"));
+    }
+
+    #[test]
+    fn relative_entry_takes_on_disk_case_and_stays_relative() {
+        assert_eq!(tail("IN.SCSS", "/proj/in.scss"), PathBuf::from("in.scss"));
+        assert_eq!(
+            tail("Sub/IN.SCSS", "/proj/sub/in.scss"),
+            PathBuf::from("sub/in.scss")
+        );
+    }
+
+    #[test]
+    fn components_before_the_last_dot_dot_are_kept() {
+        assert_eq!(
+            tail("A/../IN.SCSS", "/proj/in.scss"),
+            PathBuf::from("A/../in.scss")
+        );
+    }
 }

@@ -216,3 +216,54 @@ fn entry_dot_dot_through_symlink_is_lexical() {
     assert!(output.status.success(), "{output:?}");
     assert_eq!(output.stdout, b".top {\n  a: 2;\n}\n");
 }
+
+// Ground truth (macOS): `@use` spelled with a decomposed `e` + U+0301 finds
+// an on-disk NFC `_é.scss` (APFS ignores normalization); `sass` compiles it.
+#[cfg(target_os = "macos")]
+#[test]
+fn decomposed_unicode_import_finds_composed_file() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    write(&dir.join("_\u{e9}.scss"), ".e {\n  x: 1;\n}\n");
+    write(&dir.join("main.scss"), "@use \"e\u{301}\";\n");
+
+    let (css, _map) = compile_in(dir, "main.scss");
+    assert_eq!(
+        css,
+        ".e {\n  x: 1;\n}\n\n/*# sourceMappingURL=out.css.map */\n"
+    );
+}
+
+// Ground truth (macOS): `sass IN.SCSS out.css` for an on-disk `in.scss`
+// -> "sources":["in.scss"].
+#[cfg(target_os = "macos")]
+#[test]
+fn entry_source_map_uses_on_disk_case() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    write(&dir.join("in.scss"), "a {\n  b: c;\n}\n");
+
+    let (_css, map) = compile_in(dir, "IN.SCSS");
+    assert!(map.contains("\"sources\":[\"in.scss\"]"), "got: {map}");
+}
+
+// A drive-relative entry such as `C:..\in.scss` resolves `..` against the
+// drive's current directory, not lexically after the drive prefix. Not run
+// in CI (no Windows test job).
+#[cfg(windows)]
+#[test]
+fn drive_relative_entry_resolves_against_current_directory() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    write(&dir.join("in.scss"), ".top {\n  a: 1;\n}\n");
+    write(&dir.join("sub/in.scss"), ".sub {\n  a: 2;\n}\n");
+    let drive = &dir.to_str().unwrap()[..2];
+
+    let output = grass_cmd()
+        .current_dir(dir.join("sub"))
+        .arg(format!("{drive}..\\in.scss"))
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(output.stdout, b".top {\n  a: 1;\n}\n");
+}

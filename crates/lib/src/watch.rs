@@ -121,10 +121,11 @@ impl DepWatcher {
         };
 
         for load_path in load_paths {
-            this.load_path_roots.insert(crate::absolute_source_path(
-                &load_path.to_string_lossy(),
-                cwd,
-            ));
+            this.load_path_roots
+                .insert(physical_dir(&crate::absolute_source_path(
+                    &load_path.to_string_lossy(),
+                    cwd,
+                )));
         }
         for root in &this.load_path_roots {
             this.watcher
@@ -178,19 +179,20 @@ impl DepWatcher {
         }
 
         // Loaded files keep their symlinked spelling (dart-sass never
-        // resolves symlinks), so a symlink's parent directory sees no event
-        // when its target is edited elsewhere. Watch the target's directory
-        // too.
+        // resolves symlinks), so a file symlink's directory sees no event
+        // when its target is edited elsewhere: watch the target's directory
+        // too. Every registration is keyed by its physical directory. Two
+        // spellings of one directory (an alias and its real path) would
+        // otherwise share one OS-level watch, and unwatching the stale
+        // spelling would silently drop the one still in use.
         let dirs: HashSet<PathBuf> = files
             .iter()
             .flat_map(|f| {
-                let real_parent = std::fs::canonicalize(f)
+                let link_dir = f.parent().map(physical_dir);
+                let target_dir = std::fs::canonicalize(f)
                     .ok()
                     .and_then(|real| real.parent().map(Path::to_path_buf));
-                f.parent()
-                    .map(Path::to_path_buf)
-                    .into_iter()
-                    .chain(real_parent)
+                link_dir.into_iter().chain(target_dir)
             })
             .filter(|d| !self.load_path_roots.contains(d))
             .collect();
@@ -203,6 +205,11 @@ impl DepWatcher {
         }
         self.precise_dirs = dirs;
     }
+}
+
+/// `dir` with every symlink resolved, or `dir` itself if it can't be.
+fn physical_dir(dir: &Path) -> PathBuf {
+    std::fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf())
 }
 
 pub(crate) fn run(args: WatchArgs) -> io::Result<()> {

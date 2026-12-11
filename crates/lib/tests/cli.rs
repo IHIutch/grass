@@ -1069,6 +1069,51 @@ fn watch_recompiles_on_symlink_target_change() {
     );
 }
 
+// One directory reached by two spellings (an alias and its real path) must
+// keep a single live watch: switching the import from the alias to the real
+// path, then editing the partial, still rebuilds.
+#[cfg(unix)]
+#[test]
+fn watch_survives_switching_from_alias_to_real_path() {
+    let root = tempfile::tempdir().unwrap();
+    let root = std::fs::canonicalize(root.path()).unwrap();
+    let app = root.join("app");
+    let pkg = root.join("pkg");
+    std::fs::create_dir_all(&app).unwrap();
+    std::fs::create_dir_all(&pkg).unwrap();
+    std::os::unix::fs::symlink("../pkg", app.join("alias")).unwrap();
+
+    let in_path = app.join("in.scss");
+    let out_path = app.join("out.css");
+    let partial = pkg.join("_partial.scss");
+    std::fs::write(&partial, "a { b: 1; }\n").unwrap();
+    std::fs::write(&in_path, "@use \"alias/partial\";\n").unwrap();
+
+    let (_guard, watch_output) = spawn_watch(&in_path, &out_path);
+    assert!(
+        wait_for_watch_ready(&watch_output),
+        "watcher did not become ready within 10s"
+    );
+    let contains = |s: &str| {
+        let s = s.to_owned();
+        let out_path = out_path.clone();
+        move || std::fs::read_to_string(&out_path).is_ok_and(|c| c.contains(&s))
+    };
+    assert!(wait_for(Duration::from_secs(10), contains("b: 1")));
+
+    std::fs::write(&in_path, "@use \"../pkg/partial\";\nc { d: 1; }\n").unwrap();
+    assert!(
+        wait_for(Duration::from_secs(10), contains("d: 1")),
+        "recompile on entry change did not appear within 10s"
+    );
+
+    std::fs::write(&partial, "a { b: 2; }\n").unwrap();
+    assert!(
+        wait_for(Duration::from_secs(10), contains("b: 2")),
+        "recompile on partial change after switching spellings did not appear within 10s"
+    );
+}
+
 // Negative counterpart to `watch_recompiles_on_variable_only_partial_in_sibling_dir`:
 // a `.scss` file that sits in a directory that's neither the entry file's
 // own directory tree, an `-I` load path, nor a loaded file's directory must

@@ -142,7 +142,20 @@ pub fn parse_stylesheet<P: AsRef<Path>>(
     let arena = bumpalo::Bump::new();
     let mut map = CodeMap::new();
     let path = file_name.as_ref();
-    let file = map.add_file(path.to_string_lossy().into_owned(), input);
+
+    // Canonicalize the entry through the same per-compile cache the visitor
+    // uses, so its directory listings and canonical form are computed once.
+    let mut fs_cache = crate::fs::FsCache::default();
+    let entry_url = fs_cache.canonicalize(options.fs, path);
+
+    // Display the entry (source maps, diagnostics) with its on-disk case, as
+    // dart-sass does, while keeping a relative path relative.
+    let display_name = if options.fs.is_local_filesystem() {
+        crate::fs::with_canonical_tail(path, &entry_url)
+    } else {
+        path.to_path_buf()
+    };
+    let file = map.add_file(display_name.to_string_lossy().into_owned(), input);
     let empty_span = file.span.subspan(0, 0);
     let lexer = Lexer::new_from_file(&file);
 
@@ -313,13 +326,15 @@ pub fn from_path_with_loaded_files<P: AsRef<Path>>(
     Ok((css, loaded_files))
 }
 
-/// Reads an entry stylesheet. On the local filesystem `..` is first removed
-/// lexically, as dart-sass does, so the contents come from the same file as
-/// the entry's canonical URL: `alias/../in.scss` is `in.scss` even when
-/// `alias` is a symlink into another directory.
+/// Reads an entry stylesheet. On the local filesystem the path is first made
+/// absolute and normalized lexically, exactly as canonicalization does, so
+/// the contents come from the file the entry's canonical URL names:
+/// `alias/../in.scss` is `in.scss` even when `alias` is a symlink, and a
+/// Windows drive-relative `C:..\in.scss` resolves against that drive's
+/// current directory before `..` is removed.
 fn read_entry(path: &Path, options: &Options) -> Result<String> {
     let bytes = if options.fs.is_local_filesystem() {
-        options.fs.read(&crate::fs::normalize_path(path))?
+        options.fs.read(&crate::fs::absolute_normalized(path))?
     } else {
         options.fs.read(path)?
     };
@@ -341,18 +356,26 @@ fn compile_impl<P: AsRef<Path>>(
     let arena = bumpalo::Bump::new();
     let mut map = CodeMap::new();
     let path = file_name.as_ref();
-    let file = map.add_file(path.to_string_lossy().into_owned(), input);
+
+    // Canonicalize the entry through the same per-compile cache the visitor
+    // uses, so its directory listings and canonical form are computed once.
+    let mut fs_cache = crate::fs::FsCache::default();
+    let entry_url = fs_cache.canonicalize(options.fs, path);
+
+    // Display the entry (source maps, diagnostics) with its on-disk case, as
+    // dart-sass does, while keeping a relative path relative.
+    let display_name = if options.fs.is_local_filesystem() {
+        crate::fs::with_canonical_tail(path, &entry_url)
+    } else {
+        path.to_path_buf()
+    };
+    let file = map.add_file(display_name.to_string_lossy().into_owned(), input);
     let empty_span = file.span.subspan(0, 0);
     let lexer = Lexer::new_from_file(&file);
 
     let input_syntax = options
         .input_syntax
         .unwrap_or_else(|| InputSyntax::for_path(path));
-
-    // Canonicalize the entry through the same per-compile cache the visitor
-    // uses, so its directory listings and canonical form are computed once.
-    let mut fs_cache = crate::fs::FsCache::default();
-    let entry_url = fs_cache.canonicalize(options.fs, path);
 
     let stylesheet = match input_syntax {
         InputSyntax::Scss => {
