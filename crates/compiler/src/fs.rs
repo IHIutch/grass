@@ -178,16 +178,16 @@ pub trait Fs: std::fmt::Debug {
         Ok(path.to_path_buf())
     }
 
-    /// Returns `true` if [`canonicalize`](Fs::canonicalize) is grass's
-    /// dart-sass-compatible algorithm (the one [`StdFs`] uses) computed from
-    /// this implementation's [`dir_listing`](Fs::dir_listing),
-    /// [`is_file`](Fs::is_file) and [`is_dir`](Fs::is_dir).
+    /// Returns `true` if this implementation reads the local filesystem
+    /// exactly as [`std::fs`] does, and its [`canonicalize`](Fs::canonicalize)
+    /// is the dart-sass-compatible algorithm [`StdFs`] uses.
     ///
-    /// When it is, the compiler runs that algorithm against its own
-    /// per-compile cache of directory listings instead of calling
-    /// `canonicalize` for every loaded file. The default is `false`, which
-    /// always calls `canonicalize`.
-    fn canonicalize_from_dir_listings(&self) -> bool {
+    /// When it is, the compiler canonicalizes paths itself, reusing its
+    /// per-compile cache of [`dir_listing`](Fs::dir_listing) results (and
+    /// calling [`std::fs`] directly) instead of calling `canonicalize` for
+    /// every loaded file. The default is `false`, which always calls
+    /// `canonicalize`.
+    fn is_local_filesystem(&self) -> bool {
         false
     }
 
@@ -241,13 +241,12 @@ impl Fs for StdFs {
     /// and Windows, also correct each component's letter case to its
     /// on-disk spelling. Returns a `NotFound` error if `path` doesn't exist.
     fn canonicalize(&self, path: &Path) -> io::Result<PathBuf> {
-        let cache = FsCache::default();
-        let listing = |dir: &Path| cache.dir_listing(self, dir);
-        canonicalize_like_dart(self, path, &mut FxHashMap::default(), &listing)
+        FsCache::default()
+            .canonicalize_local(self, path)
             .ok_or_else(|| Error::new(ErrorKind::NotFound, "path does not exist"))
     }
 
-    fn canonicalize_from_dir_listings(&self) -> bool {
+    fn is_local_filesystem(&self) -> bool {
         true
     }
 
@@ -315,7 +314,18 @@ pub(crate) struct FsCache {
 
 impl FsCache {
     pub(crate) fn dir_listing(&self, fs: &dyn Fs, dir: &Path) -> Option<Rc<DirListing>> {
-        Self::cached_listing(&self.listings, fs, dir)
+        if let Some(cached) = self.listings.borrow().get(dir) {
+            return cached.clone();
+        }
+        let listing = fs.dir_listing(dir).map(Rc::new);
+        self.listings
+            .borrow_mut()
+            .insert(dir.to_path_buf(), listing.clone());
+        listing
+    }
+
+    fn has_listing(&self, dir: &Path) -> bool {
+        self.listings.borrow().contains_key(dir)
     }
 
     /// `fs.canonicalize(path)`, or `path` itself if that fails. Memoized for
@@ -324,97 +334,82 @@ impl FsCache {
         if let Some(cached) = self.canonical.get(path) {
             return cached.clone();
         }
-        if fs.canonicalize_from_dir_listings() {
-            let listings = &self.listings;
-            let listing = |dir: &Path| Self::cached_listing(listings, fs, dir);
-            return canonicalize_like_dart(fs, path, &mut self.canonical, &listing).unwrap_or_else(
-                || {
-                    self.canonical
-                        .insert(path.to_path_buf(), path.to_path_buf());
-                    path.to_path_buf()
-                },
-            );
-        }
-        let result = fs.canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+        let result = if fs.is_local_filesystem() {
+            self.canonicalize_local(fs, path)
+                .unwrap_or_else(|| path.to_path_buf())
+        } else {
+            fs.canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+        };
         self.canonical.insert(path.to_path_buf(), result.clone());
         result
     }
 
-    fn cached_listing(
-        listings: &RefCell<FxHashMap<PathBuf, Option<Rc<DirListing>>>>,
-        fs: &dyn Fs,
-        dir: &Path,
-    ) -> Option<Rc<DirListing>> {
-        if let Some(cached) = listings.borrow().get(dir) {
-            return cached.clone();
+    /// dart-sass's `canonicalize` (`lib/src/io.dart`): `absolute` plus
+    /// lexical `normalize`, then on macOS and Windows `_realCasePath`, which
+    /// fixes each component's case but never follows a symlink. Two
+    /// symlinked paths to one file are therefore two modules, as in
+    /// dart-sass.
+    ///
+    /// Returns `None` if `path` doesn't exist. `fs` must read the local
+    /// filesystem ([`Fs::is_local_filesystem`]).
+    fn canonicalize_local(&mut self, fs: &dyn Fs, path: &Path) -> Option<PathBuf> {
+        if let Some(cached) = self.canonical.get(path) {
+            return Some(cached.clone());
         }
-        let listing = fs.dir_listing(dir).map(Rc::new);
-        listings
-            .borrow_mut()
-            .insert(dir.to_path_buf(), listing.clone());
-        listing
+        let absolute = absolute_normalized(path);
+        let result = self.real_path(fs, &absolute)?;
+        self.canonical.insert(path.to_path_buf(), result.clone());
+        Some(result)
     }
-}
 
-/// dart-sass's `canonicalize` (`lib/src/io.dart`): `absolute` plus lexical
-/// `normalize`, then on macOS and Windows `_realCasePath`, which fixes each
-/// component's case but never follows a symlink. Two symlinked paths to one
-/// file are therefore two modules, as in dart-sass.
-///
-/// Returns `None` if `path` doesn't exist. Successful results, including
-/// every ancestor directory's, are memoized in `memo`.
-pub(crate) fn canonicalize_like_dart(
-    fs: &dyn Fs,
-    path: &Path,
-    memo: &mut FxHashMap<PathBuf, PathBuf>,
-    listing: &dyn Fn(&Path) -> Option<Rc<DirListing>>,
-) -> Option<PathBuf> {
-    if let Some(cached) = memo.get(path) {
-        return Some(cached.clone());
-    }
-    let absolute = absolute_normalized(path);
-    let result = real_path(fs, &absolute, memo, listing)?;
-    if absolute.as_path() != path {
-        memo.insert(path.to_path_buf(), result.clone());
-    }
-    Some(result)
-}
+    /// The on-disk spelling of absolute, normalized `path`, or `None` if it
+    /// doesn't exist. Directory results are memoized.
+    ///
+    /// The last component is looked up in its parent's listing when import
+    /// resolution has already read it. Otherwise one `realpath` settles the
+    /// common case: if it returns `path` unchanged, no component is a
+    /// symlink or differs in case, so `path` is canonical. Only a mismatch
+    /// falls back to listing the parent and recursing.
+    fn real_path(&mut self, fs: &dyn Fs, path: &Path) -> Option<PathBuf> {
+        if let Some(cached) = self.canonical.get(path) {
+            return Some(cached.clone());
+        }
+        let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {
+            // The root (or a bare prefix) is its own canonical form.
+            return Some(path.to_path_buf());
+        };
 
-/// The on-disk spelling of absolute, normalized `path`, or `None` if it
-/// doesn't exist. Ancestors are only case-corrected on case-insensitive
-/// platforms; elsewhere the existence check of the last component is the
-/// only filesystem access.
-fn real_path(
-    fs: &dyn Fs,
-    path: &Path,
-    memo: &mut FxHashMap<PathBuf, PathBuf>,
-    listing: &dyn Fn(&Path) -> Option<Rc<DirListing>>,
-) -> Option<PathBuf> {
-    if let Some(cached) = memo.get(path) {
-        return Some(cached.clone());
-    }
-    let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {
-        // The root (or a bare prefix) is its own canonical form.
-        return Some(path.to_path_buf());
-    };
-    let real_parent = if CASE_INSENSITIVE_PLATFORM {
-        Cow::Owned(real_path(fs, parent, memo, listing)?)
-    } else {
-        Cow::Borrowed(parent)
-    };
-    let result = match listing(&real_parent) {
-        Some(entries) => real_parent.join(entries.real_name(name, CASE_INSENSITIVE_PLATFORM)?),
-        // Unlistable but possibly traversable: keep the given spelling.
-        None => {
-            let candidate = real_parent.join(name);
-            if !(fs.is_file(&candidate) || fs.is_dir(&candidate)) {
-                return None;
+        if !self.has_listing(parent) {
+            if !CASE_INSENSITIVE_PLATFORM {
+                // Only existence matters: ancestors are already lexical.
+                return (fs.is_file(path) || fs.is_dir(path)).then(|| path.to_path_buf());
             }
-            candidate
+            if std::fs::canonicalize(path).is_ok_and(|real| real == path) {
+                self.canonical
+                    .insert(path.to_path_buf(), path.to_path_buf());
+                return Some(path.to_path_buf());
+            }
         }
-    };
-    memo.insert(path.to_path_buf(), result.clone());
-    Some(result)
+
+        let real_parent = if CASE_INSENSITIVE_PLATFORM {
+            Cow::Owned(self.real_path(fs, parent)?)
+        } else {
+            Cow::Borrowed(parent)
+        };
+        let result = match self.dir_listing(fs, &real_parent) {
+            Some(entries) => real_parent.join(entries.real_name(name, CASE_INSENSITIVE_PLATFORM)?),
+            // Unlistable but possibly traversable: keep the given spelling.
+            None => {
+                let candidate = real_parent.join(name);
+                if !(fs.is_file(&candidate) || fs.is_dir(&candidate)) {
+                    return None;
+                }
+                candidate
+            }
+        };
+        self.canonical.insert(path.to_path_buf(), result.clone());
+        Some(result)
+    }
 }
 
 /// `path` made absolute against the current directory, with `.` and `..`
