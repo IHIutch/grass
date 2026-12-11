@@ -65,10 +65,6 @@ impl<V> ScopeMap<V> {
         self.entries.remove(name).map(|(_, value)| value)
     }
 
-    pub fn retain(&mut self, mut keep: impl FnMut(&Identifier, &mut V) -> bool) {
-        self.entries.retain(|name, (_, value)| keep(name, value));
-    }
-
     #[inline]
     pub fn len(&self) -> usize {
         self.entries.len()

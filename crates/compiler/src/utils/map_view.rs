@@ -265,13 +265,20 @@ impl<V: fmt::Debug + Clone, T: MapView<Value = V> + Clone> MapView for PrefixedM
 /// This is unmodifiable *except for the [remove] method*, which is used for
 /// `@used with` to mark configured variables as used.
 #[derive(Debug, Clone)]
-pub(crate) struct LimitedMapView<V: fmt::Debug + Clone, T: MapView<Value = V> + Clone>(
-    pub T,
-    pub FxIndexSet<Identifier>,
-    /// `true` for a blocklist view, whose keys follow the underlying map's
-    /// order; a safelist view's keys are already in `show`-clause order.
-    bool,
-);
+pub(crate) struct LimitedMapView<V: fmt::Debug + Clone, T: MapView<Value = V> + Clone> {
+    map: T,
+    keys: FxIndexSet<Identifier>,
+    key_order: LimitedKeyOrder,
+}
+
+/// Where a [`LimitedMapView`]'s declaration order comes from.
+#[derive(Debug, Clone, Copy)]
+enum LimitedKeyOrder {
+    /// `show`: the clause's order, already the order of `keys`.
+    Safelist,
+    /// `hide`: the underlying map's order, filtered to `keys`.
+    Underlying,
+}
 
 impl<V: fmt::Debug + Clone, T: MapView<Value = V> + Clone> LimitedMapView<V, T> {
     /// Keys keep the safelist's order (the order of the `show` clause), as
@@ -283,7 +290,11 @@ impl<V: fmt::Debug + Clone, T: MapView<Value = V> + Clone> LimitedMapView<V, T> 
             .filter(|key| map.contains_key(*key))
             .collect();
 
-        Self(map, keys, false)
+        Self {
+            map,
+            keys,
+            key_order: LimitedKeyOrder::Safelist,
+        }
     }
 
     pub fn blocklist(map: T, blocklist: &FxHashSet<Identifier>) -> Self {
@@ -293,61 +304,65 @@ impl<V: fmt::Debug + Clone, T: MapView<Value = V> + Clone> LimitedMapView<V, T> 
             .filter(|key| !blocklist.contains(key))
             .collect();
 
-        Self(map, keys, true)
+        Self {
+            map,
+            keys,
+            key_order: LimitedKeyOrder::Underlying,
+        }
     }
 }
 
 impl<V: fmt::Debug + Clone, T: MapView<Value = V> + Clone> MapView for LimitedMapView<V, T> {
     type Value = V;
     fn get(&self, name: Identifier) -> Option<Self::Value> {
-        if !self.1.contains(&name) {
+        if !self.keys.contains(&name) {
             return None;
         }
 
-        self.0.get(name)
+        self.map.get(name)
     }
 
     fn remove(&self, name: Identifier) -> Option<Self::Value> {
-        if !self.1.contains(&name) {
+        if !self.keys.contains(&name) {
             return None;
         }
 
-        self.0.remove(name)
+        self.map.remove(name)
     }
 
     fn insert(&self, name: Identifier, value: Self::Value) -> Option<Self::Value> {
-        if !self.1.contains(&name) {
+        if !self.keys.contains(&name) {
             return None;
         }
 
-        self.0.insert(name, value)
+        self.map.insert(name, value)
     }
 
     fn len(&self) -> usize {
-        self.1.len()
+        self.keys.len()
     }
 
     fn contains_key(&self, name: Identifier) -> bool {
-        if !self.1.contains(&name) {
+        if !self.keys.contains(&name) {
             return false;
         }
 
-        self.0.contains_key(name)
+        self.map.contains_key(name)
     }
 
     fn keys(&self) -> Vec<Identifier> {
-        self.1.iter().copied().collect()
+        self.keys.iter().copied().collect()
     }
 
     fn ordered_keys(&self) -> Vec<Identifier> {
-        if self.2 {
-            self.0
+        match self.key_order {
+            LimitedKeyOrder::Safelist => self.keys(),
+            LimitedKeyOrder::Underlying => self
+                .map
                 .ordered_keys()
                 .into_iter()
-                .filter(|key| self.1.contains(key))
-                .collect()
-        } else {
-            self.keys()
+                .filter(|key| self.keys.contains(key))
+                .collect(),
         }
     }
 

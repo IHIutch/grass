@@ -213,3 +213,27 @@ fn module_variables_forwarded_order() {
         &grass::from_string(input.to_string(), &grass::Options::default()).expect(input)
     );
 }
+
+// `!global` declarations in unreachable branches still create module members,
+// in the order the declarations appear. Expectation from `npx sass@1.101.0`.
+#[test]
+fn module_variables_unreachable_globals_keep_source_order() {
+    let input = "@use \"sass:meta\";\n@use \"member-order-facade\";\na {\n  members: meta.inspect(meta.module-variables(\"member-order-facade\"));\n}\n";
+    tempfile!(
+        "_member-order-facade.scss",
+        "$live: 1;\n$last: 2;\n@if false {\n  $zebra: 0 !global;\n  $apple: 0 !global;\n  $moon: 0 !global;\n  $fruit: 0 !global;\n}\n"
+    );
+    assert_eq!(
+        "a {\n  members: (\"live\": 1, \"last\": 2, \"zebra\": null, \"apple\": null, \"moon\": null, \"fruit\": null);\n}\n",
+        &grass::from_string(input.to_string(), &grass::Options::default()).expect(input)
+    );
+}
+
+// sass:color's member set differs from dart-sass's, but the functions both
+// expose follow dart-sass's relative order. Expectation from
+// `npx sass@1.101.0`.
+test!(
+    module_functions_color_shared_order,
+    "@use \"sass:color\" as member-order-color;\n@use \"sass:list\";\n@use \"sass:map\";\n@use \"sass:meta\";\n$names: map.keys(meta.module-functions(\"member-order-color\"));\n@function before($a, $b) {\n  @return list.index($names, $a) < list.index($names, $b);\n}\na {\n  red-adjust: before(\"red\", \"adjust\");\n  mix-channel: before(\"mix\", \"channel\");\n  hwb-alpha: before(\"hwb\", \"alpha\");\n  space-complement: before(\"space\", \"complement\");\n  ie-hex-str-change: before(\"ie-hex-str\", \"change\");\n}\n",
+    "a {\n  red-adjust: true;\n  mix-channel: true;\n  hwb-alpha: true;\n  space-complement: true;\n  ie-hex-str-change: false;\n}\n"
+);

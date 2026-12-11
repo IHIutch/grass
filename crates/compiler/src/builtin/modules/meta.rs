@@ -68,7 +68,7 @@ fn load_css(mut args: ArgumentResult, visitor: &mut Visitor) -> SassResult<()> {
             values.insert(name, ConfiguredValue::explicit(value, args.span(), None));
         }
 
-        Some(Rc::new(RefCell::new(Configuration::explicit(
+        Some(Rc::new(RefCell::new(Configuration::explicit_ordered(
             values,
             args.span(),
         ))))

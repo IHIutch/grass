@@ -1620,9 +1620,9 @@ impl<'a> Visitor<'a> {
 
         Ok(Rc::new(RefCell::new(
             if !(*config).borrow().is_implicit() || (*config).borrow().is_empty() {
-                Configuration::explicit(new_values, forward_rule.span)
+                Configuration::explicit_ordered(new_values, forward_rule.span)
             } else {
-                Configuration::implicit(new_values)
+                Configuration::implicit_ordered(new_values)
             },
         )))
     }
@@ -2511,7 +2511,10 @@ impl<'a> Visitor<'a> {
                 );
             }
 
-            Rc::new(RefCell::new(Configuration::explicit(values, use_rule.span)))
+            Rc::new(RefCell::new(Configuration::explicit_ordered(
+                values,
+                use_rule.span,
+            )))
         };
 
         let span = use_rule.span;

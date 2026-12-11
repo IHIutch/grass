@@ -181,28 +181,34 @@ impl Environment {
             }
 
             // Remove existing member definitions that are now shadowed by the
-            // forwarded modules. `retain` keeps the survivors in declaration
-            // order in a single pass.
-            self.scopes
-                .variables_mut()
-                .last_mut()
-                .unwrap()
-                .borrow_mut()
-                .retain(|name, _| !forwarded_var_names.contains(name));
+            // forwarded modules. `ScopeMap::remove` leaves the survivors in
+            // declaration order.
+            for variable in &forwarded_var_names {
+                self.scopes
+                    .variables_mut()
+                    .last_mut()
+                    .unwrap()
+                    .borrow_mut()
+                    .remove(variable);
+            }
             self.scopes.last_variable_index = None;
 
-            self.scopes
-                .functions_mut()
-                .last_mut()
-                .unwrap()
-                .borrow_mut()
-                .retain(|name, _| !forwarded_fn_names.contains(name));
-            self.scopes
-                .mixins_mut()
-                .last_mut()
-                .unwrap()
-                .borrow_mut()
-                .retain(|name, _| !forwarded_mixin_names.contains(name));
+            for func in &forwarded_fn_names {
+                self.scopes
+                    .functions_mut()
+                    .last_mut()
+                    .unwrap()
+                    .borrow_mut()
+                    .remove(func);
+            }
+            for mixin in &forwarded_mixin_names {
+                self.scopes
+                    .mixins_mut()
+                    .last_mut()
+                    .unwrap()
+                    .borrow_mut()
+                    .remove(mixin);
+            }
         }
     }
 
@@ -247,7 +253,7 @@ impl Environment {
             }
         }
 
-        Configuration::implicit(configuration)
+        Configuration::implicit_ordered(configuration)
     }
 
     pub fn forward_module(
