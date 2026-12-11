@@ -935,8 +935,8 @@ fn watch_recompiles_on_dependency_change() {
 
 // End-to-end: an error mid-watch overwrites the output with error CSS (same
 // format as the non-watch path -- `write_compile_result` is shared) and
-// keeps watching; fixing the file recompiles normally. Manually
-// cross-checked against `npx sass@1.97.3 --watch`.
+// keeps watching; fixing the file recompiles normally, and later edits keep
+// recompiling. Manually cross-checked against `npx sass@1.97.3 --watch`.
 #[test]
 fn watch_recovers_from_error() {
     let dir = tempfile::tempdir().unwrap();
@@ -944,36 +944,86 @@ fn watch_recovers_from_error() {
     let out_path = dir.path().join("out.css");
     std::fs::write(&in_path, "a { b: c }").unwrap();
 
-    let (_guard, watch_output) = spawn_watch(&in_path, &out_path);
+    let mut command = grass_cmd();
+    command
+        .args(["--watch", "--no-source-map"])
+        .args([&in_path, &out_path]);
+    assert_watch_recovers_from_error(command, &in_path, &out_path, false);
+}
 
+// The error fallback and the precise watch share the entry directory's
+// physical key; recovering from an error must leave that directory watched.
+// Polling an entry reached through a directory symlink exercises both.
+#[cfg(unix)]
+#[test]
+fn poll_watch_recovers_from_error_through_symlinked_entry() {
+    let root = tempfile::tempdir().unwrap();
+    let root = std::fs::canonicalize(root.path()).unwrap();
+    let app = root.join("app");
+    std::fs::create_dir_all(&app).unwrap();
+    std::os::unix::fs::symlink("app", root.join("alias")).unwrap();
+    let in_path = app.join("in.scss");
+    let out_path = root.join("out.css");
+    std::fs::write(&in_path, "a { b: c }").unwrap();
+
+    let mut command = grass_cmd();
+    command
+        .args(["--watch", "--poll", "--no-source-map"])
+        .arg(root.join("alias/in.scss"))
+        .arg(&out_path);
+    assert_watch_recovers_from_error(command, &in_path, &out_path, true);
+}
+
+/// Drives a spawned watch `command` through compile -> error -> repair ->
+/// edit, writing `in_path` and reading `out_path`. With `poll`, each write
+/// moves the mtime a further second ahead: notify's poll watcher compares
+/// whole-second mtimes, so two writes within one second look unchanged.
+fn assert_watch_recovers_from_error(command: Command, in_path: &Path, out_path: &Path, poll: bool) {
+    let start = std::time::SystemTime::now();
+    let mut writes = 0;
+    let mut write = |contents: &str| {
+        std::fs::write(in_path, contents).unwrap();
+        if poll {
+            writes += 1;
+            std::fs::File::options()
+                .write(true)
+                .open(in_path)
+                .unwrap()
+                .set_modified(start + Duration::from_secs(writes))
+                .unwrap();
+        }
+    };
+    let (_guard, watch_output) = spawn_watch_command(command);
     assert!(
         wait_for_watch_ready(&watch_output),
         "watcher did not become ready within 10s"
     );
+    let contains =
+        |s: &'static str| move || std::fs::read_to_string(out_path).is_ok_and(|c| c.contains(s));
 
     assert!(
-        wait_for(Duration::from_secs(10), || {
-            std::fs::read_to_string(&out_path).is_ok_and(|c| c.contains("b: c"))
-        }),
+        wait_for(Duration::from_secs(10), contains("b: c")),
         "initial compile did not appear within 10s"
     );
 
-    std::fs::write(&in_path, "a { b: ").unwrap();
-
+    write("a { b: ");
     assert!(
         wait_for(Duration::from_secs(10), || {
-            std::fs::read_to_string(&out_path).is_ok_and(|c| c.starts_with("/* Error:"))
+            std::fs::read_to_string(out_path).is_ok_and(|c| c.starts_with("/* Error:"))
         }),
         "error CSS did not appear within 10s"
     );
 
-    std::fs::write(&in_path, "a { b: e }").unwrap();
-
+    write("a { b: e }");
     assert!(
-        wait_for(Duration::from_secs(10), || {
-            std::fs::read_to_string(&out_path).is_ok_and(|c| c.contains("b: e"))
-        }),
+        wait_for(Duration::from_secs(10), contains("b: e")),
         "recovery recompile did not appear within 10s"
+    );
+
+    write("a { b: f }");
+    assert!(
+        wait_for(Duration::from_secs(10), contains("b: f")),
+        "edit after recovery did not recompile within 10s"
     );
 }
 

@@ -185,9 +185,27 @@ impl DepWatcher {
         // recursively, then unwatching, would cancel the new watch instead
         // of the stale recursive one (`notify` keys a path's watch by path,
         // not by registration order).
+        //
+        // Installing the fallback replaced any precise registration of
+        // `entry_dir` itself (same key), and backends that watch a recursive
+        // tree per directory drop the subdirectories' watches along with it.
+        // Forget every precise directory at or below `entry_dir` so the diff
+        // below reinstalls the ones still needed.
         if self.fallback_active {
             if let Some(dir) = &self.entry_dir {
                 let _ = self.watcher.unwatch(dir);
+                let overlapped: Vec<PathBuf> = self
+                    .precise_dirs
+                    .iter()
+                    .filter(|d| d.starts_with(dir))
+                    .cloned()
+                    .collect();
+                for d in overlapped {
+                    if d != *dir {
+                        let _ = self.watcher.unwatch(&d);
+                    }
+                    self.precise_dirs.remove(&d);
+                }
             }
             self.fallback_active = false;
         }

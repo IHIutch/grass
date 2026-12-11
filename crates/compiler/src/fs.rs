@@ -573,55 +573,88 @@ pub(crate) fn entry_display_path(given: &Path, canonical: &Path) -> PathBuf {
 
 #[cfg(test)]
 mod entry_display_path_tests {
-    use std::{ffi::OsStr, path::Path};
+    use std::{
+        ffi::OsStr,
+        path::{Path, PathBuf},
+    };
 
     use super::entry_display_path;
 
-    fn display(given: &str, canonical: &str) -> String {
-        entry_display_path(Path::new(given), Path::new(canonical))
-            .into_os_string()
-            .into_string()
-            .unwrap()
+    /// A filesystem root: `/proj` has no drive on Windows, so it isn't
+    /// absolute there.
+    #[cfg(windows)]
+    const ROOT: &str = "C:\\";
+    #[cfg(not(windows))]
+    const ROOT: &str = "/";
+
+    // Results are compared as `Path`s (component-wise, so separator
+    // spelling is moot) except where the exact spelling is the point.
+    fn abs(path: &str) -> PathBuf {
+        Path::new(ROOT).join(path)
     }
 
     #[test]
     fn unresolved_path_is_returned_byte_for_byte() {
         // An importer URL with no file behind it canonicalizes to itself;
         // rebuilding it from components would collapse `//`.
-        let given = Path::new("my://entry.scss");
-        assert_eq!(
-            entry_display_path(given, given).as_os_str(),
-            OsStr::new("my://entry.scss")
-        );
-        assert_eq!(display("stdin", "stdin"), "stdin");
+        for given in ["my://entry.scss", "stdin"] {
+            let given = Path::new(given);
+            assert_eq!(
+                entry_display_path(given, given).as_os_str(),
+                given.as_os_str()
+            );
+        }
     }
 
     #[test]
     fn relative_entry_takes_on_disk_case_and_stays_relative() {
-        assert_eq!(display("IN.SCSS", "/proj/in.scss"), "in.scss");
-        assert_eq!(display("Sub/IN.SCSS", "/proj/sub/in.scss"), "sub/in.scss");
+        assert_eq!(
+            entry_display_path(Path::new("IN.SCSS"), &abs("proj/in.scss")),
+            Path::new("in.scss")
+        );
+        assert_eq!(
+            entry_display_path(Path::new("Sub/IN.SCSS"), &abs("proj/sub/in.scss")),
+            Path::new("sub/in.scss")
+        );
     }
 
     #[test]
     fn dot_dot_is_removed_and_surviving_components_take_on_disk_case() {
         assert_eq!(
-            display("ACTUAL/CHILD/../IN.SCSS", "/proj/actual/in.scss"),
-            "actual/in.scss"
+            entry_display_path(
+                Path::new("ACTUAL/CHILD/../IN.SCSS"),
+                &abs("proj/actual/in.scss")
+            ),
+            Path::new("actual/in.scss")
         );
-        assert_eq!(display("./in.scss", "/proj/in.scss"), "in.scss");
+        assert_eq!(
+            entry_display_path(Path::new("./in.scss"), &abs("proj/in.scss")),
+            Path::new("in.scss")
+        );
     }
 
     #[test]
     fn leading_dot_dot_above_the_current_directory_is_kept() {
         assert_eq!(
-            display("../Other/IN.SCSS", "/other/in.scss"),
-            "../other/in.scss"
+            entry_display_path(Path::new("../Other/IN.SCSS"), &abs("other/in.scss")),
+            Path::new("../other/in.scss")
         );
     }
 
     #[test]
     fn absolute_entry_displays_as_canonical() {
-        assert_eq!(display("/PROJ/IN.SCSS", "/proj/in.scss"), "/proj/in.scss");
+        assert_eq!(
+            entry_display_path(&abs("PROJ/IN.SCSS"), &abs("proj/in.scss")),
+            abs("proj/in.scss")
+        );
+    }
+
+    #[test]
+    fn unchanged_relative_entry_keeps_its_spelling() {
+        assert_eq!(
+            entry_display_path(Path::new("in.scss"), &abs("proj/in.scss")).as_os_str(),
+            OsStr::new("in.scss")
+        );
     }
 }
 
