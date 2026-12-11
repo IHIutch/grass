@@ -78,7 +78,7 @@ if (process.env.GRASS_FORCE_WASM === "1") {
 // silently running the slower fallback.
 export const implementation = nativeBinding ? "native" : "wasm";
 
-if (!nativeBinding && process.env.GRASS_DEBUG) {
+if (!nativeBinding && process.env.GRASS_DEBUG === "1") {
   console.error(`[ihiutch-grass] using the WASM fallback: ${nativeUnavailableReason}`);
 }
 
