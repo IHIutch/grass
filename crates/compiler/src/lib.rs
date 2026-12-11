@@ -336,14 +336,21 @@ fn compile_impl<P: AsRef<Path>>(
         .input_syntax
         .unwrap_or_else(|| InputSyntax::for_path(path));
 
+    // Canonicalize the entry through the same per-compile cache the visitor
+    // uses, so its directory listings and canonical form are computed once.
+    let mut fs_cache = crate::fs::FsCache::default();
+    let entry_url = fs_cache.canonicalize(options.fs, path);
+
     let stylesheet = match input_syntax {
         InputSyntax::Scss => {
-            ScssParser::new(lexer, options, empty_span, path, &arena).__parse(None)
+            ScssParser::new(lexer, options, empty_span, path, &arena).__parse(Some(entry_url))
         }
         InputSyntax::Sass => {
-            SassParser::new(lexer, options, empty_span, path, &arena).__parse(None)
+            SassParser::new(lexer, options, empty_span, path, &arena).__parse(Some(entry_url))
         }
-        InputSyntax::Css => CssParser::new(lexer, options, empty_span, path, &arena).__parse(None),
+        InputSyntax::Css => {
+            CssParser::new(lexer, options, empty_span, path, &arena).__parse(Some(entry_url))
+        }
     };
 
     // Safety: the arena lives on the stack for the entire compilation.
@@ -355,7 +362,7 @@ fn compile_impl<P: AsRef<Path>>(
         Err(e) => return Err(raw_to_parse_error(&map, *e, options.unicode_error_messages)),
     };
 
-    let mut visitor = Visitor::new(path, options, &mut map, &arena, empty_span);
+    let mut visitor = Visitor::with_fs_cache(path, options, &mut map, &arena, empty_span, fs_cache);
     match visitor.visit_stylesheet(&stylesheet) {
         Ok(_) => {}
         Err(e) => return Err(raw_to_parse_error(&map, *e, options.unicode_error_messages)),
@@ -368,10 +375,7 @@ fn compile_impl<P: AsRef<Path>>(
     // `Visitor::loaded_files`.
     let loaded_files = if options.source_map || options.dependency_tracking {
         let mut files = visitor.loaded_files();
-        let entry_path = options
-            .fs
-            .canonicalize(path)
-            .unwrap_or_else(|_| path.to_path_buf());
+        let entry_path = visitor.canonicalize(path);
         if files.binary_search(&entry_path).is_err() {
             files.push(entry_path);
             files.sort_unstable();

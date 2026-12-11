@@ -32,6 +32,7 @@ use crate::{
         UnaryOp,
     },
     error::SassResult,
+    fs::FsCache,
     importer::{ImportResolution, ImportSource},
     interner::InternedString,
     lexer::Lexer,
@@ -337,14 +338,8 @@ pub struct Visitor<'a> {
     /// for_import flag). Each bucket retains the full tuple for collision verification, so the
     /// hit path avoids allocating either PathBuf.
     import_path_cache: FxHashMap<u64, Vec<ImportPathCacheEntry>>,
-    /// Cache for canonicalized paths to avoid repeated syscalls.
-    canonicalize_cache: FxHashMap<PathBuf, PathBuf>,
-    /// Cache of directory listings, used to batch existence probes for many
-    /// import candidates sharing the same parent directory into a single
-    /// directory read. Wrapped in `RefCell` so it can be populated from the
-    /// `&self`-only candidate-resolution helpers. `None` means the directory
-    /// couldn't be listed (or the embedder's `Fs` doesn't support batching).
-    dir_listing_cache: RefCell<FxHashMap<PathBuf, Option<Rc<crate::fs::DirListing>>>>,
+    /// Canonical paths and directory listings for this compile.
+    fs_cache: FsCache,
     /// Cache of parsed argument declarations for closure-backed
     /// (`BuiltinFn::Dynamic`) custom functions, keyed by their raw `(...)`
     /// signature text. Parsing happens lazily against this `Visitor`'s own
@@ -374,6 +369,19 @@ impl<'a> Visitor<'a> {
         map: &'a mut CodeMap,
         arena: &'a bumpalo::Bump,
         empty_span: Span,
+    ) -> Self {
+        Self::with_fs_cache(path, options, map, arena, empty_span, FsCache::default())
+    }
+
+    /// Like [`Visitor::new`], continuing a compile's filesystem cache (the
+    /// driver fills it while canonicalizing the entry before parsing).
+    pub(crate) fn with_fs_cache(
+        path: &Path,
+        options: &'a Options<'a>,
+        map: &'a mut CodeMap,
+        arena: &'a bumpalo::Bump,
+        empty_span: Span,
+        fs_cache: FsCache,
     ) -> Self {
         let mut flags = ContextFlags::empty();
         flags.set(ContextFlags::IN_SEMI_GLOBAL_SCOPE, true);
@@ -432,27 +440,16 @@ impl<'a> Visitor<'a> {
             import_cache: FxHashMap::default(),
             builtin_module_cache: FxHashMap::default(),
             import_path_cache: FxHashMap::default(),
-            canonicalize_cache: FxHashMap::default(),
-            dir_listing_cache: RefCell::new(FxHashMap::default()),
+            fs_cache,
             dynamic_signature_cache: FxHashMap::default(),
             recursion_depth: 0,
             style_rule_recursion_depth: 0,
         }
     }
 
-    /// Cached version of `fs.canonicalize()` to avoid repeated syscalls.
-    fn canonicalize(&mut self, path: &Path) -> PathBuf {
-        if let Some(cached) = self.canonicalize_cache.get(path) {
-            return cached.clone();
-        }
-        let result = self
-            .options
-            .fs
-            .canonicalize(path)
-            .unwrap_or_else(|_| path.to_path_buf());
-        self.canonicalize_cache
-            .insert(path.to_path_buf(), result.clone());
-        result
+    /// Cached `fs.canonicalize()`. See [`FsCache::canonicalize`].
+    pub(crate) fn canonicalize(&mut self, path: &Path) -> PathBuf {
+        self.fs_cache.canonicalize(self.options.fs, path)
     }
 
     /// Cached directory listing, used to batch existence probes for many
@@ -460,14 +457,7 @@ impl<'a> Visitor<'a> {
     /// Works from `&self` (via `RefCell`) so it can be used inside the
     /// `&self`-only candidate-resolution helpers in `find_import_uncached`.
     fn dir_listing(&self, dir: &Path) -> Option<Rc<crate::fs::DirListing>> {
-        if let Some(cached) = self.dir_listing_cache.borrow().get(dir) {
-            return cached.clone();
-        }
-        let listing = self.options.fs.dir_listing(dir).map(Rc::new);
-        self.dir_listing_cache
-            .borrow_mut()
-            .insert(dir.to_path_buf(), listing.clone());
-        listing
+        self.fs_cache.dir_listing(self.options.fs, dir)
     }
 
     /// Like `self.options.fs.is_file(path)`, but consults the cached
@@ -2651,30 +2641,7 @@ impl<'a> Visitor<'a> {
     /// Normalize a path by resolving `.` and `..` components without
     /// touching the filesystem (unlike `std::fs::canonicalize`).
     fn normalize_path(path: &Path) -> PathBuf {
-        use std::path::Component;
-        let mut result = PathBuf::new();
-        for component in path.components() {
-            match component {
-                Component::ParentDir => {
-                    match result.components().next_back() {
-                        // There's a real segment to cancel against — pop it.
-                        Some(Component::Normal(_)) => {
-                            result.pop();
-                        }
-                        // `..` above the root is a no-op; it stays clamped there
-                        // rather than growing an invalid `/../..` path.
-                        Some(Component::RootDir) | Some(Component::Prefix(_)) => {}
-                        // Nothing to cancel against yet (empty result, or the
-                        // last component is itself an unresolved `..`) — the
-                        // `..` must accumulate, not silently vanish.
-                        _ => result.push(component),
-                    }
-                }
-                Component::CurDir => {}
-                _ => result.push(component),
-            }
-        }
-        result
+        crate::fs::normalize_path(path)
     }
 
     fn find_import_uncached(

@@ -1,11 +1,14 @@
 use std::{
+    borrow::Cow,
+    cell::RefCell,
     ffi::OsStr,
     ffi::OsString,
     io::{self, Error, ErrorKind},
-    path::{Path, PathBuf},
+    path::{Component, Path, PathBuf},
+    rc::Rc,
 };
 
-use rustc_hash::FxHashSet;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 /// A directory listing snapshot used to batch multiple existence probes
 /// (that would otherwise each be a separate `stat`/`getattrlist` call) into a
@@ -27,7 +30,27 @@ use rustc_hash::FxHashSet;
 pub struct DirListing {
     plain_files: FxHashSet<OsString>,
     plain_dirs: FxHashSet<OsString>,
-    all_names_lower: FxHashSet<String>,
+    /// Every entry name (files, dirs, symlinks, other), bucketed by its
+    /// lowercase form. The bucket keeps the on-disk spellings so
+    /// canonicalization can recover a component's real case.
+    names_by_lower: FxHashMap<String, NameBucket>,
+}
+
+/// The on-disk spellings of the entries that share one lowercase form. More
+/// than one only happens on a case-sensitive filesystem.
+#[derive(Debug)]
+enum NameBucket {
+    One(OsString),
+    Many(Vec<OsString>),
+}
+
+impl NameBucket {
+    fn as_slice(&self) -> &[OsString] {
+        match self {
+            NameBucket::One(name) => std::slice::from_ref(name),
+            NameBucket::Many(names) => names,
+        }
+    }
 }
 
 /// The kind of a directory entry, abstracted away from `std::fs::FileType` so
@@ -45,20 +68,68 @@ impl DirListing {
     /// Records one directory entry. See [`EntryKind::Other`] for what's
     /// deliberately excluded from `plain_files`/`plain_dirs`.
     pub fn insert(&mut self, name: OsString, kind: EntryKind) {
-        self.all_names_lower
-            .insert(name.to_string_lossy().to_lowercase());
         match kind {
             EntryKind::File => {
-                self.plain_files.insert(name);
+                self.plain_files.insert(name.clone());
             }
             EntryKind::Dir => {
-                self.plain_dirs.insert(name);
+                self.plain_dirs.insert(name.clone());
             }
             // symlinks (and anything we couldn't stat) are deliberately left
             // out of plain_files/plain_dirs so lookups for them fall back to
             // a direct filesystem check.
             EntryKind::Other => {}
         }
+        let lower = name.to_string_lossy().to_lowercase();
+        match self.names_by_lower.entry(lower) {
+            std::collections::hash_map::Entry::Vacant(slot) => {
+                slot.insert(NameBucket::One(name));
+            }
+            std::collections::hash_map::Entry::Occupied(mut slot) => {
+                let bucket = slot.get_mut();
+                match bucket {
+                    NameBucket::One(first) => {
+                        let first = std::mem::take(first);
+                        *bucket = NameBucket::Many(vec![first, name]);
+                    }
+                    NameBucket::Many(names) => names.push(name),
+                }
+            }
+        }
+    }
+
+    fn has_case_variant(&self, name: &OsStr) -> bool {
+        self.names_by_lower
+            .contains_key(&name.to_string_lossy().to_lowercase())
+    }
+
+    /// The on-disk spelling of the entry `name` refers to, or `None` if no
+    /// such entry is listed.
+    ///
+    /// An exact match always wins. With `case_insensitive`, a name that
+    /// differs only in ASCII letter case resolves to the single listed entry
+    /// it matches, like dart-sass's `_realCasePath`. Several case variants
+    /// can only coexist on a case-sensitive filesystem, where an inexact name
+    /// names nothing, so that case also returns `None`.
+    fn real_name(&self, name: &OsStr, case_insensitive: bool) -> Option<&OsStr> {
+        let bucket = self
+            .names_by_lower
+            .get(&name.to_string_lossy().to_lowercase())?
+            .as_slice();
+        if let Some(exact) = bucket.iter().find(|entry| entry.as_os_str() == name) {
+            return Some(exact);
+        }
+        if !case_insensitive {
+            return None;
+        }
+        let name = name.to_str()?;
+        let mut matches = bucket.iter().filter(|entry| {
+            entry
+                .to_str()
+                .is_some_and(|entry| entry.eq_ignore_ascii_case(name))
+        });
+        let only = matches.next()?;
+        matches.next().is_none().then_some(only.as_os_str())
     }
 
     /// `Some(true/false)` if provable from the listing alone; `None` if the
@@ -67,10 +138,7 @@ impl DirListing {
         if self.plain_files.contains(name) {
             return Some(true);
         }
-        if !self
-            .all_names_lower
-            .contains(&name.to_string_lossy().to_lowercase())
-        {
+        if !self.has_case_variant(name) {
             return Some(false);
         }
         None
@@ -82,10 +150,7 @@ impl DirListing {
         if self.plain_dirs.contains(name) {
             return Some(true);
         }
-        if !self
-            .all_names_lower
-            .contains(&name.to_string_lossy().to_lowercase())
-        {
+        if !self.has_case_variant(name) {
             return Some(false);
         }
         None
@@ -111,6 +176,19 @@ pub trait Fs: std::fmt::Debug {
     /// Canonicalize a file path
     fn canonicalize(&self, path: &Path) -> io::Result<PathBuf> {
         Ok(path.to_path_buf())
+    }
+
+    /// Returns `true` if [`canonicalize`](Fs::canonicalize) is grass's
+    /// dart-sass-compatible algorithm (the one [`StdFs`] uses) computed from
+    /// this implementation's [`dir_listing`](Fs::dir_listing),
+    /// [`is_file`](Fs::is_file) and [`is_dir`](Fs::is_dir).
+    ///
+    /// When it is, the compiler runs that algorithm against its own
+    /// per-compile cache of directory listings instead of calling
+    /// `canonicalize` for every loaded file. The default is `false`, which
+    /// always calls `canonicalize`.
+    fn canonicalize_from_dir_listings(&self) -> bool {
+        false
     }
 
     /// Given a list of candidate file paths, return the first one that exists.
@@ -158,9 +236,19 @@ impl Fs for StdFs {
         std::fs::read(path)
     }
 
-    #[inline]
+    /// Canonicalizes `path` the way dart-sass does: make it absolute and
+    /// remove `.` and `..` lexically, without resolving symlinks. On macOS
+    /// and Windows, also correct each component's letter case to its
+    /// on-disk spelling. Returns a `NotFound` error if `path` doesn't exist.
     fn canonicalize(&self, path: &Path) -> io::Result<PathBuf> {
-        std::fs::canonicalize(path)
+        let cache = FsCache::default();
+        let listing = |dir: &Path| cache.dir_listing(self, dir);
+        canonicalize_like_dart(self, path, &mut FxHashMap::default(), &listing)
+            .ok_or_else(|| Error::new(ErrorKind::NotFound, "path does not exist"))
+    }
+
+    fn canonicalize_from_dir_listings(&self) -> bool {
+        true
     }
 
     fn dir_listing(&self, dir: &Path) -> Option<DirListing> {
@@ -204,4 +292,177 @@ impl Fs for NullFs {
             "NullFs, there is no file system",
         ))
     }
+}
+
+/// Whether this platform's filesystems are usually case-insensitive. Here,
+/// like dart-sass, canonicalization replaces each path component with its
+/// on-disk spelling, so `A.scss` and `a.scss` are one module.
+const CASE_INSENSITIVE_PLATFORM: bool = cfg!(any(target_os = "macos", windows));
+
+/// Per-compile filesystem caches shared by import resolution and
+/// canonicalization.
+#[derive(Debug, Default)]
+pub(crate) struct FsCache {
+    /// Canonical forms, keyed by the path that was asked for. Ancestor
+    /// directories are memoized too, so each directory is resolved once.
+    canonical: FxHashMap<PathBuf, PathBuf>,
+    /// Directory listings, used to batch existence probes for many import
+    /// candidates in one directory into a single read. `RefCell` lets the
+    /// `&self` candidate-resolution helpers fill it. `None` means the
+    /// directory couldn't be listed, or the `Fs` doesn't support listing.
+    listings: RefCell<FxHashMap<PathBuf, Option<Rc<DirListing>>>>,
+}
+
+impl FsCache {
+    pub(crate) fn dir_listing(&self, fs: &dyn Fs, dir: &Path) -> Option<Rc<DirListing>> {
+        Self::cached_listing(&self.listings, fs, dir)
+    }
+
+    /// `fs.canonicalize(path)`, or `path` itself if that fails. Memoized for
+    /// the life of the cache.
+    pub(crate) fn canonicalize(&mut self, fs: &dyn Fs, path: &Path) -> PathBuf {
+        if let Some(cached) = self.canonical.get(path) {
+            return cached.clone();
+        }
+        if fs.canonicalize_from_dir_listings() {
+            let listings = &self.listings;
+            let listing = |dir: &Path| Self::cached_listing(listings, fs, dir);
+            return canonicalize_like_dart(fs, path, &mut self.canonical, &listing).unwrap_or_else(
+                || {
+                    self.canonical
+                        .insert(path.to_path_buf(), path.to_path_buf());
+                    path.to_path_buf()
+                },
+            );
+        }
+        let result = fs.canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+        self.canonical.insert(path.to_path_buf(), result.clone());
+        result
+    }
+
+    fn cached_listing(
+        listings: &RefCell<FxHashMap<PathBuf, Option<Rc<DirListing>>>>,
+        fs: &dyn Fs,
+        dir: &Path,
+    ) -> Option<Rc<DirListing>> {
+        if let Some(cached) = listings.borrow().get(dir) {
+            return cached.clone();
+        }
+        let listing = fs.dir_listing(dir).map(Rc::new);
+        listings
+            .borrow_mut()
+            .insert(dir.to_path_buf(), listing.clone());
+        listing
+    }
+}
+
+/// dart-sass's `canonicalize` (`lib/src/io.dart`): `absolute` plus lexical
+/// `normalize`, then on macOS and Windows `_realCasePath`, which fixes each
+/// component's case but never follows a symlink. Two symlinked paths to one
+/// file are therefore two modules, as in dart-sass.
+///
+/// Returns `None` if `path` doesn't exist. Successful results, including
+/// every ancestor directory's, are memoized in `memo`.
+pub(crate) fn canonicalize_like_dart(
+    fs: &dyn Fs,
+    path: &Path,
+    memo: &mut FxHashMap<PathBuf, PathBuf>,
+    listing: &dyn Fn(&Path) -> Option<Rc<DirListing>>,
+) -> Option<PathBuf> {
+    if let Some(cached) = memo.get(path) {
+        return Some(cached.clone());
+    }
+    let absolute = absolute_normalized(path);
+    let result = real_path(fs, &absolute, memo, listing)?;
+    if absolute.as_path() != path {
+        memo.insert(path.to_path_buf(), result.clone());
+    }
+    Some(result)
+}
+
+/// The on-disk spelling of absolute, normalized `path`, or `None` if it
+/// doesn't exist. Ancestors are only case-corrected on case-insensitive
+/// platforms; elsewhere the existence check of the last component is the
+/// only filesystem access.
+fn real_path(
+    fs: &dyn Fs,
+    path: &Path,
+    memo: &mut FxHashMap<PathBuf, PathBuf>,
+    listing: &dyn Fn(&Path) -> Option<Rc<DirListing>>,
+) -> Option<PathBuf> {
+    if let Some(cached) = memo.get(path) {
+        return Some(cached.clone());
+    }
+    let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {
+        // The root (or a bare prefix) is its own canonical form.
+        return Some(path.to_path_buf());
+    };
+    let real_parent = if CASE_INSENSITIVE_PLATFORM {
+        Cow::Owned(real_path(fs, parent, memo, listing)?)
+    } else {
+        Cow::Borrowed(parent)
+    };
+    let result = match listing(&real_parent) {
+        Some(entries) => real_parent.join(entries.real_name(name, CASE_INSENSITIVE_PLATFORM)?),
+        // Unlistable but possibly traversable: keep the given spelling.
+        None => {
+            let candidate = real_parent.join(name);
+            if !(fs.is_file(&candidate) || fs.is_dir(&candidate)) {
+                return None;
+            }
+            candidate
+        }
+    };
+    memo.insert(path.to_path_buf(), result.clone());
+    Some(result)
+}
+
+/// `path` made absolute against the current directory, with `.` and `..`
+/// removed lexically. On Windows the drive letter is uppercased, as dart-sass
+/// does. If the current directory is unavailable, `path` is only normalized.
+fn absolute_normalized(path: &Path) -> PathBuf {
+    let absolute = if path.is_absolute() {
+        Cow::Borrowed(path)
+    } else {
+        std::path::absolute(path).map_or(Cow::Borrowed(path), Cow::Owned)
+    };
+    let normalized = normalize_path(&absolute);
+    #[cfg(windows)]
+    {
+        if let Some(s) = normalized.to_str() {
+            let bytes = s.as_bytes();
+            if bytes.len() >= 2 && bytes[1] == b':' && bytes[0].is_ascii_lowercase() {
+                return PathBuf::from(format!("{}{}", s[..1].to_ascii_uppercase(), &s[1..]));
+            }
+        }
+    }
+    normalized
+}
+
+/// Normalize a path by resolving `.` and `..` components without touching
+/// the filesystem (unlike `std::fs::canonicalize`).
+pub(crate) fn normalize_path(path: &Path) -> PathBuf {
+    let mut result = PathBuf::new();
+    for component in path.components() {
+        match component {
+            Component::ParentDir => {
+                match result.components().next_back() {
+                    // There's a real segment to cancel against — pop it.
+                    Some(Component::Normal(_)) => {
+                        result.pop();
+                    }
+                    // `..` above the root is a no-op; it stays clamped there
+                    // rather than growing an invalid `/../..` path.
+                    Some(Component::RootDir) | Some(Component::Prefix(_)) => {}
+                    // Nothing to cancel against yet (empty result, or the
+                    // last component is itself an unresolved `..`) — the
+                    // `..` must accumulate, not silently vanish.
+                    _ => result.push(component),
+                }
+            }
+            Component::CurDir => {}
+            _ => result.push(component),
+        }
+    }
+    result
 }
