@@ -207,14 +207,13 @@ jobs:
           path: crates/napi/grass.${{ matrix.node-suffix }}.node
           if-no-files-found: error
 
-  publish:
-    name: Publish ihiutch-grass
+  # Assembles the npm package exactly as it will be published and tests it.
+  # Runs on manual dispatch too, so a dry run exercises the package, not just
+  # the individual addons.
+  package:
+    name: Assemble and test ihiutch-grass
     runs-on: ubuntu-latest
     needs: build
-    if: startsWith(github.ref, 'refs/tags/')
-    permissions:
-      contents: read
-      id-token: write
 
     steps:
       - uses: actions/checkout@v7
@@ -223,9 +222,6 @@ jobs:
         uses: actions/setup-node@v6
         with:
           node-version: 24.14.0
-
-      - name: Install npm 11.18.0 (trusted publishing requires >= 11.5.1)
-        run: npm install -g npm@11.18.0 && npm --version
 
       - name: Build WASM
         run: |
@@ -253,6 +249,7 @@ jobs:
         uses: actions/download-artifact@v8
         with:
           path: native-artifacts
+          pattern: bindings-*
 
       - name: Copy native bindings to pkg-publish
         run: |
@@ -262,10 +259,93 @@ jobs:
           echo "=== Package contents ==="
           ls -la crates/lib/pkg-publish/*.node crates/lib/pkg-publish/*.wasm
 
-      - name: Smoke test package before publish
+      - name: Smoke test package
         working-directory: crates/lib/pkg-publish
+        env:
+          # The linux-x64-gnu addon must load here; WASM would mean a broken addon.
+          GRASS_EXPECT_ENGINE: native
         run: npm test
 
-      - name: Publish
+      - name: Pack
         working-directory: crates/lib/pkg-publish
-        run: npm publish --provenance --access public
+        run: |
+          mkdir -p "$RUNNER_TEMP/npm-package"
+          npm pack --pack-destination "$RUNNER_TEMP/npm-package"
+
+      - name: Upload packed package
+        uses: actions/upload-artifact@v7
+        with:
+          name: npm-package
+          path: ${{ runner.temp }}/npm-package/*.tgz
+          if-no-files-found: error
+
+  # Installs the packed tarball on Debian 11 (glibc 2.31, below the 2.34 the
+  # 0.15.0 addons needed) and checks that the package entrypoint picks the
+  # native engine on both architectures (#49).
+  package-old-glibc:
+    name: Test package on Debian 11 - ${{ matrix.arch }}
+    needs: package
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            os: ubuntu-latest
+          - arch: arm64
+            os: ubuntu-24.04-arm
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - name: Download packed package
+        uses: actions/download-artifact@v8
+        with:
+          name: npm-package
+          path: npm-package
+
+      - name: Install and load in node:22-bullseye-slim
+        shell: bash
+        run: |
+          cat > check.mjs <<'EOF'
+          import assert from "node:assert";
+          import { compileString, implementation } from "ihiutch-grass";
+          console.log("ihiutch-grass engine:", implementation);
+          assert.equal(implementation, "native");
+          assert.equal(compileString("a { b: c }").css, "a {\n  b: c;\n}");
+          EOF
+          docker run --rm \
+            --env GRASS_DEBUG=1 \
+            -v "$PWD/npm-package:/pkg:ro" \
+            -v "$PWD/check.mjs:/check.mjs:ro" \
+            node:22-bullseye-slim@sha256:5736e7ef1f3f2109be7ef8aea0cbdf931804aee9a18c6760507b8ded078b25a9 \
+            sh -ec 'ldd --version | head -1
+              mkdir /app && cd /app && npm init -y >/dev/null
+              npm install --no-audit --no-fund /pkg/*.tgz
+              cp /check.mjs . && node check.mjs'
+
+  publish:
+    name: Publish ihiutch-grass
+    runs-on: ubuntu-latest
+    needs: [package, package-old-glibc]
+    if: startsWith(github.ref, 'refs/tags/')
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 24.14.0
+
+      - name: Install npm 11.18.0 (trusted publishing requires >= 11.5.1)
+        run: npm install -g npm@11.18.0 && npm --version
+
+      # Publish the exact tarball the package jobs tested.
+      - name: Download packed package
+        uses: actions/download-artifact@v8
+        with:
+          name: npm-package
+          path: npm-package
+
+      - name: Publish
+        run: npm publish npm-package/*.tgz --provenance --access public
