@@ -61,12 +61,27 @@ jobs:
       - name: Build native module
         if: ${{ !contains(matrix.target, 'musl') }}
         working-directory: crates/napi
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
         # Linux GNU targets link against the glibc 2.17 sysroot from
         # @napi-rs/cross-toolchain (locked via @napi-rs/cli). Building against
         # the runner's own glibc (2.39) made the addon require GLIBC_2.34, so it
         # failed to load on RHEL 8, Amazon Linux 2, Debian 11 and Ubuntu 20.04,
         # and the package silently fell back to WASM (#49).
-        run: npx napi build --manifest-path Cargo.toml --platform --profile release-napi --target ${{ matrix.target }} ${{ contains(matrix.target, 'linux-gnu') && '--use-napi-cross' || '' }}
+        #
+        # --use-napi-cross only sets TARGET_CC, which the cc crate ignores when
+        # host == target, so mimalloc's C would still be compiled against the
+        # runner's glibc headers (leaving an unresolvable __isoc23_strtol).
+        # CC_<target> takes precedence and points cc at the cross gcc too.
+        run: |
+          args=(--manifest-path Cargo.toml --platform --profile release-napi --target "$TARGET")
+          if [[ "$TARGET" == *-linux-gnu ]]; then
+            version=$(node -p 'require("@napi-rs/cross-toolchain").version')
+            export "CC_${TARGET//-/_}=$HOME/.napi-rs/cross-toolchain/$version/$TARGET/bin/$TARGET-gcc"
+            args+=(--use-napi-cross)
+          fi
+          npx napi build "${args[@]}"
 
       - name: Verify glibc floor (Linux GNU)
         if: contains(matrix.target, 'linux-gnu')
@@ -80,6 +95,14 @@ jobs:
           if [ "$(printf '%s\n%s\n' "$floor" "$max" | sort -V | tail -1)" != "$floor" ]; then
             echo "ERROR: addon requires GLIBC_$max, above the $floor floor"
             objdump -T grass.*.node | grep -F "GLIBC_$max"
+            exit 1
+          fi
+          # A strong undefined symbol with no version was not found in the
+          # sysroot at link time (e.g. __isoc23_strtol from newer glibc
+          # headers) and would fail to resolve at load time on older glibc.
+          unversioned=$(objdump -T grass.*.node | awk '/\*UND\*/ && !/ w / && !/\(/ {print $NF}' | grep -Ev '^(napi_|node_api_)' || true)
+          if [ -n "$unversioned" ]; then
+            echo "ERROR: unversioned undefined symbols:" $unversioned
             exit 1
           fi
 
