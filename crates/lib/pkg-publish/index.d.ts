@@ -130,6 +130,14 @@ export interface StringOptions extends Options {
   importer?: FileImporter | Importer;
 }
 
+/**
+ * The engine this process compiles with: `"native"` (the bundled N-API addon)
+ * or `"wasm"` (the fallback, used when no addon matches the platform, the
+ * addon fails to load, or `GRASS_FORCE_WASM=1` is set). Set `GRASS_DEBUG=1`
+ * to log why the fallback is active.
+ */
+export const implementation: "native" | "wasm";
+
 export function compile(path: string, options?: Options): CompileResult;
 export function compileString(source: string, options?: StringOptions): CompileResult;
 export function compileAsync(path: string, options?: Options): Promise<CompileResult>;

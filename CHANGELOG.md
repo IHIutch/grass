@@ -64,6 +64,12 @@ called out explicitly where relevant.
 
 ## Fixes
 
+- npm (`ihiutch-grass`): the Linux glibc native addons are now built against glibc 2.17 instead
+  of the CI runner's glibc. 0.15.0's addons required glibc 2.34, so on RHEL 8, Amazon Linux 2,
+  Debian 11, Ubuntu 20.04 and similar systems they failed to load and the package silently fell
+  back to the slower WASM engine, where custom `functions`/`importers` throw. The Node entrypoint
+  now exports `implementation` (`"native"` or `"wasm"`), `GRASS_DEBUG=1` logs why the fallback is
+  active, and native-only option errors include that reason
 - fix keyword-argument ordering to match dart-sass's insertion order (was previously unordered in
   some cases)
 - fix compound-unit comparability (e.g. `1px*em` and `1em*px` were incorrectly treated as

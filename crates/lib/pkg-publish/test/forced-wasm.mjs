@@ -29,6 +29,7 @@ assert.equal(process.env.GRASS_FORCE_WASM, "1");
 
 const grass = await import("../index.js");
 assert.equal(grass.SassNumber, undefined, "GRASS_FORCE_WASM did not disable the native binding");
+assert.equal(grass.implementation, "wasm");
 
 // --- compileString: expanded, compressed, error throw ---
 
@@ -67,7 +68,7 @@ assert.equal(withMap.sourceMap.version, 3);
 
 assert.throws(
   () => grass.compileString("a { b: c }", { functions: { "f()": () => null } }),
-  /native binding/,
+  /native binding.*WASM fallback active: GRASS_FORCE_WASM=1 is set/,
 );
 assert.throws(
   () => grass.compileString("a { b: c }", { importers: [{ findFileUrl: () => null }] }),

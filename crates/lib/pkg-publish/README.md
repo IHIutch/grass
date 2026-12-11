@@ -161,6 +161,22 @@ The capability contract is:
 | Source maps (`sourceMap`, `sourceMapIncludeSources`) | Supported | Supported | Supported | Supported |
 | JS `functions`, `importers`, `url`, and `importer` options | Supported | Unsupported; throws a native-binding error | Unsupported; omitted from types | Unsupported; omitted from types |
 
+### Which engine is running
+
+The Node entrypoint uses the bundled native addon when one matches the
+platform (macOS x64/arm64, Linux x64/arm64 with glibc 2.17+ or musl, Windows
+x64) and falls back to WASM otherwise. Check `implementation` to confirm which
+one a deployment uses, and set `GRASS_DEBUG=1` to log why the fallback is
+active (no matching addon, an addon that failed to load, or
+`GRASS_FORCE_WASM=1`):
+
+```js
+import { implementation } from "ihiutch-grass";
+console.log(implementation); // "native" or "wasm"
+```
+
+Errors thrown for native-only options on the fallback include the same reason.
+
 Initialization failures are intentional contract errors: browser APIs say
 `WASM not initialized. Call \`await init()\``, and Workers says
 `WASM not initialized. Call init(wasmModule)`. The Node entrypoint initializes

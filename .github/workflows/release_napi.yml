@@ -61,7 +61,27 @@ jobs:
       - name: Build native module
         if: ${{ !contains(matrix.target, 'musl') }}
         working-directory: crates/napi
-        run: npx napi build --manifest-path Cargo.toml --platform --profile release-napi --target ${{ matrix.target }}
+        # Linux GNU targets link against the glibc 2.17 sysroot from
+        # @napi-rs/cross-toolchain (locked via @napi-rs/cli). Building against
+        # the runner's own glibc (2.39) made the addon require GLIBC_2.34, so it
+        # failed to load on RHEL 8, Amazon Linux 2, Debian 11 and Ubuntu 20.04,
+        # and the package silently fell back to WASM (#49).
+        run: npx napi build --manifest-path Cargo.toml --platform --profile release-napi --target ${{ matrix.target }} ${{ contains(matrix.target, 'linux-gnu') && '--use-napi-cross' || '' }}
+
+      - name: Verify glibc floor (Linux GNU)
+        if: contains(matrix.target, 'linux-gnu')
+        working-directory: crates/napi
+        shell: bash
+        run: |
+          floor=2.17
+          versions=$(objdump -T grass.*.node | grep -o 'GLIBC_[0-9.]*' | sed 's/^GLIBC_//' | sort -uV)
+          echo "GLIBC symbol versions:" $versions
+          max=$(echo "$versions" | tail -1)
+          if [ "$(printf '%s\n%s\n' "$floor" "$max" | sort -V | tail -1)" != "$floor" ]; then
+            echo "ERROR: addon requires GLIBC_$max, above the $floor floor"
+            objdump -T grass.*.node | grep -F "GLIBC_$max"
+            exit 1
+          fi
 
       - name: Build native module (musl container)
         if: contains(matrix.target, 'musl')
@@ -137,6 +157,13 @@ jobs:
         if: matrix.target == 'aarch64-unknown-linux-gnu'
         working-directory: crates/napi
         run: node test.mjs
+
+      # Debian 11 ships glibc 2.31, below the 2.34 the addon used to need.
+      # Loading here proves older-distro users get the native engine.
+      - name: Test native module in an older-glibc container (Linux GNU)
+        if: contains(matrix.target, 'linux-gnu')
+        shell: bash
+        run: docker run --rm -v "$PWD:/w" -w /w/crates/napi node:22-bullseye-slim@sha256:5736e7ef1f3f2109be7ef8aea0cbdf931804aee9a18c6760507b8ded078b25a9 sh -c 'ldd --version | head -1 && node test.mjs'
 
       - name: Test native module (aarch64 Linux musl)
         if: matrix.target == 'aarch64-unknown-linux-musl'

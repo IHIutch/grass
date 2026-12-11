@@ -9,6 +9,10 @@ const require = createRequire(import.meta.url);
 // --- Native binding loader ---
 
 let nativeBinding = null;
+// Why the native addon is not in use, when it isn't. Included in WASM-fallback
+// errors and in the GRASS_DEBUG log, so a fallback caused by an addon that
+// cannot load (for example on an older glibc, #49) is diagnosable.
+let nativeUnavailableReason = null;
 
 function tryLoadNative() {
   const { platform, arch } = process;
@@ -45,21 +49,38 @@ function tryLoadNative() {
       suffix = "win32-x64-msvc";
       break;
     default:
+      nativeUnavailableReason = `no prebuilt native addon for ${platform}-${arch}`;
       return null;
   }
 
   // Load bundled .node file from this package
   const nodePath = resolve(__dirname, `grass.${suffix}.node`);
+  if (!existsSync(nodePath)) {
+    nativeUnavailableReason = `no prebuilt native addon for ${suffix}`;
+    return null;
+  }
   try {
-    if (existsSync(nodePath)) {
-      return require(nodePath);
-    }
-  } catch {}
-
-  return null;
+    return require(nodePath);
+  } catch (error) {
+    nativeUnavailableReason = `grass.${suffix}.node failed to load: ${error && error.message ? error.message : error}`;
+    return null;
+  }
 }
 
-nativeBinding = process.env.GRASS_FORCE_WASM === "1" ? null : tryLoadNative();
+if (process.env.GRASS_FORCE_WASM === "1") {
+  nativeUnavailableReason = "GRASS_FORCE_WASM=1 is set";
+} else {
+  nativeBinding = tryLoadNative();
+}
+
+// Which engine this process compiles with: "native" (the bundled N-API
+// addon) or "wasm" (the fallback). Check it to confirm a deployment is not
+// silently running the slower fallback.
+export const implementation = nativeBinding ? "native" : "wasm";
+
+if (!nativeBinding && process.env.GRASS_DEBUG) {
+  console.error(`[ihiutch-grass] using the WASM fallback: ${nativeUnavailableReason}`);
+}
 
 // Value classes for `options.functions`/`options.importers` return values.
 // The native binding validates callback return values by identity against
@@ -359,12 +380,12 @@ function buildOptions(options) {
 function assertWasmSupportsOptions(options) {
   if (options.functions !== undefined || options.importers !== undefined || options.importer !== undefined) {
     throw new Error(
-      "options.functions and options.importers require the native binding, which is unavailable on this platform (WASM fallback active)"
+      `options.functions and options.importers require the native binding, which is unavailable (WASM fallback active: ${nativeUnavailableReason})`
     );
   }
   if (options.url !== undefined) {
     throw new Error(
-      "options.url requires the native binding, which is unavailable on this platform (WASM fallback active)"
+      `options.url requires the native binding, which is unavailable (WASM fallback active: ${nativeUnavailableReason})`
     );
   }
 }

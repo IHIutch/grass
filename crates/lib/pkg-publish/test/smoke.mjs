@@ -17,6 +17,9 @@ await assert.rejects(grass.compileStringAsync("a { b: "));
 // while the compile is in flight.
 import { readdirSync } from "fs";
 const hasNative = readdirSync(new URL("..", import.meta.url)).some((f) => f.endsWith(".node"));
+// A bundled addon that fails to load must not silently degrade to WASM in
+// the release smoke test (#49).
+assert.equal(grass.implementation, hasNative ? "native" : "wasm");
 if (hasNative) {
   let timerFired = false;
   const timer = setTimeout(() => { timerFired = true; }, 0);
