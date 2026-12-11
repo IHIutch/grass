@@ -536,10 +536,23 @@ pub(crate) struct WriteConfig<'a> {
     pub(crate) source_map_urls: SourceMapUrls,
 }
 
-/// Handles one compile's outcome end to end: on error, prints the message
-/// and does the error-CSS overwrite/delete dance (see `error_css.rs`); on
-/// success, assembles the final output bytes (trailing newline, source map
-/// comment) and writes them to `cfg.output_arg` or stdout.
+/// One compile's outcome rendered to exactly what will be written, before
+/// anything touches the disk. `--watch` compares these to tell whether a
+/// follow-up compile has anything new to write (see `watch.rs`).
+#[derive(Debug, PartialEq)]
+pub(crate) enum RenderedOutput {
+    /// The final output bytes (trailing newline, source map comment), plus
+    /// the separate `.map` file to write next to the output, if any.
+    Css {
+        bytes: Vec<u8>,
+        map_file: Option<(PathBuf, String)>,
+    },
+    /// The compile error's message.
+    Error(String),
+}
+
+/// Handles one compile's outcome end to end: renders it, then writes it
+/// (see `write_rendered_output`).
 ///
 /// Returns `Ok(true)` on a successful compile and `Ok(false)` on a compile
 /// error (the caller decides whether that's fatal: the single-shot path
@@ -548,22 +561,18 @@ pub(crate) fn write_compile_result(
     compile_result: grass::Result<(String, Option<SourceMapData>)>,
     cfg: &WriteConfig,
 ) -> std::io::Result<bool> {
+    write_rendered_output(&render_compile_result(compile_result, cfg), cfg)
+}
+
+/// Assembles a successful compile's final output bytes (trailing newline,
+/// source map comment and `.map` file), or keeps a failed compile's message.
+pub(crate) fn render_compile_result(
+    compile_result: grass::Result<(String, Option<SourceMapData>)>,
+    cfg: &WriteConfig,
+) -> RenderedOutput {
     let (css, map) = match compile_result {
         Ok(v) => v,
-        Err(e) => {
-            eprintln!("{e}");
-            if let Some(path) = cfg.output_arg {
-                if cfg.error_css_enabled {
-                    std::fs::write(
-                        path,
-                        error_css::synthesize(&e.to_string(), cfg.unicode_error_messages),
-                    )?;
-                } else if Path::new(path).exists() {
-                    std::fs::remove_file(path)?;
-                }
-            }
-            return Ok(false);
-        }
+        Err(e) => return RenderedOutput::Error(e.to_string()),
     };
 
     // dart-sass's CLI always appends a trailing newline to non-empty output
@@ -575,6 +584,7 @@ pub(crate) fn write_compile_result(
     if !bytes.is_empty() && bytes.last() != Some(&b'\n') {
         bytes.push(b'\n');
     }
+    let mut map_file = None;
 
     if cfg.generate_source_map {
         if let Some(mut map) = map {
@@ -612,14 +622,47 @@ pub(crate) fn write_compile_result(
                         .unwrap_or_default()
                         .to_string_lossy()
                 );
-                let map_path = output_path.with_file_name(&map_file_name);
-                std::fs::write(&map_path, json)?;
+                map_file = Some((output_path.with_file_name(&map_file_name), json));
 
                 bytes.extend_from_slice(b"\n/*# sourceMappingURL=");
                 bytes.extend_from_slice(map_file_name.as_bytes());
                 bytes.extend_from_slice(b" */\n");
             }
         }
+    }
+
+    RenderedOutput::Css { bytes, map_file }
+}
+
+/// Writes a rendered outcome: on error, prints the message and does the
+/// error-CSS overwrite/delete dance (see `error_css.rs`); on success, writes
+/// the `.map` file (if any) and then the output to `cfg.output_arg` or
+/// stdout. Returns whether the compile succeeded, like
+/// `write_compile_result`.
+pub(crate) fn write_rendered_output(
+    rendered: &RenderedOutput,
+    cfg: &WriteConfig,
+) -> std::io::Result<bool> {
+    let (bytes, map_file) = match rendered {
+        RenderedOutput::Css { bytes, map_file } => (bytes, map_file),
+        RenderedOutput::Error(message) => {
+            eprintln!("{message}");
+            if let Some(path) = cfg.output_arg {
+                if cfg.error_css_enabled {
+                    std::fs::write(
+                        path,
+                        error_css::synthesize(message, cfg.unicode_error_messages),
+                    )?;
+                } else if Path::new(path).exists() {
+                    std::fs::remove_file(path)?;
+                }
+            }
+            return Ok(false);
+        }
+    };
+
+    if let Some((map_path, json)) = map_file {
+        std::fs::write(map_path, json)?;
     }
 
     // The output file is only opened (and truncated) here, after a
@@ -638,7 +681,7 @@ pub(crate) fn write_compile_result(
         &mut stdout_write
     };
 
-    buf_out.write_all(&bytes)?;
+    buf_out.write_all(bytes)?;
 
     Ok(true)
 }
@@ -714,6 +757,9 @@ fn main() -> std::io::Result<()> {
     // `--source-map` alone controls serializer mappings and map-file output.
     // `watch.rs` selects the existing source-map path when both flags are
     // present, preserving explicit `--source-map --watch` output byte-for-byte.
+    // Watch compiles collect their diagnostics so a follow-up compile can
+    // drop repeats (see `watch::compile_and_watch`).
+    let watch_logger = watch::BufferingLogger::default();
     let mut options = Options::default()
         .load_paths(&load_paths)
         .style(style)
@@ -722,6 +768,9 @@ fn main() -> std::io::Result<()> {
         .allows_charset(!matches.get_flag("NO_CHARSET"))
         .source_map(generate_source_map)
         .dependency_tracking(watch);
+    if watch {
+        options = options.logger(&watch_logger);
+    }
 
     for deprecation in parse_deprecations(&matches, "SILENCE_DEPRECATION", false) {
         options = options.silence_deprecation(deprecation);
@@ -755,6 +804,7 @@ fn main() -> std::io::Result<()> {
             input,
             output,
             options,
+            logger: &watch_logger,
             write_config,
             load_paths: &load_paths,
             poll: matches.get_flag("POLL"),

@@ -1027,6 +1027,79 @@ fn assert_watch_recovers_from_error(command: Command, in_path: &Path, out_path: 
     );
 }
 
+// #58: when an edit changes the watch set, watch compiles once more to
+// catch edits made while the registrations changed. That follow-up repeats
+// the compile it confirms, so it must not print the same warnings again
+// (nor may startup's forced follow-up).
+#[test]
+fn watch_prints_each_warning_once_when_the_watch_set_changes() {
+    let root = tempfile::tempdir().unwrap();
+    let main_dir = root.path().join("main");
+    let shared_dir = root.path().join("shared");
+    std::fs::create_dir_all(&main_dir).unwrap();
+    std::fs::create_dir_all(&shared_dir).unwrap();
+    let in_path = main_dir.join("in.scss");
+    let out_path = main_dir.join("out.css");
+    std::fs::write(shared_dir.join("_vars.scss"), "$x: 1;\n").unwrap();
+    std::fs::write(&in_path, "@warn 'one';\na { b: c }\n").unwrap();
+
+    let mut child = grass_cmd()
+        .args(["--watch", "--no-source-map"])
+        .args([&in_path, &out_path])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("failed to spawn grass --watch");
+    let stdout = child.stdout.take().unwrap();
+    let stderr = child.stderr.take().unwrap();
+    let _guard = KillOnDrop(child);
+    let lines = |stream: Box<dyn std::io::Read + Send>| {
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            use std::io::{BufRead, BufReader};
+            for line in BufReader::new(stream).lines().map_while(Result::ok) {
+                if tx.send(line).is_err() {
+                    break;
+                }
+            }
+        });
+        rx
+    };
+    let watch_output = lines(Box::new(stdout));
+    let diagnostics = lines(Box::new(stderr));
+
+    assert!(
+        wait_for_watch_ready(&watch_output),
+        "watcher did not become ready within 10s"
+    );
+
+    // `shared` is not watched yet, so this edit changes the watch set.
+    std::fs::write(
+        &in_path,
+        "@use '../shared/vars';\n@warn 'two';\na { b: vars.$x }\n",
+    )
+    .unwrap();
+    assert!(
+        wait_for(Duration::from_secs(10), || {
+            std::fs::read_to_string(&out_path).is_ok_and(|c| c.contains("b: 1"))
+        }),
+        "recompile did not appear within 10s"
+    );
+    // The follow-up compile runs right after the write; give a repeat time
+    // to show up.
+    std::thread::sleep(Duration::from_millis(500));
+
+    let warnings: Vec<String> = diagnostics
+        .try_iter()
+        .filter(|line| line.starts_with("Warning:"))
+        .collect();
+    assert_eq!(
+        warnings,
+        ["Warning: \"one\"", "Warning: \"two\""],
+        "each warning should print once"
+    );
+}
+
 // End-to-end, todo #274's critical case: a `@use`d partial containing only
 // variables (no selectors, so it never emits a CSS mapping of its own) must
 // still trigger a recompile. The partial also lives in a *sibling*
