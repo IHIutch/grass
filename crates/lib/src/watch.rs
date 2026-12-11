@@ -114,17 +114,19 @@ impl DepWatcher {
     ) -> io::Result<Self> {
         let mut this = Self {
             watcher,
-            entry_dir,
+            // Physical, like every other registration (see `update`).
+            entry_dir: entry_dir.map(|dir| physical_dir(&dir)),
             load_path_roots: HashSet::new(),
             precise_dirs: HashSet::new(),
             fallback_active: false,
         };
 
         for load_path in load_paths {
-            this.load_path_roots.insert(crate::absolute_source_path(
-                &load_path.to_string_lossy(),
-                cwd,
-            ));
+            this.load_path_roots
+                .insert(physical_dir(&crate::absolute_source_path(
+                    &load_path.to_string_lossy(),
+                    cwd,
+                )));
         }
         for root in &this.load_path_roots {
             this.watcher
@@ -134,15 +136,27 @@ impl DepWatcher {
 
         // No compile has run yet, so there's no `loaded_files` to be
         // precise about -- start in fallback mode, matching the pre-#274
-        // behavior for the very first compile.
-        if let Some(dir) = &this.entry_dir {
-            this.watcher
-                .watch(dir, RecursiveMode::Recursive)
-                .map_err(notify_to_io_err)?;
-            this.fallback_active = true;
+        // behavior for the very first compile. A load-path root that already
+        // covers the entry directory recursively is coverage enough; a second
+        // registration of the same physical directory would share its
+        // OS-level watch, and dropping the fallback would then drop the root.
+        if let Some(dir) = this.entry_dir.clone() {
+            if !this.covered_by_root(&dir) {
+                this.watcher
+                    .watch(&dir, RecursiveMode::Recursive)
+                    .map_err(notify_to_io_err)?;
+                this.fallback_active = true;
+            }
         }
 
         Ok(this)
+    }
+
+    /// Whether a recursive load-path root already watches `dir`.
+    fn covered_by_root(&self, dir: &Path) -> bool {
+        self.load_path_roots
+            .iter()
+            .any(|root| dir.starts_with(root))
     }
 
     /// `loaded_files` is `Some` (even if empty) exactly when the most recent
@@ -155,6 +169,7 @@ impl DepWatcher {
             // already had, so keep whatever was watched before.
             if let Some(dir) = self.entry_dir.clone() {
                 if !self.fallback_active
+                    && !self.covered_by_root(&dir)
                     && self.watcher.watch(&dir, RecursiveMode::Recursive).is_ok()
                 {
                     self.fallback_active = true;
@@ -170,18 +185,51 @@ impl DepWatcher {
         // recursively, then unwatching, would cancel the new watch instead
         // of the stale recursive one (`notify` keys a path's watch by path,
         // not by registration order).
+        //
+        // Removing the fallback can also take down registrations it merely
+        // overlapped: it replaced a precise registration of `entry_dir`
+        // itself (same key), and inotify tears down every directory the
+        // recursive walk reached -- including directories *outside*
+        // `entry_dir` reached through a symlink, whose single per-directory
+        // watch a load-path root or a precise directory shares. Which ones
+        // survived depends on the backend, so re-register them all: clear
+        // every root before restoring any (roots can overlap each other),
+        // and forget every precise directory so the diff below reinstalls
+        // the ones still needed. This runs only after the first compile and
+        // after recovering from a failure.
         if self.fallback_active {
             if let Some(dir) = &self.entry_dir {
                 let _ = self.watcher.unwatch(dir);
             }
+            for dir in self.precise_dirs.drain() {
+                let _ = self.watcher.unwatch(&dir);
+            }
+            for root in &self.load_path_roots {
+                let _ = self.watcher.unwatch(root);
+            }
+            for root in &self.load_path_roots {
+                let _ = self.watcher.watch(root, RecursiveMode::Recursive);
+            }
             self.fallback_active = false;
         }
 
+        // Loaded files keep their symlinked spelling (dart-sass never
+        // resolves symlinks), so a file symlink's directory sees no event
+        // when its target is edited elsewhere: watch the target's directory
+        // too. Every registration is keyed by its physical directory. Two
+        // spellings of one directory (an alias and its real path) would
+        // otherwise share one OS-level watch, and unwatching the stale
+        // spelling would silently drop the one still in use.
         let dirs: HashSet<PathBuf> = files
             .iter()
-            .filter_map(|f| f.parent())
-            .map(Path::to_path_buf)
-            .filter(|d| !self.load_path_roots.contains(d))
+            .flat_map(|f| {
+                let link_dir = f.parent().map(physical_dir);
+                let target_dir = std::fs::canonicalize(f)
+                    .ok()
+                    .and_then(|real| real.parent().map(Path::to_path_buf));
+                link_dir.into_iter().chain(target_dir)
+            })
+            .filter(|d| !self.covered_by_root(d))
             .collect();
 
         for dir in self.precise_dirs.difference(&dirs) {
@@ -192,6 +240,11 @@ impl DepWatcher {
         }
         self.precise_dirs = dirs;
     }
+}
+
+/// `dir` with every symlink resolved, or `dir` itself if it can't be.
+fn physical_dir(dir: &Path) -> PathBuf {
+    std::fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf())
 }
 
 pub(crate) fn run(args: WatchArgs) -> io::Result<()> {

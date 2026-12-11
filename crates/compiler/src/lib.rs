@@ -142,7 +142,20 @@ pub fn parse_stylesheet<P: AsRef<Path>>(
     let arena = bumpalo::Bump::new();
     let mut map = CodeMap::new();
     let path = file_name.as_ref();
-    let file = map.add_file(path.to_string_lossy().into_owned(), input);
+
+    // Canonicalize the entry through the same per-compile cache the visitor
+    // uses, so its directory listings and canonical form are computed once.
+    let mut fs_cache = crate::fs::FsCache::default();
+    let entry_url = fs_cache.canonicalize(options.fs, path);
+
+    // Display the entry (source maps, diagnostics) as dart-sass does: `.`
+    // and `..` removed, on-disk case, and a relative path kept relative.
+    let display_name = if options.fs.is_local_filesystem() {
+        crate::fs::entry_display_path(path, &entry_url)
+    } else {
+        path.to_path_buf()
+    };
+    let file = map.add_file(display_name.to_string_lossy().into_owned(), input);
     let empty_span = file.span.subspan(0, 0);
     let lexer = Lexer::new_from_file(&file);
 
@@ -151,17 +164,15 @@ pub fn parse_stylesheet<P: AsRef<Path>>(
         .unwrap_or_else(|| InputSyntax::for_path(path));
 
     let path_ref = file_name.as_ref();
-    let stylesheet = match input_syntax {
-        InputSyntax::Scss => {
-            ScssParser::new(lexer, options, empty_span, path_ref, &arena).__parse(None)
-        }
-        InputSyntax::Sass => {
-            SassParser::new(lexer, options, empty_span, path_ref, &arena).__parse(None)
-        }
-        InputSyntax::Css => {
-            CssParser::new(lexer, options, empty_span, path_ref, &arena).__parse(None)
-        }
-    };
+    let stylesheet =
+        match input_syntax {
+            InputSyntax::Scss => ScssParser::new(lexer, options, empty_span, path_ref, &arena)
+                .__parse(Some(entry_url)),
+            InputSyntax::Sass => SassParser::new(lexer, options, empty_span, path_ref, &arena)
+                .__parse(Some(entry_url)),
+            InputSyntax::Css => CssParser::new(lexer, options, empty_span, path_ref, &arena)
+                .__parse(Some(entry_url)),
+        };
 
     // Safety: We leak the arena so that the returned StyleSheet's references remain valid.
     // This is necessary because parse_stylesheet returns a StyleSheet that outlives this function.
@@ -277,7 +288,7 @@ pub fn from_path_with_source_map<P: AsRef<Path>>(
     p: P,
     options: &Options,
 ) -> Result<(String, Option<SourceMapData>)> {
-    let input = String::from_utf8(options.fs.read(p.as_ref())?)?;
+    let input = read_entry(p.as_ref(), options)?;
     let (css, mappings, sources, sources_content, loaded_files) = compile_impl(input, p, options)?;
 
     let map = if options.source_map {
@@ -307,10 +318,25 @@ pub fn from_path_with_loaded_files<P: AsRef<Path>>(
     p: P,
     options: &Options,
 ) -> Result<(String, Vec<std::path::PathBuf>)> {
-    let input = String::from_utf8(options.fs.read(p.as_ref())?)?;
+    let input = read_entry(p.as_ref(), options)?;
     let (css, _mappings, _sources, _sources_content, loaded_files) =
         compile_impl(input, p, options)?;
     Ok((css, loaded_files))
+}
+
+/// Reads an entry stylesheet. On the local filesystem the path is first made
+/// absolute and normalized lexically, exactly as canonicalization does, so
+/// the contents come from the file the entry's canonical URL names:
+/// `alias/../in.scss` is `in.scss` even when `alias` is a symlink, and a
+/// Windows drive-relative `C:..\in.scss` resolves against that drive's
+/// current directory before `..` is removed.
+fn read_entry(path: &Path, options: &Options) -> Result<String> {
+    let bytes = if options.fs.is_local_filesystem() {
+        options.fs.read(&crate::fs::absolute_normalized(path))?
+    } else {
+        options.fs.read(path)?
+    };
+    Ok(String::from_utf8(bytes)?)
 }
 
 #[allow(clippy::type_complexity)]
@@ -328,7 +354,20 @@ fn compile_impl<P: AsRef<Path>>(
     let arena = bumpalo::Bump::new();
     let mut map = CodeMap::new();
     let path = file_name.as_ref();
-    let file = map.add_file(path.to_string_lossy().into_owned(), input);
+
+    // Canonicalize the entry through the same per-compile cache the visitor
+    // uses, so its directory listings and canonical form are computed once.
+    let mut fs_cache = crate::fs::FsCache::default();
+    let entry_url = fs_cache.canonicalize(options.fs, path);
+
+    // Display the entry (source maps, diagnostics) as dart-sass does: `.`
+    // and `..` removed, on-disk case, and a relative path kept relative.
+    let display_name = if options.fs.is_local_filesystem() {
+        crate::fs::entry_display_path(path, &entry_url)
+    } else {
+        path.to_path_buf()
+    };
+    let file = map.add_file(display_name.to_string_lossy().into_owned(), input);
     let empty_span = file.span.subspan(0, 0);
     let lexer = Lexer::new_from_file(&file);
 
@@ -338,12 +377,14 @@ fn compile_impl<P: AsRef<Path>>(
 
     let stylesheet = match input_syntax {
         InputSyntax::Scss => {
-            ScssParser::new(lexer, options, empty_span, path, &arena).__parse(None)
+            ScssParser::new(lexer, options, empty_span, path, &arena).__parse(Some(entry_url))
         }
         InputSyntax::Sass => {
-            SassParser::new(lexer, options, empty_span, path, &arena).__parse(None)
+            SassParser::new(lexer, options, empty_span, path, &arena).__parse(Some(entry_url))
         }
-        InputSyntax::Css => CssParser::new(lexer, options, empty_span, path, &arena).__parse(None),
+        InputSyntax::Css => {
+            CssParser::new(lexer, options, empty_span, path, &arena).__parse(Some(entry_url))
+        }
     };
 
     // Safety: the arena lives on the stack for the entire compilation.
@@ -355,7 +396,7 @@ fn compile_impl<P: AsRef<Path>>(
         Err(e) => return Err(raw_to_parse_error(&map, *e, options.unicode_error_messages)),
     };
 
-    let mut visitor = Visitor::new(path, options, &mut map, &arena, empty_span);
+    let mut visitor = Visitor::with_fs_cache(path, options, &mut map, &arena, empty_span, fs_cache);
     match visitor.visit_stylesheet(&stylesheet) {
         Ok(_) => {}
         Err(e) => return Err(raw_to_parse_error(&map, *e, options.unicode_error_messages)),
@@ -368,10 +409,7 @@ fn compile_impl<P: AsRef<Path>>(
     // `Visitor::loaded_files`.
     let loaded_files = if options.source_map || options.dependency_tracking {
         let mut files = visitor.loaded_files();
-        let entry_path = options
-            .fs
-            .canonicalize(path)
-            .unwrap_or_else(|_| path.to_path_buf());
+        let entry_path = visitor.canonicalize(path);
         if files.binary_search(&entry_path).is_err() {
             files.push(entry_path);
             files.sort_unstable();
@@ -503,7 +541,7 @@ fn compile_impl<P: AsRef<Path>>(
 /// ```
 #[inline]
 pub fn from_path<P: AsRef<Path>>(p: P, options: &Options) -> Result<String> {
-    from_string_with_file_name(String::from_utf8(options.fs.read(p.as_ref())?)?, p, options)
+    from_string_with_file_name(read_entry(p.as_ref(), options)?, p, options)
 }
 
 /// Compile CSS from a string

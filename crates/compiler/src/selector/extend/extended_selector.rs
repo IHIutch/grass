@@ -14,23 +14,22 @@ use crate::selector::{ComplexSelectorComponent, Selector, SelectorList, SimpleSe
 #[derive(Debug, Clone)]
 pub(crate) struct ExtendedSelector(Rc<RefCell<SelectorList>>);
 
+/// Identity, like dart-sass's `ModifiableBox`: two style rules with equal
+/// selector lists are still two entries. Equality must agree with the
+/// pointer hash below. When it compared values, two equal lists whose
+/// addresses happened to collide in a hash set were treated as one, and the
+/// second rule silently missed later `@extend`s.
 impl PartialEq for ExtendedSelector {
     fn eq(&self, other: &Self) -> bool {
-        self.0 == other.0
+        Rc::ptr_eq(&self.0, &other.0)
     }
 }
 
 impl Eq for ExtendedSelector {}
 
 impl Hash for ExtendedSelector {
-    // We hash the ptr here for efficiency.
-    // TODO: is this an issue? it probably is,
-    // but I haven't managed to find a test case
-    // that exhibits it.
     fn hash<H: Hasher>(&self, state: &mut H) {
         ptr::hash(&*self.0, state);
-        // in case we need to hash the actual value:
-        // self.0.borrow().hash(state);
     }
 }
 

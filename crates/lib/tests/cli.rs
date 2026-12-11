@@ -47,8 +47,12 @@ fn spawn_watch_with_source_map(
     if !source_map {
         command.arg("--no-source-map");
     }
+    command.args([input.to_str().unwrap(), output.to_str().unwrap()]);
+    spawn_watch_command(command)
+}
+
+fn spawn_watch_command(mut command: Command) -> (KillOnDrop, std::sync::mpsc::Receiver<String>) {
     let mut child = command
-        .args([input.to_str().unwrap(), output.to_str().unwrap()])
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
@@ -931,8 +935,8 @@ fn watch_recompiles_on_dependency_change() {
 
 // End-to-end: an error mid-watch overwrites the output with error CSS (same
 // format as the non-watch path -- `write_compile_result` is shared) and
-// keeps watching; fixing the file recompiles normally. Manually
-// cross-checked against `npx sass@1.97.3 --watch`.
+// keeps watching; fixing the file recompiles normally, and later edits keep
+// recompiling. Manually cross-checked against `npx sass@1.97.3 --watch`.
 #[test]
 fn watch_recovers_from_error() {
     let dir = tempfile::tempdir().unwrap();
@@ -940,36 +944,86 @@ fn watch_recovers_from_error() {
     let out_path = dir.path().join("out.css");
     std::fs::write(&in_path, "a { b: c }").unwrap();
 
-    let (_guard, watch_output) = spawn_watch(&in_path, &out_path);
+    let mut command = grass_cmd();
+    command
+        .args(["--watch", "--no-source-map"])
+        .args([&in_path, &out_path]);
+    assert_watch_recovers_from_error(command, &in_path, &out_path, false);
+}
 
+// The error fallback and the precise watch share the entry directory's
+// physical key; recovering from an error must leave that directory watched.
+// Polling an entry reached through a directory symlink exercises both.
+#[cfg(unix)]
+#[test]
+fn poll_watch_recovers_from_error_through_symlinked_entry() {
+    let root = tempfile::tempdir().unwrap();
+    let root = std::fs::canonicalize(root.path()).unwrap();
+    let app = root.join("app");
+    std::fs::create_dir_all(&app).unwrap();
+    std::os::unix::fs::symlink("app", root.join("alias")).unwrap();
+    let in_path = app.join("in.scss");
+    let out_path = root.join("out.css");
+    std::fs::write(&in_path, "a { b: c }").unwrap();
+
+    let mut command = grass_cmd();
+    command
+        .args(["--watch", "--poll", "--no-source-map"])
+        .arg(root.join("alias/in.scss"))
+        .arg(&out_path);
+    assert_watch_recovers_from_error(command, &in_path, &out_path, true);
+}
+
+/// Drives a spawned watch `command` through compile -> error -> repair ->
+/// edit, writing `in_path` and reading `out_path`. With `poll`, each write
+/// moves the mtime a further second ahead: notify's poll watcher compares
+/// whole-second mtimes, so two writes within one second look unchanged.
+fn assert_watch_recovers_from_error(command: Command, in_path: &Path, out_path: &Path, poll: bool) {
+    let start = std::time::SystemTime::now();
+    let mut writes = 0;
+    let mut write = |contents: &str| {
+        std::fs::write(in_path, contents).unwrap();
+        if poll {
+            writes += 1;
+            std::fs::File::options()
+                .write(true)
+                .open(in_path)
+                .unwrap()
+                .set_modified(start + Duration::from_secs(writes))
+                .unwrap();
+        }
+    };
+    let (_guard, watch_output) = spawn_watch_command(command);
     assert!(
         wait_for_watch_ready(&watch_output),
         "watcher did not become ready within 10s"
     );
+    let contains =
+        |s: &'static str| move || std::fs::read_to_string(out_path).is_ok_and(|c| c.contains(s));
 
     assert!(
-        wait_for(Duration::from_secs(10), || {
-            std::fs::read_to_string(&out_path).is_ok_and(|c| c.contains("b: c"))
-        }),
+        wait_for(Duration::from_secs(10), contains("b: c")),
         "initial compile did not appear within 10s"
     );
 
-    std::fs::write(&in_path, "a { b: ").unwrap();
-
+    write("a { b: ");
     assert!(
         wait_for(Duration::from_secs(10), || {
-            std::fs::read_to_string(&out_path).is_ok_and(|c| c.starts_with("/* Error:"))
+            std::fs::read_to_string(out_path).is_ok_and(|c| c.starts_with("/* Error:"))
         }),
         "error CSS did not appear within 10s"
     );
 
-    std::fs::write(&in_path, "a { b: e }").unwrap();
-
+    write("a { b: e }");
     assert!(
-        wait_for(Duration::from_secs(10), || {
-            std::fs::read_to_string(&out_path).is_ok_and(|c| c.contains("b: e"))
-        }),
+        wait_for(Duration::from_secs(10), contains("b: e")),
         "recovery recompile did not appear within 10s"
+    );
+
+    write("a { b: f }");
+    assert!(
+        wait_for(Duration::from_secs(10), contains("b: f")),
+        "edit after recovery did not recompile within 10s"
     );
 }
 
@@ -1027,9 +1081,265 @@ fn watch_recompiles_on_variable_only_partial_in_sibling_dir() {
     );
 }
 
-// Negative counterpart to the test above: a `.scss` file that sits in a
-// directory that's neither the entry file's own directory tree, an `-I`
-// load path, nor a loaded file's directory must NOT trigger a recompile --
+// A partial loaded through a file symlink keeps the symlink's path (dart-sass
+// never resolves symlinks), so the watcher must also watch the target's
+// directory: here the target sits outside every watched path otherwise.
+#[cfg(unix)]
+#[test]
+fn watch_recompiles_on_symlink_target_change() {
+    let root = tempfile::tempdir().unwrap();
+    let main_dir = root.path().join("main");
+    let elsewhere = root.path().join("elsewhere");
+    std::fs::create_dir_all(main_dir.join("link")).unwrap();
+    std::fs::create_dir_all(&elsewhere).unwrap();
+
+    let in_path = main_dir.join("in.scss");
+    let out_path = main_dir.join("out.css");
+    let target = elsewhere.join("_a.scss");
+    std::fs::write(&target, "a { b: 1; }\n").unwrap();
+    std::os::unix::fs::symlink(&target, main_dir.join("link/_a.scss")).unwrap();
+    std::fs::write(&in_path, "@use \"link/a\";\n").unwrap();
+
+    let (_guard, watch_output) = spawn_watch(&in_path, &out_path);
+
+    assert!(
+        wait_for_watch_ready(&watch_output),
+        "watcher did not become ready within 10s"
+    );
+    assert!(
+        wait_for(Duration::from_secs(10), || {
+            std::fs::read_to_string(&out_path).is_ok_and(|c| c.contains("b: 1"))
+        }),
+        "initial compile did not appear within 10s"
+    );
+
+    std::fs::write(&target, "a { b: 2; }\n").unwrap();
+
+    assert!(
+        wait_for(Duration::from_secs(10), || {
+            std::fs::read_to_string(&out_path).is_ok_and(|c| c.contains("b: 2"))
+        }),
+        "recompile on symlink target change did not appear within 10s"
+    );
+}
+
+// One directory reached by two spellings (an alias and its real path) must
+// keep a single live watch: switching the import from the alias to the real
+// path, then editing the partial, still rebuilds.
+#[cfg(unix)]
+#[test]
+fn watch_survives_switching_from_alias_to_real_path() {
+    let root = tempfile::tempdir().unwrap();
+    let root = std::fs::canonicalize(root.path()).unwrap();
+    let app = root.join("app");
+    let pkg = root.join("pkg");
+    std::fs::create_dir_all(&app).unwrap();
+    std::fs::create_dir_all(&pkg).unwrap();
+    std::os::unix::fs::symlink("../pkg", app.join("alias")).unwrap();
+
+    let in_path = app.join("in.scss");
+    let out_path = app.join("out.css");
+    let partial = pkg.join("_partial.scss");
+    std::fs::write(&partial, "a { b: 1; }\n").unwrap();
+    std::fs::write(&in_path, "@use \"alias/partial\";\n").unwrap();
+
+    let (_guard, watch_output) = spawn_watch(&in_path, &out_path);
+    assert!(
+        wait_for_watch_ready(&watch_output),
+        "watcher did not become ready within 10s"
+    );
+    let contains = |s: &str| {
+        let s = s.to_owned();
+        let out_path = out_path.clone();
+        move || std::fs::read_to_string(&out_path).is_ok_and(|c| c.contains(&s))
+    };
+    assert!(wait_for(Duration::from_secs(10), contains("b: 1")));
+
+    std::fs::write(&in_path, "@use \"../pkg/partial\";\nc { d: 1; }\n").unwrap();
+    assert!(
+        wait_for(Duration::from_secs(10), contains("d: 1")),
+        "recompile on entry change did not appear within 10s"
+    );
+
+    std::fs::write(&partial, "a { b: 2; }\n").unwrap();
+    assert!(
+        wait_for(Duration::from_secs(10), contains("b: 2")),
+        "recompile on partial change after switching spellings did not appear within 10s"
+    );
+}
+
+// A load path given through a symlink (`-I alias` with `alias -> app`)
+// covers the entry's directory; that must not stop the entry itself from
+// being watched.
+#[cfg(unix)]
+#[test]
+fn watch_recompiles_entry_under_symlinked_load_path() {
+    let root = tempfile::tempdir().unwrap();
+    let root = std::fs::canonicalize(root.path()).unwrap();
+    let app = root.join("app");
+    std::fs::create_dir_all(&app).unwrap();
+    std::os::unix::fs::symlink("app", root.join("alias")).unwrap();
+
+    let in_path = app.join("in.scss");
+    let out_path = root.join("out.css");
+    std::fs::write(&in_path, "a { b: 1; }\n").unwrap();
+
+    let mut command = grass_cmd();
+    command
+        .args(["--watch", "--no-source-map", "-I"])
+        .arg(root.join("alias"))
+        .args([&in_path, &out_path]);
+    let (_guard, watch_output) = spawn_watch_command(command);
+    assert!(
+        wait_for_watch_ready(&watch_output),
+        "watcher did not become ready within 10s"
+    );
+    let contains = |s: &str| {
+        let s = s.to_owned();
+        let out_path = out_path.clone();
+        move || std::fs::read_to_string(&out_path).is_ok_and(|c| c.contains(&s))
+    };
+    assert!(wait_for(Duration::from_secs(10), contains("b: 1")));
+
+    std::fs::write(&in_path, "a { b: 2; }\n").unwrap();
+    assert!(
+        wait_for(Duration::from_secs(10), contains("b: 2")),
+        "recompile on entry change did not appear within 10s"
+    );
+}
+
+#[test]
+fn watch_preserves_load_path_nested_under_entry_directory() {
+    let root = tempfile::tempdir().unwrap();
+    let in_path = root.path().join("in.scss");
+    let out_path = root.path().join("out.css");
+    let load_path = root.path().join("vendor");
+    let partial = load_path.join("nested/_partial.scss");
+    std::fs::create_dir_all(partial.parent().unwrap()).unwrap();
+    std::fs::write(&in_path, "@use \"nested/partial\";").unwrap();
+    std::fs::write(&partial, "a { b: 1; }").unwrap();
+
+    let mut command = grass_cmd();
+    command
+        .args(["--watch", "--no-source-map", "-I"])
+        .arg(&load_path)
+        .args([&in_path, &out_path]);
+    let (_guard, watch_output) = spawn_watch_command(command);
+    assert!(
+        wait_for_watch_ready(&watch_output),
+        "watcher did not become ready within 10s"
+    );
+    assert!(std::fs::read_to_string(&out_path).unwrap().contains("b: 1"));
+
+    std::fs::write(&partial, "a { b: 2; }").unwrap();
+    assert!(
+        wait_for(Duration::from_secs(10), || {
+            std::fs::read_to_string(&out_path).is_ok_and(|css| css.contains("b: 2"))
+        }),
+        "editing a partial in the nested load path did not recompile"
+    );
+}
+
+// On Linux, removing the temporary recursive watch on the entry directory
+// tears down every inotify watch it reached, including directories outside
+// it reached through a symlink: inotify gives one watch per directory, so
+// `app/link -> ../shared` shares the load path's watch. The load path must
+// still be watched once the first compile succeeds.
+#[cfg(unix)]
+#[test]
+fn watch_keeps_load_path_reached_through_symlink_in_entry_directory() {
+    let root = tempfile::tempdir().unwrap();
+    let root = std::fs::canonicalize(root.path()).unwrap();
+    let app = root.join("app");
+    let shared = root.join("shared");
+    let dependency = shared.join("lib/_a.scss");
+    std::fs::create_dir_all(&app).unwrap();
+    std::fs::create_dir_all(dependency.parent().unwrap()).unwrap();
+    std::os::unix::fs::symlink("../shared", app.join("link")).unwrap();
+    let in_path = app.join("in.scss");
+    let out_path = root.join("out.css");
+    std::fs::write(&in_path, "@use \"lib/a\";\n").unwrap();
+    std::fs::write(&dependency, "a { b: 1; }\n").unwrap();
+
+    let mut command = grass_cmd();
+    command
+        .args(["--watch", "--no-source-map", "-I"])
+        .arg(&shared)
+        .args([&in_path, &out_path]);
+    let (_guard, watch_output) = spawn_watch_command(command);
+    assert!(
+        wait_for_watch_ready(&watch_output),
+        "watcher did not become ready within 10s"
+    );
+    let contains = |s: &'static str| {
+        let out_path = out_path.clone();
+        move || std::fs::read_to_string(&out_path).is_ok_and(|c| c.contains(s))
+    };
+    assert!(wait_for(Duration::from_secs(10), contains("b: 1")));
+
+    std::fs::write(&dependency, "a { b: 2; }\n").unwrap();
+    assert!(
+        wait_for(Duration::from_secs(10), contains("b: 2")),
+        "editing a dependency under the symlinked load path did not recompile"
+    );
+}
+
+// The same shared inotify watch, after error recovery: the error reinstalls
+// the recursive entry watch, which walks `app/alias -> ../pkg`; repairing the
+// entry removes it again. The dependency directory outside the entry must
+// still be watched afterwards.
+#[cfg(unix)]
+#[test]
+fn watch_keeps_symlinked_external_dependency_after_error_recovery() {
+    let root = tempfile::tempdir().unwrap();
+    let root = std::fs::canonicalize(root.path()).unwrap();
+    let app = root.join("app");
+    let pkg = root.join("pkg");
+    std::fs::create_dir_all(&app).unwrap();
+    std::fs::create_dir_all(&pkg).unwrap();
+    std::os::unix::fs::symlink("../pkg", app.join("alias")).unwrap();
+    let in_path = app.join("in.scss");
+    let out_path = root.join("out.css");
+    let partial = pkg.join("_partial.scss");
+    std::fs::write(&partial, "a { b: 1; }\n").unwrap();
+    std::fs::write(&in_path, "@use \"alias/partial\";\n").unwrap();
+
+    let (_guard, watch_output) = spawn_watch(&in_path, &out_path);
+    assert!(
+        wait_for_watch_ready(&watch_output),
+        "watcher did not become ready within 10s"
+    );
+    let contains = |s: &'static str| {
+        let out_path = out_path.clone();
+        move || std::fs::read_to_string(&out_path).is_ok_and(|c| c.contains(s))
+    };
+    assert!(wait_for(Duration::from_secs(10), contains("b: 1")));
+
+    std::fs::write(&in_path, "@use \"alias/partial\";\nc { d: ").unwrap();
+    assert!(
+        wait_for(Duration::from_secs(10), || {
+            std::fs::read_to_string(&out_path).is_ok_and(|c| c.starts_with("/* Error:"))
+        }),
+        "error CSS did not appear within 10s"
+    );
+
+    std::fs::write(&in_path, "@use \"alias/partial\";\nc { d: 1; }\n").unwrap();
+    assert!(
+        wait_for(Duration::from_secs(10), contains("d: 1")),
+        "recovery recompile did not appear within 10s"
+    );
+
+    std::fs::write(&partial, "a { b: 2; }\n").unwrap();
+    assert!(
+        wait_for(Duration::from_secs(10), contains("b: 2")),
+        "editing the symlinked dependency after recovery did not recompile"
+    );
+}
+
+// Negative counterpart to `watch_recompiles_on_variable_only_partial_in_sibling_dir`:
+// a `.scss` file that sits in a directory that's neither the entry file's
+// own directory tree, an `-I` load path, nor a loaded file's directory must
+// NOT trigger a recompile --
 // confirming the watch set is actually scoped down, not just widened.
 // Finishes by editing the real dependency to prove the watcher process is
 // still alive and responsive (so a silently-hung watcher can't masquerade

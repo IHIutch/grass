@@ -74,6 +74,21 @@ called out explicitly where relevant.
   match dart-sass
 - fix `color.change()` to no longer require every channel/`$alpha` to be non-missing, matching
   dart-sass (the missing-channel guard was only ever meant for `color.adjust`/`color.scale`)
+- fix `@extend` occasionally skipping a style rule whose selector list equals another rule's.
+  Selector identity was hashed by address but compared by value, so two such rules could be merged
+  in the extension store depending on heap layout.
+- **canonicalize file paths like dart-sass: symlinks are no longer resolved.** Each loaded file's
+  canonical path is now made absolute and normalized lexically. On macOS and Windows each
+  component is also corrected to its on-disk letter case. Previously grass called `realpath`.
+  Visible effects, all matching `sass@1.101.0`:
+  - a partial reached through two symlinked paths is two modules, so its CSS is emitted twice;
+  - relative `@use`/`@import` inside a symlinked file resolve next to the symlink, not its target
+    (this matters for pnpm-style `node_modules`);
+  - source maps, `loadedUrls`, and error/warning locations keep the symlinked spelling (for
+    example `/var/...` on macOS rather than `/private/var/...`).
+  It is also cheaper. Case correction reuses the directory listings that import resolution
+  already caches, so a compile no longer makes about 16 syscalls per loaded file. `StdFs::canonicalize`
+  now returns `NotFound` for a missing path.
 
 ## Other
 
