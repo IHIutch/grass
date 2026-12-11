@@ -17,6 +17,7 @@ use rustc_hash::{FxBuildHasher, FxHashMap, FxHashSet, FxHasher};
 type FxIndexSet<V> = indexmap::IndexSet<V, FxBuildHasher>;
 
 use crate::{
+    arena::AstArena,
     ast::*,
     builtin::{
         global_builtin_message,
@@ -58,6 +59,7 @@ use super::{
     bin_op::{add, cmp, div, mul, rem, single_eq, sub},
     css_tree::{CssTree, CssTreeIdx},
     env::Environment,
+    scope::DrainedScopes,
 };
 
 /// Maximum nesting depth allowed for recursive user-defined
@@ -362,6 +364,31 @@ pub struct Visitor<'a> {
     style_rule_recursion_depth: usize,
 }
 
+impl Drop for Visitor<'_> {
+    /// Breaks the module-graph and callable cycles on every exit path,
+    /// including compiles that fail part-way (#9).
+    fn drop(&mut self) {
+        self.teardown_module_graph();
+    }
+}
+
+/// `?` for the body of a control directive (`@if`, `@each`, `@for`): on
+/// error, exits the directive's scope before returning. Otherwise the stranded
+/// frame is popped by the enclosing rule in place of its own, and the callables
+/// in it leak (#9). Only the error edge changes, so the success path compiles
+/// exactly as a plain `?` would.
+macro_rules! try_in_scope {
+    ($visitor:expr, $result:expr) => {
+        match $result {
+            Ok(value) => value,
+            Err(err) => {
+                $visitor.env.scope_exit();
+                return Err(err);
+            }
+        }
+    };
+}
+
 impl<'a> Visitor<'a> {
     pub fn new(
         path: &Path,
@@ -574,7 +601,20 @@ impl<'a> Visitor<'a> {
     /// ownership of the module it wraps/shadows) — clearing them would only
     /// add risk (`.inner` in particular backs `Module::scope()`) for zero
     /// measured benefit.
+    ///
+    /// It also empties the function, mixin and variable maps of the root
+    /// environment and of every module environment (see [`DrainedScopes`]):
+    /// each user-defined callable's closure shares the map it is stored in,
+    /// a cycle that otherwise leaked every `@function`/`@mixin` (#9).
+    ///
+    /// Runs from `Drop`, so failed compiles free their graph too. Nothing
+    /// reads the graph or the scopes afterwards. A function value that a
+    /// custom function smuggled out of the compile keeps its closure, but
+    /// with emptied scopes; it can't be called outside a compile anyway.
     fn teardown_module_graph(&mut self) {
+        let mut drained = DrainedScopes::default();
+        drained.drain(&self.env.scopes);
+        drained.drain_retired(&self.env.scopes);
         let mut visited: FxHashSet<*const RefCell<Module>> = FxHashSet::default();
         let mut stack: Vec<Rc<RefCell<Module>>> = Vec::new();
         // DIAG(#278/#279): dedup sets so a scope-map shared by `new_closure()`
@@ -711,6 +751,8 @@ impl<'a> Visitor<'a> {
                         }
                     }
 
+                    drained.drain(&env.scopes);
+
                     upstream.clear();
                     env.global_modules.clear();
                     env.forwarded_modules.borrow_mut().clear();
@@ -723,6 +765,9 @@ impl<'a> Visitor<'a> {
                 Module::Builtin { .. } => {}
             }
         }
+
+        // Every borrow is released: drop the callables and their closures.
+        drop(drained);
     }
 
     /// The full set of files loaded during this compile via `@use`/
@@ -768,8 +813,7 @@ impl<'a> Visitor<'a> {
             self.combined_import_section = root_imports;
         }
         self.extend_modules()?;
-        self.teardown_module_graph();
-        let mut finished_tree = self.css_tree.finish();
+        let mut finished_tree = mem::replace(&mut self.css_tree, CssTree::new()).finish();
         if self.combined_import_section.is_empty() {
             Ok(finished_tree)
         } else {
@@ -788,7 +832,7 @@ impl<'a> Visitor<'a> {
                 Ok(result)
             } else {
                 self.combined_import_section.append(&mut finished_tree);
-                Ok(self.combined_import_section)
+                Ok(mem::take(&mut self.combined_import_section))
             }
         }
     }
@@ -1247,7 +1291,7 @@ impl<'a> Visitor<'a> {
                 Ok(None)
             }
             AstStmt::Forward(forward_rule) => {
-                self.visit_forward_rule((*forward_rule).clone())?;
+                self.visit_forward_rule(forward_rule.to_rule())?;
                 Ok(None)
             }
             AstStmt::Supports(supports_rule) => {
@@ -1395,7 +1439,7 @@ impl<'a> Visitor<'a> {
 
         if let Some(stmts) = matched_body {
             for stmt in stmts {
-                let val = self.visit_stmt_ref(stmt)?;
+                let val = try_in_scope!(self, self.visit_stmt_ref(stmt));
                 if val.is_some() {
                     result = val;
                     break;
@@ -1875,7 +1919,7 @@ impl<'a> Visitor<'a> {
             return Ok(already_loaded);
         }
 
-        let mut env = Environment::new();
+        let mut env = Environment::new_sharing_pool(&self.env);
         if self.options.source_map {
             env.scopes.enable_span_tracking();
         }
@@ -1887,7 +1931,7 @@ impl<'a> Visitor<'a> {
         let mut module_extension_store = ExtensionStore::new(self.empty_span);
         let mut module_upstream: Vec<Rc<RefCell<Module>>> = Vec::new();
 
-        self.with_environment::<SassResult<()>, _>(env.new_closure(), |visitor| {
+        let result = self.with_environment::<SassResult<()>, _>(env.new_closure(), |visitor| {
             let old_parent = visitor.parent;
             let old_style_rule = visitor.style_rule_ignoring_at_root.take();
             let old_original_selector = visitor.original_selector.take();
@@ -2016,7 +2060,13 @@ impl<'a> Visitor<'a> {
             }
 
             Ok(())
-        })?;
+        });
+        if result.is_err() {
+            // The compile is failing and this env never joins the module
+            // graph that teardown walks: break its callable cycles here (#9).
+            DrainedScopes::default().drain(&env.scopes);
+        }
+        result?;
 
         // Build module with its own extension store and upstream deps.
         let module = env.to_module_with_upstream(module_extension_store, module_upstream);
@@ -4506,7 +4556,7 @@ impl<'a> Visitor<'a> {
         self.env.scope_enter();
 
         if let Some(span) = each_span {
-            for &var in &each_stmt.variables {
+            for &var in each_stmt.variables {
                 self.env.scopes_mut().insert_var_last_span(var, span);
             }
         }
@@ -4515,7 +4565,7 @@ impl<'a> Visitor<'a> {
 
         'outer: for val in list {
             if each_stmt.variables.len() == 1 {
-                let val = self.without_slash(val, || each_stmt.list_span)?;
+                let val = try_in_scope!(self, self.without_slash(val, || each_stmt.list_span));
                 self.env
                     .scopes_mut()
                     .insert_var_last(each_stmt.variables[0], val);
@@ -4525,13 +4575,13 @@ impl<'a> Visitor<'a> {
                         .into_iter()
                         .chain(std::iter::once(Value::Null).cycle()),
                 ) {
-                    let val = self.without_slash(val, || each_stmt.list_span)?;
+                    let val = try_in_scope!(self, self.without_slash(val, || each_stmt.list_span));
                     self.env.scopes_mut().insert_var_last(var, val);
                 }
             }
 
             for stmt in each_stmt.body.iter() {
-                let val = self.visit_stmt_ref(stmt)?;
+                let val = try_in_scope!(self, self.visit_stmt_ref(stmt));
                 if val.is_some() {
                     result = val;
                     break 'outer;
@@ -4612,7 +4662,7 @@ impl<'a> Visitor<'a> {
             );
 
             for stmt in for_stmt.body.iter() {
-                let val = self.visit_stmt_ref(stmt)?;
+                let val = try_in_scope!(self, self.visit_stmt_ref(stmt));
                 if val.is_some() {
                     result = val;
                     break 'outer;
@@ -4735,11 +4785,11 @@ impl<'a> Visitor<'a> {
             AstExpr::Number { n, unit } => Some(
                 Value::Dimension(SassNumber {
                     num: *n,
-                    unit: unit.clone(),
+                    unit: unit.unit().clone(),
                     as_slash: None,
                 })
                 .to_css_string(span, false)
-                .unwrap_or_else(|_| format!("{}{}", n.0, unit)),
+                .unwrap_or_else(|_| format!("{}{}", n.0, unit.unit())),
             ),
             AstExpr::Variable { name, namespace } => {
                 let ns = namespace
@@ -5458,7 +5508,7 @@ impl<'a> Visitor<'a> {
             return self.run_function_callable(
                 SassFunction::Plain {
                     name,
-                    original_name: func_call.original_name.clone(),
+                    original_name: func_call.original_name.into(),
                 },
                 func_call.arguments,
                 func_call.span,
@@ -5486,7 +5536,7 @@ impl<'a> Visitor<'a> {
                 } else {
                     SassFunction::Plain {
                         name,
-                        original_name: func_call.original_name.clone(),
+                        original_name: func_call.original_name.into(),
                     }
                 }
             }
@@ -5518,7 +5568,7 @@ impl<'a> Visitor<'a> {
                 value
             }
             None => match &node.calculation_error {
-                Some((message, span)) => Err((message.clone(), *span).into()),
+                Some((message, span)) => Err(((*message).to_owned(), *span).into()),
                 None => self.visit_expr_ref(&node.calculation),
             },
         }
@@ -5584,10 +5634,10 @@ impl<'a> Visitor<'a> {
             AstExpr::True => Value::True,
             AstExpr::False => Value::False,
             AstExpr::Null => Value::Null,
-            AstExpr::Color(c) => Value::Color(Rc::clone(c)),
+            AstExpr::Color(c) => Value::Color(Rc::new(c.to_color())),
             AstExpr::Number { n, unit } => Value::Dimension(SassNumber {
                 num: *n,
-                unit: unit.clone(),
+                unit: unit.unit().clone(),
                 as_slash: None,
             }),
             AstExpr::Variable { name, namespace } => self.env.get_var(*name, *namespace)?,
@@ -5604,7 +5654,7 @@ impl<'a> Visitor<'a> {
             AstExpr::List(list) => self.visit_list_expr(list)?,
             AstExpr::String(StringExpr(text, quote), ..) => self.visit_string(text, *quote)?,
             AstExpr::Calculation(calc) => {
-                self.visit_calculation_expr(calc.name, &calc.args, calc.span)?
+                self.visit_calculation_expr(calc.name, calc.args, calc.span)?
             }
             AstExpr::CalculationWithFallback(node) => self.visit_calculation_with_fallback(node)?,
             AstExpr::CssIf(css_if) => self.visit_css_if(css_if)?,
@@ -6000,12 +6050,12 @@ impl<'a> Visitor<'a> {
 
     fn visit_css_if(&mut self, css_if: &CssIfExpression<'static>) -> SassResult<Value> {
         // Validate: sass() and raw substitutions cannot coexist in same condition
-        for clause in &css_if.clauses {
+        for clause in css_if.clauses {
             self.check_no_sass_with_raw(&clause.condition, css_if.span)?;
         }
 
         // Evaluate each clause
-        for clause in &css_if.clauses {
+        for clause in css_if.clauses {
             match self.eval_if_condition(&clause.condition)? {
                 ConditionResult::True => {
                     let value = self.visit_expr_ref(&clause.value)?;
@@ -6096,8 +6146,9 @@ impl<'a> Visitor<'a> {
                         // Safety: see `erase_ref_lifetime` — `self.arena` lives for
                         // the whole compilation, so this reference is valid for
                         // as long as any other 'static-erased AST reference.
-                        let inner_cond =
-                            unsafe { crate::ast::erase_ref_lifetime(self.arena.alloc(inner_cond)) };
+                        let inner_cond = unsafe {
+                            crate::ast::erase_ref_lifetime(self.arena.alloc_node(inner_cond))
+                        };
                         Ok(ConditionResult::Css(IfCondition::Not(inner_cond, *_span)))
                     }
                 }
@@ -6106,14 +6157,15 @@ impl<'a> Visitor<'a> {
                 ConditionResult::True => Ok(ConditionResult::True),
                 ConditionResult::False => Ok(ConditionResult::False),
                 ConditionResult::Css(inner_cond) => {
-                    let inner_cond =
-                        unsafe { crate::ast::erase_ref_lifetime(self.arena.alloc(inner_cond)) };
+                    let inner_cond = unsafe {
+                        crate::ast::erase_ref_lifetime(self.arena.alloc_node(inner_cond))
+                    };
                     Ok(ConditionResult::Css(IfCondition::Paren(inner_cond)))
                 }
             },
             IfCondition::And(operands) => {
                 let mut remaining_css = Vec::new();
-                for op in operands {
+                for op in *operands {
                     match self.eval_if_condition(op)? {
                         ConditionResult::True => {
                             // True AND x → continue checking
@@ -6135,12 +6187,16 @@ impl<'a> Visitor<'a> {
                         remaining_css.pop().unwrap(),
                     )))
                 } else {
+                    // Safety: as for `Not` above — `self.arena` outlives the compile.
+                    let remaining_css = unsafe {
+                        crate::ast::erase_ref_lifetime(self.arena.alloc_nodes(remaining_css))
+                    };
                     Ok(ConditionResult::Css(IfCondition::And(remaining_css)))
                 }
             }
             IfCondition::Or(operands) => {
                 let mut remaining_css = Vec::new();
-                for op in operands {
+                for op in *operands {
                     match self.eval_if_condition(op)? {
                         ConditionResult::True => {
                             // True OR anything → true (short-circuit)
@@ -6161,6 +6217,10 @@ impl<'a> Visitor<'a> {
                         remaining_css.pop().unwrap(),
                     )))
                 } else {
+                    // Safety: as for `Not` above — `self.arena` outlives the compile.
+                    let remaining_css = unsafe {
+                        crate::ast::erase_ref_lifetime(self.arena.alloc_nodes(remaining_css))
+                    };
                     Ok(ConditionResult::Css(IfCondition::Or(remaining_css)))
                 }
             }
@@ -6206,7 +6266,7 @@ impl<'a> Visitor<'a> {
                 self.check_parens_for_sass_raw(inner, span)?;
             }
             IfCondition::And(ops) | IfCondition::Or(ops) => {
-                for op in ops {
+                for op in *ops {
                     self.check_parens_for_sass_raw(op, span)?;
                 }
             }

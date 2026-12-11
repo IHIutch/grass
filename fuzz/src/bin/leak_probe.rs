@@ -35,7 +35,10 @@ unsafe impl GlobalAlloc for CountingAllocator {
     unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
         let new_ptr = System.realloc(ptr, layout, new_size);
         if !new_ptr.is_null() {
-            LIVE_BYTES.fetch_add(new_size as isize - layout.size() as isize, Ordering::Relaxed);
+            LIVE_BYTES.fetch_add(
+                new_size as isize - layout.size() as isize,
+                Ordering::Relaxed,
+            );
         }
         new_ptr
     }
@@ -77,6 +80,21 @@ impl grass::Fs for VirtualFs {
 const USE_SOURCE: &str = "@use \"dep\" as dep;\na { value: dep.$value; }";
 const IMPORT_SOURCE: &str = "@import \"dep\";\na { value: $value; }";
 const PLAIN_SOURCE: &str = "a { value: 1px; }";
+/// Exercises the arena-allocated AST payloads that owned heap data in #9:
+/// destructuring `@each`, calculations, CSS `if()`, color literals, and
+/// `@supports` operators. `@forward` filters have their own cases.
+const ARENA_PAYLOAD_SOURCE: &str = "@each $k, $v in (a: 1, b: 2) { .x-#{$k} { w: $v; } }
+a {
+  b: calc(1px + 2%);
+  c: clamp(1px, 2vw, 3px);
+  d: #abc;
+  e: red;
+  f: if(media(width > 1px): 1px; else: 2px);
+  g: calc(1px + #{'2px'});
+}
+@supports (a: b) and (c: d) { x { y: z; } }
+@supports (a: b) or (not (c: d)) { x { y: z; } }
+";
 
 fn virtual_fs(file_name: &str) -> VirtualFs {
     let mut files = BTreeMap::new();
@@ -119,6 +137,49 @@ fn compile_use_variant(source: &str, load_path: bool, emit_css: bool) {
     let _ = grass::from_string(source.to_owned(), &options);
 }
 
+fn callable_fs() -> VirtualFs {
+    let mut files = BTreeMap::new();
+    files.insert(
+        PathBuf::from("/virtual/_fns.scss"),
+        b"$v: 1; @function f() { @return 1; } @mixin m { x: y; }".to_vec(),
+    );
+    files.insert(
+        PathBuf::from("/virtual/_dep.scss"),
+        b"@function f() { @return 1; } @mixin m() { x: f(); }".to_vec(),
+    );
+    files.insert(
+        PathBuf::from("/virtual/_broken.scss"),
+        b"@function f() { @return 1; } @mixin m { x: y; } a { b: $undefined; }".to_vec(),
+    );
+    for (name, directive) in [
+        ("if", "@if true { @error \"boom\"; }"),
+        ("each", "@each $i in 1 { @error \"boom\"; }"),
+        ("for", "@for $i from 1 through 1 { @error \"boom\"; }"),
+    ] {
+        files.insert(
+            PathBuf::from(format!("/virtual/_broken-{name}.scss")),
+            format!(".test {{ @function f() {{ @return 1; }} x: f(); {directive} }}").into_bytes(),
+        );
+    }
+    VirtualFs { files }
+}
+
+/// Compiles `source` against a module that declares a function and a mixin,
+/// asserting whether the compile succeeds.
+fn compile_with_callables(source: &str, expect_ok: bool) {
+    let fs = callable_fs();
+    let options = grass::Options::default()
+        .fs(&fs)
+        .load_path("/virtual")
+        .quiet(true);
+    let result = grass::from_string(source.to_owned(), &options);
+    assert_eq!(result.is_ok(), expect_ok, "{source}: {result:?}");
+}
+
+fn compile_arena_payloads() {
+    compile_with_callables(ARENA_PAYLOAD_SOURCE, true);
+}
+
 fn compile_bare() {
     let _ = grass::from_string(PLAIN_SOURCE.to_owned(), &grass::Options::default());
 }
@@ -156,7 +217,91 @@ fn run_case(name: &str, mut compile: impl FnMut(usize)) -> isize {
     delta
 }
 
+/// Real-project mode: `LEAK_PROBE_ENTRY=<file> [LEAK_PROBE_LOAD_PATH=<dir>]`.
+/// Few iterations on purpose (heavy compiles); reports retained bytes per
+/// compile after a warm-up.
+fn run_entry(entry: &str) {
+    let load_path = std::env::var("LEAK_PROBE_LOAD_PATH").ok();
+    let compile = || {
+        let mut options = grass::Options::default().quiet(true);
+        if let Some(load_path) = &load_path {
+            options = options.load_path(load_path);
+        }
+        grass::from_path(entry, &options).expect("entry must compile");
+    };
+    for _ in 0..3 {
+        compile();
+    }
+    let iterations = 10;
+    let before = LIVE_BYTES.load(Ordering::Relaxed);
+    for _ in 0..iterations {
+        compile();
+    }
+    let delta = LIVE_BYTES.load(Ordering::Relaxed) - before;
+    println!(
+        "{entry}: delta={delta} bytes, per_compile={:.0}",
+        delta as f64 / f64::from(iterations)
+    );
+}
+
 fn main() {
+    if let Ok(entry) = std::env::var("LEAK_PROBE_ENTRY") {
+        run_entry(&entry);
+        return;
+    }
+    run_case("arena_payloads", |_| compile_arena_payloads());
+    // A callable's closure shares the scope map that stores it (#9).
+    run_case("root_callables", |_| {
+        compile_with_callables(
+            "@function g() { @return 1; } @mixin n { a: g(); } b { @include n; }",
+            true,
+        )
+    });
+    run_case("module_callables", |_| {
+        compile_with_callables("@use \"fns\"; a { b: fns.f(); @include fns.m; }", true)
+    });
+    run_case("function_value_in_variable", |_| {
+        compile_with_callables(
+            "@use \"sass:meta\"; @function g() { @return 1; } $h: meta.get-function(g); a { b: meta.call($h); }",
+            true,
+        )
+    });
+    // Failed compiles must tear the module graph down as well (#9).
+    run_case("failed_compile_with_module", |_| {
+        compile_with_callables("@use \"fns\"; a { b: fns.f(); c: $undefined; }", false)
+    });
+    run_case("failed_compile_inside_used_module", |_| {
+        compile_with_callables("@use \"fns\"; @use \"broken\";", false)
+    });
+    // Callables declared in a nested scope outlive it through their closure.
+    run_case("nested_function", |_| {
+        compile_with_callables(".test { @function f() { @return 1; } x: f(); }", true)
+    });
+    run_case("nested_mixin", |_| {
+        compile_with_callables(".test { @mixin m { x: y; } @include m; }", true)
+    });
+    run_case("nested_import_callables", |_| {
+        compile_with_callables("a { @import \"dep\"; @include m(); }", true)
+    });
+    run_case("forward_prefix", |_| {
+        compile_with_callables("@forward \"dep\" as pref-*;", true)
+    });
+    run_case("forward_show", |_| {
+        compile_with_callables("@forward \"dep\" show f, m;", true)
+    });
+    run_case("forward_hide", |_| {
+        compile_with_callables("@forward \"dep\" hide f;", true)
+    });
+    // An error inside a control directive must still exit its scope, or the
+    // enclosing rule pops the wrong frame and strands its callables (#9).
+    for name in ["if", "each", "for"] {
+        run_case(&format!("failed_compile_inside_{name}"), |_| {
+            compile_with_callables(&format!("@use \"broken-{name}\";"), false)
+        });
+    }
+    run_case("failed_compile_inside_import", |_| {
+        compile_with_callables("@function g() { @return 1; } @import \"broken\";", false)
+    });
     run_case("original_use_same_explicit", |iteration| {
         compile_original(iteration, true, false, false)
     });

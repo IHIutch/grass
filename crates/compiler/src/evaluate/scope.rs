@@ -1,7 +1,7 @@
 use std::rc::Rc;
 use std::{cell::RefCell, mem};
 
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 fn new_scope_map<V>() -> ScopeMap<V> {
     ScopeMap::default()
@@ -30,8 +30,10 @@ pub(crate) struct Scopes {
     mixins: Vec<Rc<RefCell<ScopeMap<Mixin>>>>,
     functions: Vec<Rc<RefCell<ScopeMap<SassFunction>>>>,
     pub last_variable_index: Option<(Identifier, usize)>,
-    /// Shared by all closure scopes for one compilation. It contains only empty
-    /// maps, so it cannot form an environment -> pool -> environment cycle.
+    /// Shared by every scope stack of one compilation (closures and module
+    /// environments alike). Its recycled maps are empty; its `retired` maps
+    /// do hold callables and so form cycles, which `Visitor` teardown breaks
+    /// through [`DrainedScopes::drain_retired`].
     pool: Rc<RefCell<ScopePool>>,
     /// Per-scope spans of each variable's declaration-value expression —
     /// grass's equivalent of dart-sass's `Environment.variableNodes`, used
@@ -56,6 +58,12 @@ struct ScopePool {
     variable_vecs: Vec<Vec<Rc<RefCell<ScopeMap<Value>>>>>,
     mixin_vecs: Vec<Vec<Rc<RefCell<ScopeMap<Mixin>>>>>,
     function_vecs: Vec<Vec<Rc<RefCell<ScopeMap<SassFunction>>>>>,
+    /// Exited scope maps that a closure still shares, such as the scope of a
+    /// style rule that declared a mixin. They stay in use for as long as the
+    /// closure does, so they are kept here until teardown empties them (#9).
+    retired_variables: Vec<Rc<RefCell<ScopeMap<Value>>>>,
+    retired_mixins: Vec<Rc<RefCell<ScopeMap<Mixin>>>>,
+    retired_functions: Vec<Rc<RefCell<ScopeMap<SassFunction>>>>,
 }
 
 impl Scopes {
@@ -69,6 +77,14 @@ impl Scopes {
             pool: Rc::new(RefCell::new(ScopePool::default())),
             variable_spans: None,
         }
+    }
+
+    /// A fresh global scope that shares `other`'s pool, so module
+    /// environments and the root env retire scopes into one list per compile.
+    pub fn new_sharing_pool(other: &Self) -> Self {
+        let mut scopes = Self::new();
+        scopes.pool = Rc::clone(&other.pool);
+        scopes
     }
 
     /// Turn on declaration-span tracking (source maps only). Must be called
@@ -174,6 +190,8 @@ impl Scopes {
         debug_assert_eq!(self.len(), self.variables.len());
 
         // The pool borrow must never span content drops: cascading Environment drops can re-enter this pool.
+        // A map a closure still shares is retired rather than released: if it
+        // holds that closure's own callable, the two form a cycle (#9).
         if let Some(scope) = self.variables.pop() {
             if Rc::strong_count(&scope) == 1 {
                 scope.borrow_mut().clear();
@@ -181,6 +199,8 @@ impl Scopes {
                 if pool.variables.len() < Self::MAX_POOL_SIZE {
                     pool.variables.push(scope);
                 }
+            } else {
+                self.pool.borrow_mut().retired_variables.push(scope);
             }
         }
         if let Some(scope) = self.mixins.pop() {
@@ -190,6 +210,8 @@ impl Scopes {
                 if pool.mixins.len() < Self::MAX_POOL_SIZE {
                     pool.mixins.push(scope);
                 }
+            } else {
+                self.pool.borrow_mut().retired_mixins.push(scope);
             }
         }
         if let Some(scope) = self.functions.pop() {
@@ -199,6 +221,8 @@ impl Scopes {
                 if pool.functions.len() < Self::MAX_POOL_SIZE {
                     pool.functions.push(scope);
                 }
+            } else {
+                self.pool.borrow_mut().retired_functions.push(scope);
             }
         }
 
@@ -227,6 +251,66 @@ impl Scopes {
     /// Direct access to mixin Vec for env.rs forward/import operations
     pub fn mixins_mut(&mut self) -> &mut Vec<Rc<RefCell<ScopeMap<Mixin>>>> {
         &mut self.mixins
+    }
+}
+
+/// The contents of scope maps taken out during `Visitor` teardown (#9).
+///
+/// A user-defined function or mixin captures its declaring environment
+/// through `Environment::new_closure`, which shares the declaring scope's
+/// maps — including the map the callable itself is stored in. That
+/// map → callable → `Rc<Environment>` → map cycle never frees on its own, so
+/// every `@function`/`@mixin` leaked its closure environment on every
+/// compile. A variable holding a function value (`meta.get-function`) forms
+/// the same cycle through the variable map.
+///
+/// Emptying each shared map once breaks those cycles. The contents are held
+/// here and dropped only after the caller has released every `RefCell`
+/// borrow, since dropping a callable can cascade into other environments.
+#[derive(Default)]
+pub(crate) struct DrainedScopes {
+    seen: FxHashSet<*const ()>,
+    variables: Vec<ScopeMap<Value>>,
+    mixins: Vec<ScopeMap<Mixin>>,
+    functions: Vec<ScopeMap<SassFunction>>,
+}
+
+impl DrainedScopes {
+    pub fn drain(&mut self, scopes: &Scopes) {
+        self.drain_maps(&scopes.variables, &scopes.mixins, &scopes.functions);
+    }
+
+    fn drain_maps(
+        &mut self,
+        variables: &[Rc<RefCell<ScopeMap<Value>>>],
+        mixins: &[Rc<RefCell<ScopeMap<Mixin>>>],
+        functions: &[Rc<RefCell<ScopeMap<SassFunction>>>],
+    ) {
+        fn take_all<V>(
+            seen: &mut FxHashSet<*const ()>,
+            maps: &[Rc<RefCell<ScopeMap<V>>>],
+            out: &mut Vec<ScopeMap<V>>,
+        ) {
+            for map in maps {
+                if seen.insert(Rc::as_ptr(map).cast()) {
+                    out.push(mem::take(&mut *map.borrow_mut()));
+                }
+            }
+        }
+        take_all(&mut self.seen, variables, &mut self.variables);
+        take_all(&mut self.seen, mixins, &mut self.mixins);
+        take_all(&mut self.seen, functions, &mut self.functions);
+    }
+
+    /// Empties every map `scopes`' pool retired on scope exit.
+    pub fn drain_retired(&mut self, scopes: &Scopes) {
+        let mut pool = scopes.pool.borrow_mut();
+        let variables = mem::take(&mut pool.retired_variables);
+        let mixins = mem::take(&mut pool.retired_mixins);
+        let functions = mem::take(&mut pool.retired_functions);
+        // The emptied maps' contents drop later, with no pool borrow held.
+        drop(pool);
+        self.drain_maps(&variables, &mixins, &functions);
     }
 }
 

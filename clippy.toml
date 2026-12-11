@@ -1,0 +1,24 @@
+# bumpalo never runs destructors. Allocate AST nodes through
+# `crate::arena::AstArena`, whose methods reject types that need `Drop` (#9).
+# Every `Bump` method that can take such a type is listed; `alloc_str` and the
+# `*_copy` methods stay allowed because `str` and `Copy` types never need `Drop`.
+disallowed-methods = [
+    { path = "bumpalo::Bump::alloc", reason = "use AstArena::alloc_node: it rejects types that need Drop (#9)" },
+    { path = "bumpalo::Bump::try_alloc", reason = "use AstArena::alloc_node: it rejects types that need Drop (#9)" },
+    { path = "bumpalo::Bump::alloc_with", reason = "use AstArena::alloc_node: it rejects types that need Drop (#9)" },
+    { path = "bumpalo::Bump::try_alloc_with", reason = "use AstArena::alloc_node: it rejects types that need Drop (#9)" },
+    { path = "bumpalo::Bump::alloc_try_with", reason = "use AstArena::alloc_node: it rejects types that need Drop (#9)" },
+    { path = "bumpalo::Bump::try_alloc_try_with", reason = "use AstArena::alloc_node: it rejects types that need Drop (#9)" },
+    { path = "bumpalo::Bump::alloc_slice_clone", reason = "use AstArena::alloc_nodes: it rejects types that need Drop (#9)" },
+    { path = "bumpalo::Bump::try_alloc_slice_clone", reason = "use AstArena::alloc_nodes: it rejects types that need Drop (#9)" },
+    { path = "bumpalo::Bump::alloc_slice_fill_with", reason = "use AstArena::alloc_nodes: it rejects types that need Drop (#9)" },
+    { path = "bumpalo::Bump::alloc_slice_try_fill_with", reason = "use AstArena::alloc_nodes: it rejects types that need Drop (#9)" },
+    { path = "bumpalo::Bump::try_alloc_slice_fill_with", reason = "use AstArena::alloc_nodes: it rejects types that need Drop (#9)" },
+    { path = "bumpalo::Bump::alloc_slice_fill_clone", reason = "use AstArena::alloc_nodes: it rejects types that need Drop (#9)" },
+    { path = "bumpalo::Bump::try_alloc_slice_fill_clone", reason = "use AstArena::alloc_nodes: it rejects types that need Drop (#9)" },
+    { path = "bumpalo::Bump::alloc_slice_fill_iter", reason = "use AstArena::alloc_nodes: it rejects types that need Drop (#9)" },
+    { path = "bumpalo::Bump::alloc_slice_try_fill_iter", reason = "use AstArena::alloc_nodes: it rejects types that need Drop (#9)" },
+    { path = "bumpalo::Bump::try_alloc_slice_fill_iter", reason = "use AstArena::alloc_nodes: it rejects types that need Drop (#9)" },
+    { path = "bumpalo::Bump::alloc_slice_fill_default", reason = "use AstArena::alloc_nodes: it rejects types that need Drop (#9)" },
+    { path = "bumpalo::Bump::try_alloc_slice_fill_default", reason = "use AstArena::alloc_nodes: it rejects types that need Drop (#9)" },
+]

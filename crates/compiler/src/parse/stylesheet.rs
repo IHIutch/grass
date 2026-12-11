@@ -95,6 +95,7 @@ use codemap::{Span, Spanned};
 use rustc_hash::FxHashSet;
 
 use crate::{
+    arena::AstArena,
     ast::*,
     common::{unvendor, FxIndexSet, Identifier, QuoteKind},
     deprecation::Deprecation,
@@ -164,7 +165,7 @@ pub(crate) trait StylesheetParser<'a>: BaseParser + Sized {
 
     /// Convert a Vec of statements to an arena-allocated slice.
     fn alloc_stmts(&self, stmts: Vec<AstStmt<'a>>) -> &'a [AstStmt<'a>] {
-        self.arena().alloc_slice_fill_iter(stmts)
+        self.arena().alloc_nodes(stmts)
     }
 
     fn parse_style_rule_selector(&mut self) -> SassResult<InterpolationBuilder<'a>> {
@@ -245,7 +246,7 @@ pub(crate) trait StylesheetParser<'a>: BaseParser + Sized {
         while let Some(tok) = self.toks().peek() {
             match tok.kind {
                 '$' => children
-                    .push(AstStmt::VariableDecl(self.arena().alloc(
+                    .push(AstStmt::VariableDecl(self.arena().alloc_node(
                         self.parse_variable_declaration_without_namespace(None, None)?,
                     ))),
                 '/' => match self.toks().peek_n(1) {
@@ -287,10 +288,9 @@ pub(crate) trait StylesheetParser<'a>: BaseParser + Sized {
         self.whitespace_without_comments();
         while let Some(tok) = self.toks().peek() {
             match tok.kind {
-                '$' => stmts
-                    .push(AstStmt::VariableDecl(self.arena().alloc(
-                        self.parse_variable_declaration_without_namespace(None, None)?,
-                    ))),
+                '$' => stmts.push(AstStmt::VariableDecl(self.arena().alloc_node(
+                    self.parse_variable_declaration_without_namespace(None, None)?,
+                ))),
                 '/' => match self.toks().peek_n(1) {
                     Some(Token { kind: '/', .. }) => {
                         stmts.push(self.parse_silent_comment()?);
@@ -451,7 +451,7 @@ pub(crate) trait StylesheetParser<'a>: BaseParser + Sized {
         self.set_consume_newlines(was_consuming_newlines);
 
         Ok(ArgumentDeclaration {
-            args: self.arena().alloc_slice_fill_iter(arguments),
+            args: self.arena().alloc_nodes(arguments),
             rest: rest_argument,
         })
     }
@@ -570,7 +570,7 @@ pub(crate) trait StylesheetParser<'a>: BaseParser + Sized {
         self.flags_mut().set(ContextFlags::FOUND_CONTENT_RULE, true);
 
         Ok(AstStmt::ContentRule(
-            self.arena().alloc(AstContentRule { args, span }),
+            self.arena().alloc_node(AstContentRule { args, span }),
         ))
     }
 
@@ -621,8 +621,8 @@ pub(crate) trait StylesheetParser<'a>: BaseParser + Sized {
         self.flags_mut()
             .set(ContextFlags::IN_CONTROL_FLOW, was_in_control_directive);
 
-        Ok(AstStmt::Each(self.arena().alloc(AstEach {
-            variables,
+        Ok(AstStmt::Each(self.arena().alloc_node(AstEach {
+            variables: self.arena().alloc_nodes(variables),
             list,
             list_span,
             body: self.alloc_stmts(body),
@@ -745,7 +745,7 @@ pub(crate) trait StylesheetParser<'a>: BaseParser + Sized {
         self.flags_mut()
             .set(ContextFlags::IN_CONTROL_FLOW, was_in_control_directive);
 
-        Ok(AstStmt::For(self.arena().alloc(AstFor {
+        Ok(AstStmt::For(self.arena().alloc_node(AstFor {
             variable,
             from,
             to,
@@ -842,7 +842,7 @@ pub(crate) trait StylesheetParser<'a>: BaseParser + Sized {
         let start = self.toks().cursor();
         if !self.toks_mut().next_char_is('@') {
             match self.parse_variable_declaration_with_namespace() {
-                Ok(decl) => return Ok(AstStmt::VariableDecl(self.arena().alloc(decl))),
+                Ok(decl) => return Ok(AstStmt::VariableDecl(self.arena().alloc_node(decl))),
                 Err(e) => {
                     self.toks_mut().set_cursor(start);
                     let stmt = match self.parse_declaration_or_style_rule() {
@@ -935,7 +935,7 @@ pub(crate) trait StylesheetParser<'a>: BaseParser + Sized {
         self.whitespace_without_comments();
 
         Ok(AstStmt::If(AstIf {
-            if_clauses: self.arena().alloc_slice_fill_iter(clauses),
+            if_clauses: self.arena().alloc_nodes(clauses),
             else_clause: last_clause,
         }))
     }
@@ -969,7 +969,10 @@ pub(crate) trait StylesheetParser<'a>: BaseParser + Sized {
         self.whitespace()?;
         Ok(if self.scan_identifier("not", false)? {
             self.whitespace()?;
-            AstSupportsCondition::Negation(self.arena().alloc(self.supports_condition_in_parens()?))
+            AstSupportsCondition::Negation(
+                self.arena()
+                    .alloc_node(self.supports_condition_in_parens()?),
+            )
         } else if self.toks_mut().next_char_is('(') {
             self.parse_supports_condition()?
         } else {
@@ -1018,7 +1021,8 @@ pub(crate) trait StylesheetParser<'a>: BaseParser + Sized {
                         }
 
                         buffer.add_expr(
-                            AstExpr::Supports(self.arena().alloc(query)).span(self.empty_span()),
+                            AstExpr::Supports(self.arena().alloc_node(query))
+                                .span(self.empty_span()),
                         );
 
                         if !is_declaration {
@@ -1118,7 +1122,7 @@ pub(crate) trait StylesheetParser<'a>: BaseParser + Sized {
                 StringExpr(contents.finish(self.arena()), QuoteKind::None),
                 self.toks_mut().span_from(start),
             ),
-            None => AstExpr::InterpolatedFunction(self.arena().alloc(InterpolatedFunction {
+            None => AstExpr::InterpolatedFunction(self.arena().alloc_node(InterpolatedFunction {
                 name: InterpolationBuilder::new_plain("url".to_owned()).finish(self.arena()),
                 arguments: self.parse_argument_invocation(false, false)?,
                 span: self.toks_mut().span_from(start),
@@ -1243,7 +1247,7 @@ pub(crate) trait StylesheetParser<'a>: BaseParser + Sized {
         self.expect_statement_separator(Some("@import rule"))?;
 
         Ok(AstStmt::ImportRule(AstImportRule {
-            imports: self.arena().alloc_slice_fill_iter(imports),
+            imports: self.arena().alloc_nodes(imports),
         }))
     }
 
@@ -1328,7 +1332,7 @@ pub(crate) trait StylesheetParser<'a>: BaseParser + Sized {
             self.expect_statement_separator(None)?;
         }
 
-        Ok(AstStmt::Include(self.arena().alloc(AstInclude {
+        Ok(AstStmt::Include(self.arena().alloc_node(AstInclude {
             namespace,
             name: Spanned {
                 node: name,
@@ -1552,11 +1556,11 @@ pub(crate) trait StylesheetParser<'a>: BaseParser + Sized {
             ));
         }
 
-        Ok(AstStmt::UnknownAtRule(self.arena().alloc(
+        Ok(AstStmt::UnknownAtRule(self.arena().alloc_node(
             AstUnknownAtRule {
                 name: name.finish(self.arena()),
                 value,
-                body: children.map(|c| &*self.arena().alloc_slice_fill_iter(c)),
+                body: children.map(|c| self.arena().alloc_nodes(c)),
                 span,
             },
         )))
@@ -1581,15 +1585,15 @@ pub(crate) trait StylesheetParser<'a>: BaseParser + Sized {
         self.whitespace()?;
 
         let mut operation: Option<AstSupportsCondition<'a>> = None;
-        let mut operator: Option<String> = None;
+        let mut operator: Option<&'static str> = None;
 
         while self.looking_at_identifier() {
             if let Some(operator) = &operator {
                 self.expect_identifier(operator, false)?;
             } else if self.scan_identifier("and", false)? {
-                operator = Some("and".to_owned());
+                operator = Some("and");
             } else if self.scan_identifier("or", false)? {
-                operator = Some("or".to_owned());
+                operator = Some("or");
             } else {
                 self.toks_mut().set_cursor(before_whitespace);
                 return Ok(None);
@@ -1599,11 +1603,11 @@ pub(crate) trait StylesheetParser<'a>: BaseParser + Sized {
 
             let right = self.supports_condition_in_parens()?;
             operation = Some(AstSupportsCondition::Operation {
-                left: self.arena().alloc(operation.unwrap_or_else(|| {
+                left: self.arena().alloc_node(operation.unwrap_or_else(|| {
                     AstSupportsCondition::Interpolation(expression.clone().node)
                 })),
-                operator: operator.clone(),
-                right: self.arena().alloc(right),
+                operator,
+                right: self.arena().alloc_node(right),
             });
             self.whitespace()?;
         }
@@ -1688,7 +1692,7 @@ pub(crate) trait StylesheetParser<'a>: BaseParser + Sized {
             self.expect_char(')')?;
             self.set_consume_newlines(was_consuming_newlines);
             return Ok(AstSupportsCondition::Negation(
-                self.arena().alloc(condition),
+                self.arena().alloc_node(condition),
             ));
         } else if self.toks_mut().next_char_is('(') {
             let condition = self.parse_supports_condition()?;
@@ -1766,31 +1770,32 @@ pub(crate) trait StylesheetParser<'a>: BaseParser + Sized {
         if self.scan_identifier("not", false)? {
             self.whitespace()?;
             return Ok(AstSupportsCondition::Negation(
-                self.arena().alloc(self.supports_condition_in_parens()?),
+                self.arena()
+                    .alloc_node(self.supports_condition_in_parens()?),
             ));
         }
 
         let mut condition = self.supports_condition_in_parens()?;
         self.whitespace()?;
 
-        let mut operator: Option<String> = None;
+        let mut operator: Option<&'static str> = None;
 
         while self.looking_at_identifier() {
             if let Some(operator) = &operator {
                 self.expect_identifier(operator, false)?;
             } else if self.scan_identifier("or", false)? {
-                operator = Some("or".to_owned());
+                operator = Some("or");
             } else {
                 self.expect_identifier("and", false)?;
-                operator = Some("and".to_owned());
+                operator = Some("and");
             }
 
             self.whitespace()?;
             let right = self.supports_condition_in_parens()?;
             condition = AstSupportsCondition::Operation {
-                left: self.arena().alloc(condition),
-                operator: operator.clone(),
-                right: self.arena().alloc(right),
+                left: self.arena().alloc_node(condition),
+                operator,
+                right: self.arena().alloc_node(right),
             };
             self.whitespace()?;
         }
@@ -1804,12 +1809,14 @@ pub(crate) trait StylesheetParser<'a>: BaseParser + Sized {
         let at_rule_span = self.toks_mut().span_from(start);
         let children = self.with_children(Self::parse_statement)?;
 
-        Ok(AstStmt::Supports(self.arena().alloc(AstSupportsRule {
-            condition,
-            body: self.alloc_stmts(children.node),
-            span: children.span,
-            at_rule_span,
-        })))
+        Ok(AstStmt::Supports(self.arena().alloc_node(
+            AstSupportsRule {
+                condition,
+                body: self.alloc_stmts(children.node),
+                span: children.span,
+                at_rule_span,
+            },
+        )))
     }
 
     fn parse_warn_rule(&mut self) -> SassResult<AstStmt<'a>> {
@@ -1845,7 +1852,7 @@ pub(crate) trait StylesheetParser<'a>: BaseParser + Sized {
         self.flags_mut()
             .set(ContextFlags::IN_CONTROL_FLOW, was_in_control_directive);
 
-        Ok(AstStmt::While(self.arena().alloc(AstWhile {
+        Ok(AstStmt::While(self.arena().alloc_node(AstWhile {
             condition,
             body: self.alloc_stmts(body),
         })))
@@ -1870,29 +1877,28 @@ pub(crate) trait StylesheetParser<'a>: BaseParser + Sized {
             None
         };
 
-        let mut shown_mixins_and_functions: Option<FxIndexSet<Identifier>> = None;
-        let mut shown_variables: Option<FxIndexSet<Identifier>> = None;
-        let mut hidden_mixins_and_functions: Option<FxHashSet<Identifier>> = None;
-        let mut hidden_variables: Option<FxHashSet<Identifier>> = None;
+        let mut shown_mixins_and_functions = None;
+        let mut shown_variables = None;
+        let mut hidden_mixins_and_functions = None;
+        let mut hidden_variables = None;
 
         if self.scan_identifier("show", false)? {
             self.set_consume_newlines(true);
             let members = self.parse_member_list()?;
             self.set_consume_newlines(false);
-            shown_mixins_and_functions = Some(members.0);
-            shown_variables = Some(members.1);
+            shown_mixins_and_functions = Some(self.arena().alloc_nodes(members.0));
+            shown_variables = Some(self.arena().alloc_nodes(members.1));
         } else if self.scan_identifier("hide", false)? {
             self.set_consume_newlines(true);
             let members = self.parse_member_list()?;
             self.set_consume_newlines(false);
-            hidden_mixins_and_functions = Some(members.0.into_iter().collect());
-            hidden_variables = Some(members.1.into_iter().collect());
+            hidden_mixins_and_functions = Some(self.arena().alloc_nodes(members.0));
+            hidden_variables = Some(self.arena().alloc_nodes(members.1));
         }
 
         let config = self.parse_configuration(true)?;
-        let config: &'a [ConfiguredVariable<'a>] = self
-            .arena()
-            .alloc_slice_fill_iter(config.unwrap_or_default());
+        let config: &'a [ConfiguredVariable<'a>] =
+            self.arena().alloc_nodes(config.unwrap_or_default());
 
         self.expect_statement_separator(Some("@forward rule"))?;
         let span = self.toks_mut().span_from(start);
@@ -1905,34 +1911,16 @@ pub(crate) trait StylesheetParser<'a>: BaseParser + Sized {
                 .into());
         }
 
-        Ok(AstStmt::Forward(
-            if let (Some(shown_mixins_and_functions), Some(shown_variables)) =
-                (shown_mixins_and_functions, shown_variables)
-            {
-                self.arena().alloc(AstForwardRule::show(
-                    url,
-                    shown_mixins_and_functions,
-                    shown_variables,
-                    prefix,
-                    config,
-                    span,
-                ))
-            } else if let (Some(hidden_mixins_and_functions), Some(hidden_variables)) =
-                (hidden_mixins_and_functions, hidden_variables)
-            {
-                self.arena().alloc(AstForwardRule::hide(
-                    url,
-                    hidden_mixins_and_functions,
-                    hidden_variables,
-                    prefix,
-                    config,
-                    span,
-                ))
-            } else {
-                self.arena()
-                    .alloc(AstForwardRule::new(url, prefix, config, span))
-            },
-        ))
+        Ok(AstStmt::Forward(self.arena().alloc_node(AstForwardNode {
+            url,
+            shown_mixins_and_functions,
+            shown_variables,
+            hidden_mixins_and_functions,
+            hidden_variables,
+            prefix: prefix.map(|prefix| &*self.arena().alloc_str(&prefix)),
+            configuration: config,
+            span,
+        })))
     }
 
     /// Members keep their written order: a `show` list orders the forwarded
@@ -2145,11 +2133,9 @@ pub(crate) trait StylesheetParser<'a>: BaseParser + Sized {
 
         self.expect_statement_separator(Some("@use rule"))?;
 
-        let configuration = self
-            .arena()
-            .alloc_slice_fill_iter(configuration.unwrap_or_default());
+        let configuration = self.arena().alloc_nodes(configuration.unwrap_or_default());
 
-        Ok(AstStmt::Use(self.arena().alloc(AstUseRule {
+        Ok(AstStmt::Use(self.arena().alloc_node(AstUseRule {
             url: path,
             namespace,
             configuration,
@@ -2307,7 +2293,7 @@ pub(crate) trait StylesheetParser<'a>: BaseParser + Sized {
             match self.parse_variable_declaration_or_interpolation()? {
                 VariableDeclOrInterpolation::Interpolation(interpolation) => interpolation,
                 VariableDeclOrInterpolation::VariableDecl(decl) => {
-                    return Ok(AstStmt::VariableDecl(self.arena().alloc(decl)))
+                    return Ok(AstStmt::VariableDecl(self.arena().alloc_node(decl)))
                 }
             }
         } else {
@@ -2326,7 +2312,7 @@ pub(crate) trait StylesheetParser<'a>: BaseParser + Sized {
             )
             .span(value_span);
             self.expect_statement_separator(Some("custom property"))?;
-            return Ok(AstStmt::Style(self.arena().alloc(AstStyle {
+            return Ok(AstStmt::Style(self.arena().alloc_node(AstStyle {
                 name: name.finish(self.arena()),
                 value: Some(value),
                 body: &[],
@@ -2355,7 +2341,7 @@ pub(crate) trait StylesheetParser<'a>: BaseParser + Sized {
 
             let children = self.with_children(Self::parse_declaration_child)?.node;
 
-            return Ok(AstStmt::Style(self.arena().alloc(AstStyle {
+            return Ok(AstStmt::Style(self.arena().alloc_node(AstStyle {
                 name: name.finish(self.arena()),
                 value: None,
                 body: self.alloc_stmts(children),
@@ -2384,7 +2370,7 @@ pub(crate) trait StylesheetParser<'a>: BaseParser + Sized {
 
             let children = self.with_children(Self::parse_declaration_child)?.node;
 
-            Ok(AstStmt::Style(self.arena().alloc(AstStyle {
+            Ok(AstStmt::Style(self.arena().alloc_node(AstStyle {
                 name: name.finish(self.arena()),
                 value: Some(value),
                 body: self.alloc_stmts(children),
@@ -2392,7 +2378,7 @@ pub(crate) trait StylesheetParser<'a>: BaseParser + Sized {
             })))
         } else {
             self.expect_statement_separator(None)?;
-            Ok(AstStmt::Style(self.arena().alloc(AstStyle {
+            Ok(AstStmt::Style(self.arena().alloc_node(AstStyle {
                 name: name.finish(self.arena()),
                 value: Some(value),
                 body: &[],
@@ -2902,13 +2888,13 @@ pub(crate) trait StylesheetParser<'a>: BaseParser + Sized {
         self.set_consume_newlines(was_consuming_newlines);
 
         Ok(ArgumentInvocation {
-            positional: self.arena().alloc_slice_fill_iter(positional),
-            named: self.arena().alloc_slice_fill_iter(named),
+            positional: self.arena().alloc_nodes(positional),
+            named: self.arena().alloc_nodes(named),
             rest,
             keyword_rest,
             span: self.toks_mut().span_from(start),
-            positional_spans: self.arena().alloc_slice_fill_iter(positional_spans),
-            named_spans: self.arena().alloc_slice_fill_iter(named_spans),
+            positional_spans: self.arena().alloc_nodes(positional_spans),
+            named_spans: self.arena().alloc_nodes(named_spans),
             rest_span,
             keyword_rest_span,
         })
@@ -2965,7 +2951,7 @@ pub(crate) trait StylesheetParser<'a>: BaseParser + Sized {
             VariableDeclOrInterpolation::Interpolation(int) => name_buffer.add_interpolation(int),
             VariableDeclOrInterpolation::VariableDecl(v) => {
                 return Ok(DeclarationOrBuffer::Stmt(AstStmt::VariableDecl(
-                    self.arena().alloc(v),
+                    self.arena().alloc_node(v),
                 )))
             }
         }
@@ -3011,7 +2997,7 @@ pub(crate) trait StylesheetParser<'a>: BaseParser + Sized {
             };
             self.expect_statement_separator(separator_name)?;
             return Ok(DeclarationOrBuffer::Stmt(AstStmt::Style(
-                self.arena().alloc(AstStyle {
+                self.arena().alloc_node(AstStyle {
                     name: name_buffer.finish(self.arena()),
                     value: Some(
                         AstExpr::String(
@@ -3054,7 +3040,7 @@ pub(crate) trait StylesheetParser<'a>: BaseParser + Sized {
             }
             let body = self.with_children(Self::parse_declaration_child)?.node;
             return Ok(DeclarationOrBuffer::Stmt(AstStmt::Style(
-                self.arena().alloc(AstStyle {
+                self.arena().alloc_node(AstStyle {
                     name: name_buffer.finish(self.arena()),
                     value: None,
                     span: self.toks_mut().span_from(start),
@@ -3112,7 +3098,7 @@ pub(crate) trait StylesheetParser<'a>: BaseParser + Sized {
             }
             let body = self.with_children(Self::parse_declaration_child)?.node;
             Ok(DeclarationOrBuffer::Stmt(AstStmt::Style(
-                self.arena().alloc(AstStyle {
+                self.arena().alloc_node(AstStyle {
                     name: name_buffer.finish(self.arena()),
                     value: Some(value),
                     span: self.toks_mut().span_from(start),
@@ -3122,7 +3108,7 @@ pub(crate) trait StylesheetParser<'a>: BaseParser + Sized {
         } else {
             self.expect_statement_separator(None)?;
             Ok(DeclarationOrBuffer::Stmt(AstStmt::Style(
-                self.arena().alloc(AstStyle {
+                self.arena().alloc_node(AstStyle {
                     name: name_buffer.finish(self.arena()),
                     value: Some(value),
                     span: self.toks_mut().span_from(start),
@@ -3187,7 +3173,7 @@ pub(crate) trait StylesheetParser<'a>: BaseParser + Sized {
 
         match self.parse_variable_declaration_or_interpolation()? {
             VariableDeclOrInterpolation::VariableDecl(var) => {
-                Ok(AstStmt::VariableDecl(self.arena().alloc(var)))
+                Ok(AstStmt::VariableDecl(self.arena().alloc_node(var)))
             }
             VariableDeclOrInterpolation::Interpolation(int) => {
                 self.parse_style_rule(Some(int), Some(start))

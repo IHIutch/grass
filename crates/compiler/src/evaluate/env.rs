@@ -42,8 +42,18 @@ struct ForwardedMemberSources {
 
 impl Environment {
     pub fn new() -> Self {
+        Self::with_scopes(Scopes::new())
+    }
+
+    /// A fresh environment whose scopes share `other`'s scope pool, so one
+    /// compile retires all its closure-held scopes into a single list (#9).
+    pub fn new_sharing_pool(other: &Self) -> Self {
+        Self::with_scopes(Scopes::new_sharing_pool(&other.scopes))
+    }
+
+    fn with_scopes(scopes: Scopes) -> Self {
         Self {
-            scopes: Scopes::new(),
+            scopes,
             modules: Rc::new(RefCell::new(Modules::new())),
             global_modules: Vec::new(),
             content: None,

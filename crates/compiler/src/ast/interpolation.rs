@@ -1,6 +1,8 @@
 use bumpalo::Bump;
 use codemap::Spanned;
 
+use crate::arena::AstArena;
+
 use super::AstExpr;
 
 /// The immutable, arena-backed form of an interpolation, used for AST storage.
@@ -199,14 +201,12 @@ impl<'a> InterpolationBuilder<'a> {
     /// draining it. Nothing leaks into the arena's never-dropped storage.
     pub fn finish(self, arena: &'a Bump) -> Interpolation<'a> {
         Interpolation {
-            contents: arena.alloc_slice_fill_iter(self.contents.into_iter().map(
-                |part| match part {
-                    InterpolationPartBuilder::String(s) => {
-                        InterpolationPart::String(arena.alloc_str(&s))
-                    }
-                    InterpolationPartBuilder::Expr(e) => InterpolationPart::Expr(e),
-                },
-            )),
+            contents: arena.alloc_nodes(self.contents.into_iter().map(|part| match part {
+                InterpolationPartBuilder::String(s) => {
+                    InterpolationPart::String(arena.alloc_str(&s))
+                }
+                InterpolationPartBuilder::Expr(e) => InterpolationPart::Expr(e),
+            })),
         }
     }
 }

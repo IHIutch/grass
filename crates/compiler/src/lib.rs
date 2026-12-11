@@ -101,6 +101,7 @@ pub mod sass_ast {
 
 pub use codemap;
 
+mod arena;
 mod ast;
 mod builtin;
 mod color;
@@ -397,9 +398,11 @@ fn compile_impl<P: AsRef<Path>>(
     };
 
     let mut visitor = Visitor::with_fs_cache(path, options, &mut map, &arena, empty_span, fs_cache);
-    match visitor.visit_stylesheet(&stylesheet) {
-        Ok(_) => {}
-        Err(e) => return Err(raw_to_parse_error(&map, *e, options.unicode_error_messages)),
+    if let Err(e) = visitor.visit_stylesheet(&stylesheet) {
+        // Dropping the visitor tears down its module graph (#9) and releases
+        // its borrow of `map`.
+        drop(visitor);
+        return Err(raw_to_parse_error(&map, *e, options.unicode_error_messages));
     }
     // Gathered before `finish()` (which consumes `visitor`) and gated on
     // Keep dependency tracking independent from source-map mapping state:
