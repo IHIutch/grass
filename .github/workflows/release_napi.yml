@@ -70,15 +70,17 @@ jobs:
         # failed to load on RHEL 8, Amazon Linux 2, Debian 11 and Ubuntu 20.04,
         # and the package silently fell back to WASM (#49).
         #
-        # --use-napi-cross only sets TARGET_CC, which the cc crate ignores when
-        # host == target, so mimalloc's C would still be compiled against the
-        # runner's glibc headers (leaving an unresolvable __isoc23_strtol).
-        # CC_<target> takes precedence and points cc at the cross gcc too.
+        # --use-napi-cross only sets TARGET_CC/TARGET_SYSROOT, which the cc
+        # crate ignores when host == target, so mimalloc's C would still see
+        # the runner's glibc 2.39 headers (which redirect strtol to the
+        # unresolvable __isoc23_strtol). The cross gcc (4.8.5) is too old for
+        # libmimalloc-sys's flags, so keep the runner's compiler and point it at
+        # the 2.17 sysroot headers; the cross gcc still does the final link.
         run: |
           args=(--manifest-path Cargo.toml --platform --profile release-napi --target "$TARGET")
           if [[ "$TARGET" == *-linux-gnu ]]; then
             version=$(node -p 'require("@napi-rs/cross-toolchain").version')
-            export "CC_${TARGET//-/_}=$HOME/.napi-rs/cross-toolchain/$version/$TARGET/bin/$TARGET-gcc"
+            export "CFLAGS_${TARGET//-/_}=--sysroot=$HOME/.napi-rs/cross-toolchain/$version/$TARGET/$TARGET/sysroot"
             args+=(--use-napi-cross)
           fi
           npx napi build "${args[@]}"
