@@ -2052,3 +2052,31 @@ test!(
 // todo: extend_loop (massive test)
 // todo: extend tests in folders
 // todo: copy all :where extend tests, https://github.com/sass/sass-spec/pull/1783/files
+
+// Style rules with equal selector lists are distinct extension targets, as
+// in dart-sass (its `ModifiableBox` compares by identity). grass hashed them
+// by address but compared them by value, so two equal lists whose addresses
+// collided in the extension store's set were merged and the second rule
+// missed the `@extend`. Many equal rules make a collision near-certain.
+// Ground truth: `sass@1.101.0` extends every rule below.
+#[test]
+fn equal_selector_lists_are_extended_independently() {
+    const RULES: usize = 400;
+    let mut input = String::new();
+    let mut expected = String::new();
+    for i in 0..RULES {
+        input.push_str(&format!(
+            "[data-x=dark], [data-y=dark] {{ --v{i}: {i}; }}\n"
+        ));
+        if i > 0 {
+            expected.push('\n');
+        }
+        expected.push_str(&format!(
+            "[data-x=dark], .ext, [data-y=dark] {{\n  --v{i}: {i};\n}}\n"
+        ));
+    }
+    input.push_str(".ext { @extend [data-x=dark]; }\n");
+
+    let css = grass::from_string(input, &grass::Options::default()).unwrap();
+    assert_eq!(css, expected);
+}

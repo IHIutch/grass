@@ -74,6 +74,9 @@ called out explicitly where relevant.
   match dart-sass
 - fix `color.change()` to no longer require every channel/`$alpha` to be non-missing, matching
   dart-sass (the missing-channel guard was only ever meant for `color.adjust`/`color.scale`)
+- fix `@extend` occasionally skipping a style rule whose selector list equals another rule's.
+  Selector identity was hashed by address but compared by value, so two such rules could be merged
+  in the extension store depending on heap layout.
 - **canonicalize file paths like dart-sass: symlinks are no longer resolved.** Each loaded file's
   canonical path is now made absolute and normalized lexically. On macOS and Windows each
   component is also corrected to its on-disk letter case. Previously grass called `realpath`.
