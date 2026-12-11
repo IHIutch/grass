@@ -21,7 +21,7 @@ jobs:
           # is deprecated; Intel users are covered by the ihiutch-grass npm
           # package or `cargo install grass`.
           - target: aarch64-apple-darwin
-            os: macos-14
+            os: macos-15
             artifact-name: grass-darwin-arm64
             dart-sass-suffix: macos-arm64
           - target: x86_64-unknown-linux-gnu
