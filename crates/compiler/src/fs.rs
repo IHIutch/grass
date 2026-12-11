@@ -36,6 +36,10 @@ pub struct DirListing {
     /// lowercase form. The bucket keeps the on-disk spellings so
     /// canonicalization can recover a component's real case.
     names_by_lower: FxHashMap<String, NameBucket>,
+    /// Whether any entry name is non-ASCII. On a case-insensitive
+    /// filesystem such a name may fold to an ASCII request (`straße` opens
+    /// as `strasse`), so no ASCII miss here is provable.
+    has_non_ascii: bool,
 }
 
 /// The on-disk spellings of the entries that share one lowercase form. More
@@ -70,6 +74,7 @@ impl DirListing {
     /// Records one directory entry. See [`EntryKind::Other`] for what's
     /// deliberately excluded from `plain_files`/`plain_dirs`.
     pub fn insert(&mut self, name: OsString, kind: EntryKind) {
+        self.has_non_ascii |= !name.as_encoded_bytes().is_ascii();
         match kind {
             EntryKind::File => {
                 self.plain_files.insert(name.clone());
@@ -100,12 +105,15 @@ impl DirListing {
         }
     }
 
-    /// Whether `name` may name a listed entry. Only an ASCII name's absence
-    /// is provable: a case-insensitive filesystem may also fold non-ASCII
-    /// case or Unicode normalization (`e` plus a combining accent opens an
-    /// on-disk `é`), which a lowercase comparison doesn't model.
+    /// Whether `name` may name a listed entry. Absence is only provable
+    /// when the request and (on case-insensitive platforms) every listed
+    /// name are ASCII: such a filesystem may also fold non-ASCII case or
+    /// Unicode normalization (`e` plus a combining accent opens an on-disk
+    /// `é`; `strasse` opens `straße`), which a lowercase comparison doesn't
+    /// model.
     fn may_contain(&self, name: &OsStr) -> bool {
         !name.as_encoded_bytes().is_ascii()
+            || (CASE_INSENSITIVE_PLATFORM && self.has_non_ascii)
             || self
                 .names_by_lower
                 .contains_key(&name.to_string_lossy().to_lowercase())
@@ -346,8 +354,9 @@ impl FsCache {
         let result = if fs.is_local_filesystem() {
             let absolute = absolute_normalized(path);
             match self.real_path(fs, &absolute) {
-                // `real_path` already memoized it under this very key.
-                Some(real) if absolute == path => return real,
+                // `real_path` already memoized it under this very key (the
+                // cache compares raw bytes, unlike `Path`'s `==`).
+                Some(real) if absolute.as_os_str() == path.as_os_str() => return real,
                 Some(real) => real,
                 None => path.to_path_buf(),
             }
@@ -522,80 +531,164 @@ pub(crate) fn normalize_path(path: &Path) -> PathBuf {
     result
 }
 
-/// `given` with the case of its trailing plain components taken from
-/// `canonical` (its canonical form), for displaying an entry the way
-/// dart-sass does without making a relative path absolute.
+/// How to display an entry whose canonical form is `canonical`, the way
+/// dart-sass does (its `prettyUri`): relative to the current directory when
+/// `given` is relative, with `.`/`..` removed and each component's on-disk
+/// case, and as `canonical` itself when `given` is absolute.
 ///
-/// The run of normal components after `given`'s last `.`, `..` or root
-/// survives lexical normalization unchanged, so it lines up one-to-one with
-/// the end of `canonical`. Anything before that run is kept as given, and
-/// `given` is returned untouched when no tail component changes.
-pub(crate) fn with_canonical_tail(given: &Path, canonical: &Path) -> PathBuf {
-    let given_parts: Vec<Component<'_>> = given.components().collect();
-    let tail_len = given_parts
-        .iter()
-        .rev()
-        .take_while(|c| matches!(c, Component::Normal(_)))
-        .count();
-    let canonical_tail: Vec<Component<'_>> = canonical.components().rev().take(tail_len).collect();
-    let unchanged = given_parts
-        .iter()
-        .rev()
-        .take(tail_len)
-        .eq(canonical_tail.iter());
-    // Rebuilding from components would also collapse separators (an
-    // importer URL like `my://entry.scss`), so only rebuild when a
-    // component's spelling actually changes.
-    if unchanged
-        || canonical_tail.len() != tail_len
-        || !canonical_tail
-            .iter()
-            .all(|c| matches!(c, Component::Normal(_)))
-    {
+/// `given` is returned byte for byte when canonicalization didn't resolve
+/// it (an importer URL like `my://entry.scss`, `stdin`, a missing file) or
+/// nothing would change. A relative `given` keeps the `..` steps that climb
+/// above the current directory; the rest lines up one-to-one with the end
+/// of `canonical`, which is `given` made absolute and renamed per component.
+pub(crate) fn entry_display_path(given: &Path, canonical: &Path) -> PathBuf {
+    if !canonical.is_absolute() || canonical.as_os_str() == given.as_os_str() {
         return given.to_path_buf();
     }
-    let head = &given_parts[..given_parts.len() - tail_len];
-    head.iter()
-        .copied()
-        .chain(canonical_tail.into_iter().rev())
-        .collect()
+    if given.is_absolute() {
+        return canonical.to_path_buf();
+    }
+    let relative = normalize_path(given);
+    let mut parts = relative.components().peekable();
+    let mut display = PathBuf::new();
+    while let Some(part @ Component::ParentDir) = parts.peek().copied() {
+        display.push(part);
+        parts.next();
+    }
+    let tail_len = parts.clone().count();
+    if !parts.all(|part| matches!(part, Component::Normal(_))) {
+        // A drive-relative Windows path (`C:in.scss`): keep it as given.
+        return given.to_path_buf();
+    }
+    let canonical_tail: Vec<Component<'_>> = canonical.components().rev().take(tail_len).collect();
+    if canonical_tail.len() != tail_len {
+        return given.to_path_buf();
+    }
+    display.extend(canonical_tail.into_iter().rev());
+    if display.as_os_str() == given.as_os_str() {
+        return given.to_path_buf();
+    }
+    display
 }
 
 #[cfg(test)]
-mod with_canonical_tail_tests {
-    use std::path::{Path, PathBuf};
+mod entry_display_path_tests {
+    use std::{ffi::OsStr, path::Path};
 
-    use super::with_canonical_tail;
+    use super::entry_display_path;
 
-    fn tail(given: &str, canonical: &str) -> PathBuf {
-        with_canonical_tail(Path::new(given), Path::new(canonical))
+    fn display(given: &str, canonical: &str) -> String {
+        entry_display_path(Path::new(given), Path::new(canonical))
+            .into_os_string()
+            .into_string()
+            .unwrap()
     }
 
     #[test]
-    fn unchanged_path_is_returned_byte_for_byte() {
+    fn unresolved_path_is_returned_byte_for_byte() {
         // An importer URL with no file behind it canonicalizes to itself;
         // rebuilding it from components would collapse `//`.
+        let given = Path::new("my://entry.scss");
         assert_eq!(
-            tail("my://entry.scss", "my://entry.scss"),
-            PathBuf::from("my://entry.scss")
+            entry_display_path(given, given).as_os_str(),
+            OsStr::new("my://entry.scss")
         );
-        assert_eq!(tail("stdin", "stdin"), PathBuf::from("stdin"));
+        assert_eq!(display("stdin", "stdin"), "stdin");
     }
 
     #[test]
     fn relative_entry_takes_on_disk_case_and_stays_relative() {
-        assert_eq!(tail("IN.SCSS", "/proj/in.scss"), PathBuf::from("in.scss"));
+        assert_eq!(display("IN.SCSS", "/proj/in.scss"), "in.scss");
+        assert_eq!(display("Sub/IN.SCSS", "/proj/sub/in.scss"), "sub/in.scss");
+    }
+
+    #[test]
+    fn dot_dot_is_removed_and_surviving_components_take_on_disk_case() {
         assert_eq!(
-            tail("Sub/IN.SCSS", "/proj/sub/in.scss"),
-            PathBuf::from("sub/in.scss")
+            display("ACTUAL/CHILD/../IN.SCSS", "/proj/actual/in.scss"),
+            "actual/in.scss"
+        );
+        assert_eq!(display("./in.scss", "/proj/in.scss"), "in.scss");
+    }
+
+    #[test]
+    fn leading_dot_dot_above_the_current_directory_is_kept() {
+        assert_eq!(
+            display("../Other/IN.SCSS", "/other/in.scss"),
+            "../other/in.scss"
         );
     }
 
     #[test]
-    fn components_before_the_last_dot_dot_are_kept() {
-        assert_eq!(
-            tail("A/../IN.SCSS", "/proj/in.scss"),
-            PathBuf::from("A/../in.scss")
-        );
+    fn absolute_entry_displays_as_canonical() {
+        assert_eq!(display("/PROJ/IN.SCSS", "/proj/in.scss"), "/proj/in.scss");
+    }
+}
+
+#[cfg(test)]
+mod normalize_path_tests {
+    use super::normalize_path;
+    use std::path::Path;
+
+    fn normalize(s: &str) -> String {
+        normalize_path(Path::new(s)).to_str().unwrap().to_owned()
+    }
+
+    #[test]
+    fn dot_and_dotdot_mixed() {
+        assert_eq!(normalize("./a/./b"), "a/b");
+    }
+
+    #[test]
+    fn dotdot_cancels_real_segment() {
+        assert_eq!(normalize("a/b/../c"), "a/c");
+    }
+
+    #[test]
+    fn trailing_dotdot_cancels_single_segment() {
+        assert_eq!(normalize("a/.."), "");
+    }
+
+    #[test]
+    fn leading_dotdot_accumulates_after_first_cancel() {
+        // The first ".." cancels "a"; the second has nothing left to cancel
+        // against and must accumulate rather than vanish.
+        assert_eq!(normalize("a/../../b"), "../b");
+    }
+
+    #[test]
+    fn bare_dotdot() {
+        assert_eq!(normalize(".."), "..");
+    }
+
+    #[test]
+    fn two_leading_dotdot_accumulate() {
+        assert_eq!(normalize("../../a/b"), "../../a/b");
+    }
+
+    #[test]
+    fn one_leading_dotdot_odd() {
+        assert_eq!(normalize("../a"), "../a");
+    }
+
+    #[test]
+    fn three_leading_dotdot_odd() {
+        assert_eq!(normalize("../../../a"), "../../../a");
+    }
+
+    #[test]
+    fn four_leading_dotdot_even() {
+        assert_eq!(normalize("../../../../a"), "../../../../a");
+    }
+
+    #[test]
+    fn absolute_path_dotdot_clamps_at_root() {
+        // ".." above the filesystem root is a no-op, not an invalid "/.."
+        assert_eq!(normalize("/../a"), "/a");
+    }
+
+    #[test]
+    fn absolute_path_multiple_dotdot_clamp_at_root() {
+        assert_eq!(normalize("/../../a/../b"), "/b");
     }
 }

@@ -47,8 +47,12 @@ fn spawn_watch_with_source_map(
     if !source_map {
         command.arg("--no-source-map");
     }
+    command.args([input.to_str().unwrap(), output.to_str().unwrap()]);
+    spawn_watch_command(command)
+}
+
+fn spawn_watch_command(mut command: Command) -> (KillOnDrop, std::sync::mpsc::Receiver<String>) {
     let mut child = command
-        .args([input.to_str().unwrap(), output.to_str().unwrap()])
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
@@ -1111,6 +1115,46 @@ fn watch_survives_switching_from_alias_to_real_path() {
     assert!(
         wait_for(Duration::from_secs(10), contains("b: 2")),
         "recompile on partial change after switching spellings did not appear within 10s"
+    );
+}
+
+// A load path given through a symlink (`-I alias` with `alias -> app`)
+// covers the entry's directory; that must not stop the entry itself from
+// being watched.
+#[cfg(unix)]
+#[test]
+fn watch_recompiles_entry_under_symlinked_load_path() {
+    let root = tempfile::tempdir().unwrap();
+    let root = std::fs::canonicalize(root.path()).unwrap();
+    let app = root.join("app");
+    std::fs::create_dir_all(&app).unwrap();
+    std::os::unix::fs::symlink("app", root.join("alias")).unwrap();
+
+    let in_path = app.join("in.scss");
+    let out_path = root.join("out.css");
+    std::fs::write(&in_path, "a { b: 1; }\n").unwrap();
+
+    let mut command = grass_cmd();
+    command
+        .args(["--watch", "--no-source-map", "-I"])
+        .arg(root.join("alias"))
+        .args([&in_path, &out_path]);
+    let (_guard, watch_output) = spawn_watch_command(command);
+    assert!(
+        wait_for_watch_ready(&watch_output),
+        "watcher did not become ready within 10s"
+    );
+    let contains = |s: &str| {
+        let s = s.to_owned();
+        let out_path = out_path.clone();
+        move || std::fs::read_to_string(&out_path).is_ok_and(|c| c.contains(&s))
+    };
+    assert!(wait_for(Duration::from_secs(10), contains("b: 1")));
+
+    std::fs::write(&in_path, "a { b: 2; }\n").unwrap();
+    assert!(
+        wait_for(Duration::from_secs(10), contains("b: 2")),
+        "recompile on entry change did not appear within 10s"
     );
 }
 

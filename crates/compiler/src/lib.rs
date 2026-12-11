@@ -148,10 +148,10 @@ pub fn parse_stylesheet<P: AsRef<Path>>(
     let mut fs_cache = crate::fs::FsCache::default();
     let entry_url = fs_cache.canonicalize(options.fs, path);
 
-    // Display the entry (source maps, diagnostics) with its on-disk case, as
-    // dart-sass does, while keeping a relative path relative.
+    // Display the entry (source maps, diagnostics) as dart-sass does: `.`
+    // and `..` removed, on-disk case, and a relative path kept relative.
     let display_name = if options.fs.is_local_filesystem() {
-        crate::fs::with_canonical_tail(path, &entry_url)
+        crate::fs::entry_display_path(path, &entry_url)
     } else {
         path.to_path_buf()
     };
@@ -164,17 +164,15 @@ pub fn parse_stylesheet<P: AsRef<Path>>(
         .unwrap_or_else(|| InputSyntax::for_path(path));
 
     let path_ref = file_name.as_ref();
-    let stylesheet = match input_syntax {
-        InputSyntax::Scss => {
-            ScssParser::new(lexer, options, empty_span, path_ref, &arena).__parse(None)
-        }
-        InputSyntax::Sass => {
-            SassParser::new(lexer, options, empty_span, path_ref, &arena).__parse(None)
-        }
-        InputSyntax::Css => {
-            CssParser::new(lexer, options, empty_span, path_ref, &arena).__parse(None)
-        }
-    };
+    let stylesheet =
+        match input_syntax {
+            InputSyntax::Scss => ScssParser::new(lexer, options, empty_span, path_ref, &arena)
+                .__parse(Some(entry_url)),
+            InputSyntax::Sass => SassParser::new(lexer, options, empty_span, path_ref, &arena)
+                .__parse(Some(entry_url)),
+            InputSyntax::Css => CssParser::new(lexer, options, empty_span, path_ref, &arena)
+                .__parse(Some(entry_url)),
+        };
 
     // Safety: We leak the arena so that the returned StyleSheet's references remain valid.
     // This is necessary because parse_stylesheet returns a StyleSheet that outlives this function.
@@ -362,10 +360,10 @@ fn compile_impl<P: AsRef<Path>>(
     let mut fs_cache = crate::fs::FsCache::default();
     let entry_url = fs_cache.canonicalize(options.fs, path);
 
-    // Display the entry (source maps, diagnostics) with its on-disk case, as
-    // dart-sass does, while keeping a relative path relative.
+    // Display the entry (source maps, diagnostics) as dart-sass does: `.`
+    // and `..` removed, on-disk case, and a relative path kept relative.
     let display_name = if options.fs.is_local_filesystem() {
-        crate::fs::with_canonical_tail(path, &entry_url)
+        crate::fs::entry_display_path(path, &entry_url)
     } else {
         path.to_path_buf()
     };

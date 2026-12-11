@@ -247,6 +247,42 @@ fn entry_source_map_uses_on_disk_case() {
     assert!(map.contains("\"sources\":[\"in.scss\"]"), "got: {map}");
 }
 
+// Ground truth: `sass ACTUAL/CHILD/../IN.SCSS` (on-disk `actual/in.scss`)
+// -> "sources":["actual/in.scss"]; the case of components before `..` is
+// corrected too.
+#[cfg(target_os = "macos")]
+#[test]
+fn entry_source_map_corrects_case_before_dot_dot() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    write(&dir.join("actual/in.scss"), "a {\n  b: c;\n}\n");
+    std::fs::create_dir(dir.join("actual/child")).unwrap();
+
+    let (_css, map) = compile_in(dir, "ACTUAL/CHILD/../IN.SCSS");
+    assert!(
+        map.contains("\"sources\":[\"actual/in.scss\"]"),
+        "got: {map}"
+    );
+}
+
+// Ground truth: with only `_straße.scss` on disk, `@use "strasse"` compiles
+// on macOS (the filesystem folds `ß` to `ss`), so a directory with non-ASCII
+// names can't rule out an ASCII spelling from its listing.
+#[cfg(target_os = "macos")]
+#[test]
+fn ascii_import_finds_non_ascii_case_folded_file() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    write(&dir.join("_straße.scss"), ".s {\n  x: 1;\n}\n");
+    write(&dir.join("main.scss"), "@use \"strasse\";\n");
+
+    let (css, _map) = compile_in(dir, "main.scss");
+    assert_eq!(
+        css,
+        ".s {\n  x: 1;\n}\n\n/*# sourceMappingURL=out.css.map */\n"
+    );
+}
+
 // A drive-relative entry such as `C:..\in.scss` resolves `..` against the
 // drive's current directory, not lexically after the drive prefix. Not run
 // in CI (no Windows test job).
