@@ -177,10 +177,21 @@ impl DepWatcher {
             self.fallback_active = false;
         }
 
+        // Loaded files keep their symlinked spelling (dart-sass never
+        // resolves symlinks), so a symlink's parent directory sees no event
+        // when its target is edited elsewhere. Watch the target's directory
+        // too.
         let dirs: HashSet<PathBuf> = files
             .iter()
-            .filter_map(|f| f.parent())
-            .map(Path::to_path_buf)
+            .flat_map(|f| {
+                let real_parent = std::fs::canonicalize(f)
+                    .ok()
+                    .and_then(|real| real.parent().map(Path::to_path_buf));
+                f.parent()
+                    .map(Path::to_path_buf)
+                    .into_iter()
+                    .chain(real_parent)
+            })
             .filter(|d| !self.load_path_roots.contains(d))
             .collect();
 

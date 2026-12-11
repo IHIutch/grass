@@ -2638,12 +2638,6 @@ impl<'a> Visitor<'a> {
         result
     }
 
-    /// Normalize a path by resolving `.` and `..` components without
-    /// touching the filesystem (unlike `std::fs::canonicalize`).
-    fn normalize_path(path: &Path) -> PathBuf {
-        crate::fs::normalize_path(path)
-    }
-
     fn find_import_uncached(
         &self,
         path: &Path,
@@ -2651,9 +2645,9 @@ impl<'a> Visitor<'a> {
         span: Span,
     ) -> SassResult<Option<ImportSource>> {
         let path_buf = if path.is_absolute() {
-            Self::normalize_path(path)
+            crate::fs::normalize_path(path)
         } else {
-            Self::normalize_path(
+            crate::fs::normalize_path(
                 &self
                     .current_import_path
                     .parent()
@@ -2854,7 +2848,7 @@ impl<'a> Visitor<'a> {
                         // matching the JS contract's "applies the normal
                         // partial/extension/index-file resolution on top,
                         // exactly like a load path".
-                        let delegate_path = Self::normalize_path(&delegate_path);
+                        let delegate_path = crate::fs::normalize_path(&delegate_path);
                         let found = if delegate_path.extension() == Some(OsStr::new("sass"))
                             || delegate_path.extension() == Some(OsStr::new("scss"))
                             || delegate_path.extension() == Some(OsStr::new("css"))
@@ -2960,7 +2954,7 @@ impl<'a> Visitor<'a> {
 
         // Check load paths
         for load_path in &self.options.load_paths {
-            let lp_buf = Self::normalize_path(&load_path.join(path));
+            let lp_buf = crate::fs::normalize_path(&load_path.join(path));
 
             if let Some(found) = resolve_with_conflicts(&lp_buf, for_import, context_dir, span)? {
                 return Ok(Some(ImportSource::Path(found)));
@@ -6730,7 +6724,7 @@ mod normalize_path_tests {
     use std::path::Path;
 
     fn normalize(s: &str) -> String {
-        Visitor::normalize_path(Path::new(s))
+        crate::fs::normalize_path(Path::new(s))
             .to_str()
             .unwrap()
             .to_owned()

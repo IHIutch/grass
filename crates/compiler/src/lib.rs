@@ -277,7 +277,7 @@ pub fn from_path_with_source_map<P: AsRef<Path>>(
     p: P,
     options: &Options,
 ) -> Result<(String, Option<SourceMapData>)> {
-    let input = String::from_utf8(options.fs.read(p.as_ref())?)?;
+    let input = read_entry(p.as_ref(), options)?;
     let (css, mappings, sources, sources_content, loaded_files) = compile_impl(input, p, options)?;
 
     let map = if options.source_map {
@@ -307,10 +307,23 @@ pub fn from_path_with_loaded_files<P: AsRef<Path>>(
     p: P,
     options: &Options,
 ) -> Result<(String, Vec<std::path::PathBuf>)> {
-    let input = String::from_utf8(options.fs.read(p.as_ref())?)?;
+    let input = read_entry(p.as_ref(), options)?;
     let (css, _mappings, _sources, _sources_content, loaded_files) =
         compile_impl(input, p, options)?;
     Ok((css, loaded_files))
+}
+
+/// Reads an entry stylesheet. On the local filesystem `..` is first removed
+/// lexically, as dart-sass does, so the contents come from the same file as
+/// the entry's canonical URL: `alias/../in.scss` is `in.scss` even when
+/// `alias` is a symlink into another directory.
+fn read_entry(path: &Path, options: &Options) -> Result<String> {
+    let bytes = if options.fs.is_local_filesystem() {
+        options.fs.read(&crate::fs::normalize_path(path))?
+    } else {
+        options.fs.read(path)?
+    };
+    Ok(String::from_utf8(bytes)?)
 }
 
 #[allow(clippy::type_complexity)]
@@ -507,7 +520,7 @@ fn compile_impl<P: AsRef<Path>>(
 /// ```
 #[inline]
 pub fn from_path<P: AsRef<Path>>(p: P, options: &Options) -> Result<String> {
-    from_string_with_file_name(String::from_utf8(options.fs.read(p.as_ref())?)?, p, options)
+    from_string_with_file_name(read_entry(p.as_ref(), options)?, p, options)
 }
 
 /// Compile CSS from a string

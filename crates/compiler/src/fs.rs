@@ -299,39 +299,40 @@ impl Fs for NullFs {
 const CASE_INSENSITIVE_PLATFORM: bool = cfg!(any(target_os = "macos", windows));
 
 /// Per-compile filesystem caches shared by import resolution and
-/// canonicalization.
+/// canonicalization. Keyed by the path's raw `OsStr` bytes: hashing a `Path`
+/// walks its components, and byte-identical keys are all these caches need.
 #[derive(Debug, Default)]
 pub(crate) struct FsCache {
     /// Canonical forms, keyed by the path that was asked for. Ancestor
     /// directories are memoized too, so each directory is resolved once.
-    canonical: FxHashMap<PathBuf, PathBuf>,
+    canonical: FxHashMap<OsString, PathBuf>,
     /// Directory listings, used to batch existence probes for many import
     /// candidates in one directory into a single read. `RefCell` lets the
     /// `&self` candidate-resolution helpers fill it. `None` means the
     /// directory couldn't be listed, or the `Fs` doesn't support listing.
-    listings: RefCell<FxHashMap<PathBuf, Option<Rc<DirListing>>>>,
+    listings: RefCell<FxHashMap<OsString, Option<Rc<DirListing>>>>,
 }
 
 impl FsCache {
     pub(crate) fn dir_listing(&self, fs: &dyn Fs, dir: &Path) -> Option<Rc<DirListing>> {
-        if let Some(cached) = self.listings.borrow().get(dir) {
+        if let Some(cached) = self.listings.borrow().get(dir.as_os_str()) {
             return cached.clone();
         }
         let listing = fs.dir_listing(dir).map(Rc::new);
         self.listings
             .borrow_mut()
-            .insert(dir.to_path_buf(), listing.clone());
+            .insert(dir.as_os_str().to_os_string(), listing.clone());
         listing
     }
 
     fn has_listing(&self, dir: &Path) -> bool {
-        self.listings.borrow().contains_key(dir)
+        self.listings.borrow().contains_key(dir.as_os_str())
     }
 
     /// `fs.canonicalize(path)`, or `path` itself if that fails. Memoized for
     /// the life of the cache.
     pub(crate) fn canonicalize(&mut self, fs: &dyn Fs, path: &Path) -> PathBuf {
-        if let Some(cached) = self.canonical.get(path) {
+        if let Some(cached) = self.canonical.get(path.as_os_str()) {
             return cached.clone();
         }
         let result = if fs.is_local_filesystem() {
@@ -340,7 +341,8 @@ impl FsCache {
         } else {
             fs.canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
         };
-        self.canonical.insert(path.to_path_buf(), result.clone());
+        self.canonical
+            .insert(path.as_os_str().to_os_string(), result.clone());
         result
     }
 
@@ -351,19 +353,15 @@ impl FsCache {
     /// dart-sass.
     ///
     /// Returns `None` if `path` doesn't exist. `fs` must read the local
-    /// filesystem ([`Fs::is_local_filesystem`]).
+    /// filesystem ([`Fs::is_local_filesystem`]). Only the absolute form's
+    /// result is memoized here; [`FsCache::canonicalize`] owns the entry for
+    /// `path` itself.
     fn canonicalize_local(&mut self, fs: &dyn Fs, path: &Path) -> Option<PathBuf> {
-        if let Some(cached) = self.canonical.get(path) {
-            return Some(cached.clone());
-        }
-        let absolute = absolute_normalized(path);
-        let result = self.real_path(fs, &absolute)?;
-        self.canonical.insert(path.to_path_buf(), result.clone());
-        Some(result)
+        self.real_path(fs, &absolute_normalized(path))
     }
 
     /// The on-disk spelling of absolute, normalized `path`, or `None` if it
-    /// doesn't exist. Directory results are memoized.
+    /// doesn't exist. Results are memoized.
     ///
     /// The last component is looked up in its parent's listing when import
     /// resolution has already read it. Otherwise one `realpath` settles the
@@ -371,7 +369,7 @@ impl FsCache {
     /// symlink or differs in case, so `path` is canonical. Only a mismatch
     /// falls back to listing the parent and recursing.
     fn real_path(&mut self, fs: &dyn Fs, path: &Path) -> Option<PathBuf> {
-        if let Some(cached) = self.canonical.get(path) {
+        if let Some(cached) = self.canonical.get(path.as_os_str()) {
             return Some(cached.clone());
         }
         let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {
@@ -384,9 +382,9 @@ impl FsCache {
                 // Only existence matters: ancestors are already lexical.
                 return (fs.is_file(path) || fs.is_dir(path)).then(|| path.to_path_buf());
             }
-            if std::fs::canonicalize(path).is_ok_and(|real| real == path) {
+            if std::fs::canonicalize(path).is_ok_and(|real| without_verbatim_prefix(real) == path) {
                 self.canonical
-                    .insert(path.to_path_buf(), path.to_path_buf());
+                    .insert(path.as_os_str().to_os_string(), path.to_path_buf());
                 return Some(path.to_path_buf());
             }
         }
@@ -396,20 +394,65 @@ impl FsCache {
         } else {
             Cow::Borrowed(parent)
         };
-        let result = match self.dir_listing(fs, &real_parent) {
-            Some(entries) => real_parent.join(entries.real_name(name, CASE_INSENSITIVE_PLATFORM)?),
-            // Unlistable but possibly traversable: keep the given spelling.
-            None => {
-                let candidate = real_parent.join(name);
-                if !(fs.is_file(&candidate) || fs.is_dir(&candidate)) {
-                    return None;
-                }
-                candidate
-            }
+        let listed = self.dir_listing(fs, &real_parent).map(|entries| {
+            entries
+                .real_name(name, CASE_INSENSITIVE_PLATFORM)
+                .map(OsStr::to_os_string)
+        });
+        let real_name = match listed {
+            Some(Some(real_name)) => real_name,
+            Some(None) if !CASE_INSENSITIVE_PLATFORM => return None,
+            // No ASCII case match in the listing, or no listing at all.
+            _ => on_disk_name(fs, &real_parent.join(name))?,
         };
-        self.canonical.insert(path.to_path_buf(), result.clone());
+        let result = real_parent.join(real_name);
+        self.canonical
+            .insert(path.as_os_str().to_os_string(), result.clone());
         Some(result)
     }
+}
+
+/// The on-disk name of `path`'s last component when a directory listing
+/// couldn't supply it, or `None` if `path` doesn't exist.
+///
+/// Like dart-sass's `_realCasePath`: an ordinary entry takes the basename
+/// `realpath` reports, which covers case variants beyond ASCII and Unicode
+/// normalization differences; a symlink keeps the spelling it was given.
+/// Without `symlink_metadata` (an unlistable directory) the given spelling
+/// is kept if the entry exists.
+fn on_disk_name(fs: &dyn Fs, path: &Path) -> Option<OsString> {
+    let name = path.file_name()?.to_os_string();
+    if !CASE_INSENSITIVE_PLATFORM {
+        return (fs.is_file(path) || fs.is_dir(path)).then_some(name);
+    }
+    let metadata = std::fs::symlink_metadata(path).ok()?;
+    if metadata.file_type().is_symlink() {
+        return Some(name);
+    }
+    Some(
+        std::fs::canonicalize(path)
+            .ok()
+            .and_then(|real| real.file_name().map(OsStr::to_os_string))
+            .unwrap_or(name),
+    )
+}
+
+/// Strips a Windows extended-length (`\\?\`) prefix, which
+/// `std::fs::canonicalize` always adds, so the result compares equal to the
+/// ordinary drive or UNC path it names. Elsewhere this is the identity.
+fn without_verbatim_prefix(path: PathBuf) -> PathBuf {
+    #[cfg(windows)]
+    {
+        if let Some(s) = path.to_str() {
+            if let Some(rest) = s.strip_prefix(r"\\?\UNC\") {
+                return PathBuf::from(format!(r"\\{rest}"));
+            }
+            if let Some(rest) = s.strip_prefix(r"\\?\") {
+                return PathBuf::from(rest);
+            }
+        }
+    }
+    path
 }
 
 /// `path` made absolute against the current directory, with `.` and `..`

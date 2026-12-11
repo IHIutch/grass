@@ -1027,9 +1027,52 @@ fn watch_recompiles_on_variable_only_partial_in_sibling_dir() {
     );
 }
 
-// Negative counterpart to the test above: a `.scss` file that sits in a
-// directory that's neither the entry file's own directory tree, an `-I`
-// load path, nor a loaded file's directory must NOT trigger a recompile --
+// A partial loaded through a file symlink keeps the symlink's path (dart-sass
+// never resolves symlinks), so the watcher must also watch the target's
+// directory: here the target sits outside every watched path otherwise.
+#[cfg(unix)]
+#[test]
+fn watch_recompiles_on_symlink_target_change() {
+    let root = tempfile::tempdir().unwrap();
+    let main_dir = root.path().join("main");
+    let elsewhere = root.path().join("elsewhere");
+    std::fs::create_dir_all(main_dir.join("link")).unwrap();
+    std::fs::create_dir_all(&elsewhere).unwrap();
+
+    let in_path = main_dir.join("in.scss");
+    let out_path = main_dir.join("out.css");
+    let target = elsewhere.join("_a.scss");
+    std::fs::write(&target, "a { b: 1; }\n").unwrap();
+    std::os::unix::fs::symlink(&target, main_dir.join("link/_a.scss")).unwrap();
+    std::fs::write(&in_path, "@use \"link/a\";\n").unwrap();
+
+    let (_guard, watch_output) = spawn_watch(&in_path, &out_path);
+
+    assert!(
+        wait_for_watch_ready(&watch_output),
+        "watcher did not become ready within 10s"
+    );
+    assert!(
+        wait_for(Duration::from_secs(10), || {
+            std::fs::read_to_string(&out_path).is_ok_and(|c| c.contains("b: 1"))
+        }),
+        "initial compile did not appear within 10s"
+    );
+
+    std::fs::write(&target, "a { b: 2; }\n").unwrap();
+
+    assert!(
+        wait_for(Duration::from_secs(10), || {
+            std::fs::read_to_string(&out_path).is_ok_and(|c| c.contains("b: 2"))
+        }),
+        "recompile on symlink target change did not appear within 10s"
+    );
+}
+
+// Negative counterpart to `watch_recompiles_on_variable_only_partial_in_sibling_dir`:
+// a `.scss` file that sits in a directory that's neither the entry file's
+// own directory tree, an `-I` load path, nor a loaded file's directory must
+// NOT trigger a recompile --
 // confirming the watch set is actually scoped down, not just widened.
 // Finishes by editing the real dependency to prove the watcher process is
 // still alive and responsive (so a silently-hung watcher can't masquerade

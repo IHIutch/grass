@@ -173,3 +173,46 @@ fn std_fs_canonicalize_is_lexical() {
         tmp.path().join("a/b.scss")
     );
 }
+
+// Ground truth (macOS): with only `_Ä.scss` on disk, `sass main.scss` for
+// `@use "Ä"; @use "ä" as other;` emits `.u` once. The filesystem matches the
+// non-ASCII case variant, and dart-sass takes the on-disk name from
+// `realpath`, so both URLs are one module.
+#[cfg(target_os = "macos")]
+#[test]
+fn non_ascii_case_variants_are_one_module() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    write(&dir.join("_Ä.scss"), ".u {\n  x: 1;\n}\n");
+    write(
+        &dir.join("main.scss"),
+        "@use \"Ä\";\n@use \"ä\" as other;\n",
+    );
+
+    let (css, _map) = compile_in(dir, "main.scss");
+    assert_eq!(
+        css,
+        ".u {\n  x: 1;\n}\n\n/*# sourceMappingURL=out.css.map */\n"
+    );
+}
+
+// Ground truth: with `alias -> pkg/sub`, `sass alias/../in.scss` compiles
+// `./in.scss` (`..` is removed lexically), not `pkg/in.scss`.
+#[cfg(unix)]
+#[test]
+fn entry_dot_dot_through_symlink_is_lexical() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    write(&dir.join("pkg/in.scss"), ".pkg {\n  a: 1;\n}\n");
+    write(&dir.join("in.scss"), ".top {\n  a: 2;\n}\n");
+    std::fs::create_dir(dir.join("pkg/sub")).unwrap();
+    std::os::unix::fs::symlink("pkg/sub", dir.join("alias")).unwrap();
+
+    let output = grass_cmd()
+        .current_dir(dir)
+        .arg("alias/../in.scss")
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(output.stdout, b".top {\n  a: 2;\n}\n");
+}
