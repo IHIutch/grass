@@ -995,6 +995,68 @@ fn use_module_with_extend() {
 }
 
 #[test]
+fn use_extend_from_several_downstream_modules() {
+    // `shared` receives extensions from the root and from two sibling
+    // modules, and `left` extends two upstream modules. The selector order
+    // depends on the order the downstream stores are applied.
+    let mut fs = TestFs::new();
+
+    fs.add_file(
+        "_shared.scss",
+        ".base { color: red; }\n.other { color: blue; }\n",
+    );
+    fs.add_file("_extra.scss", ".extra { color: green; }\n");
+    fs.add_file(
+        "_left.scss",
+        "@use \"shared\";\n@use \"extra\";\n.left { @extend .base; @extend .extra; }\n",
+    );
+    fs.add_file(
+        "_right.scss",
+        "@use \"shared\";\n.right { @extend .base; @extend .other; }\n",
+    );
+
+    let input = "@use \"left\";\n@use \"right\";\n.root { @extend .base; }\n";
+
+    assert_eq!(
+        ".base, .right, .root, .left {\n  color: red;\n}\n\n.other, .right {\n  color: blue;\n}\n\n.extra, .left {\n  color: green;\n}\n",
+        &grass::from_string(input.to_string(), &grass::Options::default().fs(&fs)).expect(input)
+    );
+}
+
+#[test]
+fn use_extend_through_module_chain() {
+    let mut fs = TestFs::new();
+
+    fs.add_file("_upstream.scss", ".a { color: red; }\n");
+    fs.add_file("_middle.scss", "@use \"upstream\";\n.b { @extend .a; }\n");
+
+    let input = "@use \"middle\";\n.c { @extend .b; }\n";
+
+    assert_eq!(
+        ".a, .b, .c {\n  color: red;\n}\n",
+        &grass::from_string(input.to_string(), &grass::Options::default().fs(&fs)).expect(input)
+    );
+}
+
+#[test]
+fn use_extend_private_placeholder_across_modules() {
+    let mut fs = TestFs::new();
+
+    fs.add_file(
+        "_upstream.scss",
+        "%-private { color: red; }\n.x { @extend %-private; }\n",
+    );
+
+    let input = "@use \"upstream\";\n.y { @extend %-private; }\n";
+
+    assert_err!(
+        input,
+        "Error: The target selector was not found.",
+        grass::Options::default().fs(&fs)
+    );
+}
+
+#[test]
 fn use_path_with_dotdot_normalization() {
     let mut fs = TestFs::new();
 

@@ -241,10 +241,9 @@ impl ExtensionStore {
         Ok(())
     }
 
-    /// Returns the set of simple selectors that have registered selectors
-    /// in this store.
-    pub fn simple_selectors(&self) -> FxHashSet<SimpleSelector> {
-        self.selectors.keys().cloned().collect()
+    /// Whether any selector registered in this store contains `simple`.
+    pub fn has_selector(&self, simple: &SimpleSelector) -> bool {
+        self.selectors.contains_key(simple)
     }
 
     /// Returns all non-optional, non-original extensions whose targets
