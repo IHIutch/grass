@@ -57,7 +57,9 @@ use crate::{
 };
 
 use super::{
-    bin_op::{add, cmp, div, mul, rem, single_eq, sub},
+    bin_op::{
+        add, apply_borrowed, apply_owned, cmp, div, mul, rem, single_eq, sub, OperandReadingOp,
+    },
     css_tree::{CssTree, CssTreeIdx},
     env::Environment,
     scope::DrainedScopes,
@@ -1414,7 +1416,7 @@ impl<'a> Visitor<'a> {
     fn visit_if_stmt_ref(&mut self, if_stmt: &AstIf<'static>) -> SassResult<Option<Value>> {
         let mut matched_body: Option<&[AstStmt<'static>]> = None;
         for clause in if_stmt.if_clauses {
-            if self.visit_expr_ref(&clause.condition)?.is_truthy() {
+            if self.visit_expr_truthiness(&clause.condition)? {
                 matched_body = Some(clause.body);
                 break;
             }
@@ -6029,7 +6031,7 @@ impl<'a> Visitor<'a> {
             NamedArgsView::get(named, &Identifier::from("if_false")).unwrap()
         };
 
-        let chosen = if self.visit_expr_ref(condition)?.is_truthy() {
+        let chosen = if self.visit_expr_truthiness(condition)? {
             if_true
         } else {
             if_false
@@ -6424,6 +6426,10 @@ impl<'a> Visitor<'a> {
         allows_slash: bool,
         span: Span,
     ) -> SassResult<Value> {
+        if Self::can_borrow_bin_op_operands(lhs, op, rhs) {
+            return self.visit_bin_op_borrowed(lhs, op, rhs, span);
+        }
+
         let left = self.visit_expr_ref(lhs)?;
 
         Ok(match op {
@@ -6521,6 +6527,145 @@ impl<'a> Visitor<'a> {
                 rem(left, right, self.options, span)?
             }
         })
+    }
+
+    /// Whether [`Self::visit_bin_op_borrowed`] handles this operation. Kept
+    /// to a few pattern tests so the general path stays cheap.
+    #[inline]
+    fn can_borrow_bin_op_operands(
+        lhs: &AstExpr<'static>,
+        op: BinaryOp,
+        rhs: &AstExpr<'static>,
+    ) -> bool {
+        match op {
+            BinaryOp::And | BinaryOp::Or => matches!(lhs, AstExpr::Variable { .. }),
+            _ if OperandReadingOp::new(op).is_some() => match lhs {
+                AstExpr::Variable { .. } => {
+                    matches!(rhs, AstExpr::Variable { .. }) || Self::is_inert_operand(rhs)
+                }
+                _ => matches!(rhs, AstExpr::Variable { .. }),
+            },
+            _ => false,
+        }
+    }
+
+    /// Evaluates a binary operation accepted by
+    /// [`Self::can_borrow_bin_op_operands`], reading its variable operands in
+    /// place instead of cloning each value only to drop it once the operator
+    /// has combined them (#47).
+    ///
+    /// Evaluation order and errors match [`Self::visit_bin_op`]: a variable is
+    /// read after the left operand is evaluated, and a left variable is read
+    /// out of order only when the right operand is inert. A variable read
+    /// borrows its scope, so no other expression is evaluated while one is
+    /// borrowed.
+    ///
+    /// Kept out of line: inlined into the recursive evaluator, it grows every
+    /// expression's frame.
+    #[inline(never)]
+    fn visit_bin_op_borrowed(
+        &mut self,
+        lhs: &AstExpr<'static>,
+        op: BinaryOp,
+        rhs: &AstExpr<'static>,
+        span: Span,
+    ) -> SassResult<Value> {
+        if let (BinaryOp::And | BinaryOp::Or, AstExpr::Variable { name, namespace }) = (op, lhs) {
+            return self.visit_logical_op_with_variable(*name, *namespace, op, rhs);
+        }
+        let Some(op) = OperandReadingOp::new(op) else {
+            unreachable!("checked by can_borrow_bin_op_operands");
+        };
+
+        match (lhs, rhs) {
+            (
+                AstExpr::Variable {
+                    name: left_name,
+                    namespace: left_namespace,
+                },
+                AstExpr::Variable {
+                    name: right_name,
+                    namespace: right_namespace,
+                },
+            ) => {
+                let left = self.env.var_ref(*left_name, *left_namespace)?;
+                let right = self.env.var_ref(*right_name, *right_namespace)?;
+                if let Some(result) = apply_borrowed(&left, op, &right, self.options, span) {
+                    return result;
+                }
+                apply_owned(
+                    left.into_owned(),
+                    op,
+                    right.into_owned(),
+                    self.options,
+                    span,
+                )
+            }
+            (AstExpr::Variable { name, namespace }, rhs) => {
+                // `rhs` is inert, so evaluating it first is unobservable.
+                let right = self.visit_expr_ref(rhs)?;
+                let left = self.env.var_ref(*name, *namespace)?;
+                if let Some(result) = apply_borrowed(&left, op, &right, self.options, span) {
+                    return result;
+                }
+                apply_owned(left.into_owned(), op, right, self.options, span)
+            }
+            (lhs, AstExpr::Variable { name, namespace }) => {
+                let left = self.visit_expr_ref(lhs)?;
+                let right = self.env.var_ref(*name, *namespace)?;
+                if let Some(result) = apply_borrowed(&left, op, &right, self.options, span) {
+                    return result;
+                }
+                apply_owned(left, op, right.into_owned(), self.options, span)
+            }
+            _ => unreachable!("checked by can_borrow_bin_op_operands"),
+        }
+    }
+
+    /// `$var and rhs` / `$var or rhs`: tests the variable in place and copies
+    /// it only when it is the result.
+    fn visit_logical_op_with_variable(
+        &mut self,
+        name: Spanned<Identifier>,
+        namespace: Option<Spanned<Identifier>>,
+        op: BinaryOp,
+        rhs: &AstExpr<'static>,
+    ) -> SassResult<Value> {
+        let left = self.env.var_ref(name, namespace)?;
+        let is_truthy = left.is_truthy();
+        let left_is_result = match op {
+            BinaryOp::And => !is_truthy,
+            BinaryOp::Or => is_truthy,
+            _ => unreachable!("not a logical operator: {op:?}"),
+        };
+        if left_is_result {
+            return Ok(left.into_owned());
+        }
+        drop(left);
+        self.visit_expr_ref(rhs)
+    }
+
+    /// Whether evaluating `expr` only produces a value: it cannot fail, warn
+    /// or touch any variable, so it may be evaluated earlier than written.
+    fn is_inert_operand(expr: &AstExpr<'static>) -> bool {
+        match expr {
+            AstExpr::True
+            | AstExpr::False
+            | AstExpr::Null
+            | AstExpr::Color(..)
+            | AstExpr::Number { .. } => true,
+            AstExpr::String(StringExpr(text, ..), ..) => text.as_plain().is_some(),
+            _ => false,
+        }
+    }
+
+    /// The truthiness of `expr`, reading a variable in place instead of
+    /// cloning its value.
+    fn visit_expr_truthiness(&mut self, expr: &AstExpr<'static>) -> SassResult<bool> {
+        if let AstExpr::Variable { name, namespace } = expr {
+            return Ok(self.env.var_ref(*name, *namespace)?.is_truthy());
+        }
+        Ok(self.visit_expr_ref(expr)?.is_truthy())
     }
 
     // todo: superfluous taking `expr` by value

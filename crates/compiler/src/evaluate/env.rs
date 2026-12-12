@@ -17,6 +17,34 @@ use rustc_hash::{FxHashMap, FxHashSet};
 
 type Mutable<T> = Rc<RefCell<T>>;
 
+/// A variable's value from [`Environment::var_ref`]. A local value is
+/// borrowed in place, holding its scope's `RefCell` borrow until the guard
+/// drops; a module member is a copy.
+pub(crate) enum VarRef<'a> {
+    Local(std::cell::Ref<'a, Value>),
+    Owned(Value),
+}
+
+impl VarRef<'_> {
+    pub fn into_owned(self) -> Value {
+        match self {
+            VarRef::Local(value) => value.clone(),
+            VarRef::Owned(value) => value,
+        }
+    }
+}
+
+impl std::ops::Deref for VarRef<'_> {
+    type Target = Value;
+
+    fn deref(&self) -> &Value {
+        match self {
+            VarRef::Local(value) => value,
+            VarRef::Owned(value) => value,
+        }
+    }
+}
+
 use super::{scope::Scopes, visitor::CallableContentBlock};
 
 #[derive(Debug, Clone)]
@@ -196,7 +224,7 @@ impl Environment {
                     .borrow_mut()
                     .remove(variable);
             }
-            self.scopes.last_variable_index = None;
+            self.scopes.last_variable_index.set(None);
 
             for func in &forwarded_fn_names {
                 self.scopes
@@ -387,6 +415,32 @@ impl Environment {
         }
     }
 
+    /// Reads a variable the same way [`Self::get_var`] does, with the same
+    /// errors, but borrows a value that lives in a local scope instead of
+    /// cloning it.
+    pub fn var_ref(
+        &self,
+        name: Spanned<Identifier>,
+        namespace: Option<Spanned<Identifier>>,
+    ) -> SassResult<VarRef<'_>> {
+        // Deliberately not delegating to `get_var`: a second caller makes
+        // LLVM outline it from the evaluator's hot variable-read path.
+        if let Some(namespace) = namespace {
+            let modules = (*self.modules).borrow();
+            let module = modules.get(namespace.node, namespace.span)?;
+            let value = (*module).borrow().get_var(name)?;
+            return Ok(VarRef::Owned(value));
+        }
+
+        if let Some(value) = self.scopes.var_ref(name.node) {
+            return Ok(VarRef::Local(value));
+        }
+        match self.get_variable_from_global_modules(name.node, name.span)? {
+            Some(v) => Ok(VarRef::Owned(v)),
+            None => Err(("Undefined variable.", name.span).into()),
+        }
+    }
+
     /// Resolves a variable the same way [`Self::get_var`] does, but returns
     /// `Ok(None)` instead of an "Undefined variable" error when it isn't
     /// found. A missing namespaced module is still an error.
@@ -542,7 +596,9 @@ impl Environment {
             index = self.scopes.len() - 1;
         }
 
-        self.scopes.last_variable_index = Some((name.node, index));
+        self.scopes
+            .last_variable_index
+            .set(Some((name.node, index)));
 
         self.scopes.insert_var(index, name.node, value);
         if RECORD {

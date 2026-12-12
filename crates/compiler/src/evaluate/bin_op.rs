@@ -10,7 +10,155 @@ use crate::{
     Options,
 };
 
+/// `+` on two numbers. Shared by [`add`] and [`apply_borrowed`] so the owned
+/// and borrowed paths cannot drift apart.
+fn add_numbers(n1: &SassNumber, n2: &SassNumber, span: Span) -> SassResult<Value> {
+    let (unit, unit2) = (&n1.unit, &n2.unit);
+    if !unit.comparable(unit2) {
+        return Err((format!("Incompatible units {unit2} and {unit}."), span).into());
+    }
+    let (num, unit) = if unit == unit2 {
+        (n1.num + n2.num, unit.clone())
+    } else if *unit == Unit::None {
+        (n1.num + n2.num, unit2.clone())
+    } else if *unit2 == Unit::None {
+        (n1.num + n2.num, unit.clone())
+    } else {
+        (n1.num + n2.num.convert(unit2, unit), unit.clone())
+    };
+    Ok(Value::Dimension(SassNumber {
+        num,
+        unit,
+        as_slash: None,
+    }))
+}
+
+/// `-` on two numbers. Shared by [`sub`] and [`apply_borrowed`].
+fn sub_numbers(n1: &SassNumber, n2: &SassNumber, span: Span) -> SassResult<Value> {
+    let (unit, unit2) = (&n1.unit, &n2.unit);
+    if !unit.comparable(unit2) {
+        return Err((format!("Incompatible units {unit2} and {unit}."), span).into());
+    }
+    let (num, unit) = if unit == unit2 {
+        (n1.num - n2.num, unit.clone())
+    } else if *unit == Unit::None {
+        (n1.num - n2.num, unit2.clone())
+    } else if *unit2 == Unit::None {
+        (n1.num - n2.num, unit.clone())
+    } else {
+        (n1.num - n2.num.convert(unit2, unit), unit.clone())
+    };
+    Ok(Value::Dimension(SassNumber {
+        num,
+        unit,
+        as_slash: None,
+    }))
+}
+
+/// `*` on two numbers. Shared by [`mul`] and [`apply_borrowed`].
+fn mul_numbers(n1: &SassNumber, n2: &SassNumber) -> Value {
+    if n2.unit == Unit::None {
+        return Value::Dimension(SassNumber {
+            num: n1.num * n2.num,
+            unit: n1.unit.clone(),
+            as_slash: None,
+        });
+    }
+    Value::Dimension(n1.multiply_units(n1.num.0 * n2.num.0, n2.unit.clone()))
+}
+
+/// An operator that reads both of its operands and can combine them without
+/// owning them, as [`apply_borrowed`] does. This is the one list of operators
+/// that the evaluator's borrowed-operand path handles. `/` is excluded because
+/// it may keep its operands as a slash-separated pair, and `and`/`or` because
+/// they short-circuit.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum OperandReadingOp {
+    Equal,
+    NotEqual,
+    /// `>`, `>=`, `<` or `<=`.
+    Compare(BinaryOp),
+    Plus,
+    Minus,
+    Mul,
+}
+
+impl OperandReadingOp {
+    pub fn new(op: BinaryOp) -> Option<Self> {
+        Some(match op {
+            BinaryOp::Equal => Self::Equal,
+            BinaryOp::NotEqual => Self::NotEqual,
+            BinaryOp::GreaterThan
+            | BinaryOp::GreaterThanEqual
+            | BinaryOp::LessThan
+            | BinaryOp::LessThanEqual => Self::Compare(op),
+            BinaryOp::Plus => Self::Plus,
+            BinaryOp::Minus => Self::Minus,
+            BinaryOp::Mul => Self::Mul,
+            BinaryOp::SingleEq | BinaryOp::Div | BinaryOp::Rem | BinaryOp::And | BinaryOp::Or => {
+                return None
+            }
+        })
+    }
+}
+
+/// Evaluates `left op right` from borrowed operands, such as values still
+/// owned by a variable scope, when that needs no copies: comparisons and
+/// number arithmetic. Returns `None` for any other `+`, `-` or `*`, which
+/// builds its result from its operands; the caller then passes owned
+/// operands to [`apply_owned`], cloning only the ones it borrowed.
+pub(crate) fn apply_borrowed(
+    left: &Value,
+    op: OperandReadingOp,
+    right: &Value,
+    options: &Options,
+    span: Span,
+) -> Option<SassResult<Value>> {
+    Some(match (op, left, right) {
+        (OperandReadingOp::Equal, ..) => Ok(Value::bool(left == right)),
+        (OperandReadingOp::NotEqual, ..) => Ok(Value::bool(left != right)),
+        (OperandReadingOp::Compare(op), ..) => cmp(left, right, options, span, op),
+        (OperandReadingOp::Plus, Value::Dimension(n1), Value::Dimension(n2)) => {
+            add_numbers(n1, n2, span)
+        }
+        (OperandReadingOp::Minus, Value::Dimension(n1), Value::Dimension(n2)) => {
+            sub_numbers(n1, n2, span)
+        }
+        (OperandReadingOp::Mul, Value::Dimension(n1), Value::Dimension(n2)) => {
+            Ok(mul_numbers(n1, n2))
+        }
+        (OperandReadingOp::Plus | OperandReadingOp::Minus | OperandReadingOp::Mul, ..) => {
+            return None
+        }
+    })
+}
+
+/// Evaluates `left op right` from owned operands; the fallback for
+/// [`apply_borrowed`]. Rare in real stylesheets, so kept out of the hot path.
+#[cold]
+#[inline(never)]
+pub(crate) fn apply_owned(
+    left: Value,
+    op: OperandReadingOp,
+    right: Value,
+    options: &Options,
+    span: Span,
+) -> SassResult<Value> {
+    match op {
+        OperandReadingOp::Plus => add(left, right, options, span),
+        OperandReadingOp::Minus => sub(left, right, options, span),
+        OperandReadingOp::Mul => mul(left, right, options, span),
+        OperandReadingOp::Equal | OperandReadingOp::NotEqual | OperandReadingOp::Compare(..) => {
+            apply_borrowed(&left, op, &right, options, span)
+                .expect("comparisons never need owned operands")
+        }
+    }
+}
+
 pub(crate) fn add(left: Value, right: Value, options: &Options, span: Span) -> SassResult<Value> {
+    if let (Value::Dimension(n1), Value::Dimension(n2)) = (&left, &right) {
+        return add_numbers(n1, n2, span);
+    }
     Ok(match left {
         Value::Calculation(..) => match right {
             Value::String(s, quotes) => Value::String(
@@ -73,40 +221,7 @@ pub(crate) fn add(left: Value, right: Value, options: &Options, span: Span) -> S
             unit,
             as_slash: _,
         }) => match right {
-            Value::Dimension(SassNumber {
-                num: num2,
-                unit: unit2,
-                as_slash: _,
-            }) => {
-                if !unit.comparable(&unit2) {
-                    return Err((format!("Incompatible units {unit2} and {unit}."), span).into());
-                }
-                if unit == unit2 {
-                    Value::Dimension(SassNumber {
-                        num: num + num2,
-                        unit,
-                        as_slash: None,
-                    })
-                } else if unit == Unit::None {
-                    Value::Dimension(SassNumber {
-                        num: num + num2,
-                        unit: unit2,
-                        as_slash: None,
-                    })
-                } else if unit2 == Unit::None {
-                    Value::Dimension(SassNumber {
-                        num: num + num2,
-                        unit,
-                        as_slash: None,
-                    })
-                } else {
-                    Value::Dimension(SassNumber {
-                        num: num + num2.convert(&unit2, &unit),
-                        unit,
-                        as_slash: None,
-                    })
-                }
-            }
+            Value::Dimension(..) => unreachable!("number + number returns early"),
             Value::String(s, q) => Value::String(
                 format!("{}{}{}", num.to_string(options.is_compressed()), unit, s).into(),
                 q,
@@ -199,6 +314,9 @@ pub(crate) fn add(left: Value, right: Value, options: &Options, span: Span) -> S
 }
 
 pub(crate) fn sub(left: Value, right: Value, options: &Options, span: Span) -> SassResult<Value> {
+    if let (Value::Dimension(n1), Value::Dimension(n2)) = (&left, &right) {
+        return sub_numbers(n1, n2, span);
+    }
     Ok(match left {
         Value::Calculation(..) => {
             return Err((
@@ -220,40 +338,7 @@ pub(crate) fn sub(left: Value, right: Value, options: &Options, span: Span) -> S
             unit,
             as_slash: _,
         }) => match right {
-            Value::Dimension(SassNumber {
-                num: num2,
-                unit: unit2,
-                as_slash: _,
-            }) => {
-                if !unit.comparable(&unit2) {
-                    return Err((format!("Incompatible units {unit2} and {unit}."), span).into());
-                }
-                if unit == unit2 {
-                    Value::Dimension(SassNumber {
-                        num: num - num2,
-                        unit,
-                        as_slash: None,
-                    })
-                } else if unit == Unit::None {
-                    Value::Dimension(SassNumber {
-                        num: num - num2,
-                        unit: unit2,
-                        as_slash: None,
-                    })
-                } else if unit2 == Unit::None {
-                    Value::Dimension(SassNumber {
-                        num: num - num2,
-                        unit,
-                        as_slash: None,
-                    })
-                } else {
-                    Value::Dimension(SassNumber {
-                        num: num - num2.convert(&unit2, &unit),
-                        unit,
-                        as_slash: None,
-                    })
-                }
-            }
+            Value::Dimension(..) => unreachable!("number - number returns early"),
             Value::List(..)
             | Value::String(..)
             | Value::True
@@ -354,62 +439,21 @@ pub(crate) fn sub(left: Value, right: Value, options: &Options, span: Span) -> S
 }
 
 pub(crate) fn mul(left: Value, right: Value, _: &Options, span: Span) -> SassResult<Value> {
-    Ok(match left {
-        Value::Dimension(SassNumber {
-            num,
+    let message = match (&left, &right) {
+        (Value::Dimension(n1), Value::Dimension(n2)) => return Ok(mul_numbers(n1, n2)),
+        (Value::Dimension(SassNumber { num, unit, .. }), _) => format!(
+            "Undefined operation \"{}{} * {}\".",
+            num.inspect(),
             unit,
-            as_slash: _,
-        }) => match right {
-            Value::Dimension(SassNumber {
-                num: num2,
-                unit: unit2,
-                as_slash: _,
-            }) => {
-                if unit2 == Unit::None {
-                    return Ok(Value::Dimension(SassNumber {
-                        num: num * num2,
-                        unit,
-                        as_slash: None,
-                    }));
-                }
-
-                let n = SassNumber {
-                    num,
-                    unit,
-                    as_slash: None,
-                } * SassNumber {
-                    num: num2,
-                    unit: unit2,
-                    as_slash: None,
-                };
-
-                Value::Dimension(n)
-            }
-            _ => {
-                return Err((
-                    format!(
-                        "Undefined operation \"{}{} * {}\".",
-                        num.inspect(),
-                        unit,
-                        right.inspect(span)?
-                    ),
-                    span,
-                )
-                    .into())
-            }
-        },
-        _ => {
-            return Err((
-                format!(
-                    "Undefined operation \"{} * {}\".",
-                    left.inspect(span)?,
-                    right.inspect(span)?
-                ),
-                span,
-            )
-                .into())
-        }
-    })
+            right.inspect(span)?
+        ),
+        _ => format!(
+            "Undefined operation \"{} * {}\".",
+            left.inspect(span)?,
+            right.inspect(span)?
+        ),
+    };
+    Err((message, span).into())
 }
 
 pub(crate) fn cmp(
