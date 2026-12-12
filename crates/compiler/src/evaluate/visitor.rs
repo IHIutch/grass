@@ -57,7 +57,9 @@ use crate::{
 };
 
 use super::{
-    bin_op::{add, apply_ref, cmp, div, mul, reads_operands_only, rem, single_eq, sub},
+    bin_op::{
+        add, apply_borrowed, apply_owned, cmp, div, mul, rem, single_eq, sub, OperandReadingOp,
+    },
     css_tree::{CssTree, CssTreeIdx},
     env::Environment,
     scope::DrainedScopes,
@@ -6537,7 +6539,7 @@ impl<'a> Visitor<'a> {
     ) -> bool {
         match op {
             BinaryOp::And | BinaryOp::Or => matches!(lhs, AstExpr::Variable { .. }),
-            _ if reads_operands_only(op) => match lhs {
+            _ if OperandReadingOp::new(op).is_some() => match lhs {
                 AstExpr::Variable { .. } => {
                     matches!(rhs, AstExpr::Variable { .. }) || Self::is_inert_operand(rhs)
                 }
@@ -6571,6 +6573,9 @@ impl<'a> Visitor<'a> {
         if let (BinaryOp::And | BinaryOp::Or, AstExpr::Variable { name, namespace }) = (op, lhs) {
             return self.visit_logical_op_with_variable(*name, *namespace, op, rhs);
         }
+        let Some(op) = OperandReadingOp::new(op) else {
+            unreachable!("checked by can_borrow_bin_op_operands");
+        };
 
         match (lhs, rhs) {
             (
@@ -6585,18 +6590,33 @@ impl<'a> Visitor<'a> {
             ) => {
                 let left = self.env.var_ref(*left_name, *left_namespace)?;
                 let right = self.env.var_ref(*right_name, *right_namespace)?;
-                apply_ref(&left, op, &right, self.options, span)
+                if let Some(result) = apply_borrowed(&left, op, &right, self.options, span) {
+                    return result;
+                }
+                apply_owned(
+                    left.into_owned(),
+                    op,
+                    right.into_owned(),
+                    self.options,
+                    span,
+                )
             }
             (AstExpr::Variable { name, namespace }, rhs) => {
                 // `rhs` is inert, so evaluating it first is unobservable.
                 let right = self.visit_expr_ref(rhs)?;
                 let left = self.env.var_ref(*name, *namespace)?;
-                apply_ref(&left, op, &right, self.options, span)
+                if let Some(result) = apply_borrowed(&left, op, &right, self.options, span) {
+                    return result;
+                }
+                apply_owned(left.into_owned(), op, right, self.options, span)
             }
             (lhs, AstExpr::Variable { name, namespace }) => {
                 let left = self.visit_expr_ref(lhs)?;
                 let right = self.env.var_ref(*name, *namespace)?;
-                apply_ref(&left, op, &right, self.options, span)
+                if let Some(result) = apply_borrowed(&left, op, &right, self.options, span) {
+                    return result;
+                }
+                apply_owned(left, op, right.into_owned(), self.options, span)
             }
             _ => unreachable!("checked by can_borrow_bin_op_operands"),
         }

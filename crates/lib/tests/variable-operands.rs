@@ -73,9 +73,15 @@ test!(
     }",
     "a {\n  var-var-mul: 20px;\n  var-lit-plus: 15px;\n  lit-var-minus: 90px;\n  var-var-ge: true;\n  var-lit-lt: true;\n  var-str-eq: true;\n  var-str-ne: false;\n  var-color-eq: true;\n  str-plus: \"abc10px\";\n  str-plus-r: xabc;\n  list-plus: 1 2 32;\n  unit-convert: 106px;\n  module-var: 6.2831853072;\n  complex-unit: calc(100px * 1px);\n  paren: 22px;\n}\n"
 );
+// The two operands fail with different errors, so each test only passes if
+// the left operand is read first.
 error!(
-    undefined_left_variable_is_reported_first,
-    "a {\n  b: $x + $y;\n}\n", "Error: Undefined variable."
+    left_variable_error_is_reported_first,
+    "a {\n  b: $x + unknown.$y;\n}\n", "Error: Undefined variable."
+);
+error!(
+    left_namespaced_variable_error_is_reported_first,
+    "a {\n  b: unknown.$y + $x;\n}\n", "Error: There is no module with the namespace \"unknown\"."
 );
 error!(
     undefined_variable_with_literal,

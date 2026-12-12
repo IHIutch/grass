@@ -67,85 +67,91 @@ fn mul_numbers(n1: &SassNumber, n2: &SassNumber) -> Value {
     Value::Dimension(n1.multiply_units(n1.num.0 * n2.num.0, n2.unit.clone()))
 }
 
-/// [`add`] for borrowed operands, such as values still owned by a variable
-/// scope. Number arithmetic, the common case, reads the operands in place;
-/// anything else copies them and takes the owned path.
-pub(crate) fn add_ref(
-    left: &Value,
-    right: &Value,
-    options: &Options,
-    span: Span,
-) -> SassResult<Value> {
-    match (left, right) {
-        (Value::Dimension(n1), Value::Dimension(n2)) => add_numbers(n1, n2, span),
-        _ => add(left.clone(), right.clone(), options, span),
-    }
+/// An operator that reads both of its operands and can combine them without
+/// owning them, as [`apply`] does. This is the one list of operators that the
+/// evaluator's borrowed-operand path handles. `/` is excluded because it may
+/// keep its operands as a slash-separated pair, and `and`/`or` because they
+/// short-circuit.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum OperandReadingOp {
+    Equal,
+    NotEqual,
+    /// `>`, `>=`, `<` or `<=`.
+    Compare(BinaryOp),
+    Plus,
+    Minus,
+    Mul,
 }
 
-/// [`sub`] for borrowed operands. See [`add_ref`].
-pub(crate) fn sub_ref(
-    left: &Value,
-    right: &Value,
-    options: &Options,
-    span: Span,
-) -> SassResult<Value> {
-    match (left, right) {
-        (Value::Dimension(n1), Value::Dimension(n2)) => sub_numbers(n1, n2, span),
-        _ => sub(left.clone(), right.clone(), options, span),
-    }
-}
-
-/// [`mul`] for borrowed operands. See [`add_ref`].
-pub(crate) fn mul_ref(
-    left: &Value,
-    right: &Value,
-    options: &Options,
-    span: Span,
-) -> SassResult<Value> {
-    match (left, right) {
-        (Value::Dimension(n1), Value::Dimension(n2)) => Ok(mul_numbers(n1, n2)),
-        _ => mul(left.clone(), right.clone(), options, span),
-    }
-}
-
-/// Whether [`apply_ref`] evaluates `op`: the operators that only read their
-/// operands and always evaluate both. `/` is excluded because it may keep
-/// its operands as a slash-separated pair.
-pub(crate) fn reads_operands_only(op: BinaryOp) -> bool {
-    matches!(
-        op,
-        BinaryOp::Equal
-            | BinaryOp::NotEqual
-            | BinaryOp::GreaterThan
+impl OperandReadingOp {
+    pub fn new(op: BinaryOp) -> Option<Self> {
+        Some(match op {
+            BinaryOp::Equal => Self::Equal,
+            BinaryOp::NotEqual => Self::NotEqual,
+            BinaryOp::GreaterThan
             | BinaryOp::GreaterThanEqual
             | BinaryOp::LessThan
-            | BinaryOp::LessThanEqual
-            | BinaryOp::Plus
-            | BinaryOp::Minus
-            | BinaryOp::Mul
-    )
+            | BinaryOp::LessThanEqual => Self::Compare(op),
+            BinaryOp::Plus => Self::Plus,
+            BinaryOp::Minus => Self::Minus,
+            BinaryOp::Mul => Self::Mul,
+            BinaryOp::SingleEq | BinaryOp::Div | BinaryOp::Rem | BinaryOp::And | BinaryOp::Or => {
+                return None
+            }
+        })
+    }
 }
 
-/// Evaluates `left op right` for an operator accepted by
-/// [`reads_operands_only`], without taking ownership of the operands.
-pub(crate) fn apply_ref(
+/// Evaluates `left op right` from borrowed operands, such as values still
+/// owned by a variable scope, when that needs no copies: comparisons and
+/// number arithmetic. Returns `None` for any other `+`, `-` or `*`, which
+/// builds its result from its operands; the caller then passes owned
+/// operands to [`apply_owned`], cloning only the ones it borrowed.
+pub(crate) fn apply_borrowed(
     left: &Value,
-    op: BinaryOp,
+    op: OperandReadingOp,
     right: &Value,
+    options: &Options,
+    span: Span,
+) -> Option<SassResult<Value>> {
+    Some(match (op, left, right) {
+        (OperandReadingOp::Equal, ..) => Ok(Value::bool(left == right)),
+        (OperandReadingOp::NotEqual, ..) => Ok(Value::bool(left != right)),
+        (OperandReadingOp::Compare(op), ..) => cmp(left, right, options, span, op),
+        (OperandReadingOp::Plus, Value::Dimension(n1), Value::Dimension(n2)) => {
+            add_numbers(n1, n2, span)
+        }
+        (OperandReadingOp::Minus, Value::Dimension(n1), Value::Dimension(n2)) => {
+            sub_numbers(n1, n2, span)
+        }
+        (OperandReadingOp::Mul, Value::Dimension(n1), Value::Dimension(n2)) => {
+            Ok(mul_numbers(n1, n2))
+        }
+        (OperandReadingOp::Plus | OperandReadingOp::Minus | OperandReadingOp::Mul, ..) => {
+            return None
+        }
+    })
+}
+
+/// Evaluates `left op right` from owned operands; the fallback for
+/// [`apply_borrowed`]. Rare in real stylesheets, so kept out of the hot path.
+#[cold]
+#[inline(never)]
+pub(crate) fn apply_owned(
+    left: Value,
+    op: OperandReadingOp,
+    right: Value,
     options: &Options,
     span: Span,
 ) -> SassResult<Value> {
     match op {
-        BinaryOp::Equal => Ok(Value::bool(left == right)),
-        BinaryOp::NotEqual => Ok(Value::bool(left != right)),
-        BinaryOp::GreaterThan
-        | BinaryOp::GreaterThanEqual
-        | BinaryOp::LessThan
-        | BinaryOp::LessThanEqual => cmp(left, right, options, span, op),
-        BinaryOp::Plus => add_ref(left, right, options, span),
-        BinaryOp::Minus => sub_ref(left, right, options, span),
-        BinaryOp::Mul => mul_ref(left, right, options, span),
-        _ => unreachable!("apply_ref called with {op:?}"),
+        OperandReadingOp::Plus => add(left, right, options, span),
+        OperandReadingOp::Minus => sub(left, right, options, span),
+        OperandReadingOp::Mul => mul(left, right, options, span),
+        OperandReadingOp::Equal | OperandReadingOp::NotEqual | OperandReadingOp::Compare(..) => {
+            apply_borrowed(&left, op, &right, options, span)
+                .expect("comparisons never need owned operands")
+        }
     }
 }
 
