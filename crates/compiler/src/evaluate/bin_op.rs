@@ -10,8 +10,8 @@ use crate::{
     Options,
 };
 
-/// `+` on two numbers. Shared by [`add`] and [`add_ref`] so the owned and
-/// borrowed paths cannot drift apart.
+/// `+` on two numbers. Shared by [`add`] and [`apply_borrowed`] so the owned
+/// and borrowed paths cannot drift apart.
 fn add_numbers(n1: &SassNumber, n2: &SassNumber, span: Span) -> SassResult<Value> {
     let (unit, unit2) = (&n1.unit, &n2.unit);
     if !unit.comparable(unit2) {
@@ -33,7 +33,7 @@ fn add_numbers(n1: &SassNumber, n2: &SassNumber, span: Span) -> SassResult<Value
     }))
 }
 
-/// `-` on two numbers. Shared by [`sub`] and [`sub_ref`].
+/// `-` on two numbers. Shared by [`sub`] and [`apply_borrowed`].
 fn sub_numbers(n1: &SassNumber, n2: &SassNumber, span: Span) -> SassResult<Value> {
     let (unit, unit2) = (&n1.unit, &n2.unit);
     if !unit.comparable(unit2) {
@@ -55,7 +55,7 @@ fn sub_numbers(n1: &SassNumber, n2: &SassNumber, span: Span) -> SassResult<Value
     }))
 }
 
-/// `*` on two numbers. Shared by [`mul`] and [`mul_ref`].
+/// `*` on two numbers. Shared by [`mul`] and [`apply_borrowed`].
 fn mul_numbers(n1: &SassNumber, n2: &SassNumber) -> Value {
     if n2.unit == Unit::None {
         return Value::Dimension(SassNumber {
@@ -68,10 +68,10 @@ fn mul_numbers(n1: &SassNumber, n2: &SassNumber) -> Value {
 }
 
 /// An operator that reads both of its operands and can combine them without
-/// owning them, as [`apply`] does. This is the one list of operators that the
-/// evaluator's borrowed-operand path handles. `/` is excluded because it may
-/// keep its operands as a slash-separated pair, and `and`/`or` because they
-/// short-circuit.
+/// owning them, as [`apply_borrowed`] does. This is the one list of operators
+/// that the evaluator's borrowed-operand path handles. `/` is excluded because
+/// it may keep its operands as a slash-separated pair, and `and`/`or` because
+/// they short-circuit.
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum OperandReadingOp {
     Equal,
