@@ -24,7 +24,8 @@ use crate::{
         meta::if_arguments,
         modules::{
             declare_module_color, declare_module_list, declare_module_map, declare_module_math,
-            declare_module_meta, declare_module_selector, declare_module_string, Module,
+            declare_module_meta, declare_module_selector, declare_module_string, MemberSourcesMemo,
+            Module,
         },
         BuiltinFn, GLOBAL_FUNCTIONS,
     },
@@ -994,6 +995,7 @@ impl<'a> Visitor<'a> {
                 upstream: cloned_upstream,
                 extension_store: cloned_store,
                 env: Environment::new(),
+                member_sources: MemberSourcesMemo::default(),
             }))
         } else {
             unreachable!()
