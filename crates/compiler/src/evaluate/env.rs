@@ -679,6 +679,18 @@ impl Environment {
         }
     }
 
+    /// [`Self::scope_enter`] with a pre-populated variable map (see
+    /// [`Scopes::enter_scope_with_variables`]).
+    pub fn scope_enter_with_variables(
+        &mut self,
+        variables: Rc<RefCell<crate::common::ScopeMap<Value>>>,
+    ) {
+        self.scopes.enter_scope_with_variables(variables);
+        if let Some(ref nfm) = self.nested_forwarded_modules {
+            nfm.borrow_mut().push(Rc::new(RefCell::new(Vec::new())));
+        }
+    }
+
     /// Exit the current scope, managing both variable scopes and nested forwarded modules.
     pub fn scope_exit(&mut self) {
         self.scopes.exit_scope();

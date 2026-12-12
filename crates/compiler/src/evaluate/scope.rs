@@ -188,6 +188,54 @@ impl Scopes {
         }
     }
 
+    /// An empty variable map for a scope that is about to be entered with
+    /// [`Self::enter_scope_with_variables`]. It comes from the pool when one
+    /// is free, and is invisible to every lookup until it is entered.
+    pub fn take_variable_map(&self) -> Rc<RefCell<ScopeMap<Value>>> {
+        self.pool
+            .borrow_mut()
+            .variables
+            .pop()
+            .unwrap_or_else(|| Rc::new(RefCell::new(new_scope_map())))
+    }
+
+    /// Return a map from [`Self::take_variable_map`] that was never entered
+    /// (its scope was abandoned on an error before entry).
+    pub fn give_back_variable_map(&self, map: Rc<RefCell<ScopeMap<Value>>>) {
+        if Rc::strong_count(&map) == 1 {
+            map.borrow_mut().clear();
+            let mut pool = self.pool.borrow_mut();
+            if pool.variables.len() < Self::MAX_POOL_SIZE {
+                pool.variables.push(map);
+            }
+        }
+    }
+
+    /// Like [`Self::enter_new_scope`], but the new scope's variables are
+    /// `variables`, already populated (a callable's bound parameters).
+    pub fn enter_scope_with_variables(&mut self, variables: Rc<RefCell<ScopeMap<Value>>>) {
+        debug_assert_eq!(self.len(), self.variables.len());
+        let mut pool = self.pool.borrow_mut();
+        let mixin = pool
+            .mixins
+            .pop()
+            .unwrap_or_else(|| Rc::new(RefCell::new(new_scope_map())));
+        let func = pool
+            .functions
+            .pop()
+            .unwrap_or_else(|| Rc::new(RefCell::new(new_scope_map())));
+        drop(pool);
+        self.variables.push(variables);
+        self.mixins.push(mixin);
+        self.functions.push(func);
+        if let Some(spans) = &mut self.variable_spans {
+            spans.push(Rc::new(RefCell::new(FxHashMap::default())));
+        }
+        // The cached index may name an outer scope that a bound parameter
+        // now shadows.
+        self.last_variable_index.set(None);
+    }
+
     pub fn exit_scope(&mut self) {
         debug_assert_eq!(self.len(), self.variables.len());
 

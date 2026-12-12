@@ -5161,6 +5161,19 @@ impl<'a> Visitor<'a> {
         callable_node_span: Span,
         run: R,
     ) -> SassResult<V> {
+        if let MaybeEvaledArguments::Invocation(invocation) = &arguments {
+            let declared = func.arguments();
+            if invocation.named.is_empty()
+                && invocation.rest.is_none()
+                && invocation.keyword_rest.is_none()
+                && (declared.rest.is_some() || invocation.positional.len() <= declared.args.len())
+                && !self.options.source_map
+            {
+                let invocation = *invocation;
+                return self.run_user_defined_callable_direct(invocation, func, env, span, run);
+            }
+        }
+
         let mut evaluated = self.eval_maybe_args(arguments, span, callable_node_span)?;
 
         self.with_environment(env.new_closure(), |visitor| {
@@ -5324,6 +5337,102 @@ impl<'a> Visitor<'a> {
 
                 Err((format!("No {argument_word} named {argument_names}."), span).into())
             })
+        })
+    }
+
+    /// The common call shape: only positional arguments (no more of them than
+    /// declared parameters unless the callable takes a rest parameter), and
+    /// source maps off.
+    ///
+    /// Each argument is evaluated in the caller's environment, as in
+    /// [`Self::eval_args`], but straight into the variable map that becomes
+    /// the callee's scope, skipping the intermediate [`ArgumentResult`].
+    /// Arguments past the declared parameters go to the rest parameter's
+    /// argument list. The only arity error this shape can raise is a missing
+    /// argument, reported after every argument is evaluated and before any
+    /// default is, like [`ArgumentDeclaration::verify`]. With no keyword
+    /// arguments, the "No argument named" check can never fire.
+    fn run_user_defined_callable_direct<
+        F: UserDefinedCallable,
+        V: fmt::Debug,
+        R: FnOnce(F, &mut Self) -> SassResult<V>,
+    >(
+        &mut self,
+        invocation: &ArgumentInvocation<'static>,
+        func: F,
+        env: &Environment,
+        span: Span,
+        run: R,
+    ) -> SassResult<V> {
+        let variables = self.env.scopes.take_variable_map();
+        let declared_arguments = func.arguments().args;
+        let mut rest = Vec::new();
+
+        for (i, expr) in invocation.positional.iter().enumerate() {
+            let value = match self.visit_expr_ref(expr) {
+                Ok(value) => self.without_slash(value, || Self::expr_span(expr, span)),
+                Err(err) => Err(err),
+            };
+            match value {
+                Ok(value) => match declared_arguments.get(i) {
+                    Some(argument) => {
+                        variables.borrow_mut().insert(argument.name, value);
+                    }
+                    None => rest.push(value),
+                },
+                Err(err) => {
+                    self.env.scopes.give_back_variable_map(variables);
+                    return Err(err);
+                }
+            }
+        }
+
+        let num_bound = invocation.positional.len().min(declared_arguments.len());
+
+        self.with_environment(env.new_closure(), |visitor| {
+            let was_in_semi_global_scope = visitor.flags.in_semi_global_scope();
+            visitor.flags.set(ContextFlags::IN_SEMI_GLOBAL_SCOPE, false);
+            visitor.env.scope_enter_with_variables(variables);
+
+            let result = (|| {
+                let unbound = &declared_arguments[num_bound..];
+
+                if let Some(missing) = unbound.iter().find(|arg| arg.default.is_none()) {
+                    return Err((format!("Missing argument ${}.", missing.name), span).into());
+                }
+
+                for argument in unbound {
+                    let default = argument.default.as_ref().unwrap();
+                    let value = visitor.visit_expr_ref(default)?;
+                    let value = visitor.without_slash(value, || Self::expr_span(default, span))?;
+                    visitor
+                        .env
+                        .scopes_mut()
+                        .insert_var_last(argument.name, value);
+                }
+
+                if let Some(rest_name) = func.arguments().rest {
+                    let arg_list = Value::ArgList(ArgList::new(
+                        rest,
+                        Rc::new(Cell::new(false)),
+                        SmallOrderedMap::default(),
+                        ListSeparator::Comma,
+                    ));
+                    visitor
+                        .env
+                        .scopes_mut()
+                        .insert_var_last(rest_name, arg_list);
+                }
+
+                run(func, visitor)
+            })();
+
+            visitor
+                .flags
+                .set(ContextFlags::IN_SEMI_GLOBAL_SCOPE, was_in_semi_global_scope);
+            visitor.env.scope_exit();
+
+            result
         })
     }
 

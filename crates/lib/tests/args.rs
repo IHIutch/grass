@@ -351,3 +351,59 @@ error!(
     }",
     "Error: No arguments named $b, $c or $d."
 );
+// Calls with only positional arguments bind them straight into the callee's
+// scope. These cover the semantics that path has to preserve.
+test!(
+    positional_param_shadows_recently_read_outer_variable,
+    "$a: outer;\n@function f($a) {\n  @return $a;\n}\nx {\n  y: f(inner);\n}\n",
+    "x {\n  y: inner;\n}\n"
+);
+test!(
+    positional_mixin_param_shadows_recently_read_outer_variable,
+    "$a: outer;\n@mixin m($a) {\n  y: $a;\n}\nx {\n  @include m(inner);\n}\n",
+    "x {\n  y: inner;\n}\n"
+);
+test!(
+    default_after_positional_sees_earlier_param,
+    "@function f($a, $b: $a * 2) {\n  @return $b;\n}\nx {\n  y: f(3);\n}\n",
+    "x {\n  y: 6;\n}\n"
+);
+test!(
+    positional_args_past_declared_go_to_rest,
+    "@use \"sass:list\";\n@function f($a, $rest...) {\n  @return list.length($rest) list.separator($rest);\n}\nx {\n  y: f(1, 2, 3);\n  z: f(1);\n}\n",
+    "x {\n  y: 2 comma;\n  z: 0 comma;\n}\n"
+);
+test!(
+    positional_only_rest_has_no_keywords,
+    "@use \"sass:meta\";\n@use \"sass:list\";\n@mixin m($args...) {\n  y: meta.inspect(meta.keywords($args));\n  z: list.length($args);\n}\nx {\n  @include m(1, 2);\n}\n",
+    "x {\n  y: ();\n  z: 2;\n}\n"
+);
+test!(
+    positional_args_nested_calls_to_same_function,
+    "@function f($a, $b: 10) {\n  @return $a + $b;\n}\nx {\n  y: f(f(1), f(2, f(3, 4)));\n}\n",
+    "x {\n  y: 20;\n}\n"
+);
+test!(
+    positional_args_recursive_function,
+    "@function fib($n) {\n  @if $n < 2 {\n    @return $n;\n  }\n  @return fib($n - 1) + fib($n - 2);\n}\nx {\n  y: fib(15);\n}\n",
+    "x {\n  y: 610;\n}\n"
+);
+error!(
+    positional_missing_argument,
+    "@function f($a, $b) {\n  @return $a;\n}\nx {\n  y: f(1);\n}\n", "Error: Missing argument $b."
+);
+error!(
+    positional_missing_argument_reported_before_defaults_evaluate,
+    "@function f($a, $b: $undefined, $c) {\n  @return $a;\n}\nx {\n  y: f(1);\n}\n",
+    "Error: Missing argument $c."
+);
+error!(
+    positional_argument_error_reported_before_missing_argument,
+    "@function f($a, $b) {\n  @return $a;\n}\nx {\n  y: f($undefined);\n}\n",
+    "Error: Undefined variable."
+);
+error!(
+    positional_rest_argument_error,
+    "@function f($a, $rest...) {\n  @return $a;\n}\nx {\n  y: f(1, 2, $undefined);\n}\n",
+    "Error: Undefined variable."
+);
