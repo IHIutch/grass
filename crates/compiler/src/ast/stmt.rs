@@ -507,8 +507,8 @@ impl<'a> AstForwardRule<'a> {
     /// Builds a rule with a `show` clause.
     ///
     /// The shown sets order the forwarded members in the given sets'
-    /// iteration order, as before the sets became ordered. The parser keeps a
-    /// `show` clause's written order through [`AstForwardNode::to_rule`].
+    /// iteration order. The parser keeps a `show` clause's written order
+    /// through [`AstForwardNode::to_rule`].
     pub fn show(
         url: &'a Path,
         shown_mixins_and_functions: FxHashSet<Identifier>,
