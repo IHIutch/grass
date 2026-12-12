@@ -1163,6 +1163,9 @@ impl<'a> Visitor<'a> {
                 } = &mut *module
                 {
                     extension_store.add_extensions(&store_refs)?;
+                    // Propagating extensions can rewrite the visibility of
+                    // selectors already living in the tree via `set_inner`.
+                    self.css_tree.invalidate_suffix_cache();
                 }
             }
 
@@ -2025,6 +2028,9 @@ impl<'a> Visitor<'a> {
                                 // module's internal evaluation.
                                 *is_group_end = false;
                             }
+                            // No explicit invalidate here: `get_mut` (used to
+                            // obtain `stmt` above) already invalidated the
+                            // `has_following_sibling` memo on acquisition.
                         }
                     }
                 }
@@ -2219,6 +2225,16 @@ impl<'a> Visitor<'a> {
                 }
             }
         }
+
+        // `extend_cloned_selectors` above and `register_existing_selector`
+        // just above this line both rewrite an already-registered selector's
+        // content via `ExtendedSelector::set_inner`, entirely outside this
+        // module (`crate::selector::extend`) -- CssTree's `get_mut` never
+        // sees it, so it can't self-invalidate. Drop the memo explicitly so
+        // a later `has_following_sibling` query re-observes any visibility
+        // change. (The `resolve_parent_selectors` block above this already
+        // invalidated via `get_mut` when it mutated in place.)
+        self.css_tree.invalidate_suffix_cache();
 
         if let Some(configuration) = configuration {
             Self::assert_configuration_is_empty(&configuration, true)?;
@@ -3752,6 +3768,11 @@ impl<'a> Visitor<'a> {
                 &self.media_queries,
                 extend_rule.span,
             )?;
+            // `@extend` can flip an already-registered selector (e.g. a
+            // placeholder ruleset that already sits in the tree) from
+            // invisible to visible via `set_inner`, which the
+            // `has_following_sibling` memo can't observe on its own.
+            self.css_tree.invalidate_suffix_cache();
         }
 
         Ok(None)
