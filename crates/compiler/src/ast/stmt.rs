@@ -380,12 +380,19 @@ impl Configuration {
         self.span.is_none()
     }
 
+    /// Builds an implicit configuration from `values`.
+    ///
+    /// A hash map has no source order, so entries are ordered by identifier,
+    /// as they were before configurations became insertion-ordered. That
+    /// order decides which variable [`Configuration::first`] reports.
     pub fn implicit(values: FxHashMap<Identifier, ConfiguredValue>) -> Self {
-        Self::implicit_ordered(values.into_iter().collect())
+        Self::implicit_ordered(sorted_by_identifier(values))
     }
 
+    /// Builds an explicit configuration from `values`, ordered by identifier
+    /// like [`Configuration::implicit`].
     pub fn explicit(values: FxHashMap<Identifier, ConfiguredValue>, span: Span) -> Self {
-        Self::explicit_ordered(values.into_iter().collect(), span)
+        Self::explicit_ordered(sorted_by_identifier(values), span)
     }
 
     /// Like [`Configuration::implicit`], keeping `values`' insertion order
@@ -425,6 +432,16 @@ impl Configuration {
             None => Rc::clone(&config),
         }
     }
+}
+
+/// `values` in identifier order: the order hash-keyed configurations had
+/// before they became insertion-ordered.
+fn sorted_by_identifier(
+    values: FxHashMap<Identifier, ConfiguredValue>,
+) -> ScopeMap<ConfiguredValue> {
+    let mut entries: Vec<_> = values.into_iter().collect();
+    entries.sort_unstable_by_key(|(name, _)| *name);
+    entries.into_iter().collect()
 }
 
 #[derive(Debug, Clone)]
@@ -487,13 +504,15 @@ impl<'a> AstForwardRule<'a> {
         }
     }
 
-    /// The shown sets keep their iteration order, which orders the forwarded
-    /// members (pass an ordered set to match a `show` clause). Generic so an
-    /// `FxHashSet` still works, as before the sets became ordered.
+    /// Builds a rule with a `show` clause.
+    ///
+    /// The shown sets order the forwarded members in the given sets'
+    /// iteration order. The parser keeps a `show` clause's written order
+    /// through [`AstForwardNode::to_rule`].
     pub fn show(
         url: &'a Path,
-        shown_mixins_and_functions: impl IntoIterator<Item = Identifier>,
-        shown_variables: impl IntoIterator<Item = Identifier>,
+        shown_mixins_and_functions: FxHashSet<Identifier>,
+        shown_variables: FxHashSet<Identifier>,
         prefix: Option<String>,
         configuration: &'a [ConfiguredVariable<'a>],
         span: Span,
