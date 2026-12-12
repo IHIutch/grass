@@ -1,4 +1,8 @@
-use std::{cell::RefCell, fmt, rc::Rc};
+use std::{
+    cell::{OnceCell, RefCell},
+    fmt,
+    rc::Rc,
+};
 
 use rustc_hash::{FxHashMap, FxHashSet};
 
@@ -27,12 +31,56 @@ mod meta;
 mod selector;
 mod string;
 
+/// The identity of the module that defines a member: two forwarded members
+/// with the same name conflict unless they share one.
+pub(crate) type SourcePtr = *const RefCell<Module>;
+
+/// Name → defining module for every member a module exposes, with names as
+/// seen from outside it (prefixes applied, hidden members omitted). Used to
+/// detect conflicting `@forward`s.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct MemberSources {
+    pub(crate) variables: FxHashMap<Identifier, SourcePtr>,
+    pub(crate) functions: FxHashMap<Identifier, SourcePtr>,
+    pub(crate) mixins: FxHashMap<Identifier, SourcePtr>,
+}
+
+/// A module's [`MemberSources`], computed on first use.
+///
+/// Computing them once is sound because a module is only forwarded after it
+/// has finished loading, and a loaded module's member names never change:
+/// every `!global` name its stylesheet could declare later (even inside a
+/// mixin or function body) is materialized when loading finishes.
+///
+/// A cloned module is a distinct identity, so a clone starts empty.
+#[derive(Debug, Default)]
+pub(crate) struct MemberSourcesMemo(OnceCell<Rc<MemberSources>>);
+
+impl MemberSourcesMemo {
+    pub(crate) fn get(&self) -> Option<Rc<MemberSources>> {
+        self.0.get().map(Rc::clone)
+    }
+
+    pub(crate) fn set(&self, sources: Rc<MemberSources>) {
+        // The memo is only filled by `collect_member_sources`, which checks
+        // `get` first and cannot re-enter itself for the same module.
+        let _ = self.0.set(sources);
+    }
+}
+
+impl Clone for MemberSourcesMemo {
+    fn clone(&self) -> Self {
+        Self::default()
+    }
+}
+
 /// A [Module] that only exposes members that aren't shadowed by a given
 /// blocklist of member names.
 #[derive(Debug, Clone)]
 pub(crate) struct ShadowedModule {
     pub(crate) inner: Rc<RefCell<Module>>,
     scope: ModuleScope,
+    pub(crate) member_sources: MemberSourcesMemo,
 }
 
 impl ShadowedModule {
@@ -57,6 +105,7 @@ impl ShadowedModule {
         Self {
             inner: module,
             scope: new_scope,
+            member_sources: MemberSourcesMemo::default(),
         }
     }
 
@@ -107,6 +156,7 @@ pub(crate) struct ForwardedModule {
     scope: ModuleScope,
     pub(crate) inner: Rc<RefCell<Module>>,
     pub(crate) forward_rule: AstForwardRule<'static>,
+    pub(crate) member_sources: MemberSourcesMemo,
 }
 
 impl ForwardedModule {
@@ -144,6 +194,7 @@ impl ForwardedModule {
             inner: module,
             forward_rule: rule,
             scope,
+            member_sources: MemberSourcesMemo::default(),
         }
     }
 
@@ -223,6 +274,7 @@ pub(crate) enum Module {
         upstream: Vec<Rc<RefCell<Module>>>,
         extension_store: ExtensionStore,
         env: Environment,
+        member_sources: MemberSourcesMemo,
     },
     Builtin {
         scope: ModuleScope,
@@ -357,6 +409,7 @@ impl Module {
             upstream,
             extension_store,
             env,
+            member_sources: MemberSourcesMemo::default(),
         }
     }
 

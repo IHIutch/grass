@@ -353,27 +353,30 @@ impl Scopes {
         self.variables[last_idx].borrow_mut().insert(name, v)
     }
 
-    pub fn get_var(&mut self, name: Spanned<Identifier>) -> SassResult<Value> {
+    /// The value of the innermost variable named `name`, or `None` if no
+    /// scope declares it. Callers fall back to global modules before
+    /// reporting an undefined variable, so a miss builds no error here.
+    pub fn get_var(&mut self, name: Identifier) -> Option<Value> {
         debug_assert_eq!(self.len(), self.variables.len());
 
         match self.last_variable_index {
-            Some((prev_name, idx)) if prev_name == name.node => {
-                return Ok(self.variables[idx].borrow()[&name.node].clone());
+            Some((prev_name, idx)) if prev_name == name => {
+                return Some(self.variables[idx].borrow()[&name].clone());
             }
             _ => {}
         };
 
         for (idx, scope) in self.variables.iter().enumerate().rev() {
-            match scope.borrow().get(&name.node) {
+            match scope.borrow().get(&name) {
                 Some(var) => {
-                    self.last_variable_index = Some((name.node, idx));
-                    return Ok(var.clone());
+                    self.last_variable_index = Some((name, idx));
+                    return Some(var.clone());
                 }
                 None => continue,
             }
         }
 
-        Err(("Undefined variable.", name.span).into())
+        None
     }
 
     /// Record the declaration-value span for a variable inserted at scope

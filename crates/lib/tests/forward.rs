@@ -622,6 +622,67 @@ fn forward_diamond_no_conflict() {
 }
 
 #[test]
+fn forward_reused_prefixed_view_no_conflict_then_conflict() {
+    // `source` and its prefixed views are reached through several forwards,
+    // so their member sources are computed once and reused. Reuse must keep
+    // same-source forwards conflict-free and still catch a different source.
+    let mut fs = TestFs::new();
+
+    fs.add_file("_source.scss", r#"$a: from source;"#);
+    fs.add_file("_path1.scss", r#"@forward "source";"#);
+    fs.add_file("_path2.scss", r#"@forward "source" as p-*;"#);
+    fs.add_file("_path3.scss", r#"@forward "source" as p-*;"#);
+    fs.add_file("_other.scss", r#"$p-a: other;"#);
+
+    let input = r#"
+        @forward "path1";
+        @forward "path2";
+        @forward "path3";
+    "#;
+    assert_eq!(
+        "",
+        &grass::from_string(input.to_string(), &grass::Options::default().fs(&fs)).expect(input)
+    );
+
+    let input = r#"
+        @forward "path1";
+        @forward "path2";
+        @forward "path3";
+        @forward "other";
+    "#;
+    assert_err!(
+        input,
+        "Error: Two forwarded modules both define a variable named $p-a.",
+        grass::Options::default().fs(&fs)
+    );
+}
+
+#[test]
+fn forward_conflict_global_declared_in_mixin() {
+    // `$new` is only assigned inside a mixin, yet it is a member of `a` as
+    // soon as `a` loads. Forwarding `a` (which records its member sources)
+    // before the mixin runs must still see `$new` conflict with `b`'s.
+    let mut fs = TestFs::new();
+
+    fs.add_file("_a.scss", r#"@mixin m { $new: a !global; }"#);
+    fs.add_file("_b.scss", r#"$new: b;"#);
+    fs.add_file("_mid1.scss", r#"@forward "a";"#);
+    fs.add_file("_mid2.scss", "@use \"a\";\n@include a.m;");
+
+    let input = r#"
+        @forward "mid1";
+        @use "mid2";
+        @forward "b";
+    "#;
+
+    assert_err!(
+        input,
+        "Error: Two forwarded modules both define a variable named $new.",
+        grass::Options::default().fs(&fs)
+    );
+}
+
+#[test]
 fn forward_conflict_with_prefix() {
     let mut fs = TestFs::new();
 

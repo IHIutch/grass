@@ -2,7 +2,10 @@ use codemap::{Span, Spanned};
 
 use crate::{
     ast::{AstForwardRule, Configuration, ConfiguredValue, Mixin},
-    builtin::modules::{ForwardedModule, Module, ModuleScope, Modules, ShadowedModule},
+    builtin::modules::{
+        ForwardedModule, MemberSources, MemberSourcesMemo, Module, ModuleScope, Modules,
+        ShadowedModule,
+    },
     common::Identifier,
     error::SassResult,
     selector::ExtensionStore,
@@ -28,16 +31,7 @@ pub(crate) struct Environment {
     pub nested_forwarded_modules: Option<Mutable<Vec<Mutable<Vec<Mutable<Module>>>>>>,
     /// Cached source identity maps for conflict detection in @forward.
     /// Maps member name → source module pointer for all previously forwarded members.
-    forwarded_member_sources: Rc<ForwardedMemberSources>,
-}
-
-type SourcePtr = *const RefCell<Module>;
-
-#[derive(Debug, Clone, Default)]
-struct ForwardedMemberSources {
-    variables: FxHashMap<Identifier, SourcePtr>,
-    functions: FxHashMap<Identifier, SourcePtr>,
-    mixins: FxHashMap<Identifier, SourcePtr>,
+    forwarded_member_sources: Rc<MemberSources>,
 }
 
 impl Environment {
@@ -60,7 +54,7 @@ impl Environment {
             forwarded_modules: Rc::new(RefCell::new(Vec::new())),
             imported_modules: Rc::new(RefCell::new(Vec::new())),
             nested_forwarded_modules: None,
-            forwarded_member_sources: Rc::new(ForwardedMemberSources::default()),
+            forwarded_member_sources: Rc::new(MemberSources::default()),
         }
     }
 
@@ -101,6 +95,7 @@ impl Environment {
             upstream: Vec::new(),
             extension_store: ExtensionStore::new(span),
             env: self.clone(),
+            member_sources: MemberSourcesMemo::default(),
         }
     }
 
@@ -383,15 +378,12 @@ impl Environment {
             return (*module).borrow().get_var(name);
         }
 
-        match self.scopes.get_var(name) {
-            Ok(v) => Ok(v),
-            Err(e) => {
-                if let Some(v) = self.get_variable_from_global_modules(name.node, name.span)? {
-                    Ok(v)
-                } else {
-                    Err(e)
-                }
-            }
+        if let Some(v) = self.scopes.get_var(name.node) {
+            return Ok(v);
+        }
+        match self.get_variable_from_global_modules(name.node, name.span)? {
+            Some(v) => Ok(v),
+            None => Err(("Undefined variable.", name.span).into()),
         }
     }
 
@@ -409,9 +401,9 @@ impl Environment {
             return Ok((*module).borrow().get_var_no_err(name.node));
         }
 
-        match self.scopes.get_var(name) {
-            Ok(v) => Ok(Some(v)),
-            Err(_) => self.get_variable_from_global_modules(name.node, name.span),
+        match self.scopes.get_var(name.node) {
+            Some(v) => Ok(Some(v)),
+            None => self.get_variable_from_global_modules(name.node, name.span),
         }
     }
 
@@ -656,21 +648,14 @@ impl Environment {
         let cache_empty =
             cache.variables.is_empty() && cache.functions.is_empty() && cache.mixins.is_empty();
 
+        let new_sources = collect_member_sources(new_module);
+
         if cache_empty {
-            // First forwarded module: no conflicts possible, but still need to
-            // collect sources for future checks. Use the scope keys directly
-            // (cheaper than full tree walk) since we only need names, not identities.
-            // We'll compute identities lazily on the first actual collision.
-            //
-            // Actually, we need identities to compare against future modules.
-            // Use the full tree walk.
-            let new_sources = collect_source_identities(new_module);
-            self.forwarded_member_sources = Rc::new(new_sources);
+            // First forwarded module: no conflicts possible. Share its
+            // (memoized) sources; a later merge copies them on write.
+            self.forwarded_member_sources = new_sources;
             return Ok(());
         }
-
-        // Batch-compute source identities for the new module.
-        let new_sources = collect_source_identities(new_module);
 
         // Check against cached existing sources.
         for (name, new_source) in &new_sources.variables {
@@ -708,16 +693,10 @@ impl Environment {
         }
 
         // Merge new sources into the cache.
-        let cache = Rc::make_mut(&mut self.forwarded_member_sources);
-        for (name, source) in new_sources.variables {
-            cache.variables.entry(name).or_insert(source);
-        }
-        for (name, source) in new_sources.functions {
-            cache.functions.entry(name).or_insert(source);
-        }
-        for (name, source) in new_sources.mixins {
-            cache.mixins.entry(name).or_insert(source);
-        }
+        merge_member_sources(
+            Rc::make_mut(&mut self.forwarded_member_sources),
+            &new_sources,
+        );
 
         Ok(())
     }
@@ -850,16 +829,13 @@ impl Environment {
     }
 }
 
-/// Batch-collect source identities for ALL members of a module in one tree walk.
-/// Returns maps of name → source_ptr for variables, functions, and mixins.
-/// Names are as they appear from outside the module (with prefixes applied).
-fn collect_source_identities(module: &Rc<RefCell<Module>>) -> ForwardedMemberSources {
-    let mut result = ForwardedMemberSources::default();
-    collect_inner(module, &mut result);
-    result
-}
-
-fn collect_inner(module: &Rc<RefCell<Module>>, result: &mut ForwardedMemberSources) {
+/// The [`MemberSources`] of `module`, computed once per module and shared by
+/// every later `@forward` that reaches it.
+///
+/// Each module's sources are built from its children's memoized sources, so
+/// forwarding a module costs one pass over its direct children instead of a
+/// walk of its whole transitive `@forward` graph.
+fn collect_member_sources(module: &Rc<RefCell<Module>>) -> Rc<MemberSources> {
     let borrowed = module.borrow();
 
     match &*borrowed {
@@ -881,58 +857,68 @@ fn collect_inner(module: &Rc<RefCell<Module>>, result: &mut ForwardedMemberSourc
             let inner = Rc::clone(&fwd.inner);
 
             if !has_prefix && !has_filter {
-                // Fast path: no prefix or show/hide — just pass through
+                // No prefix or show/hide: the inner module's sources pass through.
                 drop(borrowed);
-                collect_inner(&inner, result);
-            } else {
-                let prefix = fwd.forward_rule.prefix.clone();
+                return collect_member_sources(&inner);
+            }
 
-                // Get visible keys (already prefixed by the scope's MapView chain)
-                let scope = borrowed.scope();
-                let visible_var_keys: FxHashSet<Identifier> =
-                    scope.variables.keys().into_iter().collect();
-                let visible_fn_keys: FxHashSet<Identifier> =
-                    scope.functions.keys().into_iter().collect();
-                let visible_mixin_keys: FxHashSet<Identifier> =
-                    scope.mixins.keys().into_iter().collect();
+            if let Some(memo) = fwd.member_sources.get() {
+                return memo;
+            }
 
-                drop(borrowed);
+            let prefix = fwd.forward_rule.prefix.clone();
 
-                // Recurse into the inner module (gets un-prefixed names)
-                let mut inner_result = ForwardedMemberSources::default();
-                collect_inner(&inner, &mut inner_result);
+            // Get visible keys (already prefixed by the scope's MapView chain)
+            let scope = borrowed.scope();
+            let visible_var_keys: FxHashSet<Identifier> =
+                scope.variables.keys().into_iter().collect();
+            let visible_fn_keys: FxHashSet<Identifier> =
+                scope.functions.keys().into_iter().collect();
+            let visible_mixin_keys: FxHashSet<Identifier> =
+                scope.mixins.keys().into_iter().collect();
 
-                // Apply this forward's prefix and filter by visibility
-                let mut prefixed_names = prefix.as_ref().map(|_| FxHashMap::default());
-                let mut apply_prefix = |inner_name| match &prefix {
-                    Some(p) => *prefixed_names
-                        .as_mut()
-                        .unwrap()
-                        .entry(inner_name)
-                        .or_insert_with(|| Identifier::from(format!("{p}{inner_name}"))),
-                    None => inner_name,
-                };
-                for (inner_name, source) in inner_result.variables {
-                    let outer_name = apply_prefix(inner_name);
-                    if visible_var_keys.contains(&outer_name) {
-                        result.variables.entry(outer_name).or_insert(source);
-                    }
-                }
-                for (inner_name, source) in inner_result.functions {
-                    let outer_name = apply_prefix(inner_name);
-                    if visible_fn_keys.contains(&outer_name) {
-                        result.functions.entry(outer_name).or_insert(source);
-                    }
-                }
-                for (inner_name, source) in inner_result.mixins {
-                    let outer_name = apply_prefix(inner_name);
-                    if visible_mixin_keys.contains(&outer_name) {
-                        result.mixins.entry(outer_name).or_insert(source);
-                    }
+            drop(borrowed);
+
+            // The inner module's sources carry un-prefixed names.
+            let inner_sources = collect_member_sources(&inner);
+
+            // Apply this forward's prefix and filter by visibility
+            let mut prefixed_names = prefix.as_ref().map(|_| FxHashMap::default());
+            let mut apply_prefix = |inner_name: Identifier| match &prefix {
+                Some(p) => *prefixed_names
+                    .as_mut()
+                    .unwrap()
+                    .entry(inner_name)
+                    .or_insert_with(|| Identifier::from(format!("{p}{inner_name}"))),
+                None => inner_name,
+            };
+            let mut result = MemberSources::default();
+            for (&inner_name, &source) in &inner_sources.variables {
+                let outer_name = apply_prefix(inner_name);
+                if visible_var_keys.contains(&outer_name) {
+                    result.variables.entry(outer_name).or_insert(source);
                 }
             }
+            for (&inner_name, &source) in &inner_sources.functions {
+                let outer_name = apply_prefix(inner_name);
+                if visible_fn_keys.contains(&outer_name) {
+                    result.functions.entry(outer_name).or_insert(source);
+                }
+            }
+            for (&inner_name, &source) in &inner_sources.mixins {
+                let outer_name = apply_prefix(inner_name);
+                if visible_mixin_keys.contains(&outer_name) {
+                    result.mixins.entry(outer_name).or_insert(source);
+                }
+            }
+
+            memoize(module, result)
         }
         Module::Shadowed(shd) => {
+            if let Some(memo) = shd.member_sources.get() {
+                return memo;
+            }
+
             let scope = borrowed.scope();
             let visible_var_keys: FxHashSet<Identifier> =
                 scope.variables.keys().into_iter().collect();
@@ -944,58 +930,78 @@ fn collect_inner(module: &Rc<RefCell<Module>>, result: &mut ForwardedMemberSourc
             let inner = Rc::clone(&shd.inner);
             drop(borrowed);
 
-            let mut inner_result = ForwardedMemberSources::default();
-            collect_inner(&inner, &mut inner_result);
+            let inner_sources = collect_member_sources(&inner);
 
-            for (name, source) in inner_result.variables {
-                if visible_var_keys.contains(&name) {
-                    result.variables.entry(name).or_insert(source);
+            let mut result = MemberSources::default();
+            for (name, &source) in &inner_sources.variables {
+                if visible_var_keys.contains(name) {
+                    result.variables.entry(*name).or_insert(source);
                 }
             }
-            for (name, source) in inner_result.functions {
-                if visible_fn_keys.contains(&name) {
-                    result.functions.entry(name).or_insert(source);
+            for (name, &source) in &inner_sources.functions {
+                if visible_fn_keys.contains(name) {
+                    result.functions.entry(*name).or_insert(source);
                 }
             }
-            for (name, source) in inner_result.mixins {
-                if visible_mixin_keys.contains(&name) {
-                    result.mixins.entry(name).or_insert(source);
+            for (name, &source) in &inner_sources.mixins {
+                if visible_mixin_keys.contains(name) {
+                    result.mixins.entry(*name).or_insert(source);
                 }
             }
+
+            memoize(module, result)
         }
-        Module::Environment { env, .. } => {
-            let source_ptr = Rc::as_ptr(module);
-
-            // Collect from forwarded modules first (they take precedence for identity)
-            let forwarded = env.forwarded_modules.borrow();
-            for fwd_module in forwarded.iter() {
-                collect_inner(fwd_module, result);
+        Module::Environment {
+            env,
+            member_sources,
+            ..
+        } => {
+            if let Some(memo) = member_sources.get() {
+                return memo;
             }
-            drop(forwarded);
+
+            let source_ptr = Rc::as_ptr(module);
+            let forwarded: Vec<Rc<RefCell<Module>>> = env
+                .forwarded_modules
+                .borrow()
+                .iter()
+                .map(Rc::clone)
+                .collect();
+            let local_vars = env.scopes.global_variables();
+            let local_fns = env.scopes.global_functions();
+            let local_mixins = env.scopes.global_mixins();
+            drop(borrowed);
+
+            // Forwarded modules come first (they take precedence for identity).
+            let mut result = MemberSources::default();
+            for fwd_module in &forwarded {
+                merge_member_sources(&mut result, &collect_member_sources(fwd_module));
+            }
 
             // Add locally defined PUBLIC members (not already claimed by forwarded modules)
-            let local_vars = env.scopes.global_variables();
             for name in (*local_vars).borrow().keys_unordered() {
                 if name.is_public() {
                     result.variables.entry(*name).or_insert(source_ptr);
                 }
             }
-            let local_fns = env.scopes.global_functions();
             for name in (*local_fns).borrow().keys_unordered() {
                 if name.is_public() {
                     result.functions.entry(*name).or_insert(source_ptr);
                 }
             }
-            let local_mixins = env.scopes.global_mixins();
             for name in (*local_mixins).borrow().keys_unordered() {
                 if name.is_public() {
                     result.mixins.entry(*name).or_insert(source_ptr);
                 }
             }
+
+            memoize(module, result)
         }
         Module::Builtin { .. } => {
+            // Builtin modules are small leaves; not worth a memo slot.
             let source_ptr = Rc::as_ptr(module);
             let scope = borrowed.scope();
+            let mut result = MemberSources::default();
             for name in scope.variables.keys() {
                 result.variables.entry(name).or_insert(source_ptr);
             }
@@ -1005,6 +1011,38 @@ fn collect_inner(module: &Rc<RefCell<Module>>, result: &mut ForwardedMemberSourc
             for name in scope.mixins.keys() {
                 result.mixins.entry(name).or_insert(source_ptr);
             }
+            Rc::new(result)
         }
+    }
+}
+
+/// Stores `sources` in `module`'s memo slot and returns them.
+fn memoize(module: &Rc<RefCell<Module>>, sources: MemberSources) -> Rc<MemberSources> {
+    let sources = Rc::new(sources);
+    let borrowed = module.borrow();
+    let memo: &MemberSourcesMemo = match &*borrowed {
+        Module::Environment { member_sources, .. } => member_sources,
+        Module::Forwarded(fwd) => &fwd.member_sources,
+        Module::Shadowed(shd) => &shd.member_sources,
+        Module::Builtin { .. } => return sources,
+    };
+    memo.set(Rc::clone(&sources));
+    sources
+}
+
+/// Adds `from`'s entries to `into`, keeping `into`'s source for names both have.
+fn merge_member_sources(into: &mut MemberSources, from: &MemberSources) {
+    if into.variables.is_empty() && into.functions.is_empty() && into.mixins.is_empty() {
+        into.clone_from(from);
+        return;
+    }
+    for (&name, &source) in &from.variables {
+        into.variables.entry(name).or_insert(source);
+    }
+    for (&name, &source) in &from.functions {
+        into.functions.entry(name).or_insert(source);
+    }
+    for (&name, &source) in &from.mixins {
+        into.mixins.entry(name).or_insert(source);
     }
 }
