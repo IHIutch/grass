@@ -29,7 +29,9 @@ pub(crate) struct Scopes {
     variables: Vec<Rc<RefCell<ScopeMap<Value>>>>,
     mixins: Vec<Rc<RefCell<ScopeMap<Mixin>>>>,
     functions: Vec<Rc<RefCell<ScopeMap<SassFunction>>>>,
-    pub last_variable_index: Option<(Identifier, usize)>,
+    /// Where the most recently read or written variable lives. A `Cell` so
+    /// that borrowed reads ([`Self::var_ref`]) can update it through `&self`.
+    pub last_variable_index: std::cell::Cell<Option<(Identifier, usize)>>,
     /// Shared by every scope stack of one compilation (closures and module
     /// environments alike). Its recycled maps are empty; its `retired` maps
     /// do hold callables and so form cycles, which `Visitor` teardown breaks
@@ -73,7 +75,7 @@ impl Scopes {
             variables: vec![Rc::new(RefCell::new(new_scope_map()))],
             mixins: vec![Rc::new(RefCell::new(new_scope_map()))],
             functions: vec![Rc::new(RefCell::new(new_scope_map()))],
-            last_variable_index: None,
+            last_variable_index: std::cell::Cell::new(None),
             pool: Rc::new(RefCell::new(ScopePool::default())),
             variable_spans: None,
         }
@@ -116,7 +118,7 @@ impl Scopes {
             variables,
             mixins,
             functions,
-            last_variable_index: self.last_variable_index,
+            last_variable_index: self.last_variable_index.clone(),
             pool: Rc::clone(&self.pool),
             variable_spans: self
                 .variable_spans
@@ -141,14 +143,14 @@ impl Scopes {
     pub fn find_var(&mut self, name: Identifier) -> Option<usize> {
         debug_assert_eq!(self.len(), self.variables.len());
 
-        match self.last_variable_index {
+        match self.last_variable_index.get() {
             Some((prev_name, idx)) if prev_name == name => return Some(idx),
             _ => {}
         };
 
         for (idx, scope) in self.variables.iter().enumerate().rev() {
             if scope.borrow().contains_key(&name) {
-                self.last_variable_index = Some((name, idx));
+                self.last_variable_index.set(Some((name, idx)));
                 return Some(idx);
             }
         }
@@ -230,7 +232,7 @@ impl Scopes {
             spans.pop();
         }
 
-        self.last_variable_index = None;
+        self.last_variable_index.set(None);
     }
 
     /// Direct access to variable Vec for env.rs forward/import operations
@@ -349,7 +351,7 @@ impl Scopes {
     pub fn insert_var_last(&mut self, name: Identifier, v: Value) -> Option<Value> {
         debug_assert_eq!(self.len(), self.variables.len());
         let last_idx = self.len() - 1;
-        self.last_variable_index = Some((name, last_idx));
+        self.last_variable_index.set(Some((name, last_idx)));
         self.variables[last_idx].borrow_mut().insert(name, v)
     }
 
@@ -359,7 +361,7 @@ impl Scopes {
     pub fn get_var(&mut self, name: Identifier) -> Option<Value> {
         debug_assert_eq!(self.len(), self.variables.len());
 
-        match self.last_variable_index {
+        match self.last_variable_index.get() {
             Some((prev_name, idx)) if prev_name == name => {
                 return Some(self.variables[idx].borrow()[&name].clone());
             }
@@ -369,10 +371,36 @@ impl Scopes {
         for (idx, scope) in self.variables.iter().enumerate().rev() {
             match scope.borrow().get(&name) {
                 Some(var) => {
-                    self.last_variable_index = Some((name, idx));
+                    self.last_variable_index.set(Some((name, idx)));
                     return Some(var.clone());
                 }
                 None => continue,
+            }
+        }
+
+        None
+    }
+
+    /// Borrows the innermost variable named `name`, resolving it exactly as
+    /// [`Self::get_var`] does but without cloning the value.
+    ///
+    /// The guard holds a shared `RefCell` borrow of the variable's scope, so
+    /// it must be dropped before anything can assign a variable.
+    pub fn var_ref(&self, name: Identifier) -> Option<std::cell::Ref<'_, Value>> {
+        debug_assert_eq!(self.len(), self.variables.len());
+
+        if let Some((prev_name, idx)) = self.last_variable_index.get() {
+            if prev_name == name {
+                return Some(std::cell::Ref::map(self.variables[idx].borrow(), |scope| {
+                    &scope[&name]
+                }));
+            }
+        }
+
+        for (idx, scope) in self.variables.iter().enumerate().rev() {
+            if let Ok(var) = std::cell::Ref::filter_map(scope.borrow(), |scope| scope.get(&name)) {
+                self.last_variable_index.set(Some((name, idx)));
+                return Some(var);
             }
         }
 
