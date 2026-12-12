@@ -3,8 +3,8 @@ use codemap::{Span, Spanned};
 use crate::{
     ast::{AstForwardRule, Configuration, ConfiguredValue, Mixin},
     builtin::modules::{
-        ForwardedModule, MemberSources, MemberSourcesMemo, Module, ModuleScope, Modules,
-        ShadowedModule,
+        note_late_member_declared, ForwardedModule, MemberSources, MemberSourcesMemo, Module,
+        ModuleScope, Modules, ShadowedModule,
     },
     common::Identifier,
     error::SassResult,
@@ -473,9 +473,10 @@ impl Environment {
         }
 
         if is_global || self.at_root() {
+            let is_new = !self.scopes.global_var_exists(name.node);
             // If this module doesn't already contain a variable named [name], try
             // setting it in a global module.
-            if !self.scopes.global_var_exists(name.node) {
+            if is_new {
                 let module_with_name =
                     self.from_one_module(name.node, "variable", name.span, |module| {
                         if module.borrow().var_exists(*name) {
@@ -498,6 +499,11 @@ impl Environment {
                 }
             }
 
+            if is_new && !self.at_root() {
+                // A `!global` from inside a callable or block: the global scope
+                // may belong to a module that has already been forwarded.
+                note_late_member_declared();
+            }
             self.scopes.insert_var(0, name.node, value);
             if RECORD {
                 if let Some(span) = decl_span {
@@ -829,8 +835,9 @@ impl Environment {
     }
 }
 
-/// The [`MemberSources`] of `module`, computed once per module and shared by
-/// every later `@forward` that reaches it.
+/// The [`MemberSources`] of `module`, memoized per module and shared by every
+/// later `@forward` that reaches it, until a late `!global` declaration
+/// invalidates the memos (see [`note_late_member_declared`]).
 ///
 /// Each module's sources are built from its children's memoized sources, so
 /// forwarding a module costs one pass over its direct children instead of a
@@ -862,7 +869,10 @@ fn collect_member_sources(module: &Rc<RefCell<Module>>) -> Rc<MemberSources> {
                 return collect_member_sources(&inner);
             }
 
-            if let Some(memo) = fwd.member_sources.get() {
+            if let Some(memo) = borrowed
+                .member_sources_memo()
+                .and_then(MemberSourcesMemo::get)
+            {
                 return memo;
             }
 
@@ -915,7 +925,10 @@ fn collect_member_sources(module: &Rc<RefCell<Module>>) -> Rc<MemberSources> {
             memoize(module, result)
         }
         Module::Shadowed(shd) => {
-            if let Some(memo) = shd.member_sources.get() {
+            if let Some(memo) = borrowed
+                .member_sources_memo()
+                .and_then(MemberSourcesMemo::get)
+            {
                 return memo;
             }
 
@@ -951,12 +964,11 @@ fn collect_member_sources(module: &Rc<RefCell<Module>>) -> Rc<MemberSources> {
 
             memoize(module, result)
         }
-        Module::Environment {
-            env,
-            member_sources,
-            ..
-        } => {
-            if let Some(memo) = member_sources.get() {
+        Module::Environment { env, .. } => {
+            if let Some(memo) = borrowed
+                .member_sources_memo()
+                .and_then(MemberSourcesMemo::get)
+            {
                 return memo;
             }
 
@@ -1019,14 +1031,9 @@ fn collect_member_sources(module: &Rc<RefCell<Module>>) -> Rc<MemberSources> {
 /// Stores `sources` in `module`'s memo slot and returns them.
 fn memoize(module: &Rc<RefCell<Module>>, sources: MemberSources) -> Rc<MemberSources> {
     let sources = Rc::new(sources);
-    let borrowed = module.borrow();
-    let memo: &MemberSourcesMemo = match &*borrowed {
-        Module::Environment { member_sources, .. } => member_sources,
-        Module::Forwarded(fwd) => &fwd.member_sources,
-        Module::Shadowed(shd) => &shd.member_sources,
-        Module::Builtin { .. } => return sources,
-    };
-    memo.set(Rc::clone(&sources));
+    if let Some(memo) = module.borrow().member_sources_memo() {
+        memo.set(Rc::clone(&sources));
+    }
     sources
 }
 

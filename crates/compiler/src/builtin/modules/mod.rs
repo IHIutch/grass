@@ -1,5 +1,5 @@
 use std::{
-    cell::{OnceCell, RefCell},
+    cell::{Cell, RefCell},
     fmt,
     rc::Rc,
 };
@@ -45,26 +45,45 @@ pub(crate) struct MemberSources {
     pub(crate) mixins: FxHashMap<Identifier, SourcePtr>,
 }
 
-/// A module's [`MemberSources`], computed on first use.
+thread_local! {
+    /// Bumped whenever an already-loaded module may have gained a member,
+    /// invalidating every [`MemberSourcesMemo`] on this thread.
+    static MEMBER_EPOCH: Cell<u64> = const { Cell::new(0) };
+}
+
+/// Records that a module may have gained a member after it finished loading.
 ///
-/// Computing them once is sound because a module is only forwarded after it
-/// has finished loading, and a loaded module's member names never change:
-/// every `!global` name its stylesheet could declare later (even inside a
-/// mixin or function body) is materialized when loading finishes.
+/// Modules are only forwarded once loaded, and Sass only lets one gain a
+/// member afterwards in one way: a `!global` assignment, run from one of its
+/// mixins or functions, that declares a new variable. Loading usually
+/// predeclares those names, but not on every path (an `@import` of a
+/// stylesheet that itself uses modules skips it), so callers report each
+/// such declaration here instead of relying on that.
+pub(crate) fn note_late_member_declared() {
+    MEMBER_EPOCH.with(|epoch| epoch.set(epoch.get().wrapping_add(1)));
+}
+
+fn member_epoch() -> u64 {
+    MEMBER_EPOCH.with(Cell::get)
+}
+
+/// A module's [`MemberSources`], kept until [`note_late_member_declared`]
+/// reports that some module may have gained a member.
 ///
 /// A cloned module is a distinct identity, so a clone starts empty.
 #[derive(Debug, Default)]
-pub(crate) struct MemberSourcesMemo(OnceCell<Rc<MemberSources>>);
+pub(crate) struct MemberSourcesMemo(RefCell<Option<(u64, Rc<MemberSources>)>>);
 
 impl MemberSourcesMemo {
     pub(crate) fn get(&self) -> Option<Rc<MemberSources>> {
-        self.0.get().map(Rc::clone)
+        match &*self.0.borrow() {
+            Some((epoch, sources)) if *epoch == member_epoch() => Some(Rc::clone(sources)),
+            _ => None,
+        }
     }
 
     pub(crate) fn set(&self, sources: Rc<MemberSources>) {
-        // The memo is only filled by `collect_member_sources`, which checks
-        // `get` first and cannot re-enter itself for the same module.
-        let _ = self.0.set(sources);
+        *self.0.borrow_mut() = Some((member_epoch(), sources));
     }
 }
 
@@ -416,6 +435,17 @@ impl Module {
     pub fn new_builtin() -> Self {
         Module::Builtin {
             scope: ModuleScope::new(),
+        }
+    }
+
+    /// The memo slot for this module's [`MemberSources`]. Builtin modules are
+    /// small leaves and have none.
+    pub(crate) fn member_sources_memo(&self) -> Option<&MemberSourcesMemo> {
+        match self {
+            Self::Environment { member_sources, .. } => Some(member_sources),
+            Self::Forwarded(fwd) => Some(&fwd.member_sources),
+            Self::Shadowed(shd) => Some(&shd.member_sources),
+            Self::Builtin { .. } => None,
         }
     }
 

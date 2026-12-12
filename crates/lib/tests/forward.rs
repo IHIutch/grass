@@ -683,6 +683,38 @@ fn forward_conflict_global_declared_in_mixin() {
 }
 
 #[test]
+fn forward_conflict_global_declared_after_forward_via_import() {
+    // `a` gets its mixin through an `@import` of a stylesheet that uses
+    // modules, a path that doesn't predeclare `!global` names. So `$new`
+    // only becomes a member of `a` when `update` runs the mixin, after
+    // `first` has already forwarded `a` and recorded its member sources.
+    // A fresh forward of `a` must see the new member.
+    let mut fs = TestFs::new();
+
+    fs.add_file(
+        "_helpers.scss",
+        "@use \"sass:meta\";\n@mixin m { $new: a !global; }",
+    );
+    fs.add_file("_a.scss", r#"@import "helpers";"#);
+    fs.add_file("_first.scss", r#"@forward "a";"#);
+    fs.add_file("_update.scss", "@use \"a\";\n@include a.m;");
+    fs.add_file("_b.scss", r#"$new: b;"#);
+    fs.add_file("_round.scss", "@forward \"a\";\n@forward \"b\";");
+
+    let input = r#"
+        @use "first";
+        @use "update";
+        @use "round";
+    "#;
+
+    assert_err!(
+        input,
+        "Error: Two forwarded modules both define a variable named $new.",
+        grass::Options::default().fs(&fs)
+    );
+}
+
+#[test]
 fn forward_conflict_with_prefix() {
     let mut fs = TestFs::new();
 
