@@ -436,17 +436,12 @@ impl Configuration {
 
 /// `values` in identifier order: the order hash-keyed configurations had
 /// before they became insertion-ordered.
-fn sorted_by_identifier<V>(values: FxHashMap<Identifier, V>) -> ScopeMap<V> {
+fn sorted_by_identifier(
+    values: FxHashMap<Identifier, ConfiguredValue>,
+) -> ScopeMap<ConfiguredValue> {
     let mut entries: Vec<_> = values.into_iter().collect();
     entries.sort_unstable_by_key(|(name, _)| *name);
     entries.into_iter().collect()
-}
-
-/// `names` in identifier order, so an unordered set gives a stable order.
-fn sorted_identifiers(names: FxHashSet<Identifier>) -> FxIndexSet<Identifier> {
-    let mut names: Vec<_> = names.into_iter().collect();
-    names.sort_unstable();
-    names.into_iter().collect()
 }
 
 #[derive(Debug, Clone)]
@@ -511,9 +506,9 @@ impl<'a> AstForwardRule<'a> {
 
     /// Builds a rule with a `show` clause.
     ///
-    /// The shown sets order the forwarded members. A hash set has no written
-    /// order, so names are ordered by identifier. The parser keeps a `show`
-    /// clause's written order through [`AstForwardNode::to_rule`] instead.
+    /// The shown sets order the forwarded members in the given sets'
+    /// iteration order, as before the sets became ordered. The parser keeps a
+    /// `show` clause's written order through [`AstForwardNode::to_rule`].
     pub fn show(
         url: &'a Path,
         shown_mixins_and_functions: FxHashSet<Identifier>,
@@ -524,8 +519,8 @@ impl<'a> AstForwardRule<'a> {
     ) -> Self {
         Self {
             url,
-            shown_mixins_and_functions: Some(sorted_identifiers(shown_mixins_and_functions)),
-            shown_variables: Some(sorted_identifiers(shown_variables)),
+            shown_mixins_and_functions: Some(shown_mixins_and_functions.into_iter().collect()),
+            shown_variables: Some(shown_variables.into_iter().collect()),
             hidden_mixins_and_functions: None,
             hidden_variables: None,
             prefix,

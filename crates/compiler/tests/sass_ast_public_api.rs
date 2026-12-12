@@ -48,26 +48,56 @@ fn forward_show_infers_default_sets() {
         .is_some_and(|set| set.is_empty()));
 }
 
-/// A hash map has no source order, so the public constructors order entries
-/// by identifier, which is what `first()` reported before #54 (#56).
+/// `show` keeps a typed hash set's iteration order, as before the shown sets
+/// became ordered.
+#[test]
+fn forward_show_keeps_hash_set_iteration_order() {
+    let names: FxHashSet<_> = ["first", "second", "third", "fourth", "fifth"]
+        .into_iter()
+        .map(Into::into)
+        .collect();
+    let expected: Vec<_> = names.iter().copied().collect();
+
+    let rule = AstForwardRule::show(
+        std::path::Path::new("x"),
+        FxHashSet::default(),
+        names,
+        None,
+        &[],
+        span(),
+    );
+    let shown: Vec<_> = rule.shown_variables.unwrap().into_iter().collect();
+    assert_eq!(shown, expected);
+}
+
+/// A hash map has no source order, so both public constructors order entries
+/// by identifier (interning order), which is what `first()` reported before
+/// #54 (#56). The names are interned in non-alphabetical order so alphabetical
+/// sorting would fail.
 #[test]
 fn configuration_first_uses_identifier_order() {
     let span = span();
-    let names = ["first", "second", "third", "fourth", "fifth"];
-    let values: FxHashMap<_, _> = names
-        .into_iter()
-        .map(|name| {
-            (
-                name.into(),
-                ConfiguredValue::explicit(Value::Null, span, None),
-            )
-        })
-        .collect();
+    // Intern in this order before anything else can.
+    let names: Vec<_> = [
+        "api-order-zebra",
+        "api-order-apple",
+        "api-order-mango",
+        "api-order-kiwi",
+        "api-order-banana",
+    ]
+    .into_iter()
+    .map(Into::into)
+    .collect();
+    let values = || -> FxHashMap<_, _> {
+        names
+            .iter()
+            .map(|&name| (name, ConfiguredValue::explicit(Value::Null, span, None)))
+            .collect()
+    };
 
-    let first = Configuration::explicit(values, span)
-        .first()
-        .unwrap()
-        .node
-        .to_string();
-    assert_eq!(first, "first");
+    let explicit = Configuration::explicit(values(), span).first().unwrap();
+    assert_eq!(explicit.node, names[0]);
+
+    let implicit = Configuration::implicit(values()).first().unwrap();
+    assert_eq!(implicit.node, names[0]);
 }
