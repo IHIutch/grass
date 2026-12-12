@@ -95,6 +95,27 @@ fn single_quotes_import() {
 }
 
 #[test]
+fn nested_import_declares_mixin_and_function_in_enclosing_rule() {
+    let mut fs = TestFs::new();
+
+    fs.add_file(
+        "_partial.scss",
+        "@mixin p { x: y; }\n@function q() { @return 3; }\n",
+    );
+
+    let input = ".a { @import \"partial\"; @include p; b: q(); }";
+
+    assert_eq!(
+        ".a {\n  x: y;\n  b: 3;\n}\n",
+        &grass::from_string(
+            input.to_string(),
+            &grass::Options::default().fs(&fs).quiet(true)
+        )
+        .expect(input)
+    );
+}
+
+#[test]
 fn comma_separated_import() {
     let mut fs = TestFs::new();
 

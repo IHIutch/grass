@@ -14,22 +14,38 @@ use crate::interner::InternedString;
 /// evaluation.
 ///
 /// Lookups are the hot path (every variable read goes through one), and
-/// enumeration is rare, so this keeps a plain hash map and stamps each entry
-/// with an insertion sequence number instead of using `IndexMap`, whose extra
-/// indirection per lookup measured ~3.5% of Bootstrap's instructions. Ordered
-/// enumeration sorts by the stamp. Overwriting a key keeps its stamp, and
-/// removing then re-inserting a key moves it to the end, matching
-/// `LinkedHashMap`.
+/// enumeration is rare. Most maps are small: a callable's scope holds its
+/// parameters and a few locals, and a control-flow block's scope holds its
+/// loop variables. Up to [`SCOPE_MAP_INLINE`] entries live in parallel key
+/// and value vectors, in insertion order, and a lookup is a linear scan over
+/// the 4-byte keys, which is cheaper than hashing and costs nothing to clear.
+/// A map that outgrows that moves every entry into a hash map that stamps
+/// each entry with an insertion sequence number (instead of using `IndexMap`,
+/// whose extra indirection per lookup measured ~3.5% of Bootstrap's
+/// instructions); ordered enumeration then sorts by the stamp. Overwriting a
+/// key keeps its position, and removing then re-inserting a key moves it to
+/// the end, matching `LinkedHashMap`.
+///
+/// Exactly one representation holds entries at a time: `keys`/`values` while
+/// `hashed` is empty, `hashed` after the move. [`Self::clear`] returns the map
+/// to the inline representation, keeping both allocations for reuse.
 #[derive(Debug, Clone)]
 pub(crate) struct ScopeMap<V> {
-    entries: rustc_hash::FxHashMap<Identifier, (u32, V)>,
+    keys: Vec<Identifier>,
+    values: Vec<V>,
+    hashed: rustc_hash::FxHashMap<Identifier, (u32, V)>,
     next_seq: u32,
 }
+
+/// How many entries a [`ScopeMap`] holds before it moves them into a hash map.
+const SCOPE_MAP_INLINE: usize = 8;
 
 impl<V> Default for ScopeMap<V> {
     fn default() -> Self {
         Self {
-            entries: rustc_hash::FxHashMap::default(),
+            keys: Vec::new(),
+            values: Vec::new(),
+            hashed: rustc_hash::FxHashMap::default(),
             next_seq: 0,
         }
     }
@@ -37,19 +53,47 @@ impl<V> Default for ScopeMap<V> {
 
 impl<V> ScopeMap<V> {
     #[inline]
+    fn is_hashed(&self) -> bool {
+        !self.hashed.is_empty()
+    }
+
+    #[inline]
+    fn position(&self, name: &Identifier) -> Option<usize> {
+        self.keys.iter().position(|key| key == name)
+    }
+
+    #[inline]
     pub fn get(&self, name: &Identifier) -> Option<&V> {
-        self.entries.get(name).map(|(_, value)| value)
+        if self.is_hashed() {
+            return self.hashed.get(name).map(|(_, value)| value);
+        }
+        self.position(name).map(|idx| &self.values[idx])
     }
 
     #[inline]
     pub fn contains_key(&self, name: &Identifier) -> bool {
-        self.entries.contains_key(name)
+        if self.is_hashed() {
+            return self.hashed.contains_key(name);
+        }
+        self.position(name).is_some()
     }
 
     /// Insert or overwrite. An existing key keeps its position.
     #[inline]
     pub fn insert(&mut self, name: Identifier, value: V) -> Option<V> {
-        match self.entries.entry(name) {
+        if !self.is_hashed() {
+            if let Some(idx) = self.position(&name) {
+                return Some(mem::replace(&mut self.values[idx], value));
+            }
+            if self.keys.len() < SCOPE_MAP_INLINE {
+                self.keys.push(name);
+                self.values.push(value);
+                return None;
+            }
+            self.move_to_hashed();
+        }
+
+        match self.hashed.entry(name) {
             std::collections::hash_map::Entry::Occupied(mut entry) => {
                 Some(mem::replace(&mut entry.get_mut().1, value))
             }
@@ -61,37 +105,69 @@ impl<V> ScopeMap<V> {
         }
     }
 
+    /// Moves the inline entries into `hashed`, stamped in their current order.
+    #[cold]
+    #[inline(never)]
+    fn move_to_hashed(&mut self) {
+        debug_assert!(self.hashed.is_empty());
+        self.hashed.reserve(self.keys.len() + 1);
+        for (seq, (name, value)) in self.keys.drain(..).zip(self.values.drain(..)).enumerate() {
+            self.hashed.insert(name, (seq as u32, value));
+        }
+        self.next_seq = self.hashed.len() as u32;
+    }
+
     pub fn remove(&mut self, name: &Identifier) -> Option<V> {
-        self.entries.remove(name).map(|(_, value)| value)
+        if self.is_hashed() {
+            // Emptying `hashed` returns the map to the inline representation,
+            // which is consistent: `keys` and `values` are already empty.
+            return self.hashed.remove(name).map(|(_, value)| value);
+        }
+        let idx = self.position(name)?;
+        self.keys.remove(idx);
+        Some(self.values.remove(idx))
     }
 
     #[inline]
     pub fn len(&self) -> usize {
-        self.entries.len()
+        self.keys.len() + self.hashed.len()
     }
 
     pub fn clear(&mut self) {
-        self.entries.clear();
+        self.keys.clear();
+        self.values.clear();
+        self.hashed.clear();
         self.next_seq = 0;
     }
 
     /// Values in arbitrary order, for mutation that doesn't observe order.
     pub fn values_mut(&mut self) -> impl Iterator<Item = &mut V> {
-        self.entries.values_mut().map(|(_, value)| value)
+        self.values
+            .iter_mut()
+            .chain(self.hashed.values_mut().map(|(_, value)| value))
     }
 
-    /// Entries in insertion order. Allocates and sorts; not for hot paths.
+    /// Entries in insertion order. Allocates (and, once hashed, sorts); not
+    /// for hot paths.
     pub fn iter(&self) -> impl Iterator<Item = (&Identifier, &V)> {
-        let mut ordered: Vec<_> = self
-            .entries
-            .iter()
-            .map(|(name, (seq, value))| (*seq, name, value))
-            .collect();
-        ordered.sort_unstable_by_key(|(seq, ..)| *seq);
-        ordered.into_iter().map(|(_, name, value)| (name, value))
+        let ordered: Vec<(&Identifier, &V)> = if self.is_hashed() {
+            let mut stamped: Vec<_> = self
+                .hashed
+                .iter()
+                .map(|(name, (seq, value))| (*seq, name, value))
+                .collect();
+            stamped.sort_unstable_by_key(|(seq, ..)| *seq);
+            stamped
+                .into_iter()
+                .map(|(_, name, value)| (name, value))
+                .collect()
+        } else {
+            self.keys.iter().zip(self.values.iter()).collect()
+        };
+        ordered.into_iter()
     }
 
-    /// Keys in insertion order. Allocates and sorts; not for hot paths.
+    /// Keys in insertion order. Allocates; not for hot paths.
     pub fn keys(&self) -> impl Iterator<Item = &Identifier> {
         self.iter().map(|(name, _)| name)
     }
@@ -99,7 +175,7 @@ impl<V> ScopeMap<V> {
     /// Keys in arbitrary order, for membership and set building.
     #[inline]
     pub fn keys_unordered(&self) -> impl Iterator<Item = &Identifier> {
-        self.entries.keys()
+        self.keys.iter().chain(self.hashed.keys())
     }
 }
 
