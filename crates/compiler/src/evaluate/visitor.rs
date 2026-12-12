@@ -1,5 +1,5 @@
 use std::{
-    cell::{Cell, RefCell},
+    cell::{Cell, Ref, RefCell},
     ffi::OsStr,
     fmt,
     hash::{Hash, Hasher},
@@ -1084,30 +1084,33 @@ impl<'a> Visitor<'a> {
         // Reverse to get downstream-first order (visit_module pushes upstream-first).
         sorted.reverse();
 
-        // Map from module pointer → list of cloned downstream ExtensionStores
-        // to apply to that module.
-        let mut downstream_stores: FxHashMap<*const RefCell<Module>, Vec<ExtensionStore>> =
+        // Map from module pointer → the downstream stores to apply to that
+        // module, in registration order. `None` is the root's own extender;
+        // `Some` is a downstream module, borrowed when the store is applied.
+        //
+        // Nothing is cloned: `sorted` is downstream-first, so every module
+        // registered here has already had its own downstream extensions
+        // applied and its store is never mutated again.
+        type DownstreamStores = Vec<Option<Rc<RefCell<Module>>>>;
+        let mut downstream_stores: FxHashMap<*const RefCell<Module>, DownstreamStores> =
             FxHashMap::default();
 
         // Collect unsatisfied extensions (dart-sass style).
         let mut unsatisfied: Vec<Extension> = Vec::new();
 
         // Root's unsatisfied extends: targets not in root's own selectors.
-        let root_selectors = self.extender.simple_selectors();
         unsatisfied.extend(
             self.extender
-                .extensions_where_target(|t| !root_selectors.contains(t)),
+                .extensions_where_target(|t| !self.extender.has_selector(t)),
         );
 
         // Register root's extensions as downstream of root's upstream modules.
         if !self.extender.is_empty() {
-            let root_store_clone = self.extender.clone();
             for upstream in &self.upstream_modules {
-                let up_ptr = Rc::as_ptr(upstream);
                 downstream_stores
-                    .entry(up_ptr)
+                    .entry(Rc::as_ptr(upstream))
                     .or_default()
-                    .push(root_store_clone.clone());
+                    .push(None);
             }
         }
 
@@ -1115,50 +1118,49 @@ impl<'a> Visitor<'a> {
         for module_ref in &sorted {
             let ptr = Rc::as_ptr(module_ref);
 
-            // Get upstream pointers before mutations.
-            let upstream_ptrs = {
-                let module = module_ref.borrow();
-                if let Module::Environment { upstream, .. } = &*module {
-                    upstream.iter().map(Rc::as_ptr).collect::<Vec<_>>()
-                } else {
-                    continue;
-                }
-            };
-
-            // Collect this module's original selectors before applying downstream.
-            let original_selectors = {
-                let module = module_ref.borrow();
-                if let Module::Environment {
-                    extension_store, ..
-                } = &*module
-                {
-                    extension_store.simple_selectors()
-                } else {
-                    continue;
-                }
-            };
-
-            // Collect this module's unsatisfied extends.
             {
                 let module = module_ref.borrow();
-                if let Module::Environment {
+                let Module::Environment {
                     extension_store, ..
                 } = &*module
-                {
-                    unsatisfied.extend(
-                        extension_store
-                            .extensions_where_target(|t| !original_selectors.contains(t)),
-                    );
-                }
+                else {
+                    continue;
+                };
+
+                // Collect this module's unsatisfied extends, then remove
+                // now-satisfied ones: any whose target is in this module's
+                // original selectors (read before downstream extensions are
+                // applied below, which can register new selectors). Private
+                // placeholders can never be satisfied cross-module — they
+                // stay unsatisfied.
+                unsatisfied.extend(
+                    extension_store.extensions_where_target(|t| !extension_store.has_selector(t)),
+                );
+                unsatisfied.retain(|ext| {
+                    if let Some(ref target) = ext.target {
+                        target.is_private_placeholder() || !extension_store.has_selector(target)
+                    } else {
+                        false
+                    }
+                });
             }
 
             // Apply downstream extension stores to this module.
             if let Some(stores) = downstream_stores.remove(&ptr) {
-                let store_refs: Vec<&ExtensionStore> = {
-                    let mut v = Vec::with_capacity(stores.len());
-                    v.extend(stores.iter());
-                    v
-                };
+                let guards: Vec<Option<Ref<'_, Module>>> = stores
+                    .iter()
+                    .map(|store| store.as_ref().map(|m| m.borrow()))
+                    .collect();
+                let store_refs: Vec<&ExtensionStore> = guards
+                    .iter()
+                    .map(|guard| match guard.as_deref() {
+                        None => &self.extender,
+                        Some(Module::Environment {
+                            extension_store, ..
+                        }) => extension_store,
+                        Some(_) => unreachable!("only environment modules are registered"),
+                    })
+                    .collect();
                 let mut module = module_ref.borrow_mut();
                 if let Module::Environment {
                     extension_store, ..
@@ -1169,35 +1171,22 @@ impl<'a> Visitor<'a> {
             }
 
             // Register this module's store as downstream of its upstreams.
+            let module = module_ref.borrow();
+            if let Module::Environment {
+                extension_store,
+                upstream,
+                ..
+            } = &*module
             {
-                let module = module_ref.borrow();
-                if let Module::Environment {
-                    extension_store, ..
-                } = &*module
-                {
-                    if !extension_store.is_empty() {
-                        let store_clone = extension_store.clone();
-                        drop(module);
-                        for up_ptr in &upstream_ptrs {
-                            downstream_stores
-                                .entry(*up_ptr)
-                                .or_default()
-                                .push(store_clone.clone());
-                        }
+                if !extension_store.is_empty() {
+                    for up in upstream {
+                        downstream_stores
+                            .entry(Rc::as_ptr(up))
+                            .or_default()
+                            .push(Some(Rc::clone(module_ref)));
                     }
                 }
             }
-
-            // Remove now-satisfied extends: any whose target is in this
-            // module's selectors. Private placeholders can never be satisfied
-            // cross-module — they stay unsatisfied.
-            unsatisfied.retain(|ext| {
-                if let Some(ref target) = ext.target {
-                    target.is_private_placeholder() || !original_selectors.contains(target)
-                } else {
-                    false
-                }
-            });
         }
 
         // Report first unsatisfied extend as error.
