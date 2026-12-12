@@ -72,7 +72,7 @@ Concurrency uses `bench/scripts/napi-concurrent.mjs` for Grass-vs-Grass sequenti
 
 `grass` targets complete feature parity with `dart-sass`; output deviations other than error messages and spans are bugs.
 The real-world corpus is byte-identical on 14/14 projects to dart-sass 1.101.0, including USWDS and govuk-frontend;
-`@use` and `@forward` are covered. The sass-spec baseline records 39 failures out of 13,888 tests against dart-sass 1.101.0.
+`@use` and `@forward` are covered. All 13,888 cases selected by the [internal sass-spec runner](#testing) pass.
 CI checks byte-zero output for Bootstrap v5.0.2 and USWDS when the fixture is available. Report bugs in [IHIutch/grass issues](https://github.com/IHIutch/grass/issues).
 
 `grass` is not a drop-in replacement for `libsass` and does not intend to be. If you are upgrading to `grass` from `libsass`, you may have to make modifications to your stylesheets, though these changes should not differ from those you would have to make if upgrading to `dart-sass`.
@@ -230,27 +230,27 @@ npm run sass-spec -- --impl=dart-sass --command '../target/release/grass'
 
 The spec runner does not work on Windows.
 
-Using an internal runner (`run-sass-specs.py`, checked out with the repo) that skips warning-only
-fixtures and, for tests expecting an error, checks only that compilation fails rather than diffing
-exact message/span text, `grass` achieves the following results against `dart-sass` `1.97.3`:
+CI runs [`run-sass-specs.py`](run-sass-specs.py) against the pinned sass-spec revision
+`a2ead92` with Dart Sass 1.101.0 as the reference. All 13,888 selected cases pass.
+The runner skips warning-only fixtures and checks only that compilation fails for
+expected errors. For successful compilations it collapses repeated newlines, following
+[the upstream comparison rule](https://github.com/sass/sass-spec/blob/a2ead9225786d49e91f5cc36755b7713596a2338/lib/test-case/compare.ts#L8-L15). It compares numeric
+output and indentation exactly.
 
-```
-2026-07-07
-PASSING: 13762
-FAILING: 39
-TOTAL: 13801 (99.7%)
-```
+To reproduce the CI check from the repository root, run
 
-The remaining failures are largely outdated spec fixtures (verified against `dart-sass` directly,
-where `grass`'s actual output matches) plus a small number of tracked edge cases spread across
-`@media` query nesting/merging, `@use`/`@forward` ordering, and out-of-gamut color-space conversions.
+```bash
+git submodule update --init sass-spec
+cargo build --profile ci-spec
+GRASS_BINARY=target/ci-spec/grass python3 ci/check-sass-spec.py
+```
 
 ## Versioning
 
 The minimum supported rust version (MSRV) of `grass` is `1.80.0`. An increase to the MSRV will correspond with a minor version bump. The current MSRV is not a hard minimum, but future bugfix
 versions of `grass` are not guaranteed to work on versions prior to this.
 
-`grass` currently targets `dart-sass` version `1.97.3`. An increase to this number will correspond to either a minor or bugfix version bump, depending on the changes.
+`grass` currently targets `dart-sass` version `1.101.0`. An increase to this number will correspond to either a minor or bugfix version bump, depending on the changes.
 
 `grass` (crates.io), the native Node.js binding (`ihiutch-grass-napi` on npm), and the WASM/native npm
 package (`ihiutch-grass` on npm) are versioned independently of one another — a release of one does

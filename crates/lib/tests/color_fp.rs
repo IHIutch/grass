@@ -114,3 +114,21 @@ test!(
     "@use \"sass:color\";\na {b: color.to-space(color(display-p3-linear -999999 0 0), lab)}",
     "a {\n  b: color-mix(in lab, color(xyz -486570.4620772619 -228974.3350951829 0.0000001214) 100%, black);\n}\n"
 );
+
+// Extreme channels expose differences in intermediate rounding. Expected
+// values verified against Dart Sass 1.101.0 and the pinned sass-spec cases.
+test!(
+    hsl_to_srgb_linear_rounds_before_adding,
+    "@use \"sass:color\"; a {b: color.to-space(hsl(20deg 999999% 50%), srgb-linear)}",
+    "a {\n  b: color(srgb-linear 663493625.4651376 -47462621.32578329 -663175228.1293004);\n}\n"
+);
+test!(
+    prophoto_rgb_to_xyz_uses_direct_d65_transform,
+    "@use \"sass:color\"; a {b: color.to-space(color(prophoto-rgb -999999 0 0), xyz)}",
+    "a {\n  b: color(xyz -47674467013.18759 -16929933315.113932 -247080732.7777534);\n}\n"
+);
+test!(
+    hwb_whiteness_uses_percentage_channel_scaling,
+    "@use \"sass:color\"; $c: color.change(black, $red: -999999); a {b: color.channel(color.to-space($c, hwb), 'whiteness')}",
+    "a {\n  b: -392156.4705882354%;\n}\n"
+);

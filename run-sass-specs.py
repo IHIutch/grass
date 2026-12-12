@@ -112,6 +112,11 @@ def extract_tests(files):
 
 # ── Test Executor ───────────────────────────────────────────────────────────
 
+def normalize_css(css):
+    """Collapse repeated newlines as in sass-spec/lib/test-case/compare.ts."""
+    return re.sub(r'(\r?\n)+', '\n', css)
+
+
 def process_hrx(hrx_path, spec_dir, grass_binary):
     """Process all tests in a single HRX file.
 
@@ -194,7 +199,7 @@ def process_hrx(hrx_path, spec_dir, grass_binary):
                                         f"ERROR: {stderr[:200]}",
                                         expected.rstrip(), 'success'))
                     else:
-                        passed = actual == expected
+                        passed = normalize_css(actual) == normalize_css(expected)
                         results.append((test_name, passed,
                                         actual.rstrip(), expected.rstrip(), 'success'))
                 else:  # error test
@@ -271,7 +276,7 @@ def process_disk_test(test_dir, spec_dir, grass_binary):
                                 f"ERROR: {stderr[:200]}",
                                 expected_norm.rstrip(), 'success'))
             else:
-                passed = actual == expected_norm
+                passed = normalize_css(actual) == normalize_css(expected_norm)
                 results.append((test_name, passed,
                                 actual.rstrip(), expected_norm.rstrip(), 'success'))
         elif error_file.exists():
