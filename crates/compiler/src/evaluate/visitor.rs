@@ -190,6 +190,9 @@ fn unwrap_paren(cond: IfCondition<'static>) -> IfCondition<'static> {
     }
 }
 
+/// One scope level's variables, shared with any closure that captures it.
+type SharedVariableMap = Rc<RefCell<crate::common::ScopeMap<Value>>>;
+
 pub(crate) trait UserDefinedCallable {
     fn arguments(&self) -> &ArgumentDeclaration<'static>;
 }
@@ -4406,26 +4409,41 @@ impl<'a> Visitor<'a> {
         when: bool,
         callback: F,
     ) -> T {
+        self.with_scope_entered_by(
+            semi_global,
+            when.then_some(Environment::scope_enter),
+            callback,
+        )
+    }
+
+    /// [`Self::with_scope`], entering the scope (when `enter` is given) with
+    /// `enter` instead of [`Environment::scope_enter`].
+    fn with_scope_entered_by<T>(
+        &mut self,
+        semi_global: bool,
+        enter: Option<impl FnOnce(&mut Environment)>,
+        callback: impl FnOnce(&mut Self) -> T,
+    ) -> T {
         let semi_global = semi_global && self.flags.in_semi_global_scope();
         let was_in_semi_global_scope = self.flags.in_semi_global_scope();
         self.flags
             .set(ContextFlags::IN_SEMI_GLOBAL_SCOPE, semi_global);
 
-        if !when {
-            let v = callback(self);
-            self.flags
-                .set(ContextFlags::IN_SEMI_GLOBAL_SCOPE, was_in_semi_global_scope);
-
-            return v;
-        }
-
-        self.env.scope_enter();
+        let entered = match enter {
+            Some(enter) => {
+                enter(&mut self.env);
+                true
+            }
+            None => false,
+        };
 
         let v = callback(self);
 
         self.flags
             .set(ContextFlags::IN_SEMI_GLOBAL_SCOPE, was_in_semi_global_scope);
-        self.env.scope_exit();
+        if entered {
+            self.env.scope_exit();
+        }
 
         v
     }
@@ -5135,17 +5153,48 @@ impl<'a> Visitor<'a> {
         }
 
         self.recursion_depth += 1;
-        let result = self.run_user_defined_callable_inner(
-            arguments,
-            func,
-            env,
-            span,
-            callable_node_span,
-            run,
-        );
+        // Dispatch here rather than inside either path, so a recursive call
+        // keeps only one of the two frames live under the callee's body.
+        let result = match self.positional_only_invocation(&arguments, func.arguments()) {
+            Some(invocation) => {
+                self.run_user_defined_callable_direct(invocation, func, env, span, run)
+            }
+            None => self.run_user_defined_callable_inner(
+                arguments,
+                func,
+                env,
+                span,
+                callable_node_span,
+                run,
+            ),
+        };
         self.recursion_depth -= 1;
 
         result
+    }
+
+    /// The invocation, when a call can take
+    /// [`Self::run_user_defined_callable_direct`]: only positional arguments,
+    /// no more of them than declared parameters unless the callable takes a
+    /// rest parameter, and source maps off.
+    fn positional_only_invocation<'b>(
+        &self,
+        arguments: &MaybeEvaledArguments<'b, 'static>,
+        declared: &ArgumentDeclaration<'static>,
+    ) -> Option<&'b ArgumentInvocation<'static>> {
+        match arguments {
+            MaybeEvaledArguments::Invocation(invocation)
+                if invocation.named.is_empty()
+                    && invocation.rest.is_none()
+                    && invocation.keyword_rest.is_none()
+                    && (declared.rest.is_some()
+                        || invocation.positional.len() <= declared.args.len())
+                    && !self.options.source_map =>
+            {
+                Some(invocation)
+            }
+            _ => None,
+        }
     }
 
     fn run_user_defined_callable_inner<
@@ -5325,6 +5374,114 @@ impl<'a> Visitor<'a> {
                 Err((format!("No {argument_word} named {argument_names}."), span).into())
             })
         })
+    }
+
+    /// The common call shape, as decided by [`Self::positional_only_invocation`].
+    ///
+    /// Each argument is evaluated in the caller's environment, as in
+    /// [`Self::eval_args`], but straight into the variable map that becomes
+    /// the callee's scope, skipping the intermediate [`ArgumentResult`].
+    /// Arguments past the declared parameters go to the rest parameter's
+    /// argument list. The only arity error this shape can raise is a missing
+    /// argument, reported after every argument is evaluated and before any
+    /// default is, like [`ArgumentDeclaration::verify`]. With no keyword
+    /// arguments, the "No argument named" check can never fire.
+    fn run_user_defined_callable_direct<
+        F: UserDefinedCallable,
+        V: fmt::Debug,
+        R: FnOnce(F, &mut Self) -> SassResult<V>,
+    >(
+        &mut self,
+        invocation: &ArgumentInvocation<'static>,
+        func: F,
+        env: &Environment,
+        span: Span,
+        run: R,
+    ) -> SassResult<V> {
+        let declared_arguments = func.arguments().args;
+        let (variables, rest) =
+            self.eval_positional_into_scope(invocation, declared_arguments, span)?;
+        let num_bound = invocation.positional.len().min(declared_arguments.len());
+
+        self.with_environment(env.new_closure(), |visitor| {
+            let enter = move |env: &mut Environment| env.scope_enter_with_variables(variables);
+            visitor.with_scope_entered_by(false, Some(enter), |visitor| {
+                let unbound = &declared_arguments[num_bound..];
+
+                if let Some(missing) = unbound.iter().find(|arg| arg.default.is_none()) {
+                    return Err((format!("Missing argument ${}.", missing.name), span).into());
+                }
+
+                for argument in unbound {
+                    let default = argument.default.as_ref().unwrap();
+                    let value = visitor.visit_expr_ref(default)?;
+                    let value = visitor.without_slash(value, || Self::expr_span(default, span))?;
+                    visitor
+                        .env
+                        .scopes_mut()
+                        .insert_var_last(argument.name, value);
+                }
+
+                if let Some(rest_name) = func.arguments().rest {
+                    let arg_list = Value::ArgList(ArgList::new(
+                        rest,
+                        Rc::new(Cell::new(false)),
+                        SmallOrderedMap::default(),
+                        ListSeparator::Comma,
+                    ));
+                    visitor
+                        .env
+                        .scopes_mut()
+                        .insert_var_last(rest_name, arg_list);
+                }
+
+                run(func, visitor)
+            })
+        })
+    }
+
+    /// Evaluate a positional-only invocation's arguments into a fresh scope
+    /// map, keyed by the declared parameter names, plus the values past the
+    /// declared parameters (for a rest parameter).
+    ///
+    /// Kept out of line so its temporaries don't sit in the frame that stays
+    /// live while the callee's body runs: recursive callables run on 1 MiB
+    /// napi worker stacks with a fixed depth guard.
+    #[inline(never)]
+    fn eval_positional_into_scope(
+        &mut self,
+        invocation: &ArgumentInvocation<'static>,
+        declared_arguments: &[Argument<'static>],
+        span: Span,
+    ) -> SassResult<(SharedVariableMap, Vec<Value>)> {
+        let variables = self.env.scopes.take_variable_map();
+        let mut rest = Vec::with_capacity(
+            invocation
+                .positional
+                .len()
+                .saturating_sub(declared_arguments.len()),
+        );
+
+        for (i, expr) in invocation.positional.iter().enumerate() {
+            let value = match self.visit_expr_ref(expr) {
+                Ok(value) => self.without_slash(value, || Self::expr_span(expr, span)),
+                Err(err) => Err(err),
+            };
+            match value {
+                Ok(value) => match declared_arguments.get(i) {
+                    Some(argument) => {
+                        variables.borrow_mut().insert(argument.name, value);
+                    }
+                    None => rest.push(value),
+                },
+                Err(err) => {
+                    self.env.scopes.give_back_variable_map(variables);
+                    return Err(err);
+                }
+            }
+        }
+
+        Ok((variables, rest))
     }
 
     pub(crate) fn run_function_callable(

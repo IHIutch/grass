@@ -165,12 +165,49 @@ impl Scopes {
     const MAX_POOL_SIZE: usize = 32;
 
     pub fn enter_new_scope(&mut self) {
-        debug_assert_eq!(self.len(), self.variables.len());
-        let mut pool = self.pool.borrow_mut();
-        let var = pool
+        let variables = self.take_variable_map();
+        self.push_scope(variables);
+    }
+
+    /// An empty variable map for a scope that is about to be entered with
+    /// [`Self::enter_scope_with_variables`]. It comes from the pool when one
+    /// is free, and is invisible to every lookup until it is entered.
+    #[inline]
+    pub fn take_variable_map(&self) -> Rc<RefCell<ScopeMap<Value>>> {
+        self.pool
+            .borrow_mut()
             .variables
             .pop()
-            .unwrap_or_else(|| Rc::new(RefCell::new(new_scope_map())));
+            .unwrap_or_else(|| Rc::new(RefCell::new(new_scope_map())))
+    }
+
+    /// Return a map from [`Self::take_variable_map`] that was never entered
+    /// (its scope was abandoned on an error before entry).
+    pub fn give_back_variable_map(&self, map: Rc<RefCell<ScopeMap<Value>>>) {
+        if Rc::strong_count(&map) == 1 {
+            map.borrow_mut().clear();
+            let mut pool = self.pool.borrow_mut();
+            if pool.variables.len() < Self::MAX_POOL_SIZE {
+                pool.variables.push(map);
+            }
+        }
+    }
+
+    /// Like [`Self::enter_new_scope`], but the new scope's variables are
+    /// `variables`, already populated (a callable's bound parameters).
+    pub fn enter_scope_with_variables(&mut self, variables: Rc<RefCell<ScopeMap<Value>>>) {
+        self.push_scope(variables);
+        // The cached index may name an outer scope that a bound parameter
+        // now shadows. (`enter_new_scope` can keep it: its scope starts empty.)
+        self.last_variable_index.set(None);
+    }
+
+    /// Push a scope level whose variables are `variables`, with empty mixin
+    /// and function maps from the pool.
+    #[inline]
+    fn push_scope(&mut self, variables: Rc<RefCell<ScopeMap<Value>>>) {
+        debug_assert_eq!(self.len(), self.variables.len());
+        let mut pool = self.pool.borrow_mut();
         let mixin = pool
             .mixins
             .pop()
@@ -180,7 +217,7 @@ impl Scopes {
             .pop()
             .unwrap_or_else(|| Rc::new(RefCell::new(new_scope_map())));
         drop(pool);
-        self.variables.push(var);
+        self.variables.push(variables);
         self.mixins.push(mixin);
         self.functions.push(func);
         if let Some(spans) = &mut self.variable_spans {
