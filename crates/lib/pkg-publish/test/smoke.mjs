@@ -12,12 +12,16 @@ const ar = await grass.compileStringAsync("a { b: c }");
 assert.equal(ar.css, "a {\n  b: c;\n}");
 await assert.rejects(grass.compileStringAsync("a { b: "));
 
-// Native async path: when a .node binding is present, compileStringAsync must
-// resolve without blocking the event loop — a timer must be able to fire
-// while the compile is in flight.
-import { readdirSync } from "fs";
-const hasNative = readdirSync(new URL("..", import.meta.url)).some((f) => f.endsWith(".node"));
-if (hasNative) {
+// Release CI sets GRASS_EXPECT_ENGINE=native so that a bundled addon that
+// fails to load fails the smoke test instead of silently degrading to WASM
+// (#49). Inferring the engine from the .node files on disk is unreliable: the
+// assembled package ships every platform's addon.
+const expectedEngine = process.env.GRASS_EXPECT_ENGINE;
+if (expectedEngine) assert.equal(grass.implementation, expectedEngine);
+
+// Native async path: compileStringAsync must resolve without blocking the
+// event loop — a timer must be able to fire while the compile is in flight.
+if (grass.implementation === "native") {
   let timerFired = false;
   const timer = setTimeout(() => { timerFired = true; }, 0);
   // A large enough input that the compile takes > one tick.

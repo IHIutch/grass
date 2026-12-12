@@ -1,5 +1,5 @@
 import assert from "assert";
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "fs";
 import { spawnSync } from "child_process";
 import { tmpdir } from "os";
 import { dirname, join } from "path";
@@ -30,8 +30,7 @@ function referenceCss(entry) {
   return result.stdout.replace(/\n$/, "");
 }
 
-const hasNative = process.env.GRASS_FORCE_WASM !== "1" &&
-  readdirSync(new URL("..", import.meta.url)).some((file) => file.endsWith(".node"));
+const hasNative = grass.implementation === "native";
 
 if (!hasNative) {
   assert.throws(

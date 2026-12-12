@@ -1,13 +1,11 @@
 import assert from "assert";
 import * as grass from "../index.js";
 
-// Native-vs-WASM detection, same pattern as smoke.mjs: the native binding is
-// a bundled `.node` file next to index.js.
-import { readdirSync, writeFileSync, rmSync } from "fs";
+import { writeFileSync, rmSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 import { pathToFileURL } from "url";
-const hasNative = readdirSync(new URL("..", import.meta.url)).some((f) => f.endsWith(".node"));
+const hasNative = grass.implementation === "native";
 
 if (hasNative) {
   // --- functions (sync) ---

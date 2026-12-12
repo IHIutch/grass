@@ -7,6 +7,7 @@ import {
   SassNumber,
   SassString,
   NodePackageImporter,
+  implementation,
   type FileImporter,
   type Importer,
 } from "ihiutch-grass";
@@ -72,3 +73,6 @@ new browser.NodePackageImporter();
 new workers.NodePackageImporter();
 // @ts-expect-error Workers do not expose path-based compileAsync.
  workers.compileAsync("styles.scss");
+
+const engine: "native" | "wasm" = implementation;
+void engine;
