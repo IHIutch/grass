@@ -353,14 +353,16 @@ error!(
 );
 // Calls with only positional arguments bind them straight into the callee's
 // scope. These cover the semantics that path has to preserve.
+// `$b: $a` reads `$a` just before the callable is declared, so the closure
+// captures a variable-lookup cache pointing at the global `$a`.
 test!(
     positional_param_shadows_recently_read_outer_variable,
-    "$a: outer;\n@function f($a) {\n  @return $a;\n}\nx {\n  y: f(inner);\n}\n",
+    "$a: outer;\n$b: $a;\n@function f($a) {\n  @return $a;\n}\nx {\n  y: f(inner);\n}\n",
     "x {\n  y: inner;\n}\n"
 );
 test!(
     positional_mixin_param_shadows_recently_read_outer_variable,
-    "$a: outer;\n@mixin m($a) {\n  y: $a;\n}\nx {\n  @include m(inner);\n}\n",
+    "$a: outer;\n$b: $a;\n@mixin m($a) {\n  y: $a;\n}\nx {\n  @include m(inner);\n}\n",
     "x {\n  y: inner;\n}\n"
 );
 test!(

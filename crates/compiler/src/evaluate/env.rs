@@ -674,9 +674,7 @@ impl Environment {
     /// Enter a new scope, managing both variable scopes and nested forwarded modules.
     pub fn scope_enter(&mut self) {
         self.scopes.enter_new_scope();
-        if let Some(ref nfm) = self.nested_forwarded_modules {
-            nfm.borrow_mut().push(Rc::new(RefCell::new(Vec::new())));
-        }
+        self.push_nested_forwarded_scope();
     }
 
     /// [`Self::scope_enter`] with a pre-populated variable map (see
@@ -686,6 +684,11 @@ impl Environment {
         variables: Rc<RefCell<crate::common::ScopeMap<Value>>>,
     ) {
         self.scopes.enter_scope_with_variables(variables);
+        self.push_nested_forwarded_scope();
+    }
+
+    #[inline]
+    fn push_nested_forwarded_scope(&mut self) {
         if let Some(ref nfm) = self.nested_forwarded_modules {
             nfm.borrow_mut().push(Rc::new(RefCell::new(Vec::new())));
         }
