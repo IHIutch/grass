@@ -25,6 +25,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      # Node and Rust pins: keep in sync with the `build` job below.
       - name: Setup Node.js
         uses: actions/setup-node@v6
         with:
@@ -53,10 +54,13 @@ jobs:
           lipo -archs grass.darwin-arm64.node | grep -qx arm64
           lipo -archs grass.darwin-x64.node | grep -qx x86_64
 
-      # test.mjs picks the addon matching the running node's arch.
+      # test.mjs picks the addon matching the running node's arch, so check
+      # each node's arch first; otherwise both steps could test the same addon.
       - name: Test native module (aarch64 macOS)
         working-directory: crates/napi
-        run: node test.mjs
+        run: |
+          node -p 'process.arch' | grep -qx arm64
+          node test.mjs
 
       - name: Test native module (x86_64 macOS under Rosetta 2)
         working-directory: crates/napi
