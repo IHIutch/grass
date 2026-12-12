@@ -120,6 +120,20 @@ const XYZ_D65_TO_A98_RGB_LINEAR: Mat3 = [
     1.01517499439120540,
 ];
 
+/// ProPhoto RGB linear -> XYZ-D65. Use Dart Sass's direct transform to
+/// avoid rounding between the D50 and D65 matrix multiplications.
+const PROPHOTO_RGB_LINEAR_TO_XYZ_D65: Mat3 = [
+    0.755590742296921,
+    0.11271984265940525,
+    0.0821453420953454,
+    0.2683218435785719,
+    0.7151152566617912,
+    0.01656289975963685,
+    0.0039159727624258,
+    -0.01293344283684181,
+    1.0980752208342945,
+];
+
 /// ProPhoto RGB linear -> XYZ-D50
 const PROPHOTO_RGB_LINEAR_TO_XYZ_D50: Mat3 = [
     0.79776664490064230,
@@ -848,12 +862,14 @@ fn hue_to_channel(m1: f64, m2: f64, mut hue: f64) -> f64 {
         hue -= 1.0;
     }
 
+    // Keep the multiplication and addition separate, as in Dart Sass.
+    // A fused multiply-add rounds differently for extreme saturation.
     if hue < 1.0 / 6.0 {
-        ((m2 - m1) * hue).mul_add(6.0, m1)
+        m1 + (m2 - m1) * hue * 6.0
     } else if hue < 1.0 / 2.0 {
         m2
     } else if hue < 2.0 / 3.0 {
-        ((m2 - m1) * (2.0 / 3.0 - hue)).mul_add(6.0, m1)
+        m1 + (m2 - m1) * (2.0 / 3.0 - hue) * 6.0
     } else {
         m1
     }
@@ -1693,8 +1709,7 @@ fn to_xyz_d65(channels: [f64; 3], space: ColorSpace) -> [f64; 3] {
                 prophoto_rgb_decode(c1),
                 prophoto_rgb_decode(c2),
             ];
-            let xyz_d50 = mat3_mul(&PROPHOTO_RGB_LINEAR_TO_XYZ_D50, linear);
-            mat3_mul(&XYZ_D50_TO_XYZ_D65, xyz_d50)
+            mat3_mul(&PROPHOTO_RGB_LINEAR_TO_XYZ_D65, linear)
         }
 
         ColorSpace::Rec2020 => {

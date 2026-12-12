@@ -1129,10 +1129,7 @@ error!(
     "Error: $lightness: Because the CSS working group is still deciding on the best behavior, Sass doesn't currently support modifying missing channels (color: oklch(none 0.1 200deg))."
 );
 
-// Note: dart-sass outputs oklch(50% 0.8 30deg) directly, but grass uses
-// color-mix() serialization for out-of-range perceptual values (separate issue)
 test!(
-    #[ignore = "out-of-range chroma serialization uses color-mix instead of oklch"]
     adjust_oklch_no_clamp_chroma,
     "@use \"sass:color\";\na {\n  b: color.adjust(oklch(50% 0.3 30), $chroma: 0.5);\n}\n",
     "a {\n  b: oklch(50% 0.8 30deg);\n}\n"

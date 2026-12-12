@@ -64,6 +64,8 @@ called out explicitly where relevant.
 
 ## Fixes
 
+- match Dart Sass 1.101.0 rounding for extreme HSL and ProPhoto RGB conversions
+  and percentage values returned by `color.channel()` (#66)
 - npm (`ihiutch-grass`): the Linux glibc native addons are now built against glibc 2.17 instead
   of the CI runner's glibc. 0.15.0's addons required glibc 2.34, so on RHEL 8, Amazon Linux 2,
   Debian 11, Ubuntu 20.04 and similar systems they failed to load and the package silently fell
