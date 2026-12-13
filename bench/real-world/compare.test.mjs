@@ -146,4 +146,42 @@ test("the local gate skips a dirty or outdated cached checkout", t => {
   assert.equal(resolveRoot(head), fetched);
   writeFileSync(join(fetched, "scss/bootstrap.scss"), "also modified");
   assert.throws(() => resolveRoot(head), /modified or stale/);
+
+  const legacy = join(dir, "bench/fixtures");
+  mkdirSync(join(legacy, "bootstrap-bench/scss"), { recursive: true });
+  writeFileSync(join(legacy, "bootstrap-bench/scss/bootstrap.scss"), "legacy");
+  assert.equal(resolveRoot(head), legacy);
+  rmSync(fetched, { recursive: true });
+  assert.equal(resolveRoot(head), legacy);
+  git("clone", "-q", cache, fetched);
+  git("-C", fetched, "checkout", "-q", "--detach", head);
+  rmSync(cache, { recursive: true });
+  assert.equal(resolveRoot(head), fetched);
+  writeFileSync(join(fetched, "scss/bootstrap.scss"), "modified");
+  assert.equal(resolveRoot(head), legacy);
+});
+
+test("retrying a failed initial fetch completes checkout and preserves later edits", t => {
+  const dir = mkdtempSync(join(tmpdir(), "grass-retry-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const origin = join(dir, "origin");
+  const cache = join(dir, "cache");
+  const source = join(origin, "input.scss");
+  const cached = join(cache, "fixture/input.scss");
+  const git = (...args) => execFileSync("git", ["-C", origin, ...args], { encoding: "utf8" }).trim();
+  mkdirSync(origin);
+  git("init", "-q");
+  writeFileSync(source, "pinned");
+  git("add", ".");
+  git("-c", "user.name=Test", "-c", "user.email=test@example.org", "commit", "-qm", "pin");
+  const project = { name: "fixture", entry: "input.scss", git: origin, commit: "0".repeat(40) };
+  const prepare = work => prepareProject(project, join(dir, work), false, cache);
+  assert.throws(() => prepare("first"), /unavailable/);
+  assert.equal(existsSync(cached), false);
+  project.commit = git("rev-parse", "HEAD");
+  assert.equal(readFileSync(prepare("retry").entry, "utf8"), "pinned");
+  assert.equal(readFileSync(cached, "utf8"), "pinned");
+  writeFileSync(cached, "local edit");
+  assert.equal(readFileSync(prepare("again").entry, "utf8"), "pinned");
+  assert.equal(readFileSync(cached, "utf8"), "local edit");
 });

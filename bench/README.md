@@ -59,7 +59,10 @@ bash bench/scripts/perf.sh quick
 ```
 
 Fixture resolution is `PERF_FIXTURE_DIR` → the matching pinned tree in the
-real-world corpus cache → fetched pinned tree → legacy tree. The USWDS
+real-world corpus cache → fetched pinned tree → legacy tree. The local gate
+skips either automatic checkout if its commit differs from the manifest
+or Git reports local changes. An explicit override must contain the requested
+fixture. The USWDS
 workload always generates a temporary `input.scss` containing `@use "uswds";`
 and compiles it through the upstream package entry; no custom benchmark entry
 is committed.

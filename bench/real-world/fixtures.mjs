@@ -32,8 +32,7 @@ function ensureRepo(project, cache) {
   mkdirSync(cache, { recursive: true });
   const repo = join(cache, project.name);
   const git = (...args) => spawnSync("git", args, { cwd: repo, stdio: "ignore", timeout: 180000 }).status === 0;
-  const fresh = !existsSync(join(repo, ".git"));
-  if (fresh) {
+  if (!existsSync(join(repo, ".git"))) {
     mkdirSync(repo);
     if (!git("init", "-q") || !git("remote", "add", "origin", project.git)) {
       throw new Error("fixture cache initialization failed");
@@ -43,8 +42,12 @@ function ensureRepo(project, cache) {
       !git("fetch", "--depth=1", "--no-tags", "origin", project.commit)) {
     throw new Error(`pinned commit ${project.commit} unavailable`);
   }
-  // The local perf.sh gate also reads newly populated cache directories.
-  if (fresh && !git("checkout", "--detach", project.commit)) throw new Error("checkout of pinned commit failed");
+  // An interrupted first fetch can leave a repository with an unborn HEAD.
+  // Materialize the local gate's checkout once, without resetting existing trees.
+  if (!git("rev-parse", "--verify", "HEAD^{commit}") &&
+      !git("checkout", "--detach", "--no-overwrite-ignore", project.commit)) {
+    throw new Error("checkout of pinned commit failed");
+  }
   return repo;
 }
 
