@@ -1,0 +1,193 @@
+import { execFileSync } from "node:child_process";
+import { prepareProject } from "./fixtures.mjs";
+import assert from "node:assert/strict";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+import { cachegrindInstructions, measure } from "./measure.mjs";
+import { aggregate, markdown, regressions, summarize } from "./report.mjs";
+import { compare } from "./suite.mjs";
+
+function pair(base, candidate) {
+  return { base: { instructions: base }, candidate: { instructions: candidate } };
+}
+
+test("Linux CI reads the instruction column and rejects incomplete counts", () => {
+  assert.equal(cachegrindInstructions("events: Ir\nsummary: 5000000000\n"), 5000000000);
+  assert.equal(cachegrindInstructions("events: Dr Ir\nsummary: 1 12345\n"), 12345);
+  assert.throws(() => cachegrindInstructions("events: Dr\nsummary: 32"), /Missing/);
+  assert.throws(() => cachegrindInstructions("events: Ir\n"), /Missing/);
+});
+
+test("discard warmups and average the middle two samples", () => {
+  const result = summarize([pair(1, 1), pair(90, 102), pair(110, 100)], 1);
+  assert.deepEqual(result.instructions, { base: 100, candidate: 101, percent: 1 });
+  assert.throws(() => summarize([pair(0, 1)], 0), /Invalid metric/);
+  assert.deepEqual(summarize([pair(null, null)], 0), {});
+});
+
+test("a large project gain cannot hide a small project's regression", () => {
+  const row = (name, base, candidate) => ({ name, metrics: summarize([pair(base, candidate)], 0) });
+  const records = [row("small", 100, 102), row("large", 900, 810),
+    { ...row("control", 100, 101), synthetic: true }];
+  assert.deepEqual(aggregate(records).instructions, {
+    medianPercent: -4, totalPercent: -8.8, worst: "small", worstPercent: 2,
+  });
+  assert.deepEqual(regressions(records), [records[0]]);
+});
+
+test("a failed fixture suppresses the aggregate", () => {
+  const records = [{ name: "failed", error: "CSS mismatch" }];
+  const summary = aggregate(records);
+  assert.equal(summary, null);
+  const text = markdown({ builds: { base: {}, candidate: {} }, records, summary });
+  assert.match(text, /ERROR/);
+  assert.doesNotMatch(text, /Project median/);
+});
+
+test("reject mismatched compilers and accidental binary reuse", async () => {
+  const base = { rustc: "one", cli: { path: "grass" } };
+  const run = candidate => compare({ config: { routine: true }, builds: { base, candidate } });
+  await assert.rejects(run({ rustc: "two" }), /Toolchains differ/);
+  await assert.rejects(run(base), /Reused build path/);
+});
+
+test("check diagnostics, exit status and every timed output", async t => {
+  const dir = mkdtempSync(join(tmpdir(), "grass-test-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const script = (name, body) => {
+    const path = join(dir, name);
+    writeFileSync(path, "#!/bin/sh\n" + body + "\n", { mode: 0o755 });
+    return { cli: { path } };
+  };
+  const base = script("base", "echo css");
+  async function run(body) {
+    const candidate = script("candidate", body);
+    return measure({ synthetic: true, samples: [] }, { repo: dir, paths: [], entry: "entry" },
+      dir, { base, candidate }, null, { warmups: 1, runs: 1 });
+  }
+  // A local reference CLI keeps this test independent of npm and the network.
+  script("npx", "echo css");
+  const path = process.env.PATH;
+  process.env.PATH = dir + ":" + path;
+  t.after(() => { process.env.PATH = path; });
+  for (const code of [0, 3]) {
+    const record = { samples: [] };
+    const failing = script("bad-base", "echo old >&2; exit 42");
+    const candidate = script("candidate", "echo new >&2; echo css; exit " + code);
+    await assert.rejects(measure(record, { repo: dir, paths: [], entry: "entry" },
+      dir, { base: failing, candidate }, null, { warmups: 1, runs: 1 }), /exit 42/);
+    assert.equal(record.checks.base.status, 42);
+    assert.equal(record.checks.base.stderr, "old\n");
+    assert.equal(record.checks.candidate.status, code);
+    assert.equal(record.checks.candidate.stderr, "new\n");
+    if (!code) assert.equal(record.checks.candidate.matchesReference, true);
+    assert.deepEqual(record.samples, []);
+    assert.equal(record.metrics, undefined);
+  }
+  const mismatch = { samples: [] };
+  await assert.rejects(measure(mismatch, { repo: dir, entry: "entry", paths: [] }, dir,
+    { base: script("wrong", "echo wrong"), candidate: base }, null, {}), /base CSS differs/);
+  assert.equal(mismatch.checks.base.matchesReference, false);
+  assert.equal(mismatch.checks.candidate.matchesReference, true);
+  assert.deepEqual(mismatch.samples, []);
+  await assert.rejects(run("echo css; echo warning >&2"), /diagnostics/);
+  await assert.rejects(run("exit 2"), /exit 2/);
+  await assert.rejects(run('if [ "$4" = --quiet ]; then echo changed; else echo css; fi'), /CSS differs/);
+});
+
+test("dirty, staged and untracked files cannot change a pinned fixture", t => {
+  const dir = mkdtempSync(join(tmpdir(), "grass-cache-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const cache = join(dir, "fixture");
+  const git = (...args) => execFileSync("git", ["-C", cache, ...args], { encoding: "utf8" }).trim();
+  mkdirSync(cache);
+  git("init", "-q");
+  const input = join(cache, "input.scss");
+  writeFileSync(input, "pinned");
+  git("add", ".");
+  git("-c", "user.name=Test", "-c", "user.email=test@example.org", "commit", "-qm", "pin");
+  const project = { name: "fixture", commit: git("rev-parse", "HEAD"), entry: "input.scss" };
+  writeFileSync(input, "staged");
+  git("add", ".");
+  writeFileSync(input, "dirty");
+  writeFileSync(join(cache, "_override.scss"), "shadow");
+  const { repo, entry } = prepareProject(project, join(dir, "work"), false, dir);
+  assert.equal(readFileSync(entry, "utf8"), "pinned");
+  assert.ok(!existsSync(join(repo, "_override.scss")));
+  assert.equal(readFileSync(input, "utf8"), "dirty");
+  assert.equal(git("show", ":input.scss"), "staged");
+});
+
+test("the local gate validates pinned checkouts and falls back without Node.js", t => {
+  const dir = mkdtempSync(join(tmpdir(), "grass-resolve-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const cache = join(dir, "bench/real-world/.cache/bootstrap");
+  const fetched = join(dir, "bench/fixtures/fetched/bootstrap");
+  const manifest = join(dir, "bench/real-world/manifest.json");
+  mkdirSync(join(cache, "scss"), { recursive: true });
+  writeFileSync(join(cache, "scss/bootstrap.scss"), "pinned");
+  const git = (...args) => execFileSync("git", ["-C", cache, ...args], { encoding: "utf8" }).trim();
+  git("init", "-q");
+  git("add", ".");
+  git("-c", "user.name=Test", "-c", "user.email=test@example.org", "commit", "-qm", "pin");
+  git("clone", "-q", cache, fetched);
+  // Limit the resolver to the legacy gate's prerequisites, even on Node CI.
+  const bin = join(dir, "bin");
+  mkdirSync(bin);
+  execFileSync("bash", ["-c", 'for tool in bash dirname git python3; do ln -s "$(command -v "$tool")" "$1/$tool"; done',
+    "bash", bin]);
+  const resolveRoot = commit => {
+    writeFileSync(manifest, JSON.stringify({ projects: [{ name: "bootstrap", commit }] }));
+    return execFileSync("bash", ["-c", 'source "$1"; REPO_ROOT="$2"; unset PERF_FIXTURE_DIR; resolve_fixture_root bootstrap',
+      "bash", join(import.meta.dirname, "../fixtures/resolve.sh"), dir],
+      { encoding: "utf8", stdio: "pipe", env: { ...process.env, PATH: bin } }).trim();
+  };
+  const head = git("rev-parse", "HEAD");
+  assert.equal(resolveRoot(head), cache);
+  writeFileSync(join(cache, "scss/bootstrap.scss"), "modified");
+  assert.equal(resolveRoot(head), fetched);
+  git("-c", "user.name=Test", "-c", "user.email=test@example.org", "commit", "-qam", "stale");
+  assert.equal(resolveRoot(head), fetched);
+  writeFileSync(join(fetched, "scss/bootstrap.scss"), "also modified");
+  assert.throws(() => resolveRoot(head), /modified or stale/);
+
+  const legacy = join(dir, "bench/fixtures");
+  mkdirSync(join(legacy, "bootstrap-bench/scss"), { recursive: true });
+  writeFileSync(join(legacy, "bootstrap-bench/scss/bootstrap.scss"), "legacy");
+  assert.equal(resolveRoot(head), legacy);
+  rmSync(fetched, { recursive: true });
+  assert.equal(resolveRoot(head), legacy);
+  git("clone", "-q", cache, fetched);
+  git("-C", fetched, "checkout", "-q", "--detach", head);
+  rmSync(cache, { recursive: true });
+  assert.equal(resolveRoot(head), fetched);
+  writeFileSync(join(fetched, "scss/bootstrap.scss"), "modified");
+  assert.equal(resolveRoot(head), legacy);
+});
+
+test("retrying a failed initial fetch completes checkout and preserves later edits", t => {
+  const dir = mkdtempSync(join(tmpdir(), "grass-retry-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const origin = join(dir, "origin");
+  const cache = join(dir, "cache");
+  const source = join(origin, "input.scss");
+  const cached = join(cache, "fixture/input.scss");
+  const git = (...args) => execFileSync("git", ["-C", origin, ...args], { encoding: "utf8" }).trim();
+  mkdirSync(origin);
+  git("init", "-q");
+  writeFileSync(source, "pinned");
+  git("add", ".");
+  git("-c", "user.name=Test", "-c", "user.email=test@example.org", "commit", "-qm", "pin");
+  const project = { name: "fixture", entry: "input.scss", git: origin, commit: "0".repeat(40) };
+  const prepare = work => prepareProject(project, join(dir, work), false, cache);
+  assert.throws(() => prepare("first"), /unavailable/);
+  assert.equal(existsSync(cached), false);
+  project.commit = git("rev-parse", "HEAD");
+  assert.equal(readFileSync(prepare("retry").entry, "utf8"), "pinned");
+  assert.equal(readFileSync(cached, "utf8"), "pinned");
+  writeFileSync(cached, "local edit");
+  assert.equal(readFileSync(prepare("again").entry, "utf8"), "pinned");
+  assert.equal(readFileSync(cached, "utf8"), "local edit");
+});

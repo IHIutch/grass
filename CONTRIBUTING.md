@@ -8,8 +8,8 @@ day-to-day workflow for human contributors.
 
 - Rust, MSRV 1.88 (see `rust-version` in `crates/*/Cargo.toml`)
 - Cargo on `PATH` (if not, use `~/.cargo/bin/cargo` explicitly)
-- Python 3 (for the sass-spec test runner)
-- Node.js + `npx` (only if you need to check expected output against dart-sass)
+- Python 3 (for the sass-spec test runner and local benchmark fixtures)
+- Node.js + `npx` (for Dart Sass parity checks and the two-revision project runner)
 
 ## Project Structure
 
@@ -100,6 +100,12 @@ be determined, alternates base/candidate order in one run set, reports raw
 instruction counts from `/usr/bin/time -l`, and uses hyperfine wall medians as
 the secondary signal. It discards the first pair as a documented cold-start
 rule. There is no absolute performance baseline to rewrite.
+
+For PR evidence and pre-release checks, follow the
+[project comparison guide](bench/README.md#compare-two-grass-revisions).
+It covers the routine PR workloads and the full CLI and native Node
+comparison. Include each project's result and investigate instruction
+regressions above 1% even if the overall comparison improves.
 
 For a single-binary smoke measurement, use `bash bench/scripts/perf.sh quick`.
 For a full cross-engine benchmark (native vs. WASM vs. sass-embedded), see

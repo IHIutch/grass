@@ -1,0 +1,67 @@
+name: Project performance
+
+on:
+  pull_request:
+    paths:
+      - 'crates/**'
+      - 'Cargo.*'
+      - 'bench/**'
+      - '.github/workflows/performance.yml'
+  schedule:
+    - cron: '17 5 * * 1'
+  workflow_dispatch:
+    inputs:
+      base:
+        description: 'Baseline revision (e.g. previous release tag)'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24.14.0
+      - uses: dtolnay/rust-toolchain@fa04a1451ff1842e2626ccb99004d0195b455a88
+        with:
+          toolchain: "1.97.0"
+      - run: node --test bench/real-world/*.test.mjs
+      - name: Install instruction counter and GNU time
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y valgrind time
+      - name: Compare pinned projects
+        env:
+          TARGET: ${{ github.event.pull_request.base.sha }}
+          BASE: ${{ inputs.base }}
+        run: |
+          flags=()
+          case "$GITHUB_EVENT_NAME" in
+            pull_request)
+              BASE=$(git merge-base HEAD "$TARGET")
+              flags+=(--routine)
+              ;;
+            schedule)
+              BASE=$(git rev-list --first-parent -1 --before="7 days ago" HEAD)
+              ;;
+          esac
+          node bench/real-world/compare.mjs --base "$BASE" --output perf-results --cachegrind "${flags[@]}"
+      - name: Show per-project changes
+        if: always() && hashFiles('perf-results/summary.md') != ''
+        run: cat perf-results/summary.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: project-performance
+          path: perf-results/
+          retention-days: 30
