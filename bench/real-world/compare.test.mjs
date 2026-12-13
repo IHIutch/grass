@@ -1,0 +1,71 @@
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+import { cachegrindInstructions, measure } from "./measure.mjs";
+import { aggregate, markdown, regressions, summarize } from "./report.mjs";
+import { compare } from "./suite.mjs";
+
+function pair(base, candidate) {
+  return { base: { instructions: base }, candidate: { instructions: candidate } };
+}
+
+test("Linux CI reads the instruction column and rejects incomplete counts", () => {
+  assert.equal(cachegrindInstructions("events: Ir\nsummary: 5000000000\n"), 5000000000);
+  assert.equal(cachegrindInstructions("events: Dr Ir\nsummary: 1 12345\n"), 12345);
+  assert.throws(() => cachegrindInstructions("events: Dr\nsummary: 32"), /Missing/);
+  assert.throws(() => cachegrindInstructions("events: Ir\n"), /Missing/);
+});
+
+test("discard warmups and average the middle two samples", () => {
+  const result = summarize([pair(1, 1), pair(90, 102), pair(110, 100)], 1);
+  assert.deepEqual(result.instructions, { base: 100, candidate: 101, percent: 1 });
+  assert.throws(() => summarize([pair(0, 1)], 0), /Invalid metric/);
+  assert.deepEqual(summarize([pair(null, null)], 0), {});
+});
+
+test("a large project gain cannot hide a small project's regression", () => {
+  const row = (name, base, candidate) => ({ name, metrics: summarize([pair(base, candidate)], 0) });
+  const records = [row("small", 100, 102), row("large", 900, 810),
+    { ...row("control", 100, 101), synthetic: true }];
+  assert.deepEqual(aggregate(records).instructions, {
+    medianPercent: -4, totalPercent: -8.8, worst: "small", worstPercent: 2,
+  });
+  assert.deepEqual(regressions(records), [records[0]]);
+});
+
+test("a failed fixture suppresses the aggregate", () => {
+  const records = [{ name: "failed", error: "CSS mismatch" }];
+  const summary = aggregate(records);
+  assert.equal(summary, null);
+  const text = markdown({ builds: { base: {}, candidate: {} }, records, summary });
+  assert.match(text, /ERROR/);
+  assert.doesNotMatch(text, /Project median/);
+});
+
+test("reject mismatched compilers and accidental binary reuse", async () => {
+  const base = { rustc: "one", cli: { path: "grass" } };
+  const run = candidate => compare({ config: { routine: true }, builds: { base, candidate } });
+  await assert.rejects(run({ rustc: "two" }), /Toolchains differ/);
+  await assert.rejects(run(base), /Reused build path/);
+});
+
+test("check diagnostics, exit status and every timed output", async t => {
+  const dir = mkdtempSync(join(tmpdir(), "grass-test-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const script = (name, body) => {
+    const path = join(dir, name);
+    writeFileSync(path, "#!/bin/sh\n" + body + "\n", { mode: 0o755 });
+    return { cli: { path } };
+  };
+  const base = script("base", "echo css");
+  async function run(body) {
+    const candidate = script("candidate", body);
+    return measure({ synthetic: true, samples: [] }, { repo: dir, paths: [], entry: "entry" },
+      dir, { base, candidate }, null, { warmups: 1, runs: 1 });
+  }
+  await assert.rejects(run("echo css; echo warning >&2"), /diagnostics/);
+  await assert.rejects(run("exit 2"), /exit 2/);
+  await assert.rejects(run('if [ "$4" = --quiet ]; then echo changed; else echo css; fi'), /CSS differs/);
+});

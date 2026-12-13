@@ -33,6 +33,7 @@ are fetched at pinned commits; the extend synthetic is tracked.
 | Where do native/WASM/N-API timings differ? | `cross-engine.mjs` |
 | Do N-API `compileAsync` calls scale across libuv workers? | `napi-concurrent.mjs` |
 | Does the shipped WASM surface match the other engines? | `wasm-compare.mjs` |
+| How did a revision change real project performance? | [real-world/compare.mjs](#compare-two-grass-revisions) |
 | Do real projects still compile and match bytes? | `real-world/run.mjs` |
 | Where is compiler time or memory spent? | `profile.sh` and `diagnostics/` |
 
@@ -227,6 +228,58 @@ The previous USWDS reference used the retired component-flat entry: 1,825.9M
 base instructions / 1,826.0M candidate instructions and 174.876 ms / 174.153
 ms wall medians. The upstream-entry values above are a correction to measure
 the workload users actually compile, not a regression.
+
+## Compare two Grass revisions
+
+Run from the repository root with Node 24, npm, Rust, Git, tar and
+`/usr/bin/time` on macOS or Linux. Use a fresh output directory each time.
+The runner builds committed revisions in isolated directories. Local edits
+are excluded. Only compare revisions you trust to build and execute.
+
+```sh
+git fetch origin
+base=$(git merge-base HEAD origin/master)
+node bench/real-world/compare.mjs --base "$base" --routine --output /tmp/grass-pr
+node bench/real-world/compare.mjs --base "$base" --candidate HEAD --output /tmp/grass-full
+```
+
+- **Routine** runs the release CLI on USWDS, Bootstrap, Bulma and Tabler, then
+  synthetic extensions. The control is excluded from project aggregates.
+- **Full** runs the CLI and two long-lived Node processes, each loading its own
+  freshly built `release-napi` addon, on every pinned project. It shares
+  fixture preparation, load paths and locked npm installs with the parity
+  runner. Set `CORPUS_CACHE` to use a separate fixture cache.
+- **Controls** can use the same commit twice. To check sensitivity, compare
+  `--base aabb4279 --candidate aa225151` and inspect Tabler alongside
+  Bootstrap. Record the actual results rather than assuming a fixed speedup.
+
+Each real project must match Dart Sass 1.101.0. Both CLIs must exit successfully
+with identical diagnostics. Timed calls use quiet mode and check output every
+time. The native API omits the CLI's final newline. Each pair alternates order,
+with two warmups followed by eight measured pairs. CLI wall time includes process
+startup and output capture. Warm Node time covers the synchronous compile call.
+
+macOS reports retired instructions and peak RSS. On Linux, install GNU time
+and add `--cachegrind` with Valgrind installed to count executed instructions
+once per revision and fixture, outside the wall-time and RSS samples. Without
+this flag Linux omits instructions. Compare counts only within the same mode.
+
+Read `summary.md` for each project's change and the worst result per metric.
+The median percentage change weights projects equally. The change in summed
+medians gives larger workloads more influence. `results.json` includes raw
+pairs, revisions, toolchains, binary hashes and errors. The report leaves
+the published parity baseline untouched. Failures suppress aggregate claims.
+An instruction increase over 1% on any fixture fails the comparison. Check
+the raw results and reproduce any regression before merging. Wall time and
+RSS are secondary signals on shared runners.
+
+[Project performance](../.github/workflows/performance.yml) runs the routine
+comparison on PRs touching compiler, package or benchmark code. Every Monday
+the full run compares the default branch to its first-parent history seven
+days earlier. **Before tagging a release**, run the same workflow manually on
+the candidate branch, supplying the previous release tag as `base`. Review
+the summary and download the `project-performance` artifact within 30 days.
+Publishing workflows remain separate.
 
 ## Real-world parity corpus
 

@@ -1,3 +1,4 @@
+import { prepareProject } from "./fixtures.mjs";
 import { createHash } from "crypto";
 import { createRequire } from "module";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync, openSync, closeSync, readdirSync, statSync } from "fs";
@@ -39,7 +40,6 @@ if (grassWasm.SassNumber !== undefined) {
     console.error("WARNING: crates/lib/pkg-publish/grass_bg.wasm is OLDER than crates/compiler/src. It is gitignored and never rebuilds on checkout/merge — rebuild it with wasm-pack (see bench/README.md) before trusting any WASM result.");
   }
 }
-const CACHE = process.env.CORPUS_CACHE || join(DIR, ".cache");
 const MANIFEST = JSON.parse(readFileSync(join(DIR, "manifest.json"), "utf8"));
 const GRASS = process.env.GRASS_BINARY || join(ROOT, "target/release/grass");
 const require = createRequire(import.meta.url);
@@ -81,52 +81,6 @@ function run(command, args, cwd, stdout, stderr, timeout = 180000) {
   return { result, ms: performance.now() - started };
 }
 
-function loadPaths(project, repo, prepDir) {
-  return (project.loadPaths || []).map((p) => {
-    if (p === "@node_modules") return join(repo, "node_modules");
-    if (p === "@prep") return prepDir;
-    return resolve(repo, p);
-  });
-}
-
-function prepare(project, repo, prepDir) {
-  mkdirSync(prepDir, { recursive: true });
-  if (!project.prep) return;
-  if (project.prep.content !== undefined) {
-    writeFileSync(join(prepDir, project.prep.file), project.prep.content);
-    return;
-  }
-  let content = readFileSync(resolve(repo, project.prep.from), "utf8");
-  content = content.replace(/^---[\s\S]*?---\s*/m, "");
-  const liquidValue = project.prep.liquidDefault || "";
-  content = content.replace(/\{\{[\s\S]*?\}\}/g, liquidValue).replace(/\{%[\s\S]*?%\}/g, "");
-  writeFileSync(join(prepDir, project.prep.file), content);
-}
-
-function ensureRepo(project) {
-  mkdirSync(CACHE, { recursive: true });
-  const repo = join(CACHE, project.name);
-  if (!existsSync(join(repo, ".git"))) {
-    const clone = spawnSync("git", ["clone", "--depth=1", "--no-tags", project.git, repo], { stdio: "ignore", timeout: 180000 });
-    if (clone.status !== 0) throw new Error("shallow clone failed");
-  }
-  let head = spawnSync("git", ["rev-parse", "HEAD"], { cwd: repo, encoding: "utf8" }).stdout.trim();
-  if (head !== project.commit) {
-    const fetched = spawnSync("git", ["fetch", "--depth=1", "origin", project.commit], { cwd: repo, stdio: "ignore", timeout: 180000 });
-    if (fetched.status !== 0) throw new Error(`pinned commit ${project.commit} unavailable`);
-    const checked = spawnSync("git", ["checkout", "--detach", project.commit], { cwd: repo, stdio: "ignore" });
-    if (checked.status !== 0) throw new Error("checkout of pinned commit failed");
-    head = spawnSync("git", ["rev-parse", "HEAD"], { cwd: repo, encoding: "utf8" }).stdout.trim();
-  }
-  if (head !== project.commit) throw new Error(`checkout is ${head}, expected ${project.commit}`);
-  const lock = existsSync(join(repo, "package-lock.json"));
-  if (lock) {
-    const npm = spawnSync("npm", ["ci", "--ignore-scripts", "--no-audit", "--no-fund"], { cwd: repo, stdio: "ignore", timeout: 180000 });
-    if (npm.status !== 0) throw new Error("npm ci failed");
-  }
-  return repo;
-}
-
 function compile(kind, entry, paths, out, err, cwd) {
   const include = paths.flatMap((p) => ["-I", p]);
   if (kind === "grass") {
@@ -158,12 +112,7 @@ function oneProject(project) {
   const work = join(DIR, `.tmp-${project.name}-${process.pid}`);
   mkdirSync(work, { recursive: true });
   try {
-    const repo = ensureRepo(project);
-    const prep = join(work, "prep");
-    prepare(project, repo, prep);
-    const entry = project.entry.startsWith("@prep/") ? join(prep, project.entry.slice("@prep/".length)) : resolve(repo, project.entry);
-    const paths = loadPaths(project, repo, prep);
-    if (!existsSync(entry)) throw new Error(`entry not found: ${project.entry}`);
+    const { repo, entry, paths } = prepareProject(project, work);
     const grassOut = join(work, "grass.css"); const dartOut = join(work, "dart.css");
     const grassErr = join(work, "grass.stderr"); const dartErr = join(work, "dart.stderr");
 
