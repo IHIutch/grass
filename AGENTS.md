@@ -39,9 +39,13 @@ median project change and the change in total compile time separately.
 
 ## Run the routine comparison
 
-From the repository root, use `node bench/real-world/compare.mjs --routine
---base "$(git merge-base HEAD origin/master)" --output /tmp/grass-pr` when
-available. Choose a fresh output directory and commit the candidate first.
+When the revision runner is available, commit the candidate and run this
+from the repository root with a fresh output directory.
+
+```bash
+node bench/real-world/compare.mjs --routine \
+  --base "$(git merge-base HEAD origin/master)" --output /tmp/grass-pr
+```
 
 On branches without that runner, follow the [performance gate](CONTRIBUTING.md#performance-gate)
 on macOS. If `--workload all` omits Bulma and Tabler, keep the rebuilt
@@ -54,6 +58,7 @@ Bash commands fetch the manifest pins into new directories.
   base=$(git merge-base HEAD origin/master)
   work=$(mktemp -d)
   trap 'rm -rf "$work"' EXIT
+  result=0
   for name in bulma tabler; do
     read -r url pin entry < <(node -e '
       const p = require("./bench/real-world/manifest.json").projects
@@ -64,7 +69,8 @@ Bash commands fetch the manifest pins into new directories.
     git -C "$work/$name" fetch -q --depth=1 "$url" "$pin"
     git -C "$work/$name" checkout -q --detach "$pin"
     bash bench/scripts/perf.sh compare --base "$base" \
-      --entry "$work/$name/$entry" --label "$name"
+      --entry "$work/$name/$entry" --label "$name" || result=1
   done
+  exit "$result"
 )
 ```
