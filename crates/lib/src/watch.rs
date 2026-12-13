@@ -187,6 +187,16 @@ impl DepWatcher {
             .any(|root| dir.starts_with(root))
     }
 
+    // A required registration must succeed before we count it as coverage.
+    // Retry once for a transient backend failure. A permanent failure stops
+    // the session, just as a failed initial load-path registration does.
+    fn register(watcher: &mut dyn Watcher, dir: &Path, mode: RecursiveMode) -> io::Result<()> {
+        watcher
+            .watch(dir, mode)
+            .or_else(|_| watcher.watch(dir, mode))
+            .map_err(|err| io::Error::other(format!("Cannot watch {}: {err}", dir.display())))
+    }
+
     /// `loaded_files` is `Some` (even if empty) exactly when the most recent
     /// compile succeeded and returned `SourceMapData`; `None` on a failed
     /// compile.
@@ -197,22 +207,22 @@ impl DepWatcher {
     /// files makes no call and returns `false`, so the caller's follow-up
     /// compiles terminate. A failed fallback is retried only in the next
     /// batch (see `start_batch`).
-    fn update(&mut self, loaded_files: Option<Vec<PathBuf>>) -> bool {
+    fn update(&mut self, loaded_files: Option<Vec<PathBuf>>) -> io::Result<bool> {
         let Some(files) = loaded_files.filter(|f| !f.is_empty()) else {
             // Compile failed, or (defensively) reported no loaded files at
             // all -- neither should leave us with less coverage than we
             // already had, so keep whatever was watched before.
             let Some(dir) = self.entry_dir.clone() else {
-                return false;
+                return Ok(false);
             };
             if self.fallback_active || self.fallback_failed || self.covered_by_root(&dir) {
-                return false;
+                return Ok(false);
             }
             match self.watcher.watch(&dir, RecursiveMode::Recursive) {
                 Ok(()) => self.fallback_active = true,
                 Err(_) => self.fallback_failed = true,
             }
-            return true;
+            return Ok(true);
         };
 
         // Drop the failure-fallback watch on `entry_dir` *before* applying
@@ -246,7 +256,7 @@ impl DepWatcher {
                 let _ = self.watcher.unwatch(root);
             }
             for root in &self.load_path_roots {
-                let _ = self.watcher.watch(root, RecursiveMode::Recursive);
+                Self::register(&mut *self.watcher, root, RecursiveMode::Recursive)?;
             }
             self.fallback_active = false;
             changed = true;
@@ -276,11 +286,11 @@ impl DepWatcher {
             changed = true;
         }
         for dir in dirs.difference(&self.precise_dirs) {
-            let _ = self.watcher.watch(dir, RecursiveMode::NonRecursive);
+            Self::register(&mut *self.watcher, dir, RecursiveMode::NonRecursive)?;
             changed = true;
         }
         self.precise_dirs = dirs;
-        changed
+        Ok(changed)
     }
 }
 
@@ -446,7 +456,7 @@ fn compile_and_watch(
     loop {
         // `|`, not `||`: always consume the forced follow-up, so it adds a
         // compile only when nothing changed.
-        if !(dep_watcher.update(loaded_files) | std::mem::take(&mut force_rescan)) {
+        if !(dep_watcher.update(loaded_files)? | std::mem::take(&mut force_rescan)) {
             return Ok(report);
         }
         let (compile_result, files) = compile_for_watch(args);
@@ -953,7 +963,7 @@ mod test {
         std::fs::create_dir(&other).unwrap();
         let with_partial = Some(vec![session.input(), other.join("_p.scss")]);
         let update = |session: &mut Session, files: &Option<Vec<PathBuf>>| {
-            session.dep_watcher.update(files.clone())
+            session.dep_watcher.update(files.clone()).unwrap()
         };
 
         assert!(
@@ -995,6 +1005,28 @@ mod test {
         }
     }
 
+    #[test]
+    fn restoring_a_load_path_cannot_silently_lose_coverage() {
+        let mut session = Session::new(Backend::Null, true);
+        // Startup registered the root. Dropping the fallback now removes it
+        // and forces a second registration, which this backend refuses.
+        session.dep_watcher.watcher = Box::new(FailingWatcher);
+        let files = vec![session.input(), session.partial()];
+        let err = session.dep_watcher.update(Some(files)).unwrap_err();
+        assert!(err
+            .to_string()
+            .contains(session.lib.unwrap().to_str().unwrap()));
+    }
+
+    #[test]
+    fn failed_precise_watch_is_not_recorded_as_installed() {
+        let mut session = Session::new(Backend::Null, false);
+        session.dep_watcher.watcher = Box::new(FailingWatcher);
+        let files = vec![session.input()];
+        assert!(session.dep_watcher.update(Some(files)).is_err());
+        assert!(session.dep_watcher.precise_dirs.is_empty());
+    }
+
     // A failed fallback attempt still restarts FSEvents' stream, so it
     // earns one follow-up compile, but no retry until the next batch.
     #[test]
@@ -1009,10 +1041,16 @@ mod test {
             fallback_failed: false,
         };
 
-        assert!(dep_watcher.update(None), "the failed attempt");
-        assert!(!dep_watcher.update(None), "no retry in the same batch");
+        assert!(dep_watcher.update(None).unwrap(), "the failed attempt");
+        assert!(
+            !dep_watcher.update(None).unwrap(),
+            "no retry in the same batch"
+        );
         dep_watcher.start_batch();
-        assert!(dep_watcher.update(None), "retried in the next batch");
+        assert!(
+            dep_watcher.update(None).unwrap(),
+            "retried in the next batch"
+        );
         assert!(!dep_watcher.fallback_active);
     }
 }
