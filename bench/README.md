@@ -248,13 +248,17 @@ node bench/real-world/compare.mjs --base "$base" --candidate HEAD --output /tmp/
 - **Full** runs the CLI and two long-lived Node processes, each loading its own
   freshly built `release-napi` addon, on every pinned project. It shares
   fixture preparation, load paths and locked npm installs with the parity
-  runner. Set `CORPUS_CACHE` to use a separate fixture cache.
+  runner. Both runners export each pinned Git commit to a fresh directory
+  before installing dependencies or compiling. Local edits and untracked
+  files in the cache are excluded. Set `CORPUS_CACHE` to use a separate cache.
 - **Controls** can use the same commit twice. To check sensitivity, compare
   `--base aabb4279 --candidate aa225151` and inspect Tabler alongside
   Bootstrap. Record the actual results rather than assuming a fixed speedup.
 
 Each real project must match Dart Sass 1.101.0. Both CLIs must exit successfully
-with identical diagnostics. Timed calls use quiet mode and check output every
+with identical diagnostics. The JSON report records each CLI's status,
+stderr and CSS hash even when the base fails. Timing starts only after both
+checks pass. Timed calls use quiet mode and check output every
 time. The native API omits the CLI's final newline. Each pair alternates order,
 with two warmups followed by eight measured pairs. CLI wall time includes process
 startup and output capture. Warm Node time covers the synchronous compile call.

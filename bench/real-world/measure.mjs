@@ -6,15 +6,20 @@ import { summarize } from "./report.mjs";
 
 export const DART_SASS = "1.101.0";
 
-function run(command, args, cwd) {
+function execute(command, args, cwd) {
   const start = performance.now();
   const result = spawnSync(command, args, { cwd, timeout: 180_000, maxBuffer: 64 * 1024 * 1024 });
   const cliMs = performance.now() - start;
+  return { ...result, cliMs };
+}
+
+function run(command, args, cwd) {
+  const result = execute(command, args, cwd);
   if (result.error) throw result.error;
   if (result.status !== 0) {
     throw new Error(`${command} exit ${result.status ?? result.signal} — ${result.stderr.toString().slice(-1200)}`);
   }
-  return { cliMs, stdout: result.stdout, stderr: result.stderr };
+  return result;
 }
 
 export function startNative(path) {
@@ -75,19 +80,43 @@ export function cachegrindInstructions(text) {
   return n;
 }
 
+function outcome(result) {
+  return {
+    status: result.status, signal: result.signal, error: result.error?.message,
+    stderr: result.stderr?.toString() ?? "", cssHash: result.stdout && sha256(result.stdout),
+  };
+}
+
+function checkOutputs(record, builds, repo, entry, options) {
+  const args = [entry, ...options];
+  // Always check both revisions, even when the base fails or emits incorrect CSS.
+  const baseline = execute(builds.base.cli.path, args, repo);
+  const candidate = execute(builds.candidate.cli.path, args, repo);
+  record.checks = { base: outcome(baseline), candidate: outcome(candidate) };
+  const reference = record.synthetic ? baseline.stdout :
+    run("npx", ["-y", "sass@" + DART_SASS, ...options, entry], repo).stdout;
+  const errors = [];
+  record.cssHash = reference && sha256(reference);
+  for (const [role, check] of Object.entries(record.checks)) {
+    if (check.error || check.status !== 0) {
+      errors.push(role + " " + (check.error ?? "exit " + (check.status ?? check.signal)));
+    } else if (reference && (!record.synthetic || baseline.status === 0)) {
+      check.matchesReference = check.cssHash === record.cssHash;
+      if (!check.matchesReference) errors.push(role + " CSS differs from " + (record.synthetic ? "base" : "Dart Sass"));
+    }
+  }
+  if (errors.length) throw new Error(errors.join(", "));
+  if (!candidate.stderr.equals(baseline.stderr)) throw new Error("CLI diagnostics changed");
+  record.diagnosticsHash = sha256(baseline.stderr);
+  return reference;
+}
+
 export async function measure(record, fixture, work, builds, workers, config) {
   const { repo, entry, paths } = fixture;
   const options = ["--style=expanded", "--no-source-map", ...paths.flatMap(p => ["-I", p])];
   const args = [entry, ...options];
   const roles = ["base", "candidate"];
-  // The synthetic extension fixture is a Grass-only control.
-  const baseline = run(builds.base.cli.path, args, repo);
-  const reference = record.synthetic ? baseline.stdout :
-    run("npx", ["-y", "sass@" + DART_SASS, ...options, entry], repo).stdout;
-  if (!baseline.stdout.equals(reference)) throw new Error("Base CSS differs from Dart Sass");
-  validate(run(builds.candidate.cli.path, args, repo), reference, baseline.stderr);
-  record.cssHash = sha256(reference);
-  record.diagnosticsHash = sha256(baseline.stderr);
+  const reference = checkOutputs(record, builds, repo, entry, options);
   const nodeHash = sha256(reference.at(-1) === 10 ? reference.subarray(0, -1) : reference);
   args.push("--quiet");
   for (let i = 0; i < config.warmups + config.runs; i++) {

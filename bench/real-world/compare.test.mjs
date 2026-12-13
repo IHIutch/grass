@@ -1,5 +1,7 @@
+import { execFileSync } from "node:child_process";
+import { prepareProject } from "./fixtures.mjs";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -65,7 +67,55 @@ test("check diagnostics, exit status and every timed output", async t => {
     return measure({ synthetic: true, samples: [] }, { repo: dir, paths: [], entry: "entry" },
       dir, { base, candidate }, null, { warmups: 1, runs: 1 });
   }
+  // A local reference CLI keeps this test independent of npm and the network.
+  script("npx", "echo css");
+  const path = process.env.PATH;
+  process.env.PATH = dir + ":" + path;
+  t.after(() => { process.env.PATH = path; });
+  for (const code of [0, 3]) {
+    const record = { samples: [] };
+    const failing = script("bad-base", "echo old >&2; exit 42");
+    const candidate = script("candidate", "echo new >&2; echo css; exit " + code);
+    await assert.rejects(measure(record, { repo: dir, paths: [], entry: "entry" },
+      dir, { base: failing, candidate }, null, { warmups: 1, runs: 1 }), /exit 42/);
+    assert.equal(record.checks.base.status, 42);
+    assert.equal(record.checks.base.stderr, "old\n");
+    assert.equal(record.checks.candidate.status, code);
+    assert.equal(record.checks.candidate.stderr, "new\n");
+    if (!code) assert.equal(record.checks.candidate.matchesReference, true);
+    assert.deepEqual(record.samples, []);
+    assert.equal(record.metrics, undefined);
+  }
+  const mismatch = { samples: [] };
+  await assert.rejects(measure(mismatch, { repo: dir, entry: "entry", paths: [] }, dir,
+    { base: script("wrong", "echo wrong"), candidate: base }, null, {}), /base CSS differs/);
+  assert.equal(mismatch.checks.base.matchesReference, false);
+  assert.equal(mismatch.checks.candidate.matchesReference, true);
+  assert.deepEqual(mismatch.samples, []);
   await assert.rejects(run("echo css; echo warning >&2"), /diagnostics/);
   await assert.rejects(run("exit 2"), /exit 2/);
   await assert.rejects(run('if [ "$4" = --quiet ]; then echo changed; else echo css; fi'), /CSS differs/);
+});
+
+test("dirty, staged and untracked files cannot change a pinned fixture", t => {
+  const dir = mkdtempSync(join(tmpdir(), "grass-cache-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const cache = join(dir, "fixture");
+  const git = (...args) => execFileSync("git", ["-C", cache, ...args], { encoding: "utf8" }).trim();
+  mkdirSync(cache);
+  git("init", "-q");
+  const input = join(cache, "input.scss");
+  writeFileSync(input, "pinned");
+  git("add", ".");
+  git("-c", "user.name=Test", "-c", "user.email=test@example.org", "commit", "-qm", "pin");
+  const project = { name: "fixture", commit: git("rev-parse", "HEAD"), entry: "input.scss" };
+  writeFileSync(input, "staged");
+  git("add", ".");
+  writeFileSync(input, "dirty");
+  writeFileSync(join(cache, "_override.scss"), "shadow");
+  const { repo, entry } = prepareProject(project, join(dir, "work"), false, dir);
+  assert.equal(readFileSync(entry, "utf8"), "pinned");
+  assert.ok(!existsSync(join(repo, "_override.scss")));
+  assert.equal(readFileSync(input, "utf8"), "dirty");
+  assert.equal(git("show", ":input.scss"), "staged");
 });

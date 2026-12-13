@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { prepareProject } from "./fixtures.mjs";
 import { measure, startNative } from "./measure.mjs";
@@ -28,8 +28,8 @@ export async function compare(report, work) {
     for (const project of selected) {
       const record = { name: project.name, commit: project.commit, synthetic: !!project.synthetic, samples: [] };
       report.records.push(record);
+      const dir = join(work, "fixture");
       try {
-        const dir = join(work, project.name);
         mkdirSync(dir);
         const fixture = project.synthetic ? {
           repo: process.cwd(), entry: resolve("bench/fixtures/extend-synth.scss"), paths: [resolve("bench/fixtures")],
@@ -39,6 +39,8 @@ export async function compare(report, work) {
       } catch (error) {
         record.error = error.message;
         console.error(project.name, error);
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
       }
     }
     report.summary = aggregate(report.records);

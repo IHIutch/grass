@@ -1,3 +1,4 @@
+import { exportRevision } from "./build.mjs";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -27,32 +28,35 @@ function prepare(project, repo, prepDir) {
   writeFileSync(join(prepDir, project.prep.file), content);
 }
 
-function ensureRepo(project, install) {
-  mkdirSync(CACHE, { recursive: true });
-  const repo = join(CACHE, project.name);
-  if (!existsSync(join(repo, ".git"))) {
-    const clone = spawnSync("git", ["clone", "--depth=1", "--no-tags", project.git, repo], { stdio: "ignore", timeout: 180000 });
-    if (clone.status !== 0) throw new Error("shallow clone failed");
+function ensureRepo(project, cache) {
+  mkdirSync(cache, { recursive: true });
+  const repo = join(cache, project.name);
+  const git = (...args) => spawnSync("git", args, { cwd: repo, stdio: "ignore", timeout: 180000 }).status === 0;
+  const fresh = !existsSync(join(repo, ".git"));
+  if (fresh) {
+    mkdirSync(repo);
+    if (!git("init", "-q") || !git("remote", "add", "origin", project.git)) {
+      throw new Error("fixture cache initialization failed");
+    }
   }
-  let head = spawnSync("git", ["rev-parse", "HEAD"], { cwd: repo, encoding: "utf8" }).stdout.trim();
-  if (head !== project.commit) {
-    const fetched = spawnSync("git", ["fetch", "--depth=1", "origin", project.commit], { cwd: repo, stdio: "ignore", timeout: 180000 });
-    if (fetched.status !== 0) throw new Error(`pinned commit ${project.commit} unavailable`);
-    const checked = spawnSync("git", ["checkout", "--detach", project.commit], { cwd: repo, stdio: "ignore" });
-    if (checked.status !== 0) throw new Error("checkout of pinned commit failed");
-    head = spawnSync("git", ["rev-parse", "HEAD"], { cwd: repo, encoding: "utf8" }).stdout.trim();
+  if (!git("cat-file", "-e", project.commit + "^{commit}") &&
+      !git("fetch", "--depth=1", "--no-tags", "origin", project.commit)) {
+    throw new Error(`pinned commit ${project.commit} unavailable`);
   }
-  if (head !== project.commit) throw new Error(`checkout is ${head}, expected ${project.commit}`);
+  // The local perf.sh gate also reads newly populated cache directories.
+  if (fresh && !git("checkout", "--detach", project.commit)) throw new Error("checkout of pinned commit failed");
+  return repo;
+}
+
+export function prepareProject(project, work, install = true, cache = CACHE) {
+  mkdirSync(work, { recursive: true });
+  const repo = join(work, "source");
+  exportRevision(project.commit, repo, ensureRepo(project, cache));
   const lock = existsSync(join(repo, "package-lock.json"));
   if (lock && install) {
     const npm = spawnSync("npm", ["ci", "--ignore-scripts", "--no-audit", "--no-fund"], { cwd: repo, stdio: "ignore", timeout: 180000 });
     if (npm.status !== 0) throw new Error("npm ci failed");
   }
-  return repo;
-}
-
-export function prepareProject(project, work, install = true) {
-  const repo = ensureRepo(project, install);
   const prep = join(work, "prep");
   prepare(project, repo, prep);
   const entry = project.entry.startsWith("@prep/") ? join(prep, project.entry.slice("@prep/".length)) : resolve(repo, project.entry);
