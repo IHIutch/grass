@@ -54,6 +54,7 @@ jobs:
         run: |
           set -euo pipefail
           export BINS='{"base":"/tmp/b/base/target/release/grass","candidate":"/tmp/b/candidate/target/release/grass","base_sys":"/tmp/b/base/target-sys/release/grass","candidate_sys":"/tmp/b/candidate/target-sys/release/grass"}'
+          mkdir -p diag-out
           export PROJECTS="$(cat /tmp/projects.json)" OUT=$PWD/diag-out ROUNDS=8
           cat /sys/kernel/mm/transparent_hugepage/enabled /sys/kernel/mm/transparent_hugepage/defrag
           grep -i huge /proc/meminfo
