@@ -40,7 +40,9 @@ median project change and the change in total compile time separately.
 ## Run the routine comparison
 
 When the revision runner is available, commit the candidate and run this
-from the repository root with a fresh output directory.
+from the repository root with a fresh output directory. On Linux, install
+GNU time and Valgrind and append `--cachegrind` to collect instructions
+and apply the 1% check. macOS collects retired instructions by default.
 
 ```bash
 node bench/real-world/compare.mjs --routine \
