@@ -675,7 +675,7 @@ impl<'a> Visitor<'a> {
                     // every closure's private `global_modules` snapshot (and
                     // any nested-forwarded-modules copy) survived teardown
                     // untouched, keeping the modules it points at alive.
-                    for map in env.scopes.functions_mut().iter() {
+                    for map in env.scopes.function_maps() {
                         let ptr = Rc::as_ptr(map);
                         if !seen_fn_maps.insert(ptr) {
                             continue;
@@ -715,7 +715,7 @@ impl<'a> Visitor<'a> {
                             }
                         }
                     }
-                    for map in env.scopes.mixins_mut().iter() {
+                    for map in env.scopes.mixin_maps() {
                         let ptr = Rc::as_ptr(map);
                         if !seen_mixin_maps.insert(ptr) {
                             continue;
@@ -3657,7 +3657,7 @@ impl<'a> Visitor<'a> {
         let func = SassFunction::UserDefined(UserDefinedFunction {
             function: Rc::new(fn_decl),
             name,
-            env: Rc::new(self.env.new_closure()),
+            env: Rc::new(self.env.capture()),
         });
 
         self.env.insert_fn(func);
@@ -4493,7 +4493,7 @@ impl<'a> Visitor<'a> {
                 if let Some(content) = include_stmt.content.clone() {
                     let callable_content = Rc::new(CallableContentBlock {
                         content,
-                        env: self.env.new_closure(),
+                        env: self.env.capture(),
                     });
                     self.with_content(Some(callable_content), |visitor| mixin(args, visitor))?;
                 } else {
@@ -4516,7 +4516,7 @@ impl<'a> Visitor<'a> {
                 let callable_content = content.map(|c| {
                     Rc::new(CallableContentBlock {
                         content: c,
-                        env: self.env.new_closure(),
+                        env: self.env.capture(),
                     })
                 });
 
@@ -4550,9 +4550,10 @@ impl<'a> Visitor<'a> {
 
     fn visit_mixin_decl(&mut self, mixin: AstMixin<'static>) {
         let defining_path = self.current_import_path.clone();
+        let closure = Rc::new(self.env.capture());
         self.env.insert_mixin(
             mixin.name,
-            Mixin::UserDefined(mixin, Rc::new(self.env.new_closure()), defining_path),
+            Mixin::UserDefined(mixin, closure, defining_path),
         );
     }
 
@@ -5220,6 +5221,15 @@ impl<'a> Visitor<'a> {
                     evaluated.span,
                 )?;
 
+                // The scope just entered is empty; size it for every binding,
+                // as `eval_positional_into_scope` does.
+                visitor
+                    .env
+                    .scopes_mut()
+                    .innermost_variables()
+                    .borrow_mut()
+                    .prepare_for_bindings(func.arguments().binding_count());
+
                 let declared_arguments = &func.arguments().args;
                 let min_len = evaluated.positional.len().min(declared_arguments.len());
 
@@ -5400,7 +5410,7 @@ impl<'a> Visitor<'a> {
     ) -> SassResult<V> {
         let declared_arguments = func.arguments().args;
         let (variables, rest) =
-            self.eval_positional_into_scope(invocation, declared_arguments, span)?;
+            self.eval_positional_into_scope(invocation, func.arguments(), span)?;
         let num_bound = invocation.positional.len().min(declared_arguments.len());
 
         self.with_environment(env.new_closure(), |visitor| {
@@ -5451,10 +5461,16 @@ impl<'a> Visitor<'a> {
     fn eval_positional_into_scope(
         &mut self,
         invocation: &ArgumentInvocation<'static>,
-        declared_arguments: &[Argument<'static>],
+        declaration: &ArgumentDeclaration<'static>,
         span: Span,
     ) -> SassResult<(SharedVariableMap, Vec<Value>)> {
+        let declared_arguments = declaration.args;
         let variables = self.env.scopes.take_variable_map();
+        // Every parameter gets bound, defaulted ones included, so size for
+        // all of them (an invalid call errors before using the space).
+        variables
+            .borrow_mut()
+            .prepare_for_bindings(declaration.binding_count());
         let mut rest = Vec::with_capacity(
             invocation
                 .positional

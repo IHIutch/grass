@@ -35,6 +35,12 @@ impl<'a> ArgumentDeclaration<'a> {
         }
     }
 
+    /// How many variables binding a call's arguments puts in the callee's
+    /// scope: one per parameter, plus the rest argument list.
+    pub(crate) fn binding_count(&self) -> usize {
+        self.args.len() + usize::from(self.rest.is_some())
+    }
+
     pub fn verify<T, N: NamedArgsView<Identifier, T> + ?Sized>(
         &self,
         num_positional: usize,

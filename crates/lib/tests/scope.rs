@@ -83,3 +83,25 @@ test!(
     }",
     "a a {\n  color: true;\n  color: true;\n}\n"
 );
+// A closure captured before a later declaration in the same (or an enclosing)
+// style-rule scope still sees that declaration, as in dart-sass 1.101.0.
+test!(
+    local_mixin_sees_later_local_mixin,
+    ".a {\n  @mixin m { @include n; }\n  @mixin n { x: y; }\n  @include m;\n}\n",
+    ".a {\n  x: y;\n}\n"
+);
+test!(
+    local_function_sees_later_local_function,
+    ".a {\n  @function f() { @return g(); }\n  @function g() { @return 1; }\n  b: f();\n}\n",
+    ".a {\n  b: 1;\n}\n"
+);
+test!(
+    escaped_local_mixin_sees_later_mixin_in_enclosing_scope,
+    "@use \"sass:meta\";\n$m: null;\n.a {\n  .b {\n    @mixin m { @include n; }\n    $m: meta.get-mixin(m) !global;\n  }\n  @mixin n { x: y; }\n  .c { @include meta.apply($m); }\n}\n",
+    ".a .c {\n  x: y;\n}\n"
+);
+test!(
+    escaped_local_function_sees_later_function_in_enclosing_scope,
+    "@use \"sass:meta\";\n$f: null;\n.a {\n  .b {\n    @function f() { @return g(); }\n    $f: meta.get-function(f) !global;\n  }\n  @function g() { @return 2; }\n  .c { b: meta.call($f); }\n}\n",
+    ".a .c {\n  b: 2;\n}\n"
+);

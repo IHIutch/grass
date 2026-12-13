@@ -86,9 +86,23 @@ impl Environment {
         }
     }
 
+    /// An environment sharing this one's scopes, for running a callable whose
+    /// environment this is: this environment must itself be a closure (or a
+    /// fresh module environment), as [`Scopes::new_closure`] requires.
     pub fn new_closure(&self) -> Self {
+        self.with_closure_scopes(self.scopes.new_closure())
+    }
+
+    /// An environment sharing this one's scopes, for a closure that outlives
+    /// the current scope: a declared callable or a content block.
+    pub fn capture(&mut self) -> Self {
+        let scopes = self.scopes.capture();
+        self.with_closure_scopes(scopes)
+    }
+
+    fn with_closure_scopes(&self, scopes: Scopes) -> Self {
         Self {
-            scopes: self.scopes.new_closure(),
+            scopes,
             modules: Rc::clone(&self.modules),
             global_modules: self.global_modules.iter().map(Rc::clone).collect(),
             content: self.content.as_ref().map(Rc::clone),
@@ -99,9 +113,9 @@ impl Environment {
         }
     }
 
-    pub fn for_import(&self) -> Self {
+    pub fn for_import(&mut self) -> Self {
         Self {
-            scopes: self.scopes.new_closure(),
+            scopes: self.scopes.capture(),
             modules: Rc::new(RefCell::new(Modules::new())),
             global_modules: Vec::new(),
             content: self.content.as_ref().map(Rc::clone),
@@ -218,29 +232,23 @@ impl Environment {
             // declaration order.
             for variable in &forwarded_var_names {
                 self.scopes
-                    .variables_mut()
-                    .last_mut()
-                    .unwrap()
+                    .innermost_variables()
                     .borrow_mut()
                     .remove(variable);
             }
             self.scopes.last_variable_index.set(None);
 
-            for func in &forwarded_fn_names {
-                self.scopes
-                    .functions_mut()
-                    .last_mut()
-                    .unwrap()
-                    .borrow_mut()
-                    .remove(func);
+            if let Some(functions) = self.scopes.innermost_functions() {
+                let mut functions = functions.borrow_mut();
+                for func in &forwarded_fn_names {
+                    functions.remove(func);
+                }
             }
-            for mixin in &forwarded_mixin_names {
-                self.scopes
-                    .mixins_mut()
-                    .last_mut()
-                    .unwrap()
-                    .borrow_mut()
-                    .remove(mixin);
+            if let Some(mixins) = self.scopes.innermost_mixins() {
+                let mut mixins = mixins.borrow_mut();
+                for mixin in &forwarded_mixin_names {
+                    mixins.remove(mixin);
+                }
             }
         }
     }
@@ -252,10 +260,10 @@ impl Environment {
         // interleaving module variables and scope-local variables per level.
         // At each level, module variables are added first, then scope variables
         // (which can overwrite them). Inner scopes overwrite outer scopes.
-        let variables = self.scopes.variables();
+        let variables = self.scopes.variable_maps();
         let nested_forwarded = self.nested_forwarded_modules.as_ref();
 
-        for (i, scope_vars) in variables.iter().enumerate() {
+        for (i, scope_vars) in variables.enumerate() {
             // Add module variables for this scope level.
             if i == 0 {
                 // Global scope: use imported_modules
