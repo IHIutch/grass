@@ -120,7 +120,7 @@ test("dirty, staged and untracked files cannot change a pinned fixture", t => {
   assert.equal(git("show", ":input.scss"), "staged");
 });
 
-test("the local gate skips a dirty or outdated cached checkout", t => {
+test("the local gate validates pinned checkouts and falls back without Node.js", t => {
   const dir = mkdtempSync(join(tmpdir(), "grass-resolve-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const cache = join(dir, "bench/real-world/.cache/bootstrap");
@@ -133,10 +133,16 @@ test("the local gate skips a dirty or outdated cached checkout", t => {
   git("add", ".");
   git("-c", "user.name=Test", "-c", "user.email=test@example.org", "commit", "-qm", "pin");
   git("clone", "-q", cache, fetched);
+  // Limit the resolver to the legacy gate's prerequisites, even on Node CI.
+  const bin = join(dir, "bin");
+  mkdirSync(bin);
+  execFileSync("bash", ["-c", 'for tool in bash dirname git python3; do ln -s "$(command -v "$tool")" "$1/$tool"; done',
+    "bash", bin]);
   const resolveRoot = commit => {
     writeFileSync(manifest, JSON.stringify({ projects: [{ name: "bootstrap", commit }] }));
     return execFileSync("bash", ["-c", 'source "$1"; REPO_ROOT="$2"; unset PERF_FIXTURE_DIR; resolve_fixture_root bootstrap',
-      "bash", join(import.meta.dirname, "../fixtures/resolve.sh"), dir], { encoding: "utf8", stdio: "pipe" }).trim();
+      "bash", join(import.meta.dirname, "../fixtures/resolve.sh"), dir],
+      { encoding: "utf8", stdio: "pipe", env: { ...process.env, PATH: bin } }).trim();
   };
   const head = git("rev-parse", "HEAD");
   assert.equal(resolveRoot(head), cache);

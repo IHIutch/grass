@@ -8,8 +8,8 @@ day-to-day workflow for human contributors.
 
 - Rust, MSRV 1.88 (see `rust-version` in `crates/*/Cargo.toml`)
 - Cargo on `PATH` (if not, use `~/.cargo/bin/cargo` explicitly)
-- Python 3 (for the sass-spec test runner)
-- Node.js + `npx` (only if you need to check expected output against dart-sass)
+- Python 3 (for the sass-spec test runner and local benchmark fixtures)
+- Node.js + `npx` (for Dart Sass parity checks and the two-revision project runner)
 
 ## Project Structure
 

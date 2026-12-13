@@ -46,6 +46,22 @@ fixture_matches_pin() {
     [ -z "$changes" ]
 }
 
+fixture_pin() {
+  python3 - "$REPO_ROOT/bench/real-world/manifest.json" "$1" <<'PY'
+import json
+import sys
+
+with open(sys.argv[1], encoding="utf-8") as manifest:
+    projects = json.load(manifest)["projects"]
+for project in projects:
+    if project["name"] == sys.argv[2]:
+        print(project["commit"])
+        break
+else:
+    sys.exit(f"No pinned fixture for {sys.argv[2]}")
+PY
+}
+
 resolve_fixture_root() {
   local kind="${1:?fixture kind is required}" root pin=""
   if [ -n "${PERF_FIXTURE_DIR:-}" ]; then
@@ -56,8 +72,7 @@ resolve_fixture_root() {
   for root in "$REPO_ROOT/bench/real-world/.cache/$kind" "$REPO_ROOT/bench/fixtures/fetched/$kind"; do
     PERF_FIXTURE_DIR="$root" find_fixture_root "$kind" >/dev/null 2>&1 || continue
     if [ -z "$pin" ]; then
-      pin="$(node -p 'require(process.argv[1]).projects.find(p => p.name === process.argv[2]).commit' \
-        "$REPO_ROOT/bench/real-world/manifest.json" "$kind")" || return
+      pin="$(fixture_pin "$kind")" || return
     fi
     if fixture_matches_pin "$root" "$pin"; then
       printf '%s\n' "$root"
