@@ -270,7 +270,9 @@ medians gives larger workloads more influence. `results.json` includes raw
 pairs, revisions, toolchains, binary hashes and errors. The report leaves
 the published parity baseline untouched. Failures suppress aggregate claims.
 An instruction increase over 1% on any fixture fails the comparison. Check
-the raw results and reproduce any regression before merging. Wall time and
+the raw results and reproduce any regression before merging. Confirm small
+gains on an idle machine alongside a same-revision control. If a control
+moves by a similar amount, report the result as inconclusive. Wall time and
 RSS are secondary signals on shared runners.
 
 [Project performance](../.github/workflows/performance.yml) runs the routine
