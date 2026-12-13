@@ -178,6 +178,15 @@ if (!hasNative) {
   assert.equal(shadowResult.css, referenceCss(shadowEntry));
   assert.ok(shadowResult.css.includes(".inner"));
 
+  // Both roots must resolve independently even within one compilation.
+  const combinedEntry = join(shadowRoot, "combined.scss");
+  writeFileSync(combinedEntry, '@use "pkg:shadow-theme" as outer; @use "nested/entry";\n');
+  const combined = grass.compile(combinedEntry, {
+    importers: [new grass.NodePackageImporter(shadowRoot)],
+  });
+  assert.equal(combined.css, referenceCss(combinedEntry));
+  assert.ok(combined.css.includes(".outer") && combined.css.includes(".inner"));
+
   // F-307(5): missing packages and blocked exports decline into Sass's normal error;
   // malformed package metadata is surfaced from the Node resolver.
   assert.throws(

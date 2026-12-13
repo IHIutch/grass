@@ -13,7 +13,7 @@
 //     Internal: one measurement, one process, prints a single JSON line.
 import { mkdtempSync, rmSync, mkdirSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
-import { join, sep, resolve } from "path";
+import { join, resolve } from "path";
 import { pathToFileURL, fileURLToPath } from "url";
 import { createRequire } from "module";
 import { spawnSync } from "child_process";
@@ -83,17 +83,20 @@ async function loadTarget(root) {
 async function runWorkerCounts(root, n) {
   const { dir, entryPath, selectors } = buildPkgScalingFixture(n);
   try {
+    const mod = await loadTarget(root);
+    const pkg = join(dir, "node_modules", "scale-pkg");
+    const manifest = join(pkg, "package.json");
     const fsMod = require("fs");
     const { syncBuiltinESMExports } = require("module");
     const originalStat = fsMod.statSync;
     const originalRead = fsMod.readFileSync;
     const counts = { statSync: 0, readFileSync: 0 };
     fsMod.statSync = function (p, ...rest) {
-      if (typeof p === "string" && p.includes(`${sep}node_modules${sep}`)) counts.statSync++;
+      if (p === pkg) counts.statSync++;
       return originalStat.call(this, p, ...rest);
     };
     fsMod.readFileSync = function (p, ...rest) {
-      if (typeof p === "string" && p.includes(`${sep}node_modules${sep}`) && p.endsWith(`${sep}package.json`)) {
+      if (p === manifest) {
         counts.readFileSync++;
       }
       return originalRead.call(this, p, ...rest);
@@ -102,7 +105,6 @@ async function runWorkerCounts(root, n) {
     let css = null;
     let error = null;
     try {
-      const mod = await loadTarget(root);
       const importer = new mod.NodePackageImporter(dir);
       css = mod.compile(entryPath, { importers: [importer] }).css;
     } catch (e) {
@@ -278,7 +280,7 @@ async function main() {
     const perRoot = {};
     for (const root of roots) perRoot[root] = [];
     for (let rep = 0; rep < REPS; rep++) {
-      for (const root of roots) {
+      for (const root of rep % 2 ? [...roots].reverse() : roots) {
         const parsed = spawnWorker([
           "--mode", "timing",
           "--root", root,

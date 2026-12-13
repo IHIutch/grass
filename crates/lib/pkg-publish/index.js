@@ -1,5 +1,5 @@
 import { readFileSync, statSync, realpathSync, existsSync, readdirSync } from "fs";
-import { resolve, dirname, relative } from "path";
+import { resolve, dirname, isAbsolute, relative } from "path";
 import { pathToFileURL, fileURLToPath } from "url";
 import { createRequire } from "module";
 
@@ -232,6 +232,11 @@ function parsePackageUrl(url) {
 }
 
 function containingDirectory(context, fallback) {
+  // The native file importer reports disk-backed parents as absolute paths.
+  // compileString with a file URL keeps its URL spelling.
+  if (context?.containingUrl && isAbsolute(context.containingUrl)) {
+    return dirname(context.containingUrl);
+  }
   if (context?.containingUrl?.startsWith("file:")) {
     try { return dirname(fileURLToPath(context.containingUrl)); } catch {}
   }
@@ -242,9 +247,14 @@ function lowerNodePackageImporters(importers) {
   if (!importers) return importers;
   return importers.map((importer) => {
     if (!(importer instanceof NodePackageImporter)) return importer;
+    // Each lowering belongs to one compilation, including concurrent calls
+    // sharing an importer. Direct calls and user overrides stay uncached.
+    const cache = { roots: new Map(), manifests: new Map() };
     return {
       findFileUrl(url, context) {
-        return importer.findFileUrl(url, context);
+        const find = importer.findFileUrl;
+        if (find !== builtinFindFileUrl) return find.call(importer, url, context);
+        return resolvePackageUrl(importer.entryPointDirectory, url, context, cache);
       },
     };
   });
@@ -264,33 +274,53 @@ export class NodePackageImporter {
   }
 
   findFileUrl(url, context) {
-    const parsed = parsePackageUrl(url);
-    if (!parsed) return null;
-
-    const baseDirectory = containingDirectory(context, this.entryPointDirectory);
-    const packageRoot = packageRootFrom(baseDirectory, parsed.packageName);
-    if (!packageRoot) return null;
-
-    let manifest = {};
-    const manifestPath = resolve(packageRoot, "package.json");
-    if (existsSync(manifestPath)) {
-      manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
-    }
-
-    if (manifest.exports !== undefined) {
-      return resolvePackageExport(packageRoot, manifest.exports, parsed.subpath, context?.fromImport === true);
-    }
-
-    if (parsed.subpath === "") {
-      const entry = manifest.sass || manifest.style;
-      if (entry) return packageTarget(packageRoot, entry, { fromImport: context?.fromImport === true });
-      return pathToFileURL(resolve(packageRoot, "index")).href;
-    }
-
-    const subpath = resolve(packageRoot, parsed.subpath);
-    if (relative(packageRoot, subpath).startsWith("..")) return null;
-    return pathToFileURL(subpath).href;
+    return resolvePackageUrl(this.entryPointDirectory, url, context);
   }
+}
+
+const builtinFindFileUrl = NodePackageImporter.prototype.findFileUrl;
+
+function resolvePackageUrl(entryPointDirectory, url, context, cache) {
+  const parsed = parsePackageUrl(url);
+  if (!parsed) return null;
+
+  // A nested node_modules can shadow a package visible to another file.
+  const base = containingDirectory(context, entryPointDirectory);
+  let roots = cache?.roots.get(base);
+  let packageRoot = roots?.get(parsed.packageName);
+  if (!packageRoot) {
+    packageRoot = packageRootFrom(base, parsed.packageName);
+    if (!packageRoot) return null;
+    if (cache) {
+      if (!roots) {
+        roots = new Map();
+        cache.roots.set(base, roots);
+      }
+      roots.set(parsed.packageName, packageRoot);
+    }
+  }
+
+  let manifest = cache?.manifests.get(packageRoot);
+  if (manifest === undefined) {
+    const path = resolve(packageRoot, "package.json");
+    manifest = existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : {};
+    cache?.manifests.set(packageRoot, manifest);
+  }
+
+  // Target selection still depends on the subpath and @import vs @use.
+  if (manifest.exports !== undefined) {
+    return resolvePackageExport(packageRoot, manifest.exports, parsed.subpath, context?.fromImport === true);
+  }
+
+  if (parsed.subpath === "") {
+    const entry = manifest.sass || manifest.style;
+    if (entry) return packageTarget(packageRoot, entry, { fromImport: context?.fromImport === true });
+    return pathToFileURL(resolve(packageRoot, "index")).href;
+  }
+
+  const subpath = resolve(packageRoot, parsed.subpath);
+  if (relative(packageRoot, subpath).startsWith("..")) return null;
+  return pathToFileURL(subpath).href;
 }
 
 // --- WASM fallback ---
