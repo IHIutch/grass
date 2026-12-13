@@ -63,7 +63,7 @@ pub(crate) fn note_late_member_declared() {
     MEMBER_EPOCH.with(|epoch| epoch.set(epoch.get().wrapping_add(1)));
 }
 
-fn member_epoch() -> u64 {
+pub(crate) fn member_epoch() -> u64 {
     MEMBER_EPOCH.with(Cell::get)
 }
 
