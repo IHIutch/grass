@@ -415,3 +415,12 @@ test!(
     "@function wide($a,$b,$c,$d,$e,$f,$g,$h,$i,$j:$a + $i) { @return $j; }\n@function small($x) { @return $x; }\na { x: wide(1,2,3,4,5,6,7,8,9); y: small(42); z: wide(9,8,7,6,5,4,3,2,1,7); }\n",
     "a {\n  x: 10;\n  y: 42;\n  z: 7;\n}\n"
 );
+
+// Frames sized for every declared parameter (defaults, named arguments and
+// rest included) and frames whose locals outgrow the inline scope store,
+// reusing pooled maps in both directions. Verified against dart-sass 1.101.0.
+test!(
+    wide_calls_with_defaults_named_rest_and_locals,
+    "@use \"sass:list\";\n@function d9($a, $b: 2, $c: 3, $d: 4, $e: 5, $f: 6, $g: 7, $h: 8, $i: 9) { @return $a + $b + $c + $d + $e + $f + $g + $h + $i; }\n@function l8($a, $b, $c, $d, $e, $f, $g, $h) { $x: $a + $h; $y: $x * 2; $z: $y - $b; @return $x + $y + $z + $c + $d + $e + $f + $g; }\n@function r9($a, $b, $c, $d, $e, $f, $g, $h, $rest...) { @return $a + $h + list.length($rest); }\na {\n  all-defaults: d9(1);\n  one-default: d9(1, 1, 1, 1, 1, 1, 1, 1);\n  named: d9($i: 0, $a: 10, $e: 0);\n  small-then-wide: l8(1, 2, 3, 4, 5, 6, 7, 8);\n  rest: r9(1, 2, 3, 4, 5, 6, 7, 8, 9, 10);\n  again: d9(1) + l8(1, 1, 1, 1, 1, 1, 1, 1);\n}\n",
+    "a {\n  all-defaults: 45;\n  one-default: 17;\n  named: 40;\n  small-then-wide: 68;\n  rest: 11;\n  again: 59;\n}\n"
+);

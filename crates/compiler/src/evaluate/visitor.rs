@@ -5221,6 +5221,15 @@ impl<'a> Visitor<'a> {
                     evaluated.span,
                 )?;
 
+                // The scope just entered is empty; size it for every binding,
+                // as `eval_positional_into_scope` does.
+                visitor
+                    .env
+                    .scopes_mut()
+                    .innermost_variables()
+                    .borrow_mut()
+                    .prepare_for_bindings(func.arguments().binding_count());
+
                 let declared_arguments = &func.arguments().args;
                 let min_len = evaluated.positional.len().min(declared_arguments.len());
 
@@ -5401,7 +5410,7 @@ impl<'a> Visitor<'a> {
     ) -> SassResult<V> {
         let declared_arguments = func.arguments().args;
         let (variables, rest) =
-            self.eval_positional_into_scope(invocation, declared_arguments, span)?;
+            self.eval_positional_into_scope(invocation, func.arguments(), span)?;
         let num_bound = invocation.positional.len().min(declared_arguments.len());
 
         self.with_environment(env.new_closure(), |visitor| {
@@ -5452,14 +5461,16 @@ impl<'a> Visitor<'a> {
     fn eval_positional_into_scope(
         &mut self,
         invocation: &ArgumentInvocation<'static>,
-        declared_arguments: &[Argument<'static>],
+        declaration: &ArgumentDeclaration<'static>,
         span: Span,
     ) -> SassResult<(SharedVariableMap, Vec<Value>)> {
+        let declared_arguments = declaration.args;
         let variables = self.env.scopes.take_variable_map();
-        // Rest arguments share one binding. Only size for parameters supplied
-        // directly, so an invalid call cannot reserve for absent arguments.
-        let bound = invocation.positional.len().min(declared_arguments.len());
-        variables.borrow_mut().prepare_for_bindings(bound);
+        // Every parameter gets bound, defaulted ones included, so size for
+        // all of them (an invalid call errors before using the space).
+        variables
+            .borrow_mut()
+            .prepare_for_bindings(declaration.binding_count());
         let mut rest = Vec::with_capacity(
             invocation
                 .positional

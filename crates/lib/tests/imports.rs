@@ -115,6 +115,30 @@ fn nested_import_declares_mixin_and_function_in_enclosing_rule() {
     );
 }
 
+/// A partial with `@use` is evaluated in its own environment that shares the
+/// importing rule's scope. Its callables must still see members the rule
+/// declares after the import. Verified against dart-sass 1.101.0.
+#[test]
+fn nested_import_with_use_sees_later_declarations_in_enclosing_rule() {
+    let mut fs = TestFs::new();
+
+    fs.add_file(
+        "_uses.scss",
+        "@use \"sass:math\";\n@mixin p { @include later; }\n@function q() { @return math.div(later-fn(), 2); }\n",
+    );
+
+    let input = ".a {\n  @import \"uses\";\n  @mixin later { x: y; }\n  @function later-fn() { @return 4; }\n  @include p;\n  b: q();\n}\n";
+
+    assert_eq!(
+        ".a {\n  x: y;\n  b: 2;\n}\n",
+        &grass::from_string(
+            input.to_string(),
+            &grass::Options::default().fs(&fs).quiet(true)
+        )
+        .expect(input)
+    );
+}
+
 #[test]
 fn comma_separated_import() {
     let mut fs = TestFs::new();
