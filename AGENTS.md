@@ -36,3 +36,35 @@ profiling. These additional rules apply to performance work.
 Run the full pinned corpus weekly and before releases or broad performance
 claims. Compare both the release CLI and warm native Node addon. Report the
 median project change and the change in total compile time separately.
+
+## Run the routine comparison
+
+From the repository root, use `node bench/real-world/compare.mjs --routine
+--base "$(git merge-base HEAD origin/master)" --output /tmp/grass-pr` when
+available. Choose a fresh output directory and commit the candidate first.
+
+On branches without that runner, follow the [performance gate](CONTRIBUTING.md#performance-gate)
+on macOS. If `--workload all` omits Bulma and Tabler, keep the rebuilt
+candidate and run both extra comparisons with the same base. The following
+Bash commands fetch the manifest pins into new directories.
+
+```bash
+(
+  set -eu
+  base=$(git merge-base HEAD origin/master)
+  work=$(mktemp -d)
+  trap 'rm -rf "$work"' EXIT
+  for name in bulma tabler; do
+    read -r url pin entry < <(node -e '
+      const p = require("./bench/real-world/manifest.json").projects
+        .find(p => p.name === process.argv[1])
+      console.log(p.git, p.commit, p.entry)
+    ' "$name")
+    git init -q "$work/$name"
+    git -C "$work/$name" fetch -q --depth=1 "$url" "$pin"
+    git -C "$work/$name" checkout -q --detach "$pin"
+    bash bench/scripts/perf.sh compare --base "$base" \
+      --entry "$work/$name/$entry" --label "$name"
+  done
+)
+```
