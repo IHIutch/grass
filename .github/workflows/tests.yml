@@ -198,6 +198,13 @@ jobs:
       - name: Build binary
         run: cargo build --profile ci-spec
 
+      - name: Check retained memory after successful and failed compiles
+        run: |
+          rustc --edition=2021 -C opt-level=2 -C panic=abort \
+            -L dependency=target/ci-spec/deps --extern grass=target/ci-spec/libgrass.rlib \
+            fuzz/src/bin/leak_probe.rs -o target/ci-spec/leak_probe
+          target/ci-spec/leak_probe --check
+
       - name: Get sass-spec
         run: git submodule init && git submodule update
 
