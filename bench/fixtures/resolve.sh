@@ -57,18 +57,26 @@ find_fixture_root() {
 
 # The revision runner exports the pin without touching an existing checkout.
 # Do not let a legacy comparison silently compile a different cached tree.
+fixture_matches_pin() {
+  local root="$1" pin="$2" changes
+  [ "$(git -C "$root" rev-parse HEAD)" = "$pin" ] &&
+    changes="$(git -C "$root" status --porcelain --untracked-files=normal)" &&
+    [ -z "$changes" ]
+}
+
 resolve_fixture_root() {
-  local kind="${1:?fixture kind is required}" root pin changes
+  local kind="${1:?fixture kind is required}" root pin
   root="$(find_fixture_root "$kind")" || return
   if [ -z "${PERF_FIXTURE_DIR:-}" ] && [ "$root" = "$REPO_ROOT/bench/real-world/.cache/$kind" ]; then
     pin="$(node -p 'require(process.argv[1]).projects.find(p => p.name === process.argv[2]).commit' \
       "$REPO_ROOT/bench/real-world/manifest.json" "$kind")" || return
-    if [ "$(git -C "$root" rev-parse HEAD)" != "$pin" ] ||
-       ! changes="$(git -C "$root" status --porcelain --untracked-files=normal)" ||
-       [ -n "$changes" ]; then
+    if ! fixture_matches_pin "$root" "$pin"; then
       echo "Skipping modified or stale $kind cache. Run bash bench/fixtures/fetch.sh $kind if needed." >&2
-      PERF_FIXTURE_DIR="$REPO_ROOT/bench/fixtures/fetched/$kind" find_fixture_root "$kind"
-      return
+      root="$(PERF_FIXTURE_DIR="$REPO_ROOT/bench/fixtures/fetched/$kind" find_fixture_root "$kind")" || return
+      if ! fixture_matches_pin "$root" "$pin"; then
+        echo "ERROR: fetched $kind fixture is modified or stale" >&2
+        return 2
+      fi
     fi
   fi
   printf '%s\n' "$root"

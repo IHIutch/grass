@@ -119,3 +119,31 @@ test("dirty, staged and untracked files cannot change a pinned fixture", t => {
   assert.equal(readFileSync(input, "utf8"), "dirty");
   assert.equal(git("show", ":input.scss"), "staged");
 });
+
+test("the local gate skips a dirty or outdated cached checkout", t => {
+  const dir = mkdtempSync(join(tmpdir(), "grass-resolve-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const cache = join(dir, "bench/real-world/.cache/bootstrap");
+  const fetched = join(dir, "bench/fixtures/fetched/bootstrap");
+  const manifest = join(dir, "bench/real-world/manifest.json");
+  mkdirSync(join(cache, "scss"), { recursive: true });
+  writeFileSync(join(cache, "scss/bootstrap.scss"), "pinned");
+  const git = (...args) => execFileSync("git", ["-C", cache, ...args], { encoding: "utf8" }).trim();
+  git("init", "-q");
+  git("add", ".");
+  git("-c", "user.name=Test", "-c", "user.email=test@example.org", "commit", "-qm", "pin");
+  git("clone", "-q", cache, fetched);
+  const resolveRoot = commit => {
+    writeFileSync(manifest, JSON.stringify({ projects: [{ name: "bootstrap", commit }] }));
+    return execFileSync("bash", ["-c", 'source "$1"; REPO_ROOT="$2"; unset PERF_FIXTURE_DIR; resolve_fixture_root bootstrap',
+      "bash", join(import.meta.dirname, "../fixtures/resolve.sh"), dir], { encoding: "utf8", stdio: "pipe" }).trim();
+  };
+  const head = git("rev-parse", "HEAD");
+  assert.equal(resolveRoot(head), cache);
+  writeFileSync(join(cache, "scss/bootstrap.scss"), "modified");
+  assert.equal(resolveRoot(head), fetched);
+  git("-c", "user.name=Test", "-c", "user.email=test@example.org", "commit", "-qam", "stale");
+  assert.equal(resolveRoot(head), fetched);
+  writeFileSync(join(fetched, "scss/bootstrap.scss"), "also modified");
+  assert.throws(() => resolveRoot(head), /modified or stale/);
+});
