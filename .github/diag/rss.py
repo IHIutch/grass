@@ -39,18 +39,19 @@ def polled(binary, project):
     th = threading.Thread(target=lambda: buf.append(p.stdout.read())); th.start()
     mx = {f: 0 for f in FIELDS}; at_peak = {}
     path = f"/proc/{p.pid}/smaps_rollup"
-    while p.poll() is None:
+    while True:
+        pid, status, ru = os.wait4(p.pid, os.WNOHANG)
+        if pid: break
         try: text = open(path).read()
-        except Exception: break
+        except Exception: continue
         cur = {}
         for line in text.splitlines():
             m = re.match(r"(\w+):\s+(\d+) kB", line)
             if m and m.group(1) in FIELDS: cur[m.group(1)] = int(m.group(2))
-        if not cur: break
+        if not cur: continue
         for f in FIELDS: mx[f] = max(mx[f], cur.get(f, 0))
         if cur.get("Rss", 0) >= mx["Rss"]: at_peak = cur
         time.sleep(0.001)
-    _, status, ru = os.wait4(p.pid, 0)
     th.join()
     return {"max": mx, "at_peak_rss": at_peak, "ru_maxrss": ru.ru_maxrss * 1024,
             "css": hashlib.sha256(buf[0]).hexdigest()}
@@ -91,6 +92,10 @@ def main():
         env = {"plain": {}, "plain2": {}, "thp_never": {},
                "stats": {"MIMALLOC_SHOW_STATS": "1"},
                "nolarge": {"MIMALLOC_ALLOW_LARGE_OS_PAGES": "0"},
+               "nothp": {"MIMALLOC_ALLOW_THP": "0"},
+               "nothp_stats": {"MIMALLOC_ALLOW_THP": "0", "MIMALLOC_SHOW_STATS": "1"},
+               "purge0": {"MIMALLOC_PURGE_DELAY": "0"},
+               "plain3": {},
                }[mode]
         rows = interleaved(mode, ["base", "candidate"], env, projects)
     json.dump({"meta": meta, "rows": rows}, open(os.path.join(OUT, f"{mode}.json"), "w"), indent=1)

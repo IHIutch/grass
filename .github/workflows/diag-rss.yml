@@ -59,12 +59,13 @@ jobs:
           cat /sys/kernel/mm/transparent_hugepage/enabled /sys/kernel/mm/transparent_hugepage/defrag
           grep -i huge /proc/meminfo
           nproc; free -m
-          for mode in plain stats plain2 nolarge poll sys; do
+          for mode in plain stats poll nothp nothp_stats purge0 sys; do
             python3 .github/diag/rss.py $mode | tee -a diag-out/summary.txt
           done
           echo never | sudo tee /sys/kernel/mm/transparent_hugepage/enabled
           python3 .github/diag/rss.py thp_never | tee -a diag-out/summary.txt
           echo madvise | sudo tee /sys/kernel/mm/transparent_hugepage/enabled
+          python3 .github/diag/rss.py plain3 | tee -a diag-out/summary.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
