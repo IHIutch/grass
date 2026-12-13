@@ -12,6 +12,7 @@ def args_for(p):
     cwd, entry, *paths = PROJECTS[p]
     a = [entry, "--style=expanded", "--no-source-map"]
     for x in paths: a += ["-I", x]
+    if os.environ.get("QUIET") == "1": a.append("--quiet")  # compare.mjs passes --quiet
     return cwd, a
 
 def timed(binary, project, env_extra):
@@ -72,15 +73,16 @@ def interleaved(mode, roles, env_extra, projects):
                 r = timed(BINS[role], project, env_extra)
                 stats = r.pop("stderr")
                 if i == 0 and stats:
-                    open(os.path.join(OUT, f"stats-{mode}-{project}-{role}.txt"), "w").write(stats)
+                    open(os.path.join(OUT, f"stats-{os.environ.get('LABEL', mode)}-{project}-{role}.txt"), "w").write(stats)
                 rows.append({"mode": mode, "project": project, "round": i, "role": role, **r})
     return rows
 
 def main():
     mode = sys.argv[1]
+    label = os.environ.get("LABEL", mode)
     projects = list(PROJECTS)
     rows = []
-    meta = {"mode": mode, "thp": thp(), "uname": os.uname()._asdict() if hasattr(os.uname(), "_asdict") else list(os.uname())}
+    meta = {"mode": mode, "label": label, "bins": BINS, "projects": PROJECTS, "quiet": os.environ.get("QUIET"), "thp": thp(), "uname": os.uname()._asdict() if hasattr(os.uname(), "_asdict") else list(os.uname())}
     if mode == "poll":
         for project in projects:
             for i in range(ROUNDS):
@@ -98,7 +100,7 @@ def main():
                "plain3": {},
                }[mode]
         rows = interleaved(mode, ["base", "candidate"], env, projects)
-    json.dump({"meta": meta, "rows": rows}, open(os.path.join(OUT, f"{mode}.json"), "w"), indent=1)
+    json.dump({"meta": meta, "rows": rows}, open(os.path.join(OUT, f"{label}.json"), "w"), indent=1)
     # quick summary
     for project in projects:
         def med(role, key):
@@ -107,16 +109,16 @@ def main():
         if mode == "poll":
             for k in FIELDS:
                 b, c = med("base", k), med("candidate", k)
-                print(f"{mode:10} {project:10} {k:14} base {b:>10} kB cand {c:>10} kB  diff {c-b:>8} kB")
+                print(f"{label:14} {project:10} {k:14} base {b:>10} kB cand {c:>10} kB  diff {c-b:>8} kB")
             b, c = med("base", "ru_maxrss"), med("candidate", "ru_maxrss")
-            print(f"{mode:10} {project:10} ru_maxrss      base {b:>10} cand {c:>10} diff {c-b:+} ({(c/b-1)*100:+.2f}%)")
+            print(f"{label:14} {project:10} ru_maxrss      base {b:>10} cand {c:>10} diff {c-b:+} ({(c/b-1)*100:+.2f}%)")
         else:
             b, c = med("base", "rss"), med("candidate", "rss")
             bm, cm = med("base", "ms"), med("candidate", "ms")
             bf, cf = med("base", "minflt"), med("candidate", "minflt")
-            print(f"{mode:10} {project:10} rss base {b:>11.0f} cand {c:>11.0f} {(c/b-1)*100:+.2f}%  "
+            print(f"{label:14} {project:10} rss base {b:>11.0f} cand {c:>11.0f} {(c/b-1)*100:+.2f}%  "
                   f"minflt {bf:.0f}->{cf:.0f}  ms {bm:.1f}->{cm:.1f} {(cm/bm-1)*100:+.2f}%")
         hashes = {r["css"] for r in rows if r["project"] == project}
-        print(f"{mode:10} {project:10} distinct CSS hashes across base+candidate: {len(hashes)}")
+        print(f"{label:14} {project:10} distinct CSS hashes across base+candidate: {len(hashes)}")
 
 main()

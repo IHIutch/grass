@@ -23,49 +23,58 @@ jobs:
         with:
           toolchain: "1.97.0"
       - run: sudo apt-get update && sudo apt-get install -y time
-      - name: Build base and candidate (mimalloc default + system allocator)
+      - name: Build base and candidate (two build paths each; mimalloc default + system allocator)
         run: |
           set -euo pipefail
           for pair in base:3c919428bef7a81744a0dbf8a5b93426a0fb9589 candidate:3629441d0ff5102d6e6c2aa08e6d9b18356acd6b; do
             role=${pair%%:*}; rev=${pair#*:}
-            mkdir -p /tmp/b/$role && git archive "$rev" | tar -x -C /tmp/b/$role
-            (cd /tmp/b/$role && cargo build --locked -q -p grass --release --target-dir target \
-              && cargo build --locked -q -p grass --release --target-dir target-sys --no-default-features \
+            # /tmp/b/<role>: diagnostic path; /tmp/grass-compare-Q7xK2p/<role>: same length as compare.mjs's mkdtemp path
+            for root in /tmp/b /tmp/grass-compare-Q7xK2p; do
+              mkdir -p $root/$role && git archive "$rev" | tar -x -C $root/$role
+              (cd $root/$role && cargo build --locked -q -p grass --release --target-dir target)
+              sha256sum $root/$role/target/release/grass
+            done
+            (cd /tmp/b/$role && cargo build --locked -q -p grass --release --target-dir target-sys --no-default-features \
                    --features commandline,random,stacker,custom-builtin-fns)
-            ls -l /tmp/b/$role/target/release/grass /tmp/b/$role/target-sys/release/grass
-            sha256sum /tmp/b/$role/target/release/grass
-            size /tmp/b/$role/target/release/grass
           done
-      - name: Prepare fixtures
+      - name: Prepare fixtures (two fixture roots)
         run: |
-          node --input-type=module -e '
+          for root in /tmp/fx /tmp/grass-compare-Zr4mWq; do
+          ROOT=$root node --input-type=module -e '
             import { readFileSync, writeFileSync } from "node:fs";
             import { prepareProject } from "./bench/real-world/fixtures.mjs";
             const m = JSON.parse(readFileSync("bench/real-world/manifest.json", "utf8"));
             const out = {};
             for (const name of ["bootstrap", "uswds", "bulma"]) {
               const p = m.projects.find(x => x.name === name);
-              const f = prepareProject(p, "/tmp/fx/" + name);
+              const f = prepareProject(p, process.env.ROOT + "/" + name);
               out[name] = [f.repo, f.entry, ...f.paths];
             }
-            writeFileSync("/tmp/projects.json", JSON.stringify(out));
+            writeFileSync(process.env.ROOT + ".json", JSON.stringify(out));
             console.log(out);'
+          done
       - name: Run diagnostic
         run: |
           set -euo pipefail
-          export BINS='{"base":"/tmp/b/base/target/release/grass","candidate":"/tmp/b/candidate/target/release/grass","base_sys":"/tmp/b/base/target-sys/release/grass","candidate_sys":"/tmp/b/candidate/target-sys/release/grass"}'
           mkdir -p diag-out
-          export PROJECTS="$(cat /tmp/projects.json)" OUT=$PWD/diag-out ROUNDS=8
-          cat /sys/kernel/mm/transparent_hugepage/enabled /sys/kernel/mm/transparent_hugepage/defrag
-          grep -i huge /proc/meminfo
-          nproc; free -m
-          for mode in plain stats poll nothp nothp_stats purge0 sys; do
-            python3 .github/diag/rss.py $mode | tee -a diag-out/summary.txt
-          done
-          echo never | sudo tee /sys/kernel/mm/transparent_hugepage/enabled
-          python3 .github/diag/rss.py thp_never | tee -a diag-out/summary.txt
-          echo madvise | sudo tee /sys/kernel/mm/transparent_hugepage/enabled
-          python3 .github/diag/rss.py plain3 | tee -a diag-out/summary.txt
+          B1='{"base":"/tmp/b/base/target/release/grass","candidate":"/tmp/b/candidate/target/release/grass","base_sys":"/tmp/b/base/target-sys/release/grass","candidate_sys":"/tmp/b/candidate/target-sys/release/grass"}'
+          B2='{"base":"/tmp/grass-compare-Q7xK2p/base/target/release/grass","candidate":"/tmp/grass-compare-Q7xK2p/candidate/target/release/grass"}'
+          F1="$(cat /tmp/fx.json)"; F2="$(cat /tmp/grass-compare-Zr4mWq.json)"
+          export OUT=$PWD/diag-out ROUNDS=8 QUIET=1
+          cat /sys/kernel/mm/transparent_hugepage/enabled
+          run() { BINS="$1" PROJECTS="$2" LABEL="$3" python3 .github/diag/rss.py "$4" | tee -a diag-out/summary.txt; }
+          # build path x fixture path matrix, original settings (/usr/bin/time %M, --quiet)
+          run "$B1" "$F1" plain-b1-f1 plain
+          run "$B1" "$F2" plain-b1-f2 plain
+          run "$B2" "$F1" plain-b2-f1 plain
+          run "$B2" "$F2" plain-b2-f2 plain
+          # diagnostics on the build/fixture pair closest to CI (b2-f2)
+          run "$B2" "$F2" stats-b2-f2 stats
+          run "$B2" "$F2" poll-b2-f2 poll
+          run "$B2" "$F2" nothp-b2-f2 nothp
+          run "$B2" "$F2" nothpstats-b2-f2 nothp_stats
+          run "$B1" "$F2" sys-b1-f2 sys
+          run "$B2" "$F2" plain-b2-f2-again plain
       - uses: actions/upload-artifact@v7
         if: always()
         with:
