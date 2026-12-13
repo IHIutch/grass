@@ -47,7 +47,8 @@ pub(crate) struct MemberSources {
 
 thread_local! {
     /// Bumped whenever an already-loaded module may have gained a member,
-    /// invalidating every [`MemberSourcesMemo`] on this thread.
+    /// invalidating every [`MemberSourcesMemo`] and global-module variable
+    /// memo on this thread.
     static MEMBER_EPOCH: Cell<u64> = const { Cell::new(0) };
 }
 
@@ -63,7 +64,7 @@ pub(crate) fn note_late_member_declared() {
     MEMBER_EPOCH.with(|epoch| epoch.set(epoch.get().wrapping_add(1)));
 }
 
-fn member_epoch() -> u64 {
+pub(crate) fn member_epoch() -> u64 {
     MEMBER_EPOCH.with(Cell::get)
 }
 
