@@ -1,0 +1,72 @@
+name: PR76 RSS diagnostic (temporary)
+
+on:
+  push:
+    branches: [diag/76-rss]
+
+permissions:
+  contents: read
+
+jobs:
+  rss:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24.14.0
+      - uses: dtolnay/rust-toolchain@fa04a1451ff1842e2626ccb99004d0195b455a88
+        with:
+          toolchain: "1.97.0"
+      - run: sudo apt-get update && sudo apt-get install -y time
+      - name: Build base and candidate (mimalloc default + system allocator)
+        run: |
+          set -euo pipefail
+          for pair in base:3c919428bef7a81744a0dbf8a5b93426a0fb9589 candidate:3629441d0ff5102d6e6c2aa08e6d9b18356acd6b; do
+            role=${pair%%:*}; rev=${pair#*:}
+            mkdir -p /tmp/b/$role && git archive "$rev" | tar -x -C /tmp/b/$role
+            (cd /tmp/b/$role && cargo build --locked -q -p grass --release --target-dir target \
+              && cargo build --locked -q -p grass --release --target-dir target-sys --no-default-features \
+                   --features commandline,random,stacker,custom-builtin-fns)
+            ls -l /tmp/b/$role/target/release/grass /tmp/b/$role/target-sys/release/grass
+            sha256sum /tmp/b/$role/target/release/grass
+            size /tmp/b/$role/target/release/grass
+          done
+      - name: Prepare fixtures
+        run: |
+          node --input-type=module -e '
+            import { readFileSync, writeFileSync } from "node:fs";
+            import { prepareProject } from "./bench/real-world/fixtures.mjs";
+            const m = JSON.parse(readFileSync("bench/real-world/manifest.json", "utf8"));
+            const out = {};
+            for (const name of ["bootstrap", "uswds", "bulma"]) {
+              const p = m.projects.find(x => x.name === name);
+              const f = prepareProject(p, "/tmp/fx/" + name);
+              out[name] = [f.repo, f.entry, ...f.paths];
+            }
+            writeFileSync("/tmp/projects.json", JSON.stringify(out));
+            console.log(out);'
+      - name: Run diagnostic
+        run: |
+          set -euo pipefail
+          export BINS='{"base":"/tmp/b/base/target/release/grass","candidate":"/tmp/b/candidate/target/release/grass","base_sys":"/tmp/b/base/target-sys/release/grass","candidate_sys":"/tmp/b/candidate/target-sys/release/grass"}'
+          export PROJECTS="$(cat /tmp/projects.json)" OUT=$PWD/diag-out ROUNDS=8
+          cat /sys/kernel/mm/transparent_hugepage/enabled /sys/kernel/mm/transparent_hugepage/defrag
+          grep -i huge /proc/meminfo
+          nproc; free -m
+          for mode in plain stats plain2 nolarge poll sys; do
+            python3 .github/diag/rss.py $mode | tee -a diag-out/summary.txt
+          done
+          echo never | sudo tee /sys/kernel/mm/transparent_hugepage/enabled
+          python3 .github/diag/rss.py thp_never | tee -a diag-out/summary.txt
+          echo madvise | sudo tee /sys/kernel/mm/transparent_hugepage/enabled
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: rss-diagnostic
+          path: diag-out/
+          retention-days: 14
