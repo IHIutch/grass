@@ -704,8 +704,11 @@ fn use_star_function_still_errors_for_distinct_global_modules() {
     fs.add_file("_a.scss", "@function f() { @return a; }");
     fs.add_file("_b.scss", "@function f() { @return b; }");
 
+    // The probe caches `f` from `a` alone. The second `@use` must discard
+    // that answer so the final call sees both modules.
     let input = r#"
         @use "a" as *;
+        $probe: f();
         @use "b" as *;
 
         x { v: f(); }
