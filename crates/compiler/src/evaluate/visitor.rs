@@ -29,6 +29,7 @@ use crate::{
         },
         BuiltinFn, GLOBAL_FUNCTIONS,
     },
+    color::Color,
     common::{
         unvendor, BinaryOp, Identifier, ListSeparator, NamedArgsView, QuoteKind, SmallOrderedMap,
         UnaryOp,
@@ -348,6 +349,9 @@ pub struct Visitor<'a> {
     import_path_cache: FxHashMap<u64, Vec<ImportPathCacheEntry>>,
     /// Canonical paths and directory listings for this compile.
     fs_cache: FsCache,
+    /// Repeated evaluation of one literal (for example in a loop) can share
+    /// its value. The visitor drops this Rc, unlike an arena-allocated node.
+    last_color: Option<(&'static AstColor<'static>, Rc<Color>)>,
     /// Cache of parsed argument declarations for closure-backed
     /// (`BuiltinFn::Dynamic`) custom functions, keyed by their raw `(...)`
     /// signature text. Parsing happens lazily against this `Visitor`'s own
@@ -474,6 +478,7 @@ impl<'a> Visitor<'a> {
             builtin_module_cache: FxHashMap::default(),
             import_path_cache: FxHashMap::default(),
             fs_cache,
+            last_color: None,
             dynamic_signature_cache: FxHashMap::default(),
             recursion_depth: 0,
             style_rule_recursion_depth: 0,
@@ -5784,7 +5789,18 @@ impl<'a> Visitor<'a> {
             AstExpr::True => Value::True,
             AstExpr::False => Value::False,
             AstExpr::Null => Value::Null,
-            AstExpr::Color(c) => Value::Color(Rc::new(c.to_color())),
+            AstExpr::Color(c) => {
+                // Compare arena nodes by identity so equal colors keep their
+                // own spelling. Retain at most one value per compile.
+                if let Some((node, color)) = &self.last_color {
+                    if std::ptr::eq(*node, *c) {
+                        return Ok(Value::Color(Rc::clone(color)));
+                    }
+                }
+                let color = Rc::new(c.to_color());
+                self.last_color = Some((*c, Rc::clone(&color)));
+                Value::Color(color)
+            }
             AstExpr::Number { n, unit } => Value::Dimension(SassNumber {
                 num: *n,
                 unit: unit.unit().clone(),
