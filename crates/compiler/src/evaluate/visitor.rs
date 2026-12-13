@@ -5456,6 +5456,10 @@ impl<'a> Visitor<'a> {
         span: Span,
     ) -> SassResult<(SharedVariableMap, Vec<Value>)> {
         let variables = self.env.scopes.take_variable_map();
+        // Rest arguments share one binding. Only size for parameters supplied
+        // directly, so an invalid call cannot reserve for absent arguments.
+        let bound = invocation.positional.len().min(declared_arguments.len());
+        variables.borrow_mut().prepare_for_bindings(bound);
         let mut rest = Vec::with_capacity(
             invocation
                 .positional

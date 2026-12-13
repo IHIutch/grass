@@ -26,15 +26,16 @@ use crate::interner::InternedString;
 /// key keeps its position, and removing then re-inserting a key moves it to
 /// the end, matching `LinkedHashMap`.
 ///
-/// Exactly one representation holds entries at a time: `keys`/`values` while
-/// `hashed` is empty, `hashed` after the move. [`Self::clear`] returns the map
-/// to the inline representation, keeping both allocations for reuse.
+/// Only one representation is active. A known large frame can start hashed
+/// even when empty. Clearing returns to the small representation and keeps
+/// both allocations for the next caller.
 #[derive(Debug, Clone)]
 pub(crate) struct ScopeMap<V> {
     keys: Vec<Identifier>,
     values: Vec<V>,
     hashed: rustc_hash::FxHashMap<Identifier, (u32, V)>,
     next_seq: u32,
+    use_hash: bool,
 }
 
 /// How many entries a [`ScopeMap`] holds before it moves them into a hash map.
@@ -47,14 +48,19 @@ impl<V> Default for ScopeMap<V> {
             values: Vec::new(),
             hashed: rustc_hash::FxHashMap::default(),
             next_seq: 0,
+            use_hash: false,
         }
     }
 }
 
 impl<V> ScopeMap<V> {
     #[inline]
-    fn is_hashed(&self) -> bool {
-        !self.hashed.is_empty()
+    pub(crate) fn prepare_for_bindings(&mut self, count: usize) {
+        debug_assert_eq!(self.len(), 0);
+        if count > SCOPE_MAP_INLINE {
+            self.hashed.reserve(count);
+            self.use_hash = true;
+        }
     }
 
     #[inline]
@@ -64,7 +70,7 @@ impl<V> ScopeMap<V> {
 
     #[inline]
     pub fn get(&self, name: &Identifier) -> Option<&V> {
-        if self.is_hashed() {
+        if self.use_hash {
             return self.hashed.get(name).map(|(_, value)| value);
         }
         self.position(name).map(|idx| &self.values[idx])
@@ -72,7 +78,7 @@ impl<V> ScopeMap<V> {
 
     #[inline]
     pub fn contains_key(&self, name: &Identifier) -> bool {
-        if self.is_hashed() {
+        if self.use_hash {
             return self.hashed.contains_key(name);
         }
         self.position(name).is_some()
@@ -81,7 +87,7 @@ impl<V> ScopeMap<V> {
     /// Insert or overwrite. An existing key keeps its position.
     #[inline]
     pub fn insert(&mut self, name: Identifier, value: V) -> Option<V> {
-        if !self.is_hashed() {
+        if !self.use_hash {
             if let Some(idx) = self.position(&name) {
                 return Some(mem::replace(&mut self.values[idx], value));
             }
@@ -110,6 +116,7 @@ impl<V> ScopeMap<V> {
     #[inline(never)]
     fn move_to_hashed(&mut self) {
         debug_assert!(self.hashed.is_empty());
+        self.use_hash = true;
         self.hashed.reserve(self.keys.len() + 1);
         for (seq, (name, value)) in self.keys.drain(..).zip(self.values.drain(..)).enumerate() {
             self.hashed.insert(name, (seq as u32, value));
@@ -118,9 +125,7 @@ impl<V> ScopeMap<V> {
     }
 
     pub fn remove(&mut self, name: &Identifier) -> Option<V> {
-        if self.is_hashed() {
-            // Emptying `hashed` returns the map to the inline representation,
-            // which is consistent: `keys` and `values` are already empty.
+        if self.use_hash {
             return self.hashed.remove(name).map(|(_, value)| value);
         }
         let idx = self.position(name)?;
@@ -138,6 +143,7 @@ impl<V> ScopeMap<V> {
         self.values.clear();
         self.hashed.clear();
         self.next_seq = 0;
+        self.use_hash = false;
     }
 
     /// Values in arbitrary order, for mutation that doesn't observe order.
@@ -150,7 +156,7 @@ impl<V> ScopeMap<V> {
     /// Entries in insertion order. Allocates (and, once hashed, sorts); not
     /// for hot paths.
     pub fn iter(&self) -> impl Iterator<Item = (&Identifier, &V)> {
-        let ordered: Vec<(&Identifier, &V)> = if self.is_hashed() {
+        let ordered: Vec<(&Identifier, &V)> = if self.use_hash {
             let mut stamped: Vec<_> = self
                 .hashed
                 .iter()

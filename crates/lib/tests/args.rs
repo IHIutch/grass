@@ -409,3 +409,9 @@ error!(
     "@function f($a, $rest...) {\n  @return $a;\n}\nx {\n  y: f(1, 2, $undefined);\n}\n",
     "Error: Undefined variable."
 );
+
+test!(
+    wide_and_small_calls_reuse_frames_with_defaults,
+    "@function wide($a,$b,$c,$d,$e,$f,$g,$h,$i,$j:$a + $i) { @return $j; }\n@function small($x) { @return $x; }\na { x: wide(1,2,3,4,5,6,7,8,9); y: small(42); z: wide(9,8,7,6,5,4,3,2,1,7); }\n",
+    "a {\n  x: 10;\n  y: 42;\n  z: 7;\n}\n"
+);
