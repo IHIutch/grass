@@ -7,6 +7,8 @@ from git history.
 
 ## Live
 
+- [`arena-lifetimes.md`](arena-lifetimes.md) covers parse arena ownership,
+  callback retention and the checks for #88.
 - [`source-maps.md`](source-maps.md) — the authority for byte-exact source-map
   rules. It is cited by five source and test files, including
   `crates/compiler/src/lib.rs`, `crates/compiler/src/source_map.rs`,
