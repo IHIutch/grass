@@ -86,6 +86,46 @@ test!(
     }  /**/  ",
     "/**/ /**/\na {\n  color: a;\n}\n\n/**/\na {\n  color: b;\n}\n\n/**/\n"
 );
+test!(
+    each_three_vars_in_map_pads_with_null,
+    "a {\n  @each $k, $v, $x in (a: 1, b: 2) {\n    color: $k $v inspect($x);\n  }\n}\n",
+    "a {\n  color: a 1 null;\n  color: b 2 null;\n}\n"
+);
+test!(
+    each_one_var_in_map_is_space_separated_pair,
+    "@use 'sass:list';\na {\n  @each $p in (a: 1, b: 2) {\n    color: list.length($p) list.separator($p) $p;\n  }\n}\n",
+    "a {\n  color: 2 space a 1;\n  color: 2 space b 2;\n}\n"
+);
+test!(
+    each_two_vars_in_map_keeps_list_keys_and_values,
+    "a {\n  @each $k, $v in ((1 2): (3, 4)) {\n    color: inspect($k);\n    color: inspect($v);\n  }\n}\n",
+    "a {\n  color: 1 2;\n  color: 3, 4;\n}\n"
+);
+test!(
+    each_two_vars_in_empty_map,
+    "a {\n  @each $k, $v in () {\n    color: $k;\n  }\n  color: b;\n}\n",
+    "a {\n  color: b;\n}\n"
+);
+test!(
+    each_map_rebinding_variable_in_body_iterates_original_entries,
+    "@use 'sass:map';\na {\n  $m: (a: 1, b: 2);\n  @each $k, $v in $m {\n    $m: map.set($m, z#{$k}, $v);\n    color: $k;\n  }\n  length: length($m);\n}\n",
+    "a {\n  color: a;\n  color: b;\n  length: 4;\n}\n"
+);
+test!(
+    each_two_vars_in_map_strips_slash_from_value,
+    "a {\n  @each $k, $v in (q: 1/2) {\n    color: $v;\n  }\n}\n",
+    "a {\n  color: 0.5;\n}\n"
+);
+test!(
+    return_from_each_over_map,
+    "@function first-over($map, $n) {\n  @each $k, $v in $map {\n    @if $v > $n {\n      @return $k;\n    }\n  }\n  @return null;\n}\n@function first-pair($map) {\n  @each $p in $map {\n    @return $p;\n  }\n}\na {\n  color: first-over((a: 1, b: 2, c: 3), 1);\n  color: inspect(first-over((a: 1), 9));\n  color: first-pair((a: 1, b: 2));\n}\n",
+    "a {\n  color: b;\n  color: null;\n  color: a 1;\n}\n"
+);
+error!(
+    each_two_vars_in_map_propagates_body_error,
+    "a {\n  @each $k, $v in (a: 1) {\n    color: $v + $nope;\n  }\n}\n",
+    "Error: Undefined variable."
+);
 error!(
     list_of_single_map,
     "a {

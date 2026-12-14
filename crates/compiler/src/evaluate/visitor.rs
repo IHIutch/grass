@@ -31,8 +31,8 @@ use crate::{
     },
     color::Color,
     common::{
-        unvendor, BinaryOp, Identifier, ListSeparator, NamedArgsView, QuoteKind, SmallOrderedMap,
-        UnaryOp,
+        unvendor, BinaryOp, Brackets, Identifier, ListSeparator, NamedArgsView, QuoteKind,
+        SmallOrderedMap, UnaryOp,
     },
     error::SassResult,
     fs::FsCache,
@@ -4613,7 +4613,7 @@ impl<'a> Visitor<'a> {
     }
 
     fn visit_each_stmt(&mut self, each_stmt: &AstEach<'static>) -> SassResult<Option<Value>> {
-        let list = self.visit_expr_ref(&each_stmt.list)?.as_list();
+        let list = self.visit_expr_ref(&each_stmt.list)?;
 
         // dart binds each loop variable with the list expression as its
         // node, so `b: $i` maps back to the `@each` list (p12 probe).
@@ -4630,7 +4630,52 @@ impl<'a> Visitor<'a> {
 
         let mut result = None;
 
-        'outer: for val in list {
+        // A map iterates as a list of `key value` pairs. Walk its entries in
+        // place instead of going through `Value::as_list`, which copies the
+        // shared entry vector (a map read from a variable is always shared)
+        // and then builds a two-element list per entry that destructuring
+        // immediately takes apart again. A single variable still receives the
+        // pair, built one entry at a time. `map` is a handle this loop owns,
+        // so rebinding the map's variable in the body cannot change what is
+        // iterated.
+        if let Value::Map(map) = &list {
+            'map: for (key, value) in map.iter() {
+                if let [var] = each_stmt.variables {
+                    let pair = Value::List(
+                        Rc::new(vec![key.node.clone(), value.clone()]),
+                        ListSeparator::Space,
+                        Brackets::None,
+                    );
+                    self.env.scopes_mut().insert_var_last(*var, pair);
+                } else {
+                    let mut entry = [&key.node, value].into_iter();
+                    for &var in each_stmt.variables {
+                        let val = match entry.next() {
+                            Some(val) => try_in_scope!(
+                                self,
+                                self.without_slash(val.clone(), || each_stmt.list_span)
+                            ),
+                            None => Value::Null,
+                        };
+                        self.env.scopes_mut().insert_var_last(var, val);
+                    }
+                }
+
+                for stmt in each_stmt.body.iter() {
+                    let val = try_in_scope!(self, self.visit_stmt_ref(stmt));
+                    if val.is_some() {
+                        result = val;
+                        break 'map;
+                    }
+                }
+            }
+
+            self.env.scope_exit();
+
+            return Ok(result);
+        }
+
+        'outer: for val in list.as_list() {
             if each_stmt.variables.len() == 1 {
                 let val = try_in_scope!(self, self.without_slash(val, || each_stmt.list_span));
                 self.env
