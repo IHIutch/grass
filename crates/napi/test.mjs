@@ -3,7 +3,7 @@ import assert from "assert";
 const require = createRequire(import.meta.url);
 
 // napi build --platform names the file with a platform suffix; find it.
-import { readdirSync, writeFileSync, rmSync, mkdirSync } from "fs";
+import { mkdtempSync, readdirSync, writeFileSync, rmSync, mkdirSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 import { testShutdown } from "./test-shutdown.mjs";
@@ -22,6 +22,107 @@ assert(nodeFile, `several .node binaries (${nodeFiles.join(", ")}) and none for 
 console.log(`testing ${nodeFile}`);
 testShutdown(require.resolve(`./${nodeFile}`));
 const binding = require(`./${nodeFile}`);
+
+// Setup runs on the calling JS thread, including for async compilation.
+// Result conversion runs in the TSFN callback for async compilation.
+for (const api of ["compileString", "compileStringAsync"]) {
+  const source = '@use "test:module" as m;';
+  const importer = {
+    canonicalize: () => "test:module",
+    load: () => ({ contents: "a { b: c }", syntax: "scss" }),
+  };
+  const failure = new Error("callback conversion failed");
+  const fail = () => { throw failure; };
+  for (const entry of [null, undefined, 0, false, "importer", () => {}]) {
+    assert.throws(() => binding[api](source, { importers: [entry] }), /importers.*object/);
+  }
+  for (const entry of [{}, { findFileUrl: 1 }, { canonicalize: true, load() {} }]) {
+    assert.throws(() => binding[api](source, { importers: [entry] }));
+  }
+  for (const key of ["findFileUrl", "canonicalize", "load", "nonCanonicalScheme"]) {
+    const entry = key === "findFileUrl" ? {} : { ...importer };
+    Object.defineProperty(entry, key, { get: fail });
+    const proxy = new Proxy(importer, {
+      has(target, name) { return name === key ? fail() : Reflect.has(target, name); },
+    });
+    for (const bad of [entry, proxy]) {
+      assert.throws(() => binding[api](source, { importers: [importer, bad] }), e => e === failure);
+    }
+  }
+  for (const key of ["contents", "syntax"]) {
+    const load = () => Object.defineProperty(importer.load(), key, { get: fail });
+    await assert.rejects(async () => binding[api](source, {
+      importers: [{ ...importer, load }],
+    }), /callback conversion failed/);
+  }
+  for (const result of [
+    new Proxy({}, { getPrototypeOf: fail }),
+    Object.defineProperty([true], 0, { get: fail }),
+  ]) {
+    await assert.rejects(async () => binding[api]("a { b: probe() }", {
+      functions: { "probe()": () => result },
+    }), /callback conversion failed/);
+  }
+  for (const value of [null, undefined]) {
+    const result = await binding[api]("a { b: probe(); c: d }", {
+      functions: { "probe()": () => value },
+    });
+    assert.doesNotMatch(result.css, /b:/);
+    assert.match(result.css, /c: d/);
+  }
+  assert.match((await binding[api](source, { importers: [importer] })).css, /b: c/);
+}
+
+// Run with --unhandled-rejections=strict. A leaked rejection terminates the
+// process even after the caller has handled the compilation failure.
+const callbackDir = mkdtempSync(join(tmpdir(), "grass-callbacks-"));
+try {
+  const path = join(callbackDir, "entry.scss");
+  for (const api of ["compile", "compileAsync", "compileString", "compileStringAsync"]) {
+    const compile = (source, options) => {
+      if (api.includes("String")) return binding[api](source, options);
+      writeFileSync(path, source);
+      return binding[api](path, options);
+    };
+    for (const method of ["function", "findFileUrl", "canonicalize", "load"]) {
+      const custom = method === "function";
+      const source = custom ? "a { b: probe() }" : '@use "test:module" as m;';
+      const options = callback => {
+        if (custom) return { functions: { "probe()": callback } };
+        if (method === "findFileUrl") return { importers: [{ findFileUrl: callback }] };
+        return { importers: [{
+          canonicalize: () => "test:module",
+          load: () => ({ contents: "", syntax: "scss" }),
+          [method]: callback,
+        }] };
+      };
+      const unsupported = custom ? /custom functions returning a Promise/ : /importers returning a Promise/;
+      for (const [result, expected] of [
+        [() => Promise.resolve(true), unsupported],
+        [() => Promise.reject(new Error("inner failure")), unsupported],
+        [() => Object.assign(Promise.reject("shadowed"), { then: null, catch: null }), unsupported],
+        [async () => { await new Promise(setImmediate); throw new Error("later"); }, unsupported],
+        [() => Object.defineProperty(Promise.resolve(), "constructor", {
+          get() { throw new Error("observer setup failed"); },
+        }), /observer setup failed/],
+        [() => { throw new Error("callback threw"); }, /callback threw/],
+      ]) {
+        let calls = 0;
+        const opts = options(() => {
+          calls++;
+          return result();
+        });
+        if (api.endsWith("Async")) await assert.rejects(compile(source, opts), expected);
+        else assert.throws(() => compile(source, opts), expected);
+        await new Promise(setImmediate);
+        assert.equal(calls, 1);
+        assert.match((await compile("a { b: c }", null)).css, /b: c/);
+      }
+    }
+  }
+} finally {
+  rmSync(callbackDir, { recursive: true, force: true });
+}
 
 // Export surface
 for (const name of ["compile", "compileString", "compileAsync", "compileStringAsync"]) {

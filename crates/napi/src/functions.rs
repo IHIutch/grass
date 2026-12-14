@@ -32,12 +32,12 @@
 //! drops undelivered senders in the finalizer (see crate::callback).
 //!
 //! **Async-returning JS functions** (an `async function`, or anything
-//! returning a `Promise`/thenable) are explicitly unsupported: real
+//! returning a `Promise`) are explicitly unsupported: real
 //! dart-sass awaits a Promise return in `compileAsync`, but doing that here
 //! would mean blocking a libuv worker thread on `rx.recv()` while the result
 //! depends on the JS thread's microtask queue draining — instead of
 //! attempting it, the callback checks `js_return.is_promise()` immediately
-//! after calling the function and, if true, sends a clear error
+//! after calling the function and, if true, observes rejection and sends a clear error
 //! (`PROMISE_RETURN_ERR`) over the channel without ever waiting on the
 //! promise to settle. This also transparently covers the riskiest
 //! re-entrancy shape (an async custom function that itself `await`s a
@@ -54,7 +54,9 @@ use std::rc::Rc;
 use std::sync::{mpsc, Arc};
 
 use crate::callback::Callback;
-use napi::bindgen_prelude::{FromNapiValue, Function, FunctionRef, JsValue, Unknown};
+use napi::bindgen_prelude::{
+    FnArgs, FromNapiValue, Function, FunctionRef, JsObjectValue, JsValue, Object, Unknown,
+};
 use napi::{sys, Env, Error, Result, Status, ValueType};
 
 use grass_compiler::codemap::Span;
@@ -88,6 +90,10 @@ impl Drop for FunctionScope {
 /// for the full thread-safety argument.
 pub struct JsFunctionRef {
     env: Env,
+    // FunctionRef fixes its argument and return types across invocations.
+    // Only the persistent function reference survives. The signature's
+    // 'static handles are created and consumed inside each sync entry or
+    // TSFN callback scope, before returning an owned Sass or wire value.
     func_ref: FunctionRef<Unknown<'static>, Unknown<'static>>,
 }
 
@@ -115,6 +121,8 @@ impl JsFunctionRef {
 
         match func.call(args_array) {
             Ok(js_return) => {
+                reject_promise(&env, js_return, SYNC_PROMISE_RETURN_ERR)
+                    .map_err(|msg| string_err_to_sass(msg, span))?;
                 js_value_to_sass(env, js_return).map_err(|e| napi_err_to_sass(&e, span))
             }
             // A thrown JS exception. `napi::Error::from` (invoked internally
@@ -133,6 +141,8 @@ impl JsFunctionRef {
 
 impl FromNapiValue for JsFunctionRef {
     unsafe fn from_napi_value(env: sys::napi_env, napi_val: sys::napi_value) -> Result<Self> {
+        // SAFETY: FromNapiValue supplies a live local handle in this env.
+        // Unknown accepts every type and is consumed in this conversion.
         let unknown = unsafe { Unknown::from_napi_value(env, napi_val)? };
         if unknown.get_type()? != ValueType::Function {
             return Err(Error::from_reason(
@@ -140,7 +150,8 @@ impl FromNapiValue for JsFunctionRef {
             ));
         }
 
-        let func: Function<'_, Unknown<'static>, Unknown<'static>> = unsafe { unknown.cast()? };
+        let func: Function<'_, Unknown<'static>, Unknown<'static>> =
+            Function::from_unknown(unknown)?;
         let func_ref = func.create_ref()?;
 
         Ok(JsFunctionRef {
@@ -203,14 +214,49 @@ pub(crate) fn with_functions<T>(
 // See this module's doc comment, `## Async calling convention` section, for
 // the full design rationale.
 
+const SYNC_PROMISE_RETURN_ERR: &str = "custom functions returning a Promise are not supported \
+     in synchronous compilation";
+
 /// The error message produced when a `functions` callback returns a
-/// `Promise`/thenable under `compileAsync`/`compileStringAsync`. Real
+/// `Promise` under `compileAsync`/`compileStringAsync`. Real
 /// dart-sass awaits such a return value; grass's blocking-channel calling
 /// convention cannot safely do that (see the module doc comment), so this
 /// is a deliberate, documented gap rather than a silent hang or a value
 /// mis-marshalled as if it were a plain `Value`.
 const PROMISE_RETURN_ERR: &str = "async custom functions returning a Promise are not yet \
      supported in compileAsync; use a synchronous function";
+
+/// Observe rejection on the JS thread before reporting the unsupported
+/// return. Use Promise.prototype.then directly so own catch/then properties
+/// cannot intercept the handler. It captures no handles or compiler state
+/// and returns undefined, so the derived Promise fulfills on either path.
+pub(crate) fn reject_promise(
+    env: &Env,
+    value: Unknown<'_>,
+    message: &str,
+) -> std::result::Result<(), String> {
+    if !value.is_promise().map_err(|e| e.to_string())? {
+        return Ok(());
+    }
+
+    fn observe(env: &Env, value: Unknown<'_>) -> Result<()> {
+        let promise: Function<'_, (), Unknown<'_>> =
+            env.get_global()?.get_named_property("Promise")?;
+        let prototype: Object<'_> = promise.get_named_property("prototype")?;
+        let then: Function<'_, FnArgs<(Unknown<'_>, Unknown<'_>)>, Unknown<'_>> =
+            prototype.get_named_property("then")?;
+        let ignore: Function<'_, (), ()> =
+            env.create_function_from_closure("ignoreRejection", |_| Ok(()))?;
+        then.apply(
+            value,
+            FnArgs::from((ignore.to_unknown(), ignore.to_unknown())),
+        )?;
+        Ok(())
+    }
+
+    observe(env, value).map_err(|e| e.to_string())?;
+    Err(message.to_owned())
+}
 
 type ThreadsafeCallArgs = (
     Vec<WireValue>,
@@ -287,14 +333,7 @@ impl JsFunctionRef {
 
                 match func.call(args_array) {
                     Ok(js_return) => {
-                        // Must be checked BEFORE js_value_to_sass, which
-                        // would otherwise reject a Promise with a generic
-                        // "unsupported shape" error instead of this
-                        // specific, documented one.
-                        if js_return.is_promise().unwrap_or(false) {
-                            return Err(PROMISE_RETURN_ERR.to_owned());
-                        }
-
+                        reject_promise(&env, js_return, PROMISE_RETURN_ERR)?;
                         let v = js_value_to_sass(env, js_return).map_err(|e| e.reason.clone())?;
                         value_to_wire(&v).map_err(unsupported_wire_value_message)
                     }
@@ -302,7 +341,7 @@ impl JsFunctionRef {
                 }
             })();
 
-            let _ = tx.send(outcome);
+            let _ = tx.send(outcome.map_err(|msg| callback_error(&env, msg)));
         })?;
 
         Ok(AsyncJsFunctionRef { tsfn })
@@ -322,6 +361,47 @@ fn unsupported_wire_value_err(kind: &str, span: Span) -> Box<grass_compiler::Err
 
 fn string_err_to_sass(msg: String, span: Span) -> Box<grass_compiler::Error> {
     (msg, span).into()
+}
+
+/// Property access and instanceof can leave an exception pending even when
+/// napi-rs reports a generic failure. Consume it before returning from
+/// the JS callback. Only the owned diagnostic may travel to the worker.
+pub(crate) fn callback_error(env: &Env, fallback: String) -> String {
+    fn take_exception(env: &Env) -> Result<Option<Unknown<'_>>> {
+        let mut pending = false;
+        // SAFETY: Called inside the active TSFN JS callback with its own
+        // environment and writable local output. Check status before use.
+        napi::check_status!(unsafe { sys::napi_is_exception_pending(env.raw(), &mut pending) })?;
+        if !pending {
+            return Ok(None);
+        }
+        let mut raw = std::ptr::null_mut();
+        // SAFETY: Same callback scope, no intervening JS. On success Node
+        // writes the thrown value into raw and clears the pending exception.
+        napi::check_status!(unsafe {
+            sys::napi_get_and_clear_last_exception(env.raw(), &mut raw)
+        })?;
+        // SAFETY: The successful call produced a local handle in this env.
+        // Unknown accepts any JS type. Its borrow ends within this callback.
+        unsafe { Unknown::from_napi_value(env.raw(), raw).map(Some) }
+    }
+
+    let exception = match take_exception(env) {
+        Ok(Some(value)) => value,
+        Ok(None) => return fallback,
+        Err(err) => return err.to_string(),
+    };
+    match exception
+        .coerce_to_string()
+        .and_then(|s| s.into_utf8()?.into_owned())
+    {
+        Ok(message) => message,
+        // A custom toString can itself throw. Do not recursively format it.
+        Err(_) => match take_exception(env) {
+            Ok(_) => fallback,
+            Err(err) => err.to_string(),
+        },
+    }
 }
 
 /// Registers `functions` (signature string -> JS callback) onto `options`

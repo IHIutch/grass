@@ -47,6 +47,11 @@ use napi::{sys, Env, Error, Result, Status, ValueType};
 use grass_compiler::codemap::Span;
 use grass_compiler::{ImportResolution, Importer, InputSyntax, Options, Result as SassResult};
 
+use crate::functions::{callback_error, reject_promise};
+
+// FunctionRef and TSFN signatures span calls. Their 'static type arguments
+// do not root local handles. Each sync entry or TSFN callback consumes its
+// arguments and result in its own JS handle scope. Workers get owned data.
 type JsUnknown = Unknown<'static>;
 type JsObject<'env> = Object<'env>;
 type TwoArgFunction<'scope> =
@@ -57,7 +62,7 @@ type TwoArgFunctionRef =
 type OneArgFunctionRef = FunctionRef<Unknown<'static>, Unknown<'static>>;
 
 /// The error message produced when `canonicalize`/`load`/`findFileUrl`
-/// returns a `Promise`/thenable under `compileAsync`/`compileStringAsync`.
+/// returns a `Promise` under `compileAsync`/`compileStringAsync`.
 /// Real dart-sass awaits such a return value; grass's blocking-channel
 /// calling convention cannot safely do that (same limitation as
 /// `functions.rs`'s custom functions — see its module doc comment), so this
@@ -93,14 +98,11 @@ fn build_context(env: Env, from_import: bool, containing_url: Option<&str>) -> R
 /// single string or an array of strings (and treats null/undefined as absent),
 /// then validates each scheme as a non-empty, lowercase URL scheme token.
 fn parse_non_canonical_schemes(obj: &JsObject) -> Result<Vec<String>> {
-    if !obj
-        .has_named_property("nonCanonicalScheme")
-        .unwrap_or(false)
-    {
+    if !obj.has_named_property("nonCanonicalScheme")? {
         return Ok(Vec::new());
     }
 
-    let value: JsUnknown = obj.get_named_property("nonCanonicalScheme")?;
+    let value: Unknown<'_> = obj.get_named_property("nonCanonicalScheme")?;
     let ty = value.get_type()?;
     if matches!(ty, ValueType::Null | ValueType::Undefined) {
         return Ok(Vec::new());
@@ -113,7 +115,7 @@ fn parse_non_canonical_schemes(obj: &JsObject) -> Result<Vec<String>> {
         let length = array.get_array_length()?;
         let mut values = Vec::with_capacity(length as usize);
         for index in 0..length {
-            let item: JsUnknown = array.get_element(index)?;
+            let item: Unknown<'_> = array.get_element(index)?;
             if item.get_type()? != ValueType::String {
                 return Err(Error::from_reason(format!(
                     "nonCanonicalScheme must be a string or list of strings, got array element at index {index}"
@@ -123,7 +125,7 @@ fn parse_non_canonical_schemes(obj: &JsObject) -> Result<Vec<String>> {
         }
         values
     } else {
-        let rendered = coerce_to_owned_string(value).unwrap_or_else(|_| format!("{ty:?}"));
+        let rendered = coerce_to_owned_string(value).map_err(Error::from_reason)?;
         return Err(Error::from_reason(format!(
             "nonCanonicalScheme must be a string or list of strings, was {rendered:?}"
         )));
@@ -175,20 +177,19 @@ fn non_canonical_scheme_error(importer_kind: &str, url: &str, canonical_url: &st
 
 /// Interprets `findFileUrl`'s return value (shared between the sync and
 /// async calling conventions): `null`/`undefined` decline (`Ok(None)`), a
-/// string is treated as a `file:` URL (`Ok(Some(url))`), a Promise/thenable
+/// string is treated as a `file:` URL (`Ok(Some(url))`), a Promise
 /// hits the documented async limitation, and anything else is a clear type
 /// error. The returned URL is parsed and converted to a platform-native path
 /// by `file_url_to_path`.
 fn interpret_find_file_url_return(
-    js_return: JsUnknown,
+    env: &Env,
+    js_return: Unknown<'_>,
 ) -> std::result::Result<Option<String>, String> {
     let ty = js_return.get_type().map_err(|e| e.reason.clone())?;
     if matches!(ty, ValueType::Null | ValueType::Undefined) {
         return Ok(None);
     }
-    if js_return.is_promise().unwrap_or(false) {
-        return Err(PROMISE_RETURN_ERR.to_owned());
-    }
+    reject_promise(env, js_return, PROMISE_RETURN_ERR)?;
     if ty != ValueType::String {
         return Err(format!(
             "findFileUrl must return a file: URL string or null/undefined, got JS type {ty:?}"
@@ -204,18 +205,17 @@ fn interpret_find_file_url_return(
 
 /// Interprets `canonicalize`'s return value (shared between the sync and
 /// async calling conventions): `null`/`undefined` decline (`Ok(None)`), a
-/// string is the canonical URL (`Ok(Some(url))`), a Promise/thenable hits
+/// string is the canonical URL (`Ok(Some(url))`), a Promise hits
 /// the documented async limitation, anything else is a clear type error.
 fn interpret_canonicalize_return(
-    js_return: JsUnknown,
+    env: &Env,
+    js_return: Unknown<'_>,
 ) -> std::result::Result<Option<String>, String> {
     let ty = js_return.get_type().map_err(|e| e.reason.clone())?;
     if matches!(ty, ValueType::Null | ValueType::Undefined) {
         return Ok(None);
     }
-    if js_return.is_promise().unwrap_or(false) {
-        return Err(PROMISE_RETURN_ERR.to_owned());
-    }
+    reject_promise(env, js_return, PROMISE_RETURN_ERR)?;
     if ty != ValueType::String {
         return Err(format!(
             "canonicalize must return a URL string or null/undefined, got JS type {ty:?}"
@@ -233,18 +233,17 @@ fn interpret_canonicalize_return(
 /// calling conventions): `null`/`undefined` decline (`Ok(None)`), an object
 /// with `{contents, syntax}` resolves (`Ok(Some((contents, syntax_str)))`,
 /// `syntax_str` mapped to an [`InputSyntax`] by the caller), a
-/// Promise/thenable hits the documented async limitation, anything else is
+/// Promise hits the documented async limitation, anything else is
 /// a clear type error.
 fn interpret_load_return(
-    js_return: JsUnknown,
+    env: &Env,
+    js_return: Unknown<'_>,
 ) -> std::result::Result<Option<(String, String)>, String> {
     let ty = js_return.get_type().map_err(|e| e.reason.clone())?;
     if matches!(ty, ValueType::Null | ValueType::Undefined) {
         return Ok(None);
     }
-    if js_return.is_promise().unwrap_or(false) {
-        return Err(PROMISE_RETURN_ERR.to_owned());
-    }
+    reject_promise(env, js_return, PROMISE_RETURN_ERR)?;
     if ty != ValueType::Object {
         return Err(format!(
             "load must return {{contents, syntax}} or null/undefined, got JS type {ty:?}"
@@ -254,18 +253,18 @@ fn interpret_load_return(
     let obj = js_return.coerce_to_object().map_err(|e| e.reason.clone())?;
 
     let contents = obj
-        .get_named_property::<JsUnknown>("contents")
+        .get_named_property::<Unknown<'_>>("contents")
         .map_err(|e| e.reason.clone())
         .and_then(coerce_to_owned_string)?;
     let syntax = obj
-        .get_named_property::<JsUnknown>("syntax")
+        .get_named_property::<Unknown<'_>>("syntax")
         .map_err(|e| e.reason.clone())
         .and_then(coerce_to_owned_string)?;
 
     Ok(Some((contents, syntax)))
 }
 
-fn coerce_to_owned_string(v: JsUnknown) -> std::result::Result<String, String> {
+fn coerce_to_owned_string(v: Unknown<'_>) -> std::result::Result<String, String> {
     v.coerce_to_string()
         .and_then(|s| s.into_utf8())
         .and_then(|s| s.into_owned())
@@ -350,7 +349,7 @@ impl Importer for FileImporterRef {
             .map_err(|e| napi_err_to_sass(&e, span))?;
 
         match func.call(FnArgs::from((url_js, ctx))) {
-            Ok(js_return) => match interpret_find_file_url_return(js_return) {
+            Ok(js_return) => match interpret_find_file_url_return(&env, js_return) {
                 Ok(Some(s)) => Ok(ImportResolution::DelegateToPath(
                     file_url_to_path(&s).map_err(|msg| string_err_to_sass(msg, span))?,
                 )),
@@ -422,7 +421,7 @@ impl Importer for FullImporterRef {
             .map_err(|e| napi_err_to_sass(&e, span))?;
 
         let canonical_url = match canonicalize_fn.call(FnArgs::from((url_js, ctx))) {
-            Ok(js_return) => match interpret_canonicalize_return(js_return) {
+            Ok(js_return) => match interpret_canonicalize_return(&env, js_return) {
                 Ok(Some(u)) => u,
                 Ok(None) => return Ok(ImportResolution::NotFound),
                 Err(msg) => return Err(string_err_to_sass(msg, span)),
@@ -453,7 +452,7 @@ impl Importer for FullImporterRef {
             .to_unknown();
 
         match load_fn.call(url_arg) {
-            Ok(js_return) => match interpret_load_return(js_return) {
+            Ok(js_return) => match interpret_load_return(&env, js_return) {
                 Ok(Some((contents, syntax_str))) => {
                     let syntax = syntax_from_str(&syntax_str)
                         .map_err(|msg| string_err_to_sass(msg, span))?;
@@ -510,11 +509,20 @@ impl Importer for ImporterRef {
 impl FromNapiValue for ImporterRef {
     unsafe fn from_napi_value(env: sys::napi_env, napi_val: sys::napi_value) -> Result<Self> {
         let env_wrapped = Env::from(env);
-        let obj: JsObject<'static> = unsafe { Object::from_napi_value(env, napi_val)? };
+        // SAFETY: FromNapiValue supplies a live handle in the current JS
+        // entry scope. Unknown accepts every type. Only persistent method
+        // references and owned scheme strings survive this conversion.
+        let value = unsafe { Unknown::from_napi_value(env, napi_val)? };
+        if value.get_type()? != ValueType::Object {
+            return Err(Error::from_reason(
+                "each `importers` entry must be an object",
+            ));
+        }
+        let obj = Object::from_unknown(value)?;
 
-        let has_find_file_url = obj.has_named_property("findFileUrl").unwrap_or(false);
-        let has_canonicalize = obj.has_named_property("canonicalize").unwrap_or(false);
-        let has_load = obj.has_named_property("load").unwrap_or(false);
+        let has_find_file_url = obj.has_named_property("findFileUrl")?;
+        let has_canonicalize = obj.has_named_property("canonicalize")?;
+        let has_load = obj.has_named_property("load")?;
 
         if has_find_file_url && !has_canonicalize && !has_load {
             Ok(ImporterRef::File(FileImporterRef::from_object(
@@ -644,10 +652,10 @@ impl FileImporterRef {
                 let js_return = func
                     .call(FnArgs::from((url_js, ctx_obj)))
                     .map_err(|e| e.reason.clone())?;
-                interpret_find_file_url_return(js_return)
+                interpret_find_file_url_return(&env, js_return)
             })();
 
-            let _ = tx.send(outcome);
+            let _ = tx.send(outcome.map_err(|msg| callback_error(&env, msg)));
         })?;
 
         Ok(AsyncFileImporterRef { tsfn })
@@ -789,10 +797,10 @@ impl FullImporterRef {
                 let js_return = func
                     .call(FnArgs::from((url_js, ctx_obj)))
                     .map_err(|e| e.reason.clone())?;
-                interpret_canonicalize_return(js_return)
+                interpret_canonicalize_return(&env, js_return)
             })();
 
-            let _ = tx.send(outcome);
+            let _ = tx.send(outcome.map_err(|msg| callback_error(&env, msg)));
         })?;
 
         let load_tsfn = Callback::new(env, move |env, args: LoadCallArgs| {
@@ -806,10 +814,10 @@ impl FullImporterRef {
                     .to_unknown();
 
                 let js_return = func.call(url_js).map_err(|e| e.reason.clone())?;
-                interpret_load_return(js_return)
+                interpret_load_return(&env, js_return)
             })();
 
-            let _ = tx.send(outcome);
+            let _ = tx.send(outcome.map_err(|msg| callback_error(&env, msg)));
         })?;
 
         Ok(AsyncFullImporterRef {
