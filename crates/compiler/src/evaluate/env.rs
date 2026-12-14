@@ -206,6 +206,7 @@ pub(crate) struct Environment {
     /// Cached source identity maps for conflict detection in @forward.
     /// Maps member name → source module pointer for all previously forwarded members.
     forwarded_member_sources: Rc<MemberSources>,
+    forwarded_member_epoch: u64,
 }
 
 impl Environment {
@@ -229,6 +230,7 @@ impl Environment {
             imported_modules: Rc::new(RefCell::new(Vec::new())),
             nested_forwarded_modules: None,
             forwarded_member_sources: Rc::new(MemberSources::default()),
+            forwarded_member_epoch: member_epoch(),
         }
     }
 
@@ -256,6 +258,7 @@ impl Environment {
             imported_modules: Rc::clone(&self.imported_modules),
             nested_forwarded_modules: self.nested_forwarded_modules.as_ref().map(Rc::clone),
             forwarded_member_sources: Rc::clone(&self.forwarded_member_sources),
+            forwarded_member_epoch: self.forwarded_member_epoch,
         }
     }
 
@@ -274,6 +277,7 @@ impl Environment {
             imported_modules: Rc::clone(&self.imported_modules),
             nested_forwarded_modules: self.nested_forwarded_modules.as_ref().map(Rc::clone),
             forwarded_member_sources: Rc::clone(&self.forwarded_member_sources),
+            forwarded_member_epoch: self.forwarded_member_epoch,
         }
     }
 
@@ -875,6 +879,20 @@ impl Environment {
         new_module: &Rc<RefCell<Module>>,
         new_span: Span,
     ) -> SassResult<()> {
+        // A late !global invalidates both the module memo and this environment's
+        // snapshot. Only variables can be added. Preserve identities inherited
+        // from a parent during @import, which has its own forwarded_modules.
+        if self.forwarded_member_epoch != member_epoch() {
+            for module in self.forwarded_modules.borrow().iter() {
+                let sources = collect_member_sources(module);
+                let cache = Rc::make_mut(&mut self.forwarded_member_sources);
+                for (&name, &source) in &sources.variables {
+                    cache.variables.entry(name).or_insert(source);
+                }
+            }
+            self.forwarded_member_epoch = member_epoch();
+        }
+
         let cache = &self.forwarded_member_sources;
         let cache_empty =
             cache.variables.is_empty() && cache.functions.is_empty() && cache.mixins.is_empty();

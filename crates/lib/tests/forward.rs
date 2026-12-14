@@ -701,6 +701,14 @@ fn forward_conflict_global_declared_after_forward_via_import() {
     fs.add_file("_b.scss", r#"$new: b;"#);
     fs.add_file("_round.scss", "@forward \"a\";\n@forward \"b\";");
 
+    // The same environment that forwarded a before the mixin ran must
+    // refresh its conflict snapshot, even without a fresh forward of a.
+    assert_err!(
+        r#"@forward "a"; @use "update"; @forward "b";"#,
+        "Error: Two forwarded modules both define a variable named $new.",
+        grass::Options::default().fs(&fs)
+    );
+
     let input = r#"
         @use "first";
         @use "update";
