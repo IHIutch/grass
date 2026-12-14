@@ -10,6 +10,10 @@ messages and error spans are bugs.
 
 ### Node
 
+The native addon requires Node-API 8 or newer for native Sass value type tags.
+Check the runtime with `node -p process.versions.napi`. On older hosts the
+loader selects the WASM fallback, where JS functions and importers are unavailable.
+
 The package is ESM. `compileString` is useful for source held in memory, while
 `compile` reads a Sass file through Node's filesystem. The async variants have
 the same options and result shape:

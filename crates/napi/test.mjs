@@ -247,6 +247,47 @@ assert.throws(() =>
   assert.equal(res.css, "a {\n  b: 10px;\n}");
 }
 
+// JS prototype identity alone must never grant access to a native payload.
+{
+  const { SassNumber, SassString, SassList } = binding;
+  const classes = [
+    [SassNumber, () => new SassNumber(2, "px"), { value: 3, numeratorUnits: ["em"], denominatorUnits: [] }],
+    [SassString, () => new SassString("ok"), { text: "valid", hasQuotes: false }],
+    [SassList, () => new SassList([true]), { separator: "space", brackets: true, contents: [true] }],
+  ];
+  const source = "a { b: identity-test() }";
+  const options = (value) => ({ functions: { "identity-test()": () => value } });
+  const valid = new SassList([new SassNumber(2, "px"), new SassString("ok", false)]);
+  const expected = "a {\n  b: 2px, ok;\n}";
+  const invalid = [{}];
+  for (const [Class, make, fields] of classes) {
+    const instance = make();
+    const receivers = [
+      Object.create(Class.prototype),
+      ...classes.filter(([Other]) => Other !== Class)
+        .map(([, other]) => Object.setPrototypeOf(other(), Class.prototype)),
+    ];
+    for (const [key, next] of Object.entries(fields)) {
+      const { get, set } = Object.getOwnPropertyDescriptor(Class.prototype, key);
+      if (key !== "contents") set.call(instance, next);
+      assert.deepEqual(get.call(instance), next);
+      for (const receiver of [{}, ...receivers]) {
+        assert.throws(() => get.call(receiver), /unwrap|instance|recover/i);
+        if (set) assert.throws(() => set.call(receiver, next), /unwrap|instance|recover/i);
+      }
+    }
+    invalid.push(...receivers);
+  }
+  for (const value of invalid) {
+    const error = /Custom function values|recover|instance/i;
+    assert.throws(() => new SassList([[value]]), error);
+    assert.throws(() => binding.compileString(source, options(value)), error);
+    assert.equal(binding.compileString(source, options(valid)).css, expected);
+    await assert.rejects(binding.compileStringAsync(source, options(value)), error);
+    assert.equal((await binding.compileStringAsync(source, options(valid))).css, expected);
+  }
+}
+
 // String custom function: quoted/unquoted round-trips.
 {
   const opts = {

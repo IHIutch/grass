@@ -15,6 +15,10 @@ let nativeBinding = null;
 let nativeUnavailableReason = null;
 
 function tryLoadNative() {
+  if (!(Number(process.versions.napi) >= 8)) {
+    nativeUnavailableReason = "the native addon requires Node-API 8 for Sass value type tags";
+    return null;
+  }
   const { platform, arch } = process;
 
   function isMusl() {
@@ -83,10 +87,8 @@ if (!nativeBinding && process.env.GRASS_DEBUG === "1") {
 }
 
 // Value classes for `options.functions`/`options.importers` return values.
-// The native binding validates callback return values by identity against
-// these exact classes (napi's generated `instanceof` check) — constructing
-// a return value requires the class from THIS binding, so it must be
-// re-exported rather than reimplemented. Undefined on the WASM fallback,
+// Re-export the constructors that attach the native type tags checked on
+// callback returns. Undefined on the WASM fallback,
 // where `functions`/`importers` are unsupported (see assertWasmSupportsOptions).
 export const SassNumber = nativeBinding ? nativeBinding.SassNumber : undefined;
 export const SassString = nativeBinding ? nativeBinding.SassString : undefined;

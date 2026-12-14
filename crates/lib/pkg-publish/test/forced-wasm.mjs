@@ -75,4 +75,15 @@ assert.throws(
   /native binding/,
 );
 
+// Simulate a pre-type-tag host inside this isolated worker. Re-run the loader
+// with the override removed so the version check alone selects WASM.
+delete process.env.GRASS_FORCE_WASM;
+Object.defineProperty(process.versions, "napi", { value: "7" });
+const legacy = await import("../index.js?legacy");
+assert.equal(legacy.implementation, "wasm");
+assert.throws(
+  () => legacy.compileString("a { b: c }", { functions: { "f()": () => null } }),
+  /requires Node-API 8/,
+);
+
 console.log("forced-wasm worker ok");
