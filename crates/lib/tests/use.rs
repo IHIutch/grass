@@ -693,6 +693,170 @@ fn use_star_still_errors_for_distinct_global_modules() {
     );
 }
 
+// Unnamespaced lookups through `@use ... as *` modules are memoized per
+// module list. The tests below cover the cases where a memoized answer could
+// go stale. Expectations verified against `npx sass@1.101.0`.
+
+#[test]
+fn use_star_function_still_errors_for_distinct_global_modules() {
+    let mut fs = TestFs::new();
+
+    fs.add_file("_a.scss", "@function f() { @return a; }");
+    fs.add_file("_b.scss", "@function f() { @return b; }");
+
+    // The probe caches `f` from `a` alone. The second `@use` must discard
+    // that answer so the final call sees both modules.
+    let input = r#"
+        @use "a" as *;
+        $probe: f();
+        @use "b" as *;
+
+        x { v: f(); }
+    "#;
+
+    assert_err!(
+        input,
+        "Error: This function is available from multiple global modules.",
+        grass::Options::default().fs(&fs)
+    );
+}
+
+#[test]
+fn use_star_mixin_still_errors_for_distinct_global_modules() {
+    let mut fs = TestFs::new();
+
+    fs.add_file("_a.scss", "@mixin m { v: a; }");
+    fs.add_file("_b.scss", "@mixin m { v: b; }");
+
+    let input = r#"
+        @use "a" as *;
+        @use "b" as *;
+
+        x { @include m; }
+    "#;
+
+    assert_err!(
+        input,
+        "Error: This mixin is available from multiple global modules.",
+        grass::Options::default().fs(&fs)
+    );
+}
+
+#[test]
+fn use_star_lookups_resolve_against_each_modules_own_list() {
+    // `x` and `y` each make a different module global, under the same
+    // member names. Neither may answer from the other's lookups.
+    let mut fs = TestFs::new();
+
+    fs.add_file(
+        "_a.scss",
+        "@function f() { @return a; }\n@mixin m { m: a; }\n$v: a;",
+    );
+    fs.add_file(
+        "_b.scss",
+        "@function f() { @return b; }\n@mixin m { m: b; }\n$v: b;",
+    );
+    fs.add_file(
+        "_x.scss",
+        "@use \"a\" as *;\n.x { v: f(); w: $v; @include m; }",
+    );
+    fs.add_file(
+        "_y.scss",
+        "@use \"b\" as *;\n.y { v: f(); w: $v; @include m; }",
+    );
+
+    let input = r#"
+        @use "x";
+        @use "y";
+    "#;
+
+    assert_eq!(
+        ".x {\n  v: a;\n  w: a;\n  m: a;\n}\n\n.y {\n  v: b;\n  w: b;\n  m: b;\n}\n",
+        &grass::from_string(input.to_string(), &grass::Options::default().fs(&fs)).expect(input)
+    );
+}
+
+#[test]
+fn use_star_variable_reassignment_reads_the_new_value() {
+    let mut fs = TestFs::new();
+
+    fs.add_file("_a.scss", "$v: a;\n@function get() { @return $v; }");
+
+    let input = r#"
+        @use "a" as *;
+        x { before: get(); }
+        $v: changed;
+        x { after: get(); now: $v; }
+    "#;
+
+    assert_eq!(
+        "x {\n  before: a;\n}\n\nx {\n  after: changed;\n  now: changed;\n}\n",
+        &grass::from_string(input.to_string(), &grass::Options::default().fs(&fs)).expect(input)
+    );
+}
+
+#[test]
+fn use_star_variable_declared_late_by_a_mixin_is_found() {
+    // `a` gets its mixin through an `@import` of a stylesheet that uses
+    // modules, a path that doesn't predeclare `!global` names, so `$new`
+    // only becomes a member of `a` when `m` runs. The probe runs first, so
+    // a stale "no module has `$new`" answer would make `$new` undefined.
+    let mut fs = TestFs::new();
+
+    fs.add_file(
+        "_helpers.scss",
+        "@use \"sass:meta\";\n@mixin m { $new: a !global; }",
+    );
+    fs.add_file("_a.scss", r#"@import "helpers";"#);
+
+    let input = r#"
+        @use "sass:meta";
+        @use "a" as *;
+        $probe: meta.variable-exists(new);
+        @include m;
+        x { after: $new; }
+    "#;
+
+    assert_eq!(
+        "x {\n  after: a;\n}\n",
+        &grass::from_string(
+            input.to_string(),
+            &grass::Options::default().fs(&fs).quiet(true)
+        )
+        .expect(input)
+    );
+}
+
+#[test]
+fn use_star_variable_declared_late_in_a_second_module_is_ambiguous() {
+    // As above, `a` gains `$new` only when `m` runs, after `$new` was
+    // already found in `b` alone. The later read must see both modules.
+    // Dart Sass predeclares `$new` and reports the first read instead; the
+    // error is the same.
+    let mut fs = TestFs::new();
+
+    fs.add_file(
+        "_helpers.scss",
+        "@use \"sass:meta\";\n@mixin m { $new: a !global; }",
+    );
+    fs.add_file("_a.scss", r#"@import "helpers";"#);
+    fs.add_file("_b.scss", "$new: b;");
+
+    let input = r#"
+        @use "a" as *;
+        @use "b" as *;
+        $probe: $new;
+        @include m;
+        x { after: $new; }
+    "#;
+
+    assert_err!(
+        input,
+        "Error: This variable is available from multiple global modules.",
+        grass::Options::default().fs(&fs).quiet(true)
+    );
+}
+
 #[test]
 fn include_function_with_star_namespace() {
     let mut fs = TestFs::new();

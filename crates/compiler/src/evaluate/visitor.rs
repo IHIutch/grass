@@ -634,7 +634,7 @@ impl<'a> Visitor<'a> {
         stack.extend(self.import_cloned_modules.values().cloned());
         stack.extend(self.upstream_modules.iter().cloned());
         stack.extend(self.env.modules.borrow().0.values().cloned());
-        stack.extend(self.env.global_modules.iter().cloned());
+        stack.extend(self.env.clear_global_modules().modules().iter().cloned());
         stack.extend(self.env.forwarded_modules.borrow().iter().cloned());
         stack.extend(self.env.imported_modules.borrow().iter().cloned());
         if let Some(nested) = &self.env.nested_forwarded_modules {
@@ -653,7 +653,7 @@ impl<'a> Visitor<'a> {
             match &mut *module {
                 Module::Environment { upstream, env, .. } => {
                     stack.extend(upstream.iter().cloned());
-                    stack.extend(env.global_modules.iter().cloned());
+                    stack.extend(env.global_modules.modules().iter().cloned());
                     stack.extend(env.forwarded_modules.borrow().iter().cloned());
                     stack.extend(env.modules.borrow().0.values().cloned());
                     stack.extend(env.imported_modules.borrow().iter().cloned());
@@ -666,14 +666,16 @@ impl<'a> Visitor<'a> {
                     // DIAG(#278/#279 causal probe): `SassFunction::UserDefined`/
                     // `Mixin::UserDefined` closures share an `Rc<Environment>`
                     // captured via `Environment::new_closure()` at declaration
-                    // time. `new_closure()` element-wise `Rc::clone`s
-                    // `global_modules` into a brand-new, private `Vec` (unlike
-                    // `modules`/`forwarded_modules`/`imported_modules`, which
-                    // share the same `Rc<RefCell<..>>` as the declaring env and
-                    // so get cleared above "for free"). This walk never
-                    // followed `env.scopes.functions`/`.mixins` before, so
-                    // every closure's private `global_modules` snapshot (and
-                    // any nested-forwarded-modules copy) survived teardown
+                    // time. A closure keeps the `global_modules` list its env
+                    // had then; a later `@use ... as *` gives the env a new
+                    // list instead of extending that one, so the two can
+                    // differ (unlike `modules`/`forwarded_modules`/
+                    // `imported_modules`, which share the same
+                    // `Rc<RefCell<..>>` as the declaring env and so get
+                    // cleared above "for free"). This walk never followed
+                    // `env.scopes.functions`/`.mixins` before, so every
+                    // closure's `global_modules` snapshot (and any
+                    // nested-forwarded-modules copy) survived teardown
                     // untouched, keeping the modules it points at alive.
                     for map in env.scopes.function_maps() {
                         let ptr = Rc::as_ptr(map);
@@ -683,7 +685,13 @@ impl<'a> Visitor<'a> {
                         for value in map.borrow_mut().values_mut() {
                             if let SassFunction::UserDefined(udf) = value {
                                 if let Some(closure_env) = Rc::get_mut(&mut udf.env) {
-                                    stack.append(&mut closure_env.global_modules);
+                                    stack.extend(
+                                        closure_env
+                                            .clear_global_modules()
+                                            .modules()
+                                            .iter()
+                                            .cloned(),
+                                    );
                                     stack.extend(
                                         closure_env.forwarded_modules.borrow().iter().cloned(),
                                     );
@@ -701,7 +709,7 @@ impl<'a> Visitor<'a> {
                                     // Shared environments cannot be drained or cleared here without
                                     // mutating that other owner, so retain the old behavior: push
                                     // cloned module refs and leave the shared fields untouched.
-                                    stack.extend(udf.env.global_modules.iter().cloned());
+                                    stack.extend(udf.env.global_modules.modules().iter().cloned());
                                     stack
                                         .extend(udf.env.forwarded_modules.borrow().iter().cloned());
                                     stack.extend(udf.env.modules.borrow().0.values().cloned());
@@ -723,7 +731,13 @@ impl<'a> Visitor<'a> {
                         for value in map.borrow_mut().values_mut() {
                             if let Mixin::UserDefined(_, closure_env, _) = value {
                                 if let Some(closure_env) = Rc::get_mut(closure_env) {
-                                    stack.append(&mut closure_env.global_modules);
+                                    stack.extend(
+                                        closure_env
+                                            .clear_global_modules()
+                                            .modules()
+                                            .iter()
+                                            .cloned(),
+                                    );
                                     stack.extend(
                                         closure_env.forwarded_modules.borrow().iter().cloned(),
                                     );
@@ -739,7 +753,9 @@ impl<'a> Visitor<'a> {
                                 } else {
                                     // See the function case above: clone refs from a shared
                                     // environment and do not mutate or clear its fields.
-                                    stack.extend(closure_env.global_modules.iter().cloned());
+                                    stack.extend(
+                                        closure_env.global_modules.modules().iter().cloned(),
+                                    );
                                     stack.extend(
                                         closure_env.forwarded_modules.borrow().iter().cloned(),
                                     );
@@ -760,7 +776,7 @@ impl<'a> Visitor<'a> {
                     drained.drain(&env.scopes);
 
                     upstream.clear();
-                    env.global_modules.clear();
+                    env.clear_global_modules();
                     env.forwarded_modules.borrow_mut().clear();
                     env.modules.borrow_mut().0.clear();
                     env.imported_modules.borrow_mut().clear();

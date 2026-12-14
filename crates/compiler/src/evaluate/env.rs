@@ -3,8 +3,8 @@ use codemap::{Span, Spanned};
 use crate::{
     ast::{AstForwardRule, Configuration, ConfiguredValue, Mixin},
     builtin::modules::{
-        note_late_member_declared, ForwardedModule, MemberSources, MemberSourcesMemo, Module,
-        ModuleScope, Modules, ShadowedModule,
+        member_epoch, note_late_member_declared, ForwardedModule, MemberSources, MemberSourcesMemo,
+        Module, ModuleScope, Modules, ShadowedModule,
     },
     common::Identifier,
     error::SassResult,
@@ -47,11 +47,157 @@ impl std::ops::Deref for VarRef<'_> {
 
 use super::{scope::Scopes, visitor::CallableContentBlock};
 
+/// The modules an environment's `@use ... as *` rules made global, with
+/// unnamespaced lookups through them memoized.
+///
+/// A list shared with a closure never changes: [`Environment::add_module`]
+/// extends a list in place only while its environment is the sole owner
+/// (clearing the memos), and otherwise replaces it. A closure captured
+/// earlier therefore keeps the list it saw (as it kept a copy before), and
+/// each memo answers for exactly one list. Every module in a
+/// list has finished loading, so its functions and mixins are fixed. A
+/// variable can still appear in one later (see [`note_late_member_declared`]),
+/// so the variable memo records which module has each name, not its value,
+/// and only for the member epoch it was filled in.
+///
+/// Lookups that find a name in more than one module are errors and are never
+/// memoized, so they fail the same way every time.
+#[derive(Default)]
+pub(crate) struct GlobalModules {
+    modules: Vec<Mutable<Module>>,
+    functions: RefCell<FxHashMap<Identifier, Option<SassFunction>>>,
+    mixins: RefCell<FxHashMap<Identifier, Option<Mixin>>>,
+    variables: RefCell<VariableOwners>,
+}
+
+/// For each variable name, the index of the global module that has it.
+#[derive(Default)]
+struct VariableOwners {
+    epoch: u64,
+    owners: FxHashMap<Identifier, Option<usize>>,
+}
+
+impl std::fmt::Debug for GlobalModules {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_list().entries(&self.modules).finish()
+    }
+}
+
+impl GlobalModules {
+    pub fn modules(&self) -> &[Mutable<Module>] {
+        &self.modules
+    }
+
+    /// Empties the memos. Memoized callables hold their closures, so
+    /// teardown clears them along with the module lists (#9).
+    fn clear_memos(&self) {
+        self.functions.borrow_mut().clear();
+        self.mixins.borrow_mut().clear();
+        self.variables.borrow_mut().owners.clear();
+    }
+
+    /// The member `get` finds in exactly one module, or `None` if no module
+    /// has it. Memoized in `memo`; see [`GlobalModules`].
+    fn find_memoized<T: Clone>(
+        &self,
+        memo: &RefCell<FxHashMap<Identifier, Option<T>>>,
+        name: Identifier,
+        ty: &str,
+        span: Span,
+        get: impl Fn(&Mutable<Module>) -> Option<T>,
+    ) -> SassResult<Option<T>> {
+        if self.modules.is_empty() {
+            return Ok(None);
+        }
+        if let Some(found) = memo.borrow().get(&name) {
+            return Ok(found.clone());
+        }
+        let found = self.find(ty, span, |_, module| get(module))?;
+        memo.borrow_mut().insert(name, found.clone());
+        Ok(found)
+    }
+
+    fn function(&self, name: Identifier, span: Span) -> SassResult<Option<SassFunction>> {
+        self.find_memoized(&self.functions, name, "function", span, |module| {
+            (**module).borrow().get_fn(name)
+        })
+    }
+
+    fn mixin(&self, name: Identifier, span: Span) -> SassResult<Option<Mixin>> {
+        self.find_memoized(&self.mixins, name, "mixin", span, |module| {
+            (**module).borrow().get_mixin_no_err(name)
+        })
+    }
+
+    fn variable(&self, name: Identifier, span: Span) -> SassResult<Option<Value>> {
+        Ok(self
+            .variable_owner(name, span)?
+            .and_then(|module| (**module).borrow().get_var_no_err(name)))
+    }
+
+    /// The module that has variable `name`, like [`Self::find_memoized`].
+    /// A variable's value can change, so the memo keeps which module has it
+    /// rather than the value.
+    fn variable_owner(&self, name: Identifier, span: Span) -> SassResult<Option<&Mutable<Module>>> {
+        if self.modules.is_empty() {
+            return Ok(None);
+        }
+        let epoch = member_epoch();
+        {
+            let memo = self.variables.borrow();
+            if memo.epoch == epoch {
+                if let Some(&owner) = memo.owners.get(&name) {
+                    return Ok(owner.map(|index| &self.modules[index]));
+                }
+            }
+        }
+        let owner = self.find("variable", span, |index, module| {
+            (**module).borrow().var_exists(name).then_some(index)
+        })?;
+        let mut memo = self.variables.borrow_mut();
+        if memo.epoch != epoch {
+            memo.owners.clear();
+            memo.epoch = epoch;
+        }
+        memo.owners.insert(name, owner);
+        Ok(owner.map(|index| &self.modules[index]))
+    }
+
+    /// Probes every module, failing if more than one has the member.
+    fn find<T>(
+        &self,
+        ty: &str,
+        span: Span,
+        get: impl Fn(usize, &Mutable<Module>) -> Option<T>,
+    ) -> SassResult<Option<T>> {
+        let mut value: Option<T> = None;
+
+        for (index, module) in self.modules.iter().enumerate() {
+            let value_in_module = match get(index, module) {
+                Some(v) => v,
+                None => continue,
+            };
+
+            if value.is_some() {
+                return Err((
+                    format!("This {ty} is available from multiple global modules."),
+                    span,
+                )
+                    .into());
+            }
+
+            value = Some(value_in_module);
+        }
+
+        Ok(value)
+    }
+}
+
 #[derive(Debug, Clone)]
 pub(crate) struct Environment {
     pub scopes: Scopes,
     pub modules: Mutable<Modules>,
-    pub global_modules: Vec<Mutable<Module>>,
+    pub global_modules: Rc<GlobalModules>,
     pub content: Option<Rc<CallableContentBlock>>,
     pub forwarded_modules: Mutable<Vec<Mutable<Module>>>,
     pub imported_modules: Mutable<Vec<Mutable<Module>>>,
@@ -77,7 +223,7 @@ impl Environment {
         Self {
             scopes,
             modules: Rc::new(RefCell::new(Modules::new())),
-            global_modules: Vec::new(),
+            global_modules: Rc::default(),
             content: None,
             forwarded_modules: Rc::new(RefCell::new(Vec::new())),
             imported_modules: Rc::new(RefCell::new(Vec::new())),
@@ -104,7 +250,7 @@ impl Environment {
         Self {
             scopes,
             modules: Rc::clone(&self.modules),
-            global_modules: self.global_modules.iter().map(Rc::clone).collect(),
+            global_modules: Rc::clone(&self.global_modules),
             content: self.content.as_ref().map(Rc::clone),
             forwarded_modules: Rc::clone(&self.forwarded_modules),
             imported_modules: Rc::clone(&self.imported_modules),
@@ -117,7 +263,7 @@ impl Environment {
         Self {
             scopes: self.scopes.capture(),
             modules: Rc::new(RefCell::new(Modules::new())),
-            global_modules: Vec::new(),
+            global_modules: Rc::default(),
             content: self.content.as_ref().map(Rc::clone),
             // Create a new forwarded_modules list for the import context.
             // The imported file's @forward rules will push to this new list,
@@ -159,8 +305,12 @@ impl Environment {
             if !(*forwarded_modules).borrow().is_empty() {
                 let fwd_ptrs: FxHashSet<*const RefCell<Module>> =
                     forwarded_modules.borrow().iter().map(Rc::as_ptr).collect();
-                let global_ptrs: FxHashSet<*const RefCell<Module>> =
-                    self.global_modules.iter().map(Rc::as_ptr).collect();
+                let global_ptrs: FxHashSet<*const RefCell<Module>> = self
+                    .global_modules
+                    .modules()
+                    .iter()
+                    .map(Rc::as_ptr)
+                    .collect();
                 let mut x = Vec::new();
                 for entry in (*forwarded).borrow().iter() {
                     let ptr = Rc::as_ptr(entry);
@@ -539,14 +689,10 @@ impl Environment {
             // If this module doesn't already contain a variable named [name], try
             // setting it in a global module.
             if is_new {
-                let module_with_name =
-                    self.from_one_module(name.node, "variable", name.span, |module| {
-                        if module.borrow().var_exists(*name) {
-                            Some(Rc::clone(module))
-                        } else {
-                            None
-                        }
-                    })?;
+                let module_with_name = self.from_one_module(
+                    |module| module.borrow().var_exists(*name).then(|| Rc::clone(module)),
+                    |global| Ok(global.variable_owner(name.node, name.span)?.map(Rc::clone)),
+                )?;
 
                 if let Some(module_with_name) = module_with_name {
                     module_with_name.borrow_mut().update_var(name, value)?;
@@ -661,7 +807,7 @@ impl Environment {
             }
         }
 
-        for module in self.global_modules.iter() {
+        for module in self.global_modules.modules() {
             let m = (**module).borrow();
             if m.var_exists(name.node) {
                 return m.get_var_span(name.node);
@@ -791,9 +937,10 @@ impl Environment {
         name: Identifier,
         span: Span,
     ) -> SassResult<Option<Value>> {
-        self.from_one_module(name, "variable", span, |module| {
-            (**module).borrow().get_var_no_err(name)
-        })
+        self.from_one_module(
+            |module| (**module).borrow().get_var_no_err(name),
+            |global| global.variable(name, span),
+        )
     }
 
     fn get_function_from_global_modules(
@@ -801,9 +948,10 @@ impl Environment {
         name: Identifier,
         span: Span,
     ) -> SassResult<Option<SassFunction>> {
-        self.from_one_module(name, "function", span, |module| {
-            (**module).borrow().get_fn(name)
-        })
+        self.from_one_module(
+            |module| (**module).borrow().get_fn(name),
+            |global| global.function(name, span),
+        )
     }
 
     fn get_mixin_from_global_modules(
@@ -811,9 +959,18 @@ impl Environment {
         name: Identifier,
         span: Span,
     ) -> SassResult<Option<Mixin>> {
-        self.from_one_module(name, "mixin", span, |module| {
-            (**module).borrow().get_mixin_no_err(name)
-        })
+        self.from_one_module(
+            |module| (**module).borrow().get_mixin_no_err(name),
+            |global| global.mixin(name, span),
+        )
+    }
+
+    /// Detaches this environment's global modules for teardown, emptying
+    /// the memos of the list it held.
+    pub(crate) fn clear_global_modules(&mut self) -> Rc<GlobalModules> {
+        let list = std::mem::take(&mut self.global_modules);
+        list.clear_memos();
+        list
     }
 
     pub fn add_module(
@@ -845,8 +1002,26 @@ impl Environment {
                     }
                 }
 
-                if !self.global_modules.iter().any(|m| Rc::ptr_eq(m, &module)) {
-                    self.global_modules.push(module);
+                if !self
+                    .global_modules
+                    .modules()
+                    .iter()
+                    .any(|m| Rc::ptr_eq(m, &module))
+                {
+                    match Rc::get_mut(&mut self.global_modules) {
+                        Some(list) => {
+                            list.modules.push(module);
+                            list.clear_memos();
+                        }
+                        None => {
+                            let mut modules = self.global_modules.modules().to_vec();
+                            modules.push(module);
+                            self.global_modules = Rc::new(GlobalModules {
+                                modules,
+                                ..GlobalModules::default()
+                            });
+                        }
+                    }
                 }
             }
         }
@@ -868,18 +1043,29 @@ impl Environment {
         )))
     }
 
+    /// Looks a member up outside the local scopes. Members made available by
+    /// `@import` take precedence and are searched first with `imported`;
+    /// `global` then looks in the (memoized) global modules.
     fn from_one_module<T>(
         &self,
-        _name: Identifier,
-        ty: &str,
-        span: Span,
-        callback: impl Fn(&Rc<RefCell<Module>>) -> Option<T>,
+        imported: impl Fn(&Rc<RefCell<Module>>) -> Option<T>,
+        global: impl FnOnce(&GlobalModules) -> SassResult<Option<T>>,
     ) -> SassResult<Option<T>> {
+        match self.from_forwarded_or_imported(imported) {
+            Some(value) => Ok(Some(value)),
+            None => global(&self.global_modules),
+        }
+    }
+
+    fn from_forwarded_or_imported<T>(
+        &self,
+        callback: impl Fn(&Rc<RefCell<Module>>) -> Option<T>,
+    ) -> Option<T> {
         if let Some(nested_forwarded_modules) = &self.nested_forwarded_modules {
             for modules in nested_forwarded_modules.borrow().iter().rev() {
                 for module in modules.borrow().iter().rev() {
                     if let Some(value) = callback(module) {
-                        return Ok(Some(value));
+                        return Some(value);
                     }
                 }
             }
@@ -887,30 +1073,11 @@ impl Environment {
 
         for module in self.imported_modules.borrow().iter() {
             if let Some(value) = callback(module) {
-                return Ok(Some(value));
+                return Some(value);
             }
         }
 
-        let mut value: Option<T> = None;
-
-        for module in self.global_modules.iter() {
-            let value_in_module = match callback(module) {
-                Some(v) => v,
-                None => continue,
-            };
-
-            if value.is_some() {
-                return Err((
-                    format!("This {ty} is available from multiple global modules."),
-                    span,
-                )
-                    .into());
-            }
-
-            value = Some(value_in_module);
-        }
-
-        Ok(value)
+        None
     }
 }
 
