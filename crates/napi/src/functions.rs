@@ -19,7 +19,7 @@
 //! [`AsyncJsFunctionRef`] on the JS thread, *before* the `AsyncTask` is
 //! constructed (see `lib.rs`'s `take_async_functions`), via
 //! [`JsFunctionRef::into_threadsafe`]. That upgrade builds a
-//! `ThreadsafeFunction` whose call data is `(Vec<WireValue>,
+//! `Callback` whose pending slot holds `(Vec<WireValue>,
 //! mpsc::Sender<Result<WireValue, String>>)` —
 //! [`WireValue`](crate::wire::WireValue) is a `Send`, `Env`-free stand-in
 //! for `Value` (which is `Rc`-based and therefore `!Send`), used only to
@@ -27,26 +27,9 @@
 //!
 //! `AsyncJsFunctionRef::call` (invoked from `Task::compute()`, i.e. a libuv
 //! worker thread) marshals its args to `WireValue`, sends them across via
-//! `tsfn.call(_, Blocking)`, and blocks on an `mpsc::Receiver` for the
-//! response. Getting the *return value* (or a thrown exception) back out of
-//! a `ThreadsafeFunction` call is the part napi's high-level
-//! `call_with_return_value` doesn't handle safely for us: it treats a
-//! thrown JS exception as an unrecoverable `napi_fatal_error` (process
-//! abort) rather than a value we can hand back through our channel — and
-//! Sass custom functions throwing is completely normal (invalid-argument
-//! errors, etc.), so using it would mean "any custom function throws"
-//! crashes the whole Node process. Instead, `into_threadsafe` registers a
-//! **dummy no-op JS function** (`noop_callback`) as the `ThreadsafeFunction`'s
-//! nominal call target (required by the napi API, but never meaningfully
-//! invoked — its result is discarded), and does the *real* work by hand
-//! inside the threadsafe callback itself: re-fetch the real `JsFunction` via
-//! the captured `FunctionRef` (sound here — the callback runs on the JS thread, the
-//! same invariant `JsFunctionRef` already relies on for the sync path),
-//! call it directly, catch a thrown exception as a plain `Result::Err`, and
-//! send the outcome (`Ok(WireValue)` or `Err(String)`) over the channel
-//! ourselves. The callback itself always returns `Ok(Vec::new())` to the
-//! framework, so the framework's own (unused) invocation of the dummy
-//! target never hits a fatal-error path.
+//! a native threadsafe function, and waits for a reply. The JS thread
+//! catches exceptions and sends the outcome over the channel. Teardown
+//! drops undelivered senders in the finalizer (see crate::callback).
 //!
 //! **Async-returning JS functions** (an `async function`, or anything
 //! returning a `Promise`) are explicitly unsupported: real
@@ -70,11 +53,9 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::{mpsc, Arc};
 
+use crate::callback::Callback;
 use napi::bindgen_prelude::{
     FnArgs, FromNapiValue, Function, FunctionRef, JsObjectValue, JsValue, Object, Unknown,
-};
-use napi::threadsafe_function::{
-    ThreadsafeCallContext, ThreadsafeFunction, ThreadsafeFunctionCallMode,
 };
 use napi::{sys, Env, Error, Result, Status, ValueType};
 
@@ -287,13 +268,7 @@ type ThreadsafeCallArgs = (
 /// [`JsFunctionRef::into_threadsafe`] on the JS thread; [`Self::call`] is
 /// meant to be invoked from a libuv worker thread.
 pub struct AsyncJsFunctionRef {
-    tsfn: ThreadsafeFunction<
-        ThreadsafeCallArgs,
-        Unknown<'static>,
-        Vec<Unknown<'static>>,
-        Status,
-        false,
-    >,
+    tsfn: Callback<ThreadsafeCallArgs>,
 }
 
 impl AsyncJsFunctionRef {
@@ -305,9 +280,7 @@ impl AsyncJsFunctionRef {
         }
 
         let (tx, rx) = mpsc::channel();
-        let status = self
-            .tsfn
-            .call((wire_args, tx), ThreadsafeFunctionCallMode::Blocking);
+        let status = self.tsfn.call((wire_args, tx));
         if status != Status::Ok {
             return Err(string_err_to_sass(
                 format!("failed to schedule JS callback: {status:?}"),
@@ -331,70 +304,45 @@ impl AsyncJsFunctionRef {
 }
 
 impl JsFunctionRef {
-    /// Upgrades this reference into a [`ThreadsafeFunction`]-backed handle
+    /// Upgrades this reference into a [`Callback`]-backed handle
     /// callable from `Task::compute()` (off the JS thread) — todo #221
     /// slice 3. Must be called on the JS thread that owns `self.env`, same
     /// as everywhere else this type is touched; the intended call site is
     /// `compile_async`/`compile_string_async`'s synchronous body, before an
     /// `AsyncTask` is constructed (see `lib.rs`'s `take_async_functions`).
-    ///
-    /// See this module's doc comment for the full design: a dummy no-op JS
-    /// function is registered as the `ThreadsafeFunction`'s nominal target
-    /// (required by the napi API, but never meaningfully invoked) — the
-    /// *real* call happens by hand, inside the threadsafe callback itself,
-    /// using `self`'s `FunctionRef` (still valid there: the callback
-    /// runs on the JS thread, the same invariant `JsFunctionRef` already
-    /// relies on for the sync path).
     pub(crate) fn into_threadsafe(self) -> Result<AsyncJsFunctionRef> {
         let Self {
             env: outer_env,
             func_ref,
         } = self;
-        let noop: Function<'_, Unknown<'static>, Unknown<'static>> =
-            outer_env.create_function("grass_async_fn_target", noop_callback)?;
+        let tsfn = Callback::new(outer_env, move |env, args: ThreadsafeCallArgs| {
+            let (wire_args, tx) = args;
 
-        let tsfn = noop
-            .build_threadsafe_function::<ThreadsafeCallArgs>()
-            .callee_handled::<false>()
-            .build_callback(
-                move |ctx: ThreadsafeCallContext<ThreadsafeCallArgs>| -> Result<Vec<Unknown<'static>>> {
-                    let (wire_args, tx) = ctx.value;
-                    let env = ctx.env;
+            let outcome: std::result::Result<WireValue, String> = (|| {
+                let func = func_ref.borrow_back(&env).map_err(|e| e.reason.clone())?;
 
-                    let outcome: std::result::Result<WireValue, String> = (|| {
-                        let func = func_ref
-                            .borrow_back(&env)
-                            .map_err(|e| e.reason.clone())?;
+                let mut js_args = Vec::with_capacity(wire_args.len());
+                for w in wire_args {
+                    let v = wire_to_sass(w);
+                    js_args.push(sass_value_to_js(env, &v).map_err(|e| e.reason.clone())?);
+                }
+                // Same single-array-argument convention as the sync path
+                // — see `JsFunctionRef::call`'s comment.
+                let args_array =
+                    crate::values::to_unknown(env, js_args).map_err(|e| e.reason.clone())?;
 
-                        let mut js_args = Vec::with_capacity(wire_args.len());
-                        for w in wire_args {
-                            let v = wire_to_sass(w);
-                            js_args.push(sass_value_to_js(env, &v).map_err(|e| e.reason.clone())?);
-                        }
-                        // Same single-array-argument convention as the sync path
-                        // — see `JsFunctionRef::call`'s comment.
-                        let args_array = crate::values::to_unknown(env, js_args)
-                            .map_err(|e| e.reason.clone())?;
+                match func.call(args_array) {
+                    Ok(js_return) => {
+                        reject_promise(&env, js_return, PROMISE_RETURN_ERR)?;
+                        let v = js_value_to_sass(env, js_return).map_err(|e| e.reason.clone())?;
+                        value_to_wire(&v).map_err(unsupported_wire_value_message)
+                    }
+                    Err(e) => Err(e.reason.clone()),
+                }
+            })();
 
-                        match func.call(args_array) {
-                            Ok(js_return) => {
-                                reject_promise(&env, js_return, PROMISE_RETURN_ERR)?;
-                                let v = js_value_to_sass(env, js_return)
-                                    .map_err(|e| e.reason.clone())?;
-                                value_to_wire(&v).map_err(unsupported_wire_value_message)
-                            }
-                            Err(e) => Err(e.reason.clone()),
-                        }
-                    })();
-
-                    // Always send SOMETHING and always return Ok(..) — the
-                    // worker thread's `rx.recv()` must never be left hanging,
-                    // and letting this closure return Err would route through
-                    // napi's fatal-error/process-abort path (see module doc).
-                    let _ = tx.send(outcome.map_err(|msg| callback_error(&env, msg)));
-                    Ok(Vec::new())
-                },
-            )?;
+            let _ = tx.send(outcome.map_err(|msg| callback_error(&env, msg)));
+        })?;
 
         Ok(AsyncJsFunctionRef { tsfn })
     }
@@ -416,8 +364,8 @@ fn string_err_to_sass(msg: String, span: Span) -> Box<grass_compiler::Error> {
 }
 
 /// Property access and instanceof can leave an exception pending even when
-/// napi-rs reports a generic failure. Consume it before the TSFN calls its
-/// nominal target. Only the owned diagnostic may travel to the worker.
+/// napi-rs reports a generic failure. Consume it before returning from
+/// the JS callback. Only the owned diagnostic may travel to the worker.
 pub(crate) fn callback_error(env: &Env, fallback: String) -> String {
     fn take_exception(env: &Env) -> Result<Option<Unknown<'_>>> {
         let mut pending = false;
@@ -454,19 +402,6 @@ pub(crate) fn callback_error(env: &Env, fallback: String) -> String {
             Err(err) => err.to_string(),
         },
     }
-}
-
-/// Node-API treats a null callback return as undefined when no exception
-/// is pending. The TSFN ignores this nominal target's result, so no handle
-/// needs to be allocated or read.
-///
-/// # Safety
-/// Registered only as a Node-API callback. Neither argument is accessed.
-pub(crate) unsafe extern "C" fn noop_callback(
-    _env: sys::napi_env,
-    _info: sys::napi_callback_info,
-) -> sys::napi_value {
-    std::ptr::null_mut()
 }
 
 /// Registers `functions` (signature string -> JS callback) onto `options`

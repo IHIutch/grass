@@ -12,6 +12,7 @@ use grass_compiler::{
     Deprecation, Options, OutputStyle, SourceMapData,
 };
 
+mod callback;
 mod functions;
 mod importers;
 mod values;

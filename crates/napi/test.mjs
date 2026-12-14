@@ -6,6 +6,7 @@ const require = createRequire(import.meta.url);
 import { mkdtempSync, readdirSync, writeFileSync, rmSync, mkdirSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
+import { testShutdown } from "./test-shutdown.mjs";
 import { pathToFileURL } from "url";
 // The macOS release job builds darwin-arm64 and darwin-x64 side by side, so
 // when several are present, test the one for this process's platform and
@@ -19,6 +20,7 @@ const nodeFile =
     : nodeFiles.find((f) => f === `${platformPrefix}.node` || f.startsWith(`${platformPrefix}-`));
 assert(nodeFile, `several .node binaries (${nodeFiles.join(", ")}) and none for ${process.platform}-${process.arch}`);
 console.log(`testing ${nodeFile}`);
+testShutdown(require.resolve(`./${nodeFile}`));
 const binding = require(`./${nodeFile}`);
 
 // Setup runs on the calling JS thread, including for async compilation.
