@@ -18,11 +18,8 @@
 //! see [`FileImporterRef`]/[`FullImporterRef`]), while `compileAsync`/
 //! `compileStringAsync` upgrade each entry into a `ThreadsafeFunction`-backed
 //! handle ([`AsyncFileImporterRef`]/[`AsyncFullImporterRef`]) via
-//! [`ImporterRef::into_threadsafe`], reusing `functions.rs`'s slice 3
-//! calling convention (dummy no-op JS target + hand-rolled catch, since
-//! napi's `call_with_return_value` aborts the process on a thrown JS
-//! exception — see that module's doc comment for the full rationale) and
-//! its documented Promise-return limitation (a `canonicalize`/`load`/
+//! the same bridge as functions, sharing its Promise-return limitation
+//! (a `canonicalize`/`load`/
 //! `findFileUrl` that itself returns a Promise cannot be awaited from here;
 //! see [`PROMISE_RETURN_ERR`]).
 //!
@@ -41,18 +38,14 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::mpsc;
 
+use crate::callback::Callback;
 use napi::bindgen_prelude::{
     FnArgs, FromNapiValue, Function, FunctionRef, JsObjectValue, JsValue, Object, Unknown,
-};
-use napi::threadsafe_function::{
-    ThreadsafeCallContext, ThreadsafeFunction, ThreadsafeFunctionCallMode,
 };
 use napi::{sys, Env, Error, Result, Status, ValueType};
 
 use grass_compiler::codemap::Span;
 use grass_compiler::{ImportResolution, Importer, InputSyntax, Options, Result as SassResult};
-
-use crate::functions::noop_callback;
 
 type JsUnknown = Unknown<'static>;
 type JsObject<'env> = Object<'env>;
@@ -567,13 +560,6 @@ pub fn register_importers(
 }
 
 // --- Async calling convention (todo #221 slice 5b) -------------------------
-// Reuses `functions.rs`'s slice 3 design exactly: a dummy no-op JS
-// `ThreadsafeFunction` target, the real call done by hand inside the
-// threadsafe callback (catching a thrown exception as a plain `Result::Err`
-// instead of letting napi's fatal-error/process-abort path see it), and a
-// Promise-return guard checked immediately after the call. See
-// `functions.rs`'s module doc comment for the full rationale.
-
 type FileImporterCallArgs = (
     String,
     bool,
@@ -585,13 +571,7 @@ type FileImporterCallArgs = (
 /// JS thread) — the async counterpart to [`FileImporterRef`]. Built via
 /// [`FileImporterRef::into_threadsafe`] on the JS thread.
 pub struct AsyncFileImporterRef {
-    tsfn: ThreadsafeFunction<
-        FileImporterCallArgs,
-        Unknown<'static>,
-        Vec<Unknown<'static>>,
-        Status,
-        false,
-    >,
+    tsfn: Callback<FileImporterCallArgs>,
 }
 
 impl std::fmt::Debug for AsyncFileImporterRef {
@@ -610,15 +590,12 @@ impl AsyncFileImporterRef {
         span: Span,
     ) -> SassResult<ImportResolution> {
         let (tx, rx) = mpsc::channel();
-        let status = self.tsfn.call(
-            (
-                url.to_owned(),
-                from_import,
-                containing_url.map(str::to_owned),
-                tx,
-            ),
-            ThreadsafeFunctionCallMode::Blocking,
-        );
+        let status = self.tsfn.call((
+            url.to_owned(),
+            from_import,
+            containing_url.map(str::to_owned),
+            tx,
+        ));
         if status != Status::Ok {
             return Err(string_err_to_sass(
                 format!("failed to schedule JS importer callback: {status:?}"),
@@ -641,7 +618,7 @@ impl AsyncFileImporterRef {
 }
 
 impl FileImporterRef {
-    /// Upgrades this reference into a [`ThreadsafeFunction`]-backed handle
+    /// Upgrades this reference into a [`Callback`]-backed handle
     /// callable from `Task::compute()` (off the JS thread) — todo #221
     /// slice 5b, mirroring `functions.rs`'s
     /// [`JsFunctionRef::into_threadsafe`]. Must be called on the JS thread
@@ -650,44 +627,28 @@ impl FileImporterRef {
     pub(crate) fn into_threadsafe(self) -> Result<AsyncFileImporterRef> {
         let outer_env = self.env;
         let find_file_url_ref = self.find_file_url_ref;
-        let noop: OneArgFunction<'_> = outer_env
-            .create_function("grass_async_importer_find_file_url_target", noop_callback)?;
+        let tsfn = Callback::new(outer_env, move |env, args: FileImporterCallArgs| {
+            let (url, from_import, containing_url, tx) = args;
 
-        let tsfn = noop
-            .build_threadsafe_function::<FileImporterCallArgs>()
-            .callee_handled::<false>()
-            .build_callback(
-                move |ctx: ThreadsafeCallContext<FileImporterCallArgs>| -> Result<Vec<JsUnknown>> {
-                    let (url, from_import, containing_url, tx) = ctx.value;
-                    let env = ctx.env;
+            let outcome: std::result::Result<Option<String>, String> = (|| {
+                let func = find_file_url_ref
+                    .borrow_back(&env)
+                    .map_err(|e| e.reason.clone())?;
+                let url_js = env
+                    .create_string(&url)
+                    .map_err(|e| e.reason.clone())?
+                    .to_unknown();
+                let ctx_obj = build_context(env, from_import, containing_url.as_deref())
+                    .map_err(|e| e.reason.clone())?;
 
-                    let outcome: std::result::Result<Option<String>, String> = (|| {
-                        let func = find_file_url_ref
-                            .borrow_back(&env)
-                            .map_err(|e| e.reason.clone())?;
-                        let url_js = env
-                            .create_string(&url)
-                            .map_err(|e| e.reason.clone())?
-                            .to_unknown();
-                        let ctx_obj = build_context(env, from_import, containing_url.as_deref())
-                            .map_err(|e| e.reason.clone())?;
+                let js_return = func
+                    .call(FnArgs::from((url_js, ctx_obj)))
+                    .map_err(|e| e.reason.clone())?;
+                interpret_find_file_url_return(js_return)
+            })();
 
-                        let js_return = func
-                            .call(FnArgs::from((url_js, ctx_obj)))
-                            .map_err(|e| e.reason.clone())?;
-                        interpret_find_file_url_return(js_return)
-                    })(
-                    );
-
-                    // Always send SOMETHING and always return Ok(..) — the
-                    // worker thread's `rx.recv()` must never be left hanging,
-                    // and letting this closure return Err would route through
-                    // napi's fatal-error/process-abort path (see
-                    // `functions.rs`'s module doc comment).
-                    let _ = tx.send(outcome);
-                    Ok(Vec::new())
-                },
-            )?;
+            let _ = tx.send(outcome);
+        })?;
 
         Ok(AsyncFileImporterRef { tsfn })
     }
@@ -710,15 +671,8 @@ type LoadCallArgs = (
 /// `canonicalize` first, and only if it resolves to a URL, `load` with that
 /// URL.
 pub struct AsyncFullImporterRef {
-    canonicalize_tsfn: ThreadsafeFunction<
-        CanonicalizeCallArgs,
-        Unknown<'static>,
-        Vec<Unknown<'static>>,
-        Status,
-        false,
-    >,
-    load_tsfn:
-        ThreadsafeFunction<LoadCallArgs, Unknown<'static>, Vec<Unknown<'static>>, Status, false>,
+    canonicalize_tsfn: Callback<CanonicalizeCallArgs>,
+    load_tsfn: Callback<LoadCallArgs>,
     non_canonical_schemes: Vec<String>,
 }
 
@@ -740,15 +694,12 @@ impl AsyncFullImporterRef {
         let context_containing_url =
             containing_url_for_import(&self.non_canonical_schemes, url, containing_url);
         let (tx, rx) = mpsc::channel();
-        let status = self.canonicalize_tsfn.call(
-            (
-                url.to_owned(),
-                from_import,
-                context_containing_url.map(str::to_owned),
-                tx,
-            ),
-            ThreadsafeFunctionCallMode::Blocking,
-        );
+        let status = self.canonicalize_tsfn.call((
+            url.to_owned(),
+            from_import,
+            context_containing_url.map(str::to_owned),
+            tx,
+        ));
         if status != Status::Ok {
             return Err(string_err_to_sass(
                 format!("failed to schedule JS importer callback: {status:?}"),
@@ -782,10 +733,7 @@ impl AsyncFullImporterRef {
         }
 
         let (tx2, rx2) = mpsc::channel();
-        let status2 = self.load_tsfn.call(
-            (canonical_url.clone(), tx2),
-            ThreadsafeFunctionCallMode::Blocking,
-        );
+        let status2 = self.load_tsfn.call((canonical_url.clone(), tx2));
         if status2 != Status::Ok {
             return Err(string_err_to_sass(
                 format!("failed to schedule JS importer callback: {status2:?}"),
@@ -824,65 +772,45 @@ impl FullImporterRef {
             non_canonical_schemes,
         } = self;
 
-        let canonicalize_noop: TwoArgFunction<'_> =
-            env.create_function("grass_async_importer_canonicalize_target", noop_callback)?;
-        let canonicalize_tsfn = canonicalize_noop
-            .build_threadsafe_function::<CanonicalizeCallArgs>()
-            .callee_handled::<false>()
-            .build_callback(
-                move |ctx: ThreadsafeCallContext<CanonicalizeCallArgs>| -> Result<Vec<JsUnknown>> {
-                    let (url, from_import, containing_url, tx) = ctx.value;
-                    let env = ctx.env;
+        let canonicalize_tsfn = Callback::new(env, move |env, args: CanonicalizeCallArgs| {
+            let (url, from_import, containing_url, tx) = args;
 
-                    let outcome: std::result::Result<Option<String>, String> = (|| {
-                        let func = canonicalize_ref
-                            .borrow_back(&env)
-                            .map_err(|e| e.reason.clone())?;
-                        let url_js = env
-                            .create_string(&url)
-                            .map_err(|e| e.reason.clone())?
-                            .to_unknown();
-                        let ctx_obj = build_context(env, from_import, containing_url.as_deref())
-                            .map_err(|e| e.reason.clone())?;
+            let outcome: std::result::Result<Option<String>, String> = (|| {
+                let func = canonicalize_ref
+                    .borrow_back(&env)
+                    .map_err(|e| e.reason.clone())?;
+                let url_js = env
+                    .create_string(&url)
+                    .map_err(|e| e.reason.clone())?
+                    .to_unknown();
+                let ctx_obj = build_context(env, from_import, containing_url.as_deref())
+                    .map_err(|e| e.reason.clone())?;
 
-                        let js_return = func
-                            .call(FnArgs::from((url_js, ctx_obj)))
-                            .map_err(|e| e.reason.clone())?;
-                        interpret_canonicalize_return(js_return)
-                    })(
-                    );
+                let js_return = func
+                    .call(FnArgs::from((url_js, ctx_obj)))
+                    .map_err(|e| e.reason.clone())?;
+                interpret_canonicalize_return(js_return)
+            })();
 
-                    let _ = tx.send(outcome);
-                    Ok(Vec::new())
-                },
-            )?;
+            let _ = tx.send(outcome);
+        })?;
 
-        let load_noop: OneArgFunction<'_> =
-            env.create_function("grass_async_importer_load_target", noop_callback)?;
-        let load_tsfn = load_noop
-            .build_threadsafe_function::<LoadCallArgs>()
-            .callee_handled::<false>()
-            .build_callback(
-                move |ctx: ThreadsafeCallContext<LoadCallArgs>| -> Result<Vec<JsUnknown>> {
-                    let (canonical_url, tx) = ctx.value;
-                    let env = ctx.env;
+        let load_tsfn = Callback::new(env, move |env, args: LoadCallArgs| {
+            let (canonical_url, tx) = args;
 
-                    let outcome: std::result::Result<Option<(String, String)>, String> = (|| {
-                        let func = load_ref.borrow_back(&env).map_err(|e| e.reason.clone())?;
-                        let url_js = env
-                            .create_string(&canonical_url)
-                            .map_err(|e| e.reason.clone())?
-                            .to_unknown();
+            let outcome: std::result::Result<Option<(String, String)>, String> = (|| {
+                let func = load_ref.borrow_back(&env).map_err(|e| e.reason.clone())?;
+                let url_js = env
+                    .create_string(&canonical_url)
+                    .map_err(|e| e.reason.clone())?
+                    .to_unknown();
 
-                        let js_return = func.call(url_js).map_err(|e| e.reason.clone())?;
-                        interpret_load_return(js_return)
-                    })(
-                    );
+                let js_return = func.call(url_js).map_err(|e| e.reason.clone())?;
+                interpret_load_return(js_return)
+            })();
 
-                    let _ = tx.send(outcome);
-                    Ok(Vec::new())
-                },
-            )?;
+            let _ = tx.send(outcome);
+        })?;
 
         Ok(AsyncFullImporterRef {
             canonicalize_tsfn,
