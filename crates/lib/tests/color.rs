@@ -1305,3 +1305,9 @@ test!(
     "@use \"sass:color\";\na {\n  b: color.change(#102030, $alpha: 0.325);\n}\n",
     "a {\n  b: rgba(16, 32, 48, 0.325);\n}\n"
 );
+
+test!(
+    repeated_color_literal_keeps_its_spelling,
+    "@function swatch() { @return #AbC; }\na { first: swatch(); again: swatch(); other: #aabbcc; last: swatch(); }\n",
+    "a {\n  first: #AbC;\n  again: #AbC;\n  other: #aabbcc;\n  last: #AbC;\n}\n"
+);
