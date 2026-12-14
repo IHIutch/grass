@@ -17,7 +17,8 @@
 use std::rc::Rc;
 
 use napi::bindgen_prelude::{
-    Either, FromNapiValue, JsValue, Null, ToNapiValue, Unknown, ValidateNapiValue,
+    Either, FromNapiValue, JavaScriptClassExt, JsValue, NativeBorrowScope, Null, ToNapiValue,
+    Unknown,
 };
 use napi::{Env, Error, Result, ValueType};
 use napi_derive::napi;
@@ -257,10 +258,23 @@ pub fn js_value_to_sass(env: Env, value: Unknown<'static>) -> Result<sass::Value
         }
         ValueType::Null | ValueType::Undefined => Ok(sass::Value::Null),
         ValueType::Object => {
-            let raw = value.raw();
+            // instanceof only selects a candidate. napi-derive 3.8 checks its
+            // native Node-API 8 tag and registers a shared borrow before
+            // forming &T. A failed conversion must stop here.
+            macro_rules! borrow_class {
+                ($name:ident, $class:ty) => {
+                    // SAFETY: This synchronous conversion owns the only reference
+                    // collected here. The JS handle stays rooted in the calling
+                    // constructor or callback frame. Each branch copies into an
+                    // owned Sass value without calling JS or letting the reference
+                    // escape. The scope drops last, including on errors.
+                    let _scope = unsafe { NativeBorrowScope::new() };
+                    let $name = <&$class>::from_unknown(value)?;
+                };
+            }
 
-            if unsafe { <&SassNumber as ValidateNapiValue>::validate(env.raw(), raw) }.is_ok() {
-                let n: &SassNumber = unsafe { FromNapiValue::from_napi_value(env.raw(), raw)? };
+            if SassNumber::instance_of(&env, &value)? {
+                borrow_class!(n, SassNumber);
                 return Ok(sass::Value::Dimension(sass::SassNumber {
                     num: sass::Number(n.value),
                     unit: js_units_to_unit(n.numerator_units.clone(), n.denominator_units.clone()),
@@ -268,8 +282,8 @@ pub fn js_value_to_sass(env: Env, value: Unknown<'static>) -> Result<sass::Value
                 }));
             }
 
-            if unsafe { <&SassString as ValidateNapiValue>::validate(env.raw(), raw) }.is_ok() {
-                let s: &SassString = unsafe { FromNapiValue::from_napi_value(env.raw(), raw)? };
+            if SassString::instance_of(&env, &value)? {
+                borrow_class!(s, SassString);
                 return Ok(sass::Value::String(
                     s.text.clone().into(),
                     if s.has_quotes {
@@ -280,8 +294,8 @@ pub fn js_value_to_sass(env: Env, value: Unknown<'static>) -> Result<sass::Value
                 ));
             }
 
-            if unsafe { <&SassList as ValidateNapiValue>::validate(env.raw(), raw) }.is_ok() {
-                let l: &SassList = unsafe { FromNapiValue::from_napi_value(env.raw(), raw)? };
+            if SassList::instance_of(&env, &value)? {
+                borrow_class!(l, SassList);
                 return Ok(sass::Value::List(
                     Rc::new(l.elems.clone()),
                     list_separator_from_str(&l.separator),
@@ -294,8 +308,7 @@ pub fn js_value_to_sass(env: Env, value: Unknown<'static>) -> Result<sass::Value
             }
 
             if value.is_array()? {
-                let items: Vec<Unknown<'static>> =
-                    unsafe { FromNapiValue::from_napi_value(env.raw(), raw)? };
+                let items: Vec<Unknown<'static>> = FromNapiValue::from_unknown(value)?;
                 let elems = items
                     .into_iter()
                     .map(|item| js_value_to_sass(env, item))

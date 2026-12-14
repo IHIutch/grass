@@ -5,7 +5,7 @@ edition = "2021"
 description = "Native Node.js binding for the grass Sass compiler"
 license = "MIT"
 publish = false
-# MSRV: napi-build 2.3.2 requires Rust 1.88.
+# MSRV: napi-build 2.7.0 requires Rust 1.88.
 rust-version = "1.88"
 
 [lib]
@@ -13,8 +13,8 @@ crate-type = ["cdylib"]
 
 [dependencies]
 grass_compiler = { path = "../compiler", default-features = false, features = ["random", "custom-builtin-fns", "json-value"] }
-napi = { version = "3", features = ["napi4", "serde-json"] }
-napi-derive = "3"
+napi = { version = "3.17.0", features = ["napi8", "serde-json"] }
+napi-derive = "3.8.0"
 mimalloc = { version = "0.1", default-features = false }
 serde_json = "1"
 url = "2"
