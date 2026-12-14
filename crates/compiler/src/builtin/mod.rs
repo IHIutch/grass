@@ -25,7 +25,7 @@ mod builtin_imports {
     pub(crate) use rand::{distributions::Alphanumeric, thread_rng, Rng};
 
     pub(crate) use crate::{
-        ast::{Argument, ArgumentDeclaration, ArgumentResult, MaybeEvaledArguments},
+        ast::{Argument, ArgumentResult, MaybeEvaledArguments},
         color::Color,
         common::{BinaryOp, Brackets, Identifier, ListSeparator, QuoteKind, SmallOrderedMap},
         deprecation::Deprecation,

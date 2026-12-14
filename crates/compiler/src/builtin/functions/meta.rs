@@ -1,32 +1,17 @@
 use compact_str::CompactString;
 
-use crate::{arena::AstArena, builtin::builtin_imports::*};
+use crate::builtin::builtin_imports::*;
 
-/// Allocated in the caller's arena, matching how the rest of the AST is
-/// allocated (see Plan 091 / todo #276): the three `Argument`s die with the
-/// arena's chunk rather than leaking a fresh heap `Vec` on every call, as the
-/// old code did.
-pub(crate) fn if_arguments<'a>(arena: &'a bumpalo::Bump) -> ArgumentDeclaration<'a> {
-    ArgumentDeclaration {
-        args: arena.alloc_nodes([
-            Argument {
-                name: Identifier::from("condition"),
-                default: None,
-                default_span: None,
-            },
-            Argument {
-                name: Identifier::from("if-true"),
-                default: None,
-                default_span: None,
-            },
-            Argument {
-                name: Identifier::from("if-false"),
-                default: None,
-                default_span: None,
-            },
-        ]),
-        rest: None,
-    }
+/// The parameters of the legacy `if($condition, $if-true, $if-false)`, in
+/// order. The visitor evaluates that call lazily and checks a call against
+/// these only when its shape could be invalid: three positional arguments
+/// and no named ones always match.
+pub(crate) fn if_parameters() -> [Argument<'static>; 3] {
+    ["condition", "if-true", "if-false"].map(|name| Argument {
+        name: Identifier::from(name),
+        default: None,
+        default_span: None,
+    })
 }
 
 fn if_(mut args: ArgumentResult, visitor: &mut Visitor) -> SassResult<Value> {

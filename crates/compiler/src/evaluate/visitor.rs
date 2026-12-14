@@ -21,7 +21,7 @@ use crate::{
     ast::*,
     builtin::{
         global_builtin_message,
-        meta::if_arguments,
+        meta::if_parameters,
         modules::{
             declare_module_color, declare_module_list, declare_module_map, declare_module_math,
             declare_module_meta, declare_module_selector, declare_module_string, MemberSourcesMemo,
@@ -6248,41 +6248,33 @@ impl<'a> Visitor<'a> {
             return self.without_slash(value, || span);
         }
 
-        if_arguments(self.arena).verify(
-            if_expr.0.positional.len(),
-            if_expr.0.named,
-            if_expr.0.span,
-        )?;
-
         let positional = if_expr.0.positional;
         let named = if_expr.0.named;
 
-        // Consume positional args left-to-right, falling back to named lookup
-        // once positional is exhausted (mirrors ArgumentResult::get semantics
-        // without needing to mutate/remove from the borrowed invocation).
-        let mut next_idx = 0;
+        // `if($condition, $if-true, $if-false)` is the shape nearly every call
+        // takes, and the signature check cannot fail on it. Build the
+        // parameters only for other shapes, which may be invalid or name
+        // their arguments.
+        let (condition, if_true, if_false) =
+            if let ([condition, if_true, if_false], []) = (positional, named) {
+                (condition, if_true, if_false)
+            } else {
+                let params = if_parameters();
+                ArgumentDeclaration {
+                    args: &params,
+                    rest: None,
+                }
+                .verify(positional.len(), named, if_expr.0.span)?;
 
-        let condition = if next_idx < positional.len() {
-            let v = &positional[next_idx];
-            next_idx += 1;
-            v
-        } else {
-            NamedArgsView::get(named, &Identifier::from("condition")).unwrap()
-        };
-
-        let if_true = if next_idx < positional.len() {
-            let v = &positional[next_idx];
-            next_idx += 1;
-            v
-        } else {
-            NamedArgsView::get(named, &Identifier::from("if_true")).unwrap()
-        };
-
-        let if_false = if next_idx < positional.len() {
-            &positional[next_idx]
-        } else {
-            NamedArgsView::get(named, &Identifier::from("if_false")).unwrap()
-        };
+                // Verification guarantees that each parameter past the positional
+                // arguments was passed by name.
+                let arg = |i: usize| {
+                    positional
+                        .get(i)
+                        .unwrap_or_else(|| NamedArgsView::get(named, &params[i].name).unwrap())
+                };
+                (arg(0), arg(1), arg(2))
+            };
 
         let chosen = if self.visit_expr_truthiness(condition)? {
             if_true
