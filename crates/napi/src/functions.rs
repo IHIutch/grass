@@ -49,12 +49,12 @@
 //! target never hits a fatal-error path.
 //!
 //! **Async-returning JS functions** (an `async function`, or anything
-//! returning a `Promise`/thenable) are explicitly unsupported: real
+//! returning a `Promise`) are explicitly unsupported: real
 //! dart-sass awaits a Promise return in `compileAsync`, but doing that here
 //! would mean blocking a libuv worker thread on `rx.recv()` while the result
 //! depends on the JS thread's microtask queue draining — instead of
 //! attempting it, the callback checks `js_return.is_promise()` immediately
-//! after calling the function and, if true, sends a clear error
+//! after calling the function and, if true, observes rejection and sends a clear error
 //! (`PROMISE_RETURN_ERR`) over the channel without ever waiting on the
 //! promise to settle. This also transparently covers the riskiest
 //! re-entrancy shape (an async custom function that itself `await`s a
@@ -70,7 +70,9 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::{mpsc, Arc};
 
-use napi::bindgen_prelude::{FromNapiValue, Function, FunctionRef, JsValue, Unknown};
+use napi::bindgen_prelude::{
+    FnArgs, FromNapiValue, Function, FunctionRef, JsObjectValue, JsValue, Object, Unknown,
+};
 use napi::threadsafe_function::{
     ThreadsafeCallContext, ThreadsafeFunction, ThreadsafeFunctionCallMode,
 };
@@ -138,6 +140,8 @@ impl JsFunctionRef {
 
         match func.call(args_array) {
             Ok(js_return) => {
+                reject_promise(&env, js_return, SYNC_PROMISE_RETURN_ERR)
+                    .map_err(|msg| string_err_to_sass(msg, span))?;
                 js_value_to_sass(env, js_return).map_err(|e| napi_err_to_sass(&e, span))
             }
             // A thrown JS exception. `napi::Error::from` (invoked internally
@@ -229,14 +233,49 @@ pub(crate) fn with_functions<T>(
 // See this module's doc comment, `## Async calling convention` section, for
 // the full design rationale.
 
+const SYNC_PROMISE_RETURN_ERR: &str = "custom functions returning a Promise are not supported \
+     in synchronous compilation";
+
 /// The error message produced when a `functions` callback returns a
-/// `Promise`/thenable under `compileAsync`/`compileStringAsync`. Real
+/// `Promise` under `compileAsync`/`compileStringAsync`. Real
 /// dart-sass awaits such a return value; grass's blocking-channel calling
 /// convention cannot safely do that (see the module doc comment), so this
 /// is a deliberate, documented gap rather than a silent hang or a value
 /// mis-marshalled as if it were a plain `Value`.
 const PROMISE_RETURN_ERR: &str = "async custom functions returning a Promise are not yet \
      supported in compileAsync; use a synchronous function";
+
+/// Observe rejection on the JS thread before reporting the unsupported
+/// return. Use Promise.prototype.then directly so own catch/then properties
+/// cannot intercept the handler. It captures no handles or compiler state
+/// and returns undefined, so the derived Promise fulfills on either path.
+pub(crate) fn reject_promise(
+    env: &Env,
+    value: Unknown<'_>,
+    message: &str,
+) -> std::result::Result<(), String> {
+    if !value.is_promise().map_err(|e| e.to_string())? {
+        return Ok(());
+    }
+
+    fn observe(env: &Env, value: Unknown<'_>) -> Result<()> {
+        let promise: Function<'_, (), Unknown<'_>> =
+            env.get_global()?.get_named_property("Promise")?;
+        let prototype: Object<'_> = promise.get_named_property("prototype")?;
+        let then: Function<'_, FnArgs<(Unknown<'_>, Unknown<'_>)>, Unknown<'_>> =
+            prototype.get_named_property("then")?;
+        let ignore: Function<'_, (), ()> =
+            env.create_function_from_closure("ignoreRejection", |_| Ok(()))?;
+        then.apply(
+            value,
+            FnArgs::from((ignore.to_unknown(), ignore.to_unknown())),
+        )?;
+        Ok(())
+    }
+
+    observe(env, value).map_err(|e| e.to_string())?;
+    Err(message.to_owned())
+}
 
 type ThreadsafeCallArgs = (
     Vec<WireValue>,
@@ -339,14 +378,7 @@ impl JsFunctionRef {
 
                         match func.call(args_array) {
                             Ok(js_return) => {
-                                // Must be checked BEFORE js_value_to_sass, which
-                                // would otherwise reject a Promise with a generic
-                                // "unsupported shape" error instead of this
-                                // specific, documented one.
-                                if js_return.is_promise().map_err(|e| e.to_string())? {
-                                    return Err(PROMISE_RETURN_ERR.to_owned());
-                                }
-
+                                reject_promise(&env, js_return, PROMISE_RETURN_ERR)?;
                                 let v = js_value_to_sass(env, js_return)
                                     .map_err(|e| e.reason.clone())?;
                                 value_to_wire(&v).map_err(unsupported_wire_value_message)
