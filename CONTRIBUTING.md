@@ -86,8 +86,8 @@ echo "a { b: c }" | ./target/release/grass --stdin --style=expanded
 ## Performance Gate
 
 For a compiler performance comparison, build the candidate with the default
-toolchain and compare it with the merge base. The gate fetches pinned USWDS
-and Bootstrap fixtures when needed:
+toolchain and compare it with the merge base. The gate uses pinned USWDS,
+Bootstrap, Bulma and Tabler fixtures plus the synthetic extension case:
 
 ```bash
 bash bench/fixtures/fetch.sh all
@@ -157,7 +157,7 @@ when comparing runs. The existing `fuzz/src/bin/leak_probe.rs` reports
 teardown allocation deltas; dhat complements it with call-site attribution.
 
 Follow the measurement rules from the performance gate: compare a same-moment
-control, use both workloads, and never compare absolute milliseconds across
+control, use all five workloads, and never compare absolute milliseconds across
 separate sessions. Profiling ranks where to investigate; `perf.sh compare`
 remains the authoritative acceptance check.
 

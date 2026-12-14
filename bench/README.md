@@ -52,6 +52,21 @@ bash bench/fixtures/fetch.sh all
 bash bench/scripts/perf.sh compare --base "$(git merge-base HEAD origin/HEAD)" --workload all
 ```
 
+The default comparison and `--workload all` include USWDS, Bootstrap, Bulma,
+Tabler and synthetic extensions. Bulma exercises collection and argument
+binding costs. Tabler catches module extension costs that the synthetic
+fixture misses. Select a subset with `--workload bulma,tabler`.
+
+CI also checks live Rust allocations after warmup on successful compiles and
+on failures followed by recovery. Run the same fixed inputs locally or pass a
+real project to check ten compiles after three warmups. Positive net growth
+fails `--check`. Without the flag the probe remains diagnostic.
+
+```sh
+cargo run --release --manifest-path fuzz/Cargo.toml --bin leak_probe -- --check
+LEAK_PROBE_ENTRY=bench/fixtures/fetched/bulma/bulma.scss fuzz/target/release/leak_probe --check
+```
+
 For a one-binary smoke measurement with no verdict:
 
 ```sh

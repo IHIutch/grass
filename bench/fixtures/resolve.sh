@@ -9,6 +9,24 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 
 find_fixture_root() {
   local kind="${1:?fixture kind is required}" root
+  local entry
+  case "$kind" in
+    bulma) entry=bulma.scss ;;
+    tabler) entry=core/scss/tabler.scss ;;
+    *) entry="" ;;
+  esac
+  if [ -n "$entry" ]; then
+    local -a roots=("$REPO_ROOT/bench/real-world/.cache/$kind" "$REPO_ROOT/bench/fixtures/fetched/$kind")
+    if [ -n "${PERF_FIXTURE_DIR:-}" ]; then roots=("$PERF_FIXTURE_DIR"); fi
+    for root in "${roots[@]}"; do
+      if [ -f "$root/$entry" ]; then
+        printf '%s\n' "$root"
+        return 0
+      fi
+    done
+    echo "ERROR: missing $kind fixture ($entry). Run bash bench/fixtures/fetch.sh $kind" >&2
+    return 2
+  fi
   if [ -n "${PERF_FIXTURE_DIR:-}" ]; then
     root="$PERF_FIXTURE_DIR"
     if [ "$kind" = uswds ] && [ -d "$root/packages/uswds" ]; then

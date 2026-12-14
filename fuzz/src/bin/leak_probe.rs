@@ -244,7 +244,7 @@ fn run_case(name: &str, mut compile: impl FnMut(usize)) -> isize {
 /// Real-project mode: `LEAK_PROBE_ENTRY=<file> [LEAK_PROBE_LOAD_PATH=<dir>]`.
 /// Few iterations on purpose (heavy compiles); reports retained bytes per
 /// compile after a warm-up.
-fn run_entry(entry: &str) {
+fn run_entry(entry: &str) -> isize {
     let load_path = std::env::var("LEAK_PROBE_LOAD_PATH").ok();
     let compile = || {
         let mut options = grass::Options::default().quiet(true);
@@ -266,11 +266,28 @@ fn run_entry(entry: &str) {
         "{entry}: delta={delta} bytes, per_compile={:.0}",
         delta as f64 / f64::from(iterations)
     );
+    delta
 }
 
 fn main() {
+    let check = std::env::args().any(|arg| arg == "--check");
     if let Ok(entry) = std::env::var("LEAK_PROBE_ENTRY") {
-        run_entry(&entry);
+        let delta = run_entry(&entry);
+        assert!(!check || delta <= 0, "{entry} retained {delta} bytes");
+        return;
+    }
+    if check {
+        // Fixed inputs only. Warm the interner and both error and success
+        // paths before counting. Each invocation drops the result or error.
+        let arena = run_case("arena_payloads", |_| compile_arena_payloads());
+        let recovery = run_case("module_error_then_success", |_| {
+            compile_with_callables(r#"@use "broken";"#, false);
+            compile_with_callables(r#"@use "fns"; a { b: fns.f(); @include fns.m; }"#, true);
+        });
+        assert!(
+            arena <= 0 && recovery <= 0,
+            "warmed compiles retained memory"
+        );
         return;
     }
     run_case("arena_payloads", |_| compile_arena_payloads());

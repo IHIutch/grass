@@ -10,7 +10,7 @@ CARGO="${CARGO:-$HOME/.cargo/bin/cargo}"
 TIME_BIN="/usr/bin/time"
 RUNS=10
 THRESHOLD=1.0
-WORKLOAD_ARG="uswds,bootstrap,extend"
+WORKLOAD_ARG="all"
 BASE_ARG=""
 CANDIDATE_ARG=""
 ENTRY_ARG=""
@@ -27,7 +27,7 @@ usage() {
   cat >&2 <<'EOF'
 Usage:
   bench/scripts/perf.sh compare --base <git-rev|path> [--candidate <path>]
-                                [--workload uswds,bootstrap,extend|all]
+                                [--workload uswds,bootstrap,bulma,tabler,extend|all]
                                 [--entry <path> [--load-path <path>] [--label <name>]]
                                 [--threshold 1.0] [--runs N]
   bench/scripts/perf.sh quick [--candidate <path>]
@@ -149,6 +149,12 @@ workload_paths() {
     bootstrap)
       root="$(resolve_fixture_root bootstrap)"
       if [ -f "$root/scss/bootstrap.scss" ]; then ENTRY="$root/scss/bootstrap.scss"; LOAD_PATH="$root/scss"; else ENTRY="$root/bootstrap-bench/scss/bootstrap.scss"; LOAD_PATH="$root/bootstrap-bench/scss"; fi ;;
+    bulma)
+      root="$(resolve_fixture_root bulma)" || die "Bulma fixture unavailable"
+      ENTRY="$root/bulma.scss"; LOAD_PATH="" ;;
+    tabler)
+      root="$(resolve_fixture_root tabler)" || die "Tabler fixture unavailable"
+      ENTRY="$root/core/scss/tabler.scss"; LOAD_PATH="" ;;
     extend)
       ensure_extend_fixture
       ENTRY="$REPO_ROOT/bench/fixtures/extend-synth.scss"; LOAD_PATH="$REPO_ROOT/bench/fixtures" ;;
@@ -181,7 +187,7 @@ PY
 
 shell_command() {
   printf '%q ' "$1" "$2" --style=expanded --no-source-map
-  [ -n "$3" ] && printf '%q ' -I "$3"
+  if [ -n "$3" ]; then printf '%q ' -I "$3"; fi
 }
 
 run_workload() {
@@ -296,12 +302,12 @@ compare() {
   if [ -n "$ENTRY_ARG" ]; then
     kinds=(custom)
   elif [ "$WORKLOAD_ARG" = all ]; then
-    kinds=(uswds bootstrap extend)
+    kinds=(uswds bootstrap bulma tabler extend)
   else
     IFS=',' read -r -a kinds <<< "$WORKLOAD_ARG"
   fi
   for kind in "${kinds[@]}"; do
-    case "$kind" in uswds|bootstrap|extend|custom) ;; *) die "unknown workload: $kind" ;; esac
+    case "$kind" in uswds|bootstrap|bulma|tabler|extend|custom) ;; *) die "unknown workload: $kind" ;; esac
     if [ "$kind" = custom ]; then
       [ -n "$ENTRY_ARG" ] || die "--entry requires a path"
       [ -f "$(resolve_binary_path "$ENTRY_ARG")" ] || die "custom entry is missing: $ENTRY_ARG"
