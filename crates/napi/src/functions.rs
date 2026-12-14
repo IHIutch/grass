@@ -107,6 +107,10 @@ impl Drop for FunctionScope {
 /// for the full thread-safety argument.
 pub struct JsFunctionRef {
     env: Env,
+    // FunctionRef fixes its argument and return types across invocations.
+    // Only the persistent function reference survives. The signature's
+    // 'static handles are created and consumed inside each sync entry or
+    // TSFN callback scope, before returning an owned Sass or wire value.
     func_ref: FunctionRef<Unknown<'static>, Unknown<'static>>,
 }
 
@@ -152,6 +156,8 @@ impl JsFunctionRef {
 
 impl FromNapiValue for JsFunctionRef {
     unsafe fn from_napi_value(env: sys::napi_env, napi_val: sys::napi_value) -> Result<Self> {
+        // SAFETY: FromNapiValue supplies a live local handle in this env.
+        // Unknown accepts every type and is consumed in this conversion.
         let unknown = unsafe { Unknown::from_napi_value(env, napi_val)? };
         if unknown.get_type()? != ValueType::Function {
             return Err(Error::from_reason(
@@ -159,7 +165,8 @@ impl FromNapiValue for JsFunctionRef {
             ));
         }
 
-        let func: Function<'_, Unknown<'static>, Unknown<'static>> = unsafe { unknown.cast()? };
+        let func: Function<'_, Unknown<'static>, Unknown<'static>> =
+            Function::from_unknown(unknown)?;
         let func_ref = func.create_ref()?;
 
         Ok(JsFunctionRef {
@@ -336,7 +343,7 @@ impl JsFunctionRef {
                                 // would otherwise reject a Promise with a generic
                                 // "unsupported shape" error instead of this
                                 // specific, documented one.
-                                if js_return.is_promise().unwrap_or(false) {
+                                if js_return.is_promise().map_err(|e| e.to_string())? {
                                     return Err(PROMISE_RETURN_ERR.to_owned());
                                 }
 
@@ -352,7 +359,7 @@ impl JsFunctionRef {
                     // worker thread's `rx.recv()` must never be left hanging,
                     // and letting this closure return Err would route through
                     // napi's fatal-error/process-abort path (see module doc).
-                    let _ = tx.send(outcome);
+                    let _ = tx.send(outcome.map_err(|msg| callback_error(&env, msg)));
                     Ok(Vec::new())
                 },
             )?;
@@ -376,24 +383,58 @@ fn string_err_to_sass(msg: String, span: Span) -> Box<grass_compiler::Error> {
     (msg, span).into()
 }
 
-/// A JS function that does nothing, used as the nominal call target every
-/// `ThreadsafeFunction` the async bridge creates must be constructed with
-/// (napi's API requires *some* JS function). See the module doc comment for
-/// why the real call happens by hand instead of relying on the framework's
-/// own auto-invocation of this target.
+/// Property access and instanceof can leave an exception pending even when
+/// napi-rs reports a generic failure. Consume it before the TSFN calls its
+/// nominal target. Only the owned diagnostic may travel to the worker.
+pub(crate) fn callback_error(env: &Env, fallback: String) -> String {
+    fn take_exception(env: &Env) -> Result<Option<Unknown<'_>>> {
+        let mut pending = false;
+        // SAFETY: Called inside the active TSFN JS callback with its own
+        // environment and writable local output. Check status before use.
+        napi::check_status!(unsafe { sys::napi_is_exception_pending(env.raw(), &mut pending) })?;
+        if !pending {
+            return Ok(None);
+        }
+        let mut raw = std::ptr::null_mut();
+        // SAFETY: Same callback scope, no intervening JS. On success Node
+        // writes the thrown value into raw and clears the pending exception.
+        napi::check_status!(unsafe {
+            sys::napi_get_and_clear_last_exception(env.raw(), &mut raw)
+        })?;
+        // SAFETY: The successful call produced a local handle in this env.
+        // Unknown accepts any JS type. Its borrow ends within this callback.
+        unsafe { Unknown::from_napi_value(env.raw(), raw).map(Some) }
+    }
+
+    let exception = match take_exception(env) {
+        Ok(Some(value)) => value,
+        Ok(None) => return fallback,
+        Err(err) => return err.to_string(),
+    };
+    match exception
+        .coerce_to_string()
+        .and_then(|s| s.into_utf8()?.into_owned())
+    {
+        Ok(message) => message,
+        // A custom toString can itself throw. Do not recursively format it.
+        Err(_) => match take_exception(env) {
+            Ok(_) => fallback,
+            Err(err) => err.to_string(),
+        },
+    }
+}
+
+/// Node-API treats a null callback return as undefined when no exception
+/// is pending. The TSFN ignores this nominal target's result, so no handle
+/// needs to be allocated or read.
 ///
-/// `pub(crate)` because `importers.rs`'s async `Importer`/`FileImporter`
-/// bridge (todo #221 slice 5b) needs the exact same dummy-target trick for
-/// its own `ThreadsafeFunction`s and reuses this rather than duplicating it.
+/// # Safety
+/// Registered only as a Node-API callback. Neither argument is accessed.
 pub(crate) unsafe extern "C" fn noop_callback(
-    env: sys::napi_env,
+    _env: sys::napi_env,
     _info: sys::napi_callback_info,
 ) -> sys::napi_value {
-    let mut undefined = std::ptr::null_mut();
-    unsafe {
-        sys::napi_get_undefined(env, &mut undefined);
-    }
-    undefined
+    std::ptr::null_mut()
 }
 
 /// Registers `functions` (signature string -> JS callback) onto `options`

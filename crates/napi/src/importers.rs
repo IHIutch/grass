@@ -52,8 +52,11 @@ use napi::{sys, Env, Error, Result, Status, ValueType};
 use grass_compiler::codemap::Span;
 use grass_compiler::{ImportResolution, Importer, InputSyntax, Options, Result as SassResult};
 
-use crate::functions::noop_callback;
+use crate::functions::{callback_error, noop_callback};
 
+// FunctionRef and TSFN signatures span calls. Their 'static type arguments
+// do not root local handles. Each sync entry or TSFN callback consumes its
+// arguments and result in its own JS handle scope. Workers get owned data.
 type JsUnknown = Unknown<'static>;
 type JsObject<'env> = Object<'env>;
 type TwoArgFunction<'scope> =
@@ -100,14 +103,11 @@ fn build_context(env: Env, from_import: bool, containing_url: Option<&str>) -> R
 /// single string or an array of strings (and treats null/undefined as absent),
 /// then validates each scheme as a non-empty, lowercase URL scheme token.
 fn parse_non_canonical_schemes(obj: &JsObject) -> Result<Vec<String>> {
-    if !obj
-        .has_named_property("nonCanonicalScheme")
-        .unwrap_or(false)
-    {
+    if !obj.has_named_property("nonCanonicalScheme")? {
         return Ok(Vec::new());
     }
 
-    let value: JsUnknown = obj.get_named_property("nonCanonicalScheme")?;
+    let value: Unknown<'_> = obj.get_named_property("nonCanonicalScheme")?;
     let ty = value.get_type()?;
     if matches!(ty, ValueType::Null | ValueType::Undefined) {
         return Ok(Vec::new());
@@ -120,7 +120,7 @@ fn parse_non_canonical_schemes(obj: &JsObject) -> Result<Vec<String>> {
         let length = array.get_array_length()?;
         let mut values = Vec::with_capacity(length as usize);
         for index in 0..length {
-            let item: JsUnknown = array.get_element(index)?;
+            let item: Unknown<'_> = array.get_element(index)?;
             if item.get_type()? != ValueType::String {
                 return Err(Error::from_reason(format!(
                     "nonCanonicalScheme must be a string or list of strings, got array element at index {index}"
@@ -130,7 +130,7 @@ fn parse_non_canonical_schemes(obj: &JsObject) -> Result<Vec<String>> {
         }
         values
     } else {
-        let rendered = coerce_to_owned_string(value).unwrap_or_else(|_| format!("{ty:?}"));
+        let rendered = coerce_to_owned_string(value).map_err(Error::from_reason)?;
         return Err(Error::from_reason(format!(
             "nonCanonicalScheme must be a string or list of strings, was {rendered:?}"
         )));
@@ -187,13 +187,13 @@ fn non_canonical_scheme_error(importer_kind: &str, url: &str, canonical_url: &st
 /// error. The returned URL is parsed and converted to a platform-native path
 /// by `file_url_to_path`.
 fn interpret_find_file_url_return(
-    js_return: JsUnknown,
+    js_return: Unknown<'_>,
 ) -> std::result::Result<Option<String>, String> {
     let ty = js_return.get_type().map_err(|e| e.reason.clone())?;
     if matches!(ty, ValueType::Null | ValueType::Undefined) {
         return Ok(None);
     }
-    if js_return.is_promise().unwrap_or(false) {
+    if js_return.is_promise().map_err(|e| e.to_string())? {
         return Err(PROMISE_RETURN_ERR.to_owned());
     }
     if ty != ValueType::String {
@@ -214,13 +214,13 @@ fn interpret_find_file_url_return(
 /// string is the canonical URL (`Ok(Some(url))`), a Promise/thenable hits
 /// the documented async limitation, anything else is a clear type error.
 fn interpret_canonicalize_return(
-    js_return: JsUnknown,
+    js_return: Unknown<'_>,
 ) -> std::result::Result<Option<String>, String> {
     let ty = js_return.get_type().map_err(|e| e.reason.clone())?;
     if matches!(ty, ValueType::Null | ValueType::Undefined) {
         return Ok(None);
     }
-    if js_return.is_promise().unwrap_or(false) {
+    if js_return.is_promise().map_err(|e| e.to_string())? {
         return Err(PROMISE_RETURN_ERR.to_owned());
     }
     if ty != ValueType::String {
@@ -243,13 +243,13 @@ fn interpret_canonicalize_return(
 /// Promise/thenable hits the documented async limitation, anything else is
 /// a clear type error.
 fn interpret_load_return(
-    js_return: JsUnknown,
+    js_return: Unknown<'_>,
 ) -> std::result::Result<Option<(String, String)>, String> {
     let ty = js_return.get_type().map_err(|e| e.reason.clone())?;
     if matches!(ty, ValueType::Null | ValueType::Undefined) {
         return Ok(None);
     }
-    if js_return.is_promise().unwrap_or(false) {
+    if js_return.is_promise().map_err(|e| e.to_string())? {
         return Err(PROMISE_RETURN_ERR.to_owned());
     }
     if ty != ValueType::Object {
@@ -261,18 +261,18 @@ fn interpret_load_return(
     let obj = js_return.coerce_to_object().map_err(|e| e.reason.clone())?;
 
     let contents = obj
-        .get_named_property::<JsUnknown>("contents")
+        .get_named_property::<Unknown<'_>>("contents")
         .map_err(|e| e.reason.clone())
         .and_then(coerce_to_owned_string)?;
     let syntax = obj
-        .get_named_property::<JsUnknown>("syntax")
+        .get_named_property::<Unknown<'_>>("syntax")
         .map_err(|e| e.reason.clone())
         .and_then(coerce_to_owned_string)?;
 
     Ok(Some((contents, syntax)))
 }
 
-fn coerce_to_owned_string(v: JsUnknown) -> std::result::Result<String, String> {
+fn coerce_to_owned_string(v: Unknown<'_>) -> std::result::Result<String, String> {
     v.coerce_to_string()
         .and_then(|s| s.into_utf8())
         .and_then(|s| s.into_owned())
@@ -517,11 +517,20 @@ impl Importer for ImporterRef {
 impl FromNapiValue for ImporterRef {
     unsafe fn from_napi_value(env: sys::napi_env, napi_val: sys::napi_value) -> Result<Self> {
         let env_wrapped = Env::from(env);
-        let obj: JsObject<'static> = unsafe { Object::from_napi_value(env, napi_val)? };
+        // SAFETY: FromNapiValue supplies a live handle in the current JS
+        // entry scope. Unknown accepts every type. Only persistent method
+        // references and owned scheme strings survive this conversion.
+        let value = unsafe { Unknown::from_napi_value(env, napi_val)? };
+        if value.get_type()? != ValueType::Object {
+            return Err(Error::from_reason(
+                "each `importers` entry must be an object",
+            ));
+        }
+        let obj = Object::from_unknown(value)?;
 
-        let has_find_file_url = obj.has_named_property("findFileUrl").unwrap_or(false);
-        let has_canonicalize = obj.has_named_property("canonicalize").unwrap_or(false);
-        let has_load = obj.has_named_property("load").unwrap_or(false);
+        let has_find_file_url = obj.has_named_property("findFileUrl")?;
+        let has_canonicalize = obj.has_named_property("canonicalize")?;
+        let has_load = obj.has_named_property("load")?;
 
         if has_find_file_url && !has_canonicalize && !has_load {
             Ok(ImporterRef::File(FileImporterRef::from_object(
@@ -684,7 +693,7 @@ impl FileImporterRef {
                     // and letting this closure return Err would route through
                     // napi's fatal-error/process-abort path (see
                     // `functions.rs`'s module doc comment).
-                    let _ = tx.send(outcome);
+                    let _ = tx.send(outcome.map_err(|msg| callback_error(&env, msg)));
                     Ok(Vec::new())
                 },
             )?;
@@ -852,7 +861,7 @@ impl FullImporterRef {
                     })(
                     );
 
-                    let _ = tx.send(outcome);
+                    let _ = tx.send(outcome.map_err(|msg| callback_error(&env, msg)));
                     Ok(Vec::new())
                 },
             )?;
@@ -879,7 +888,7 @@ impl FullImporterRef {
                     })(
                     );
 
-                    let _ = tx.send(outcome);
+                    let _ = tx.send(outcome.map_err(|msg| callback_error(&env, msg)));
                     Ok(Vec::new())
                 },
             )?;
