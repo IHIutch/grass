@@ -3,48 +3,15 @@
 //! `Options::add_custom_fn_with_signature`), invoked directly on the JS
 //! thread while `compile`/`compileString` run.
 //!
-//! ## Thread-safety design (Phase A)
+//! Compiler callbacks must be Send + Sync. Sync closures capture only a
+//! slot in the calling thread's stack of functions. Each nested compilation
+//! gets its own slots and releases them on return, setup error or unwind.
 //!
-//! The compiler-side hook requires `Arc<dyn Fn(...) + Send + Sync>`
-//! (`BuiltinFn::Dynamic`, `crates/compiler/src/builtin/functions/mod.rs`),
-//! but napi's `JsFunction`/`Env` are tied to the JS thread and are not
-//! `Send`/`Sync` by nature. `compile`/`compileString` are fully synchronous
-//! — they run entirely on the JS thread, so no callback here is ever
-//! actually invoked from a different thread; the `Send + Sync` bound only
-//! needs to be *satisfiable at the type level*, not exercised across a real
-//! thread hop.
-//!
-//! We satisfy it the smallest way available rather than pulling in
-//! `ThreadsafeFunction` machinery (which exists precisely to hop *across*
-//! threads and would be pure overhead here): [`JsFunctionRef`] wraps napi's
-//! own `Ref<()>` (persistent reference), which napi-rs itself declares
-//! `unsafe impl<T> Send for Ref<T> {}` / `Sync` *unconditionally* — the
-//! crate's own soundness contract already assumes a `Ref` is only ever
-//! dereferenced (via `Env::get_reference_value`) on the JS thread that owns
-//! the `Env` it was created from. We lean on exactly that same contract:
-//! [`JsFunctionRef`] additionally carries the `Env` it was constructed
-//! from, wrapped in a small local `SyncEnv` with the matching unsafe
-//! impl — never used except to re-fetch and call the referenced
-//! `JsFunction` from within the *same synchronous call* that constructed
-//! it. That invariant holds structurally: `JsFunctionRef` is only ever
-//! constructed while deserializing a `compile`/`compileString` call's
-//! arguments (on the JS thread) and only ever dropped by the time that same
-//! call returns (once `Options` — and the closures capturing an
-//! `Arc<JsFunctionRef>` — go out of scope at the end of `compile`/
-//! `compile_string`'s body).
-//!
-//! `compileAsync`/`compileStringAsync` do **not** use `JsFunctionRef`
-//! directly — `Task::compute()` runs off the JS thread with no `Env` at all,
-//! so nothing capturing a `SyncEnv`/`Ref<JsFunction>` can ever be handed to
-//! a worker thread. See the `## Async calling convention (Phase A, slice 3)`
-//! section below for how the async entries get there instead.
-//!
-//! Considered and rejected: `ThreadsafeFunction` even for the sync path
-//! (works, but adds queueing/dispatch overhead for a call that's already on
-//! the right thread — pure cost, no benefit); napi-rs's newer
-//! `bindgen_runtime::Reference<T>` (that's for `#[napi]` *class instances*
-//! wrapping Rust data, not for holding a plain `JsFunction` — not the right
-//! tool here).
+//! For async calls the JS-side TSFN callback owns the FunctionRef and
+//! borrows it with the callback environment. Dropping a worker handle
+//! releases the TSFN. Node finalization frees the registered callback,
+//! and napi-rs handles reference deletion in FunctionRef::drop. References
+//! still local on setup failure drop directly on the JS thread.
 //!
 //! ## Async calling convention (Phase A, slice 3)
 //!
@@ -73,7 +40,7 @@
 //! nominal call target (required by the napi API, but never meaningfully
 //! invoked — its result is discarded), and does the *real* work by hand
 //! inside the threadsafe callback itself: re-fetch the real `JsFunction` via
-//! the captured `Ref` (sound here — the callback runs on the JS thread, the
+//! the captured `FunctionRef` (sound here — the callback runs on the JS thread, the
 //! same invariant `JsFunctionRef` already relies on for the sync path),
 //! call it directly, catch a thrown exception as a plain `Result::Err`, and
 //! send the outcome (`Ok(WireValue)` or `Err(String)`) over the channel
@@ -98,7 +65,9 @@
 //! slice 3 report for the concurrency/re-entrancy stress-probe results this
 //! reasoning was verified against.
 
+use std::cell::RefCell;
 use std::collections::HashMap;
+use std::rc::Rc;
 use std::sync::{mpsc, Arc};
 
 use napi::bindgen_prelude::{FromNapiValue, Function, FunctionRef, JsValue, Unknown};
@@ -114,36 +83,36 @@ use grass_compiler::{Options, Result as SassResult, Visitor};
 use crate::values::{js_value_to_sass, sass_value_to_js};
 use crate::wire::{value_to_wire, wire_to_sass, WireValue};
 
-/// # Safety
-///
-/// See this module's doc comment: a `SyncEnv` is only ever read back within
-/// the same synchronous `compile`/`compileString` call that constructed it,
-/// which never leaves the JS thread. It must never be stored anywhere that
-/// could outlive that call (in particular, never inside an `AsyncTask`/
-/// `Task`).
-///
-/// `pub(crate)` because `importers.rs`'s sync `FileImporter` bridge (todo
-/// #221 slice 4) needs the exact same argument — a single JS callback,
-/// referenced and invoked only within one synchronous entry-point call —
-/// and reuses this type rather than re-deriving the same safety argument.
-pub(crate) struct SyncEnv(pub(crate) Env);
+thread_local! {
+    static SYNC_FUNCTIONS: RefCell<Vec<Rc<JsFunctionRef>>> = const { RefCell::new(Vec::new()) };
+}
 
-// SAFETY: the synchronous callback path never leaves the JS thread; this
-// wrapper only satisfies the compiler-side `Send + Sync` callback bound.
-unsafe impl Send for SyncEnv {}
-unsafe impl Sync for SyncEnv {}
+/// Owned by the synchronous entry point for the duration of compilation.
+struct FunctionScope(usize);
+
+impl FunctionScope {
+    fn new() -> Self {
+        Self(SYNC_FUNCTIONS.with_borrow(Vec::len))
+    }
+}
+
+impl Drop for FunctionScope {
+    fn drop(&mut self) {
+        SYNC_FUNCTIONS.with_borrow_mut(|stack| stack.truncate(self.0));
+    }
+}
 
 /// A persistent reference to a JS function passed via `CompileOptions.functions`,
 /// together with the `Env` it was created from. See the module doc comment
 /// for the full thread-safety argument.
 pub struct JsFunctionRef {
-    env: SyncEnv,
+    env: Env,
     func_ref: FunctionRef<Unknown<'static>, Unknown<'static>>,
 }
 
 impl JsFunctionRef {
     fn call(&self, args: &[Value], span: Span) -> SassResult<Value> {
-        let env = self.env.0;
+        let env = self.env;
 
         let func = self
             .func_ref
@@ -194,7 +163,7 @@ impl FromNapiValue for JsFunctionRef {
         let func_ref = func.create_ref()?;
 
         Ok(JsFunctionRef {
-            env: SyncEnv(Env::from(env)),
+            env: Env::from(env),
             func_ref,
         })
     }
@@ -204,16 +173,22 @@ fn napi_err_to_sass(err: &Error, span: Span) -> Box<grass_compiler::Error> {
     (err.reason.clone(), span).into()
 }
 
-/// Registers `functions` (signature string -> JS callback) onto `options`
-/// via todo #221 slice 1's `Options::add_custom_fn_with_signature`. Only
-/// safe to call for the SYNCHRONOUS entry points (`compile`/
-/// `compileString`) — see this module's doc comment.
-pub fn register_functions(
+/// Keep the guard local so registration errors and nested calls restore
+/// exactly the previous slots, even when the compiler unwinds.
+pub(crate) fn with_functions<T>(
     mut options: Options<'static>,
-    functions: HashMap<String, JsFunctionRef>,
-) -> Result<Options<'static>> {
+    functions: Option<HashMap<String, JsFunctionRef>>,
+    compile: impl FnOnce(&Options<'static>) -> Result<T>,
+) -> Result<T> {
+    let Some(functions) = functions else {
+        return compile(&options);
+    };
+    let _scope = FunctionScope::new();
     for (signature, func_ref) in functions {
-        let handle = Arc::new(func_ref);
+        let slot = SYNC_FUNCTIONS.with_borrow_mut(|stack| {
+            stack.push(Rc::new(func_ref));
+            stack.len() - 1
+        });
 
         options = options
             .add_custom_fn_with_signature(
@@ -228,13 +203,19 @@ pub fn register_functions(
                         i += 1;
                     }
 
+                    // Release the borrow before JS can reenter compilation.
+                    let handle = SYNC_FUNCTIONS
+                        .with_borrow(|stack| stack.get(slot).cloned())
+                        .ok_or_else(|| {
+                            string_err_to_sass("Missing synchronous callback".into(), span)
+                        })?;
                     handle.call(&sass_args, span)
                 },
             )
             .map_err(|e| Error::from_reason(e.to_string()))?;
     }
 
-    Ok(options)
+    compile(&options)
 }
 
 // --- Async calling convention (todo #221 slice 3) --------------------------
@@ -315,11 +296,14 @@ impl JsFunctionRef {
     /// function is registered as the `ThreadsafeFunction`'s nominal target
     /// (required by the napi API, but never meaningfully invoked) — the
     /// *real* call happens by hand, inside the threadsafe callback itself,
-    /// using `self`'s `Ref<JsFunction>` (still valid there: the callback
+    /// using `self`'s `FunctionRef` (still valid there: the callback
     /// runs on the JS thread, the same invariant `JsFunctionRef` already
     /// relies on for the sync path).
     pub(crate) fn into_threadsafe(self) -> Result<AsyncJsFunctionRef> {
-        let outer_env = self.env.0;
+        let Self {
+            env: outer_env,
+            func_ref,
+        } = self;
         let noop: Function<'_, Unknown<'static>, Unknown<'static>> =
             outer_env.create_function("grass_async_fn_target", noop_callback)?;
 
@@ -332,8 +316,7 @@ impl JsFunctionRef {
                     let env = ctx.env;
 
                     let outcome: std::result::Result<WireValue, String> = (|| {
-                        let func = self
-                            .func_ref
+                        let func = func_ref
                             .borrow_back(&env)
                             .map_err(|e| e.reason.clone())?;
 
