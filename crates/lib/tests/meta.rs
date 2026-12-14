@@ -389,4 +389,54 @@ error!(
     "a {\n  color: unitless();\n}\n", "Error: Missing argument $number."
 );
 
-// todo: if() with different combinations of named and positional args
+test!(
+    if_positional_then_named,
+    "a {\n  color: if(false, 1, $if-false: 2);\n}\n",
+    "a {\n  color: 2;\n}\n"
+);
+test!(
+    if_named_out_of_order,
+    "a {\n  color: if($if-false: 2, $if-true: 1, $condition: false);\n}\n",
+    "a {\n  color: 2;\n}\n"
+);
+test!(
+    if_named_underscore,
+    "a {\n  color: if(true, 1, $if_false: 2);\n}\n",
+    "a {\n  color: 1;\n}\n"
+);
+test!(
+    if_trailing_comma,
+    "a {\n  color: if(true, 1, 2,);\n}\n",
+    "a {\n  color: 1;\n}\n"
+);
+test!(
+    if_does_not_evaluate_unselected_positional_branch,
+    "a {\n  color: if(false, $undefined, 2);\n}\n",
+    "a {\n  color: 2;\n}\n"
+);
+test!(
+    if_does_not_evaluate_unselected_named_branch,
+    "a {\n  color: if(true, 1, $if-false: $undefined);\n}\n",
+    "a {\n  color: 1;\n}\n"
+);
+error!(
+    if_no_args,
+    "a {\n  color: if();\n}\n", "Error: Missing argument $condition."
+);
+error!(
+    if_two_positional_args,
+    "a {\n  color: if(true, 1);\n}\n", "Error: Missing argument $if-false."
+);
+error!(
+    if_missing_named_if_true,
+    "a {\n  color: if(true, $if-false: 2);\n}\n", "Error: Missing argument $if-true."
+);
+error!(
+    if_too_many_positional_args,
+    "a {\n  color: if(true, 1, 2, 3);\n}\n", "Error: Only 3 arguments allowed, but 4 were passed."
+);
+error!(
+    if_arg_passed_by_position_and_name,
+    "a {\n  color: if(true, 1, 2, $condition: false);\n}\n",
+    "Error: Argument $condition was passed both by position and by name."
+);
