@@ -266,7 +266,34 @@ fn resolve_fatal_deprecations(entries: &[Either<String, DeprecationVersion>]) ->
     resolved
 }
 
-fn build_options(opts: Option<CompileOptions>) -> napi::Result<Options<'static>> {
+/// Whitelist compiler settings so a new JS callback cannot silently enter a task.
+struct CompilerSettings {
+    style: Option<String>,
+    load_paths: Option<Vec<String>>,
+    quiet: Option<bool>,
+    charset: Option<bool>,
+    silence_deprecations: Option<Vec<String>>,
+    fatal_deprecations: Option<Vec<Either<String, DeprecationVersion>>>,
+    future_deprecations: Option<Vec<String>>,
+    source_map: Option<bool>,
+}
+
+impl From<CompileOptions> for CompilerSettings {
+    fn from(opts: CompileOptions) -> Self {
+        Self {
+            style: opts.style,
+            load_paths: opts.load_paths,
+            quiet: opts.quiet,
+            charset: opts.charset,
+            silence_deprecations: opts.silence_deprecations,
+            fatal_deprecations: opts.fatal_deprecations,
+            future_deprecations: opts.future_deprecations,
+            source_map: opts.source_map,
+        }
+    }
+}
+
+fn build_options(opts: Option<CompilerSettings>) -> napi::Result<Options<'static>> {
     let mut options = Options::default();
 
     if let Some(opts) = opts {
@@ -316,22 +343,14 @@ fn build_options(opts: Option<CompileOptions>) -> napi::Result<Options<'static>>
     Ok(options)
 }
 
-/// Pops `functions`/`importers` off of `options` (if present) and registers
-/// each onto `opts` via their sync-only bridges (`functions.rs`/
-/// `importers.rs`). Only safe to call from `compile`/`compileString` — see
-/// those modules' doc comments.
-fn build_options_with_functions(
+fn with_sync_options<T>(
     mut options: Option<CompileOptions>,
-) -> napi::Result<Options<'static>> {
+    compile: impl FnOnce(&Options<'static>) -> napi::Result<T>,
+) -> napi::Result<T> {
     let funcs = options.as_mut().and_then(|o| o.functions.take());
     let importer = options.as_mut().and_then(|o| o.importer.take());
     let imps = options.as_mut().and_then(|o| o.importers.take());
-    let opts = build_options(options)?;
-
-    let opts = match funcs {
-        Some(f) if !f.is_empty() => functions::register_functions(opts, f)?,
-        _ => opts,
-    };
+    let opts = build_options(options.map(CompilerSettings::from))?;
 
     // Entrypoint importer (`StringOptions.importer`) first, then the
     // `importers` array — a single importer is just a one-element registration.
@@ -345,20 +364,24 @@ fn build_options_with_functions(
         _ => opts,
     };
 
-    Ok(opts)
+    functions::with_functions(opts, funcs, compile)
 }
 
 #[napi]
-pub fn compile(path: String, options: Option<CompileOptions>) -> napi::Result<CompileResult> {
+pub fn compile(path: String, mut options: Option<CompileOptions>) -> napi::Result<CompileResult> {
     catch(|| {
+        // The singular importer belongs only to string entry points.
+        if let Some(opts) = &mut options {
+            opts.importer = None;
+        }
         let include_sources = options
             .as_ref()
             .and_then(|o| o.source_map_include_sources)
             .unwrap_or(false);
-        let opts = build_options_with_functions(options)?;
-
-        let (css, map) = from_path_with_source_map(&path, &opts)
-            .map_err(|e| napi::Error::from_reason(e.to_string()))?;
+        let (css, map) = with_sync_options(options, |opts| {
+            from_path_with_source_map(&path, opts)
+                .map_err(|e| napi::Error::from_reason(e.to_string()))
+        })?;
 
         Ok(CompileResult {
             css: js_css(css),
@@ -378,16 +401,13 @@ pub fn compile_string(
             .and_then(|o| o.source_map_include_sources)
             .unwrap_or(false);
         let url = options.as_ref().and_then(|o| o.url.clone());
-        let opts = build_options_with_functions(options)?;
-
-        // With `url`, seed the entry's canonical URL / relative-import base
-        // (and the source-map `sources` entry). Without it, keep the existing
-        // synthetic `stdin`/`data:` behavior.
-        let (css, map) = match url.as_deref() {
-            Some(u) => from_string_with_url_and_source_map(source, u, &opts),
-            None => from_string_with_source_map(source, &opts),
-        }
-        .map_err(|e| napi::Error::from_reason(e.to_string()))?;
+        let (css, map) = with_sync_options(options, |opts| {
+            match url.as_deref() {
+                Some(u) => from_string_with_url_and_source_map(source, u, opts),
+                None => from_string_with_source_map(source, opts),
+            }
+            .map_err(|e| napi::Error::from_reason(e.to_string()))
+        })?;
 
         Ok(CompileResult {
             css: js_css(css),
@@ -463,7 +483,7 @@ fn take_async_importer(
 
 pub struct CompileTask {
     path: String,
-    options: Option<CompileOptions>,
+    options: Option<CompilerSettings>,
     async_functions: Option<HashMap<String, functions::AsyncJsFunctionRef>>,
     async_importers: Option<Vec<importers::AsyncImporterRef>>,
     /// Read once at task-construction time, since `compute()` consumes
@@ -503,7 +523,7 @@ impl Task for CompileTask {
 
 pub struct CompileStringTask {
     source: String,
-    options: Option<CompileOptions>,
+    options: Option<CompilerSettings>,
     async_functions: Option<HashMap<String, functions::AsyncJsFunctionRef>>,
     async_importers: Option<Vec<importers::AsyncImporterRef>>,
     async_importer: Option<importers::AsyncImporterRef>,
@@ -556,6 +576,10 @@ pub fn compile_async(
     path: String,
     mut options: Option<CompileOptions>,
 ) -> napi::Result<AsyncTask<CompileTask>> {
+    // The singular importer belongs only to string entry points.
+    if let Some(opts) = &mut options {
+        opts.importer = None;
+    }
     let include_sources = options
         .as_ref()
         .and_then(|o| o.source_map_include_sources)
@@ -564,7 +588,7 @@ pub fn compile_async(
     let async_importers = take_async_importers(&mut options)?;
     Ok(AsyncTask::new(CompileTask {
         path,
-        options,
+        options: options.map(CompilerSettings::from),
         async_functions,
         async_importers,
         include_sources,
@@ -586,7 +610,7 @@ pub fn compile_string_async(
     let async_importers = take_async_importers(&mut options)?;
     Ok(AsyncTask::new(CompileStringTask {
         source,
-        options,
+        options: options.map(CompilerSettings::from),
         async_functions,
         async_importer,
         async_importers,
@@ -850,7 +874,7 @@ mod tests {
         };
         let mut task = CompileStringTask {
             source: "a {\n  b: c;\n}\n".to_owned(),
-            options: Some(opts),
+            options: Some(opts.into()),
             async_functions: None,
             async_importers: None,
             async_importer: None,

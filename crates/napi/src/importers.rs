@@ -32,30 +32,10 @@
 //! (blocking-recv on the first before ever calling the second); see
 //! [`AsyncFullImporterRef::canonicalize`].
 //!
-//! ## Why `FileImporterRef`/`FullImporterRef` still need unsafe `Send`/`Sync` impls
-//!
-//! The compiler-side `Importer` trait itself has no `Send`/`Sync` bound —
-//! `Options::importers: Vec<Rc<dyn Importer>>`, an `Rc`, not an `Arc` like
-//! `BuiltinFn::Dynamic`'s `Arc<dyn Fn(...) + Send + Sync>` — so nothing
-//! about *import resolution* needs to cross threads for the sync entry
-//! points. But a sync `ImporterRef` also lives inside `CompileOptions`,
-//! which is itself stored inside `CompileTask`/`CompileStringTask`
-//! (`lib.rs`), and napi's `Task` trait requires `Task: Send`. That bound is
-//! checked at the *type* level, not the value level — even though
-//! `take_async_importers` always upgrades a real `ImporterRef` into an
-//! async handle (or leaves the field `None`) before an `AsyncTask` is ever
-//! constructed, so a sync `ImporterRef` is never actually moved into a task,
-//! `CompileOptions`'s *type* must still satisfy `Send` for the struct
-//! embedding it to compile at all. Same reasoning `functions.rs`'s
-//! `JsFunctionRef`/`SyncEnv` needs.
-//!
-//! The real safety invariant is unchanged: a `FileImporterRef`/
-//! `FullImporterRef` must never be read from (or dropped, since `Drop` calls
-//! back into `Env`) outside the single synchronous `compile`/`compileString`
-//! call whose argument deserialization constructed it. The async handles
-//! (`AsyncFileImporterRef`/`AsyncFullImporterRef`) need no such unsafe impl
-//! — they hold only `ThreadsafeFunction`s, which are `Send`/`Sync` by
-//! design (that's the entire point of the type).
+//! Sync importers hold a thread-affine Env and stay on the JS thread.
+//! For async compilation each method's FunctionRef moves into its own
+//! JS-side callback. Only threadsafe handles and owned data reach the task.
+//! See functions.rs for the callback lifetime and cleanup model.
 
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -72,7 +52,7 @@ use napi::{sys, Env, Error, Result, Status, ValueType};
 use grass_compiler::codemap::Span;
 use grass_compiler::{ImportResolution, Importer, InputSyntax, Options, Result as SassResult};
 
-use crate::functions::{noop_callback, SyncEnv};
+use crate::functions::noop_callback;
 
 type JsUnknown = Unknown<'static>;
 type JsObject<'env> = Object<'env>;
@@ -330,12 +310,10 @@ fn file_url_to_path(file_url: &str) -> std::result::Result<PathBuf, String> {
 // --- Sync FileImporter (todo #221 slice 4) ---------------------------------
 
 /// A persistent reference to a JS `FileImporter`'s `findFileUrl` method,
-/// together with the `Env` it was created from. Only ever constructed while
-/// deserializing a `compile`/`compileString` call's `importers` argument
-/// (on the JS thread) and only ever used/dropped within that same
-/// synchronous call.
+/// paired with its originating Env during argument conversion. Async
+/// setup consumes this pair before returning the task to Node.
 pub struct FileImporterRef {
-    env: SyncEnv,
+    env: Env,
     find_file_url_ref: TwoArgFunctionRef,
 }
 
@@ -345,21 +323,12 @@ impl std::fmt::Debug for FileImporterRef {
     }
 }
 
-// SAFETY: see the module doc comment's "Why `FileImporterRef`/
-// `FullImporterRef` still need unsafe `Send`/`Sync` impls" section — a real
-// `FileImporterRef` is never actually sent across threads for the sync
-// entry points; this only satisfies the type-level `Send` bound
-// `CompileOptions` (embedded in `CompileTask`/`CompileStringTask`) needs to
-// compile.
-unsafe impl Send for FileImporterRef {}
-unsafe impl Sync for FileImporterRef {}
-
 impl FileImporterRef {
     fn from_object(env: Env, obj: &JsObject) -> Result<Self> {
         let find_file_url: TwoArgFunction<'_> = obj.get_named_property("findFileUrl")?;
         let find_file_url_ref = find_file_url.create_ref()?;
         Ok(FileImporterRef {
-            env: SyncEnv(env),
+            env,
             find_file_url_ref,
         })
     }
@@ -373,7 +342,7 @@ impl Importer for FileImporterRef {
         containing_url: Option<&str>,
         span: Span,
     ) -> SassResult<ImportResolution> {
-        let env = self.env.0;
+        let env = self.env;
 
         let func = self
             .find_file_url_ref
@@ -408,7 +377,7 @@ impl Importer for FileImporterRef {
 /// methods, together with the `Env` it was created from. Same
 /// construction/lifetime invariants as [`FileImporterRef`].
 pub struct FullImporterRef {
-    env: SyncEnv,
+    env: Env,
     canonicalize_ref: TwoArgFunctionRef,
     load_ref: OneArgFunctionRef,
     non_canonical_schemes: Vec<String>,
@@ -420,11 +389,6 @@ impl std::fmt::Debug for FullImporterRef {
     }
 }
 
-// SAFETY: see `FileImporterRef`'s identical unsafe impl above and the module
-// doc comment.
-unsafe impl Send for FullImporterRef {}
-unsafe impl Sync for FullImporterRef {}
-
 impl FullImporterRef {
     fn from_object(env: Env, obj: &JsObject) -> Result<Self> {
         let canonicalize: TwoArgFunction<'_> = obj.get_named_property("canonicalize")?;
@@ -433,7 +397,7 @@ impl FullImporterRef {
         let canonicalize_ref = canonicalize.create_ref()?;
         let load_ref = load.create_ref()?;
         Ok(FullImporterRef {
-            env: SyncEnv(env),
+            env,
             canonicalize_ref,
             load_ref,
             non_canonical_schemes,
@@ -449,7 +413,7 @@ impl Importer for FullImporterRef {
         containing_url: Option<&str>,
         span: Span,
     ) -> SassResult<ImportResolution> {
-        let env = self.env.0;
+        let env = self.env;
 
         let canonicalize_fn = self
             .canonicalize_ref
@@ -684,7 +648,7 @@ impl FileImporterRef {
     /// that owns `self.env`, before an `AsyncTask` is constructed (see
     /// `lib.rs`'s `take_async_importers`).
     pub(crate) fn into_threadsafe(self) -> Result<AsyncFileImporterRef> {
-        let outer_env = self.env.0;
+        let outer_env = self.env;
         let find_file_url_ref = self.find_file_url_ref;
         let noop: OneArgFunction<'_> = outer_env
             .create_function("grass_async_importer_find_file_url_target", noop_callback)?;
@@ -850,24 +814,18 @@ impl AsyncFullImporterRef {
 }
 
 impl FullImporterRef {
-    /// Upgrades this reference into two [`ThreadsafeFunction`]-backed
-    /// handles (one per JS method) callable from `Task::compute()` — todo
-    /// #221 slice 5b. `self` is wrapped in an `Arc` (NOT `Rc` — `Rc` is
-    /// unconditionally `!Send`/`!Sync` regardless of unsafe impls on the
-    /// pointee, since its refcount isn't atomic; `Arc`'s IS, so `Arc<T>`
-    /// really is `Send`/`Sync` whenever `T` is) so both closures can share
-    /// ownership without a partial move out of a `Drop` type (a plain
-    /// destructure of `self.canonicalize_ref`/`self.load_ref` is rejected by
-    /// the borrow checker since `FullImporterRef` has a custom `Drop` impl);
-    /// the underlying JS refs are unreffed exactly once, when the last
-    /// `ThreadsafeFunction` holding a clone is itself dropped.
+    /// Keep each method alive independently. If load setup fails after
+    /// canonicalize succeeds, dropping its handle releases the first TSFN.
     pub(crate) fn into_threadsafe(self) -> Result<AsyncFullImporterRef> {
-        let env = self.env.0;
-        let shared = std::sync::Arc::new(self);
+        let Self {
+            env,
+            canonicalize_ref,
+            load_ref,
+            non_canonical_schemes,
+        } = self;
 
         let canonicalize_noop: TwoArgFunction<'_> =
             env.create_function("grass_async_importer_canonicalize_target", noop_callback)?;
-        let shared_for_canonicalize = shared.clone();
         let canonicalize_tsfn = canonicalize_noop
             .build_threadsafe_function::<CanonicalizeCallArgs>()
             .callee_handled::<false>()
@@ -877,8 +835,7 @@ impl FullImporterRef {
                     let env = ctx.env;
 
                     let outcome: std::result::Result<Option<String>, String> = (|| {
-                        let func = shared_for_canonicalize
-                            .canonicalize_ref
+                        let func = canonicalize_ref
                             .borrow_back(&env)
                             .map_err(|e| e.reason.clone())?;
                         let url_js = env
@@ -902,7 +859,6 @@ impl FullImporterRef {
 
         let load_noop: OneArgFunction<'_> =
             env.create_function("grass_async_importer_load_target", noop_callback)?;
-        let shared_for_load = shared.clone();
         let load_tsfn = load_noop
             .build_threadsafe_function::<LoadCallArgs>()
             .callee_handled::<false>()
@@ -912,10 +868,7 @@ impl FullImporterRef {
                     let env = ctx.env;
 
                     let outcome: std::result::Result<Option<(String, String)>, String> = (|| {
-                        let func = shared_for_load
-                            .load_ref
-                            .borrow_back(&env)
-                            .map_err(|e| e.reason.clone())?;
+                        let func = load_ref.borrow_back(&env).map_err(|e| e.reason.clone())?;
                         let url_js = env
                             .create_string(&canonical_url)
                             .map_err(|e| e.reason.clone())?
@@ -934,7 +887,7 @@ impl FullImporterRef {
         Ok(AsyncFullImporterRef {
             canonicalize_tsfn,
             load_tsfn,
-            non_canonical_schemes: shared.non_canonical_schemes.clone(),
+            non_canonical_schemes,
         })
     }
 }
