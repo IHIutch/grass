@@ -103,7 +103,7 @@ impl SassList {
     #[napi(constructor)]
     pub fn new(
         env: Env,
-        contents: Vec<Unknown<'static>>,
+        contents: Vec<Unknown<'_>>,
         separator: Option<String>,
         brackets: Option<bool>,
     ) -> Result<Self> {
@@ -129,6 +129,11 @@ impl SassList {
 }
 
 pub fn to_unknown<T: ToNapiValue>(env: Env, val: T) -> Result<Unknown<'static>> {
+    // SAFETY: Callers provide the current JS entry or TSFN environment
+    // and values owned by Rust or rooted in that scope. Conversion must
+    // succeed before wrapping the handle. The erased lifetime matches
+    // FunctionRef signatures and the generated getter. Callers immediately
+    // pass the handle back to JS in that same scope.
     unsafe { Unknown::from_napi_value(env.raw(), T::to_napi_value(env.raw(), val)?) }
 }
 
@@ -246,7 +251,7 @@ pub fn sass_value_to_js(env: Env, value: &sass::Value) -> Result<Unknown<'static
 
 /// Converts a JS value (a `functions` callback's return value, or a nested
 /// `SassList` constructor argument) into a grass-internal `Value`.
-pub fn js_value_to_sass(env: Env, value: Unknown<'static>) -> Result<sass::Value> {
+pub fn js_value_to_sass(env: Env, value: Unknown<'_>) -> Result<sass::Value> {
     match value.get_type()? {
         ValueType::Boolean => {
             let b = value.coerce_to_bool()?;
@@ -308,7 +313,7 @@ pub fn js_value_to_sass(env: Env, value: Unknown<'static>) -> Result<sass::Value
             }
 
             if value.is_array()? {
-                let items: Vec<Unknown<'static>> = FromNapiValue::from_unknown(value)?;
+                let items: Vec<Unknown<'_>> = FromNapiValue::from_unknown(value)?;
                 let elems = items
                     .into_iter()
                     .map(|item| js_value_to_sass(env, item))

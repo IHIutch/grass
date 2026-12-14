@@ -21,6 +21,56 @@ assert(nodeFile, `several .node binaries (${nodeFiles.join(", ")}) and none for 
 console.log(`testing ${nodeFile}`);
 const binding = require(`./${nodeFile}`);
 
+// Setup runs on the calling JS thread, including for async compilation.
+// Result conversion runs in the TSFN callback for async compilation.
+for (const api of ["compileString", "compileStringAsync"]) {
+  const source = '@use "test:module" as m;';
+  const importer = {
+    canonicalize: () => "test:module",
+    load: () => ({ contents: "a { b: c }", syntax: "scss" }),
+  };
+  const failure = new Error("callback conversion failed");
+  const fail = () => { throw failure; };
+  for (const entry of [null, undefined, 0, false, "importer", () => {}]) {
+    assert.throws(() => binding[api](source, { importers: [entry] }), /importers.*object/);
+  }
+  for (const entry of [{}, { findFileUrl: 1 }, { canonicalize: true, load() {} }]) {
+    assert.throws(() => binding[api](source, { importers: [entry] }));
+  }
+  for (const key of ["findFileUrl", "canonicalize", "load", "nonCanonicalScheme"]) {
+    const entry = key === "findFileUrl" ? {} : { ...importer };
+    Object.defineProperty(entry, key, { get: fail });
+    const proxy = new Proxy(importer, {
+      has(target, name) { return name === key ? fail() : Reflect.has(target, name); },
+    });
+    for (const bad of [entry, proxy]) {
+      assert.throws(() => binding[api](source, { importers: [importer, bad] }), e => e === failure);
+    }
+  }
+  for (const key of ["contents", "syntax"]) {
+    const load = () => Object.defineProperty(importer.load(), key, { get: fail });
+    await assert.rejects(async () => binding[api](source, {
+      importers: [{ ...importer, load }],
+    }), /callback conversion failed/);
+  }
+  for (const result of [
+    new Proxy({}, { getPrototypeOf: fail }),
+    Object.defineProperty([true], 0, { get: fail }),
+  ]) {
+    await assert.rejects(async () => binding[api]("a { b: probe() }", {
+      functions: { "probe()": () => result },
+    }), /callback conversion failed/);
+  }
+  for (const value of [null, undefined]) {
+    const result = await binding[api]("a { b: probe(); c: d }", {
+      functions: { "probe()": () => value },
+    });
+    assert.doesNotMatch(result.css, /b:/);
+    assert.match(result.css, /c: d/);
+  }
+  assert.match((await binding[api](source, { importers: [importer] })).css, /b: c/);
+}
+
 // Export surface
 for (const name of ["compile", "compileString", "compileAsync", "compileStringAsync"]) {
   assert.equal(typeof binding[name], "function", `missing export: ${name}`);
