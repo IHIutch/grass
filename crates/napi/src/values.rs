@@ -17,7 +17,7 @@
 use std::rc::Rc;
 
 use napi::bindgen_prelude::{
-    Either, FromNapiValue, JsValue, ToNapiValue, Unknown, ValidateNapiValue,
+    Either, FromNapiValue, JsValue, Null, ToNapiValue, Unknown, ValidateNapiValue,
 };
 use napi::{Env, Error, Result, ValueType};
 use napi_derive::napi;
@@ -197,11 +197,7 @@ pub fn sass_value_to_js(env: Env, value: &sass::Value) -> Result<Unknown<'static
     match value {
         sass::Value::True => to_unknown(env, true),
         sass::Value::False => to_unknown(env, false),
-        sass::Value::Null => {
-            let mut raw = std::ptr::null_mut();
-            unsafe { napi::sys::napi_get_null(env.raw(), &mut raw) };
-            Ok(unsafe { Unknown::from_raw_unchecked(env.raw(), raw) })
-        }
+        sass::Value::Null => to_unknown(env, Null),
         sass::Value::Dimension(n) => {
             let (numerator_units, denominator_units) = unit_to_js_units(&n.unit);
             to_unknown(

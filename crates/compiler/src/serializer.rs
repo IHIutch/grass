@@ -29,7 +29,7 @@ pub(crate) fn serialize_selector_list(
 
     serializer.write_selector_list(list);
 
-    serializer.finish_for_expr()
+    serializer.into_string()
 }
 
 pub(crate) fn serialize_calculation_arg(
@@ -41,7 +41,7 @@ pub(crate) fn serialize_calculation_arg(
 
     serializer.write_calculation_arg(arg)?;
 
-    Ok(serializer.finish_for_expr())
+    Ok(serializer.into_string())
 }
 
 pub(crate) fn serialize_number(
@@ -53,7 +53,7 @@ pub(crate) fn serialize_number(
 
     serializer.visit_number(number)?;
 
-    Ok(serializer.finish_for_expr())
+    Ok(serializer.into_string())
 }
 
 pub(crate) fn serialize_value(val: &Value, options: &Options, span: Span) -> SassResult<String> {
@@ -61,7 +61,7 @@ pub(crate) fn serialize_value(val: &Value, options: &Options, span: Span) -> Sas
 
     serializer.visit_value(val, span)?;
 
-    Ok(serializer.finish_for_expr())
+    Ok(serializer.into_string())
 }
 
 pub(crate) fn inspect_value(val: &Value, options: &Options, span: Span) -> SassResult<String> {
@@ -69,7 +69,7 @@ pub(crate) fn inspect_value(val: &Value, options: &Options, span: Span) -> SassR
 
     serializer.visit_value(val, span)?;
 
-    Ok(serializer.finish_for_expr())
+    Ok(serializer.into_string())
 }
 
 pub(crate) fn inspect_float(number: f64, options: &Options, span: Span) -> String {
@@ -77,7 +77,7 @@ pub(crate) fn inspect_float(number: f64, options: &Options, span: Span) -> Strin
 
     serializer.write_float(number);
 
-    serializer.finish_for_expr()
+    serializer.into_string()
 }
 
 pub(crate) fn inspect_map(map: &SassMap, options: &Options, span: Span) -> SassResult<String> {
@@ -85,7 +85,7 @@ pub(crate) fn inspect_map(map: &SassMap, options: &Options, span: Span) -> SassR
 
     serializer.visit_map(map, span)?;
 
-    Ok(serializer.finish_for_expr())
+    Ok(serializer.into_string())
 }
 
 pub(crate) fn inspect_function_ref(
@@ -97,7 +97,7 @@ pub(crate) fn inspect_function_ref(
 
     serializer.visit_function_ref(func, span)?;
 
-    Ok(serializer.finish_for_expr())
+    Ok(serializer.into_string())
 }
 
 pub(crate) fn inspect_mixin_ref(
@@ -109,7 +109,7 @@ pub(crate) fn inspect_mixin_ref(
 
     serializer.visit_mixin_ref(mixin, span)?;
 
-    Ok(serializer.finish_for_expr())
+    Ok(serializer.into_string())
 }
 
 pub(crate) fn inspect_number(
@@ -121,7 +121,7 @@ pub(crate) fn inspect_number(
 
     serializer.visit_number(number)?;
 
-    Ok(serializer.finish_for_expr())
+    Ok(serializer.into_string())
 }
 
 pub(crate) struct Serializer<'a> {
@@ -1591,18 +1591,11 @@ impl<'a> Serializer<'a> {
         self.buffer.len()
     }
 
-    fn finish_for_expr(self) -> String {
-        // SAFETY: `buffer` only ever receives complete UTF-8 sequences: ASCII
-        // byte literals (`push(b'...')`) and whole `&str::as_bytes()` slices
-        // (`extend_from_slice`). No code path writes a partial multi-byte
-        // sequence, so the buffer is always valid UTF-8.
-        debug_assert!(std::str::from_utf8(&self.buffer).is_ok());
-        unsafe { String::from_utf8_unchecked(self.buffer) }
+    fn into_string(self) -> String {
+        String::from_utf8(self.buffer).expect("serializer must produce valid UTF-8")
     }
 
     pub fn finish(mut self, prev_requires_semicolon: bool) -> String {
-        let is_not_ascii = self.buffer.iter().any(|&c| !c.is_ascii());
-
         if prev_requires_semicolon {
             self.buffer.push(b';');
         }
@@ -1611,17 +1604,14 @@ impl<'a> Serializer<'a> {
             self.write_optional_newline();
         }
 
-        // SAFETY: `buffer` only ever receives complete UTF-8 sequences: ASCII
-        // byte literals (`push(b'...')`) and whole `&str::as_bytes()` slices
-        // (`extend_from_slice`). No code path writes a partial multi-byte
-        // sequence, so the buffer is always valid UTF-8.
-        debug_assert!(std::str::from_utf8(&self.buffer).is_ok());
-        let mut as_string = unsafe { String::from_utf8_unchecked(self.buffer) };
-
-        if is_not_ascii && self.options.is_compressed() && self.options.allows_charset {
-            as_string.insert(0, '\u{FEFF}');
-        } else if is_not_ascii && self.options.allows_charset {
-            as_string.insert_str(0, "@charset \"UTF-8\";\n");
+        let options = self.options;
+        let mut as_string = self.into_string();
+        if options.allows_charset && !as_string.is_ascii() {
+            if options.is_compressed() {
+                as_string.insert(0, '\u{FEFF}');
+            } else {
+                as_string.insert_str(0, "@charset \"UTF-8\";\n");
+            }
         }
 
         as_string
@@ -1919,7 +1909,7 @@ impl<'a> Serializer<'a> {
         }
 
         self.buffer.extend_from_slice(b"get-function(");
-        self.visit_quoted_string(false, func.name().as_str());
+        func.name().with_str(|s| self.visit_quoted_string(false, s));
         self.buffer.push(b')');
 
         Ok(())
@@ -1938,7 +1928,9 @@ impl<'a> Serializer<'a> {
         }
 
         self.buffer.extend_from_slice(b"get-mixin(");
-        self.visit_quoted_string(false, mixin.name().as_str());
+        mixin
+            .name()
+            .with_str(|s| self.visit_quoted_string(false, s));
         self.buffer.push(b')');
 
         Ok(())
@@ -1981,8 +1973,9 @@ impl<'a> Serializer<'a> {
 
         self.record_mapping(style.property_span.low());
 
-        self.buffer
-            .extend_from_slice(style.property.resolve_ref().as_bytes());
+        style
+            .property
+            .with_str(|s| self.buffer.extend_from_slice(s.as_bytes()));
         self.buffer.push(b':');
 
         if !style.declared_as_custom_property && !self.options.is_compressed() {

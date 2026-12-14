@@ -271,7 +271,7 @@ pub(crate) fn get_function(mut args: ArgumentResult, visitor: &mut Visitor) -> S
 
     let func = if css {
         Some(SassFunction::Plain {
-            original_name: CompactString::from(name.as_str()),
+            original_name: name.with_str(|s| CompactString::new(s)),
             name,
         })
     } else if let Some(module_name) = module {
@@ -286,8 +286,8 @@ pub(crate) fn get_function(mut args: ArgumentResult, visitor: &mut Visitor) -> S
     } else {
         match visitor.env.get_fn(name, None, args.span())? {
             Some(f) => Some(f),
-            None => GLOBAL_FUNCTIONS
-                .get(name.as_str())
+            None => name
+                .with_str(|s| GLOBAL_FUNCTIONS.get(s))
                 .map(|f| SassFunction::Builtin(f.clone(), name)),
         }
     };
@@ -404,10 +404,10 @@ pub(crate) fn call(mut args: ArgumentResult, visitor: &mut Visitor) -> SassResul
 
             match visitor.env.get_fn(name, None, span)? {
                 Some(f) => f,
-                None => match GLOBAL_FUNCTIONS.get(name.as_str()) {
+                None => match name.with_str(|s| GLOBAL_FUNCTIONS.get(s)) {
                     Some(f) => SassFunction::Builtin(f.clone(), name),
                     None => SassFunction::Plain {
-                        original_name: CompactString::from(name.as_str()),
+                        original_name: name.with_str(|s| CompactString::new(s)),
                         name,
                     },
                 },
