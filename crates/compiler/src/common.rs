@@ -521,7 +521,23 @@ impl Identifier {
     }
 
     pub fn is_public(&self) -> bool {
-        !self.as_str().starts_with('-')
+        self.with_str(|s| !s.starts_with('-'))
+    }
+
+    /// Read the identifier on its originating thread without copying it.
+    /// Use `to_string()` instead if you need to intern names inside the callback.
+    ///
+    /// # Panics
+    /// Panics if the callback interns another string while the table is borrowed.
+    pub fn with_str<R>(self, f: impl FnOnce(&str) -> R) -> R {
+        self.0.with_str(f)
+    }
+
+    pub(crate) fn strip_prefix(self, prefix: &str) -> Option<Self> {
+        // Release the table borrow before interning the normalized suffix.
+        let suffix =
+            self.with_str(|s| s.strip_prefix(prefix).map(compact_str::CompactString::new))?;
+        Some(Self::from_str(&suffix))
     }
 }
 
@@ -549,12 +565,6 @@ impl Display for Identifier {
     }
 }
 
-impl Identifier {
-    pub fn as_str(&self) -> &str {
-        self.0.resolve_ref()
-    }
-}
-
 /// Returns `name` without a vendor prefix.
 ///
 /// If `name` has no vendor prefix, it's returned as-is.
@@ -576,4 +586,20 @@ pub(crate) fn unvendor(name: &str) -> &str {
     }
 
     name
+}
+
+#[cfg(test)]
+mod identifier_tests {
+    use super::Identifier;
+
+    #[test]
+    fn stripping_prefix_reinterns_normalized_suffix_after_lookup() {
+        let name = Identifier::verbatim("色-long_suffix_that_exceeds_inline_capacity");
+        let suffix = name.strip_prefix("色-").unwrap();
+        assert_eq!(
+            suffix.to_string(),
+            "long-suffix-that-exceeds-inline-capacity"
+        );
+        assert_eq!(name.strip_prefix("other-"), None);
+    }
 }

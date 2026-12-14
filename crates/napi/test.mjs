@@ -1347,6 +1347,69 @@ for (const invalid of ["U", "", "u:", "u/v", "u v", ":u", "u_"]) {
   }
 }
 
+// Path entry points ignore importer. String entry points consult it first.
+// Keep per-call counts to detect callbacks leaking between overlapping tasks.
+{
+  const path = join(tmpdir(), `grass-napi-worker-options-${process.pid}.scss`);
+  const source = '@use "virtual:dep" as d; a { b: d.$n; c: outer(); d: outer(); }';
+  writeFileSync(path, source);
+  try {
+    async function check(name, id) {
+      const isPath = name === "compile" || name === "compileAsync";
+      const input = isPath ? path : source;
+      const calls = [];
+      const full = (label) => ({
+        canonicalize(url) {
+          calls.push(label);
+          return url;
+        },
+        load() {
+          calls.push(`${label}.load`);
+          return { contents: `$n: ${id};`, syntax: "scss" };
+        },
+      });
+      const opts = {
+        importer: full("entry"),
+        importers: [{ findFileUrl() { calls.push("file"); return null; } }, full("array")],
+        functions: {
+          "outer()": () => {
+            calls.push("outer");
+            const nested = binding.compileString("x { y: outer() }", {
+              functions: { "outer()": () => {
+                calls.push("inner");
+                return new binding.SassNumber(id);
+              } },
+            });
+            assert.equal(nested.css, `x {\n  y: ${id};\n}`);
+            return new binding.SassNumber(id);
+          },
+        },
+      };
+
+      // Fail after creating references, then after async callback conversion.
+      assert.throws(() => binding[name](input, { ...opts, importers: [...opts.importers, {}] }), /importers/);
+      await assert.rejects(async () => binding[name](input, {
+        ...opts, functions: { malformed: opts.functions["outer()"] },
+      }), /signature/i);
+      assert.deepEqual(calls, []);
+
+      const result = await binding[name](input, opts);
+      assert.equal(result.css, `a {\n  b: ${id};\n  c: ${id};\n  d: ${id};\n}`);
+      assert.deepEqual(calls, [
+        ...(isPath ? ["file", "array", "array.load"] : ["entry", "entry.load"]),
+        "outer", "inner", "outer", "inner",
+      ]);
+    }
+
+    await check("compile", 1);
+    await check("compileString", 2);
+    await Promise.all(Array.from({ length: 16 }, (_, i) =>
+      check(i % 2 ? "compileAsync" : "compileStringAsync", i + 3)));
+  } finally {
+    rmSync(path, { force: true });
+  }
+}
+
 // --- StringOptions.importer + url (todo #280 item 1) ---
 
 // url seeds the entrypoint importer's `containingUrl` for the source's own

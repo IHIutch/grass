@@ -152,10 +152,10 @@ const MAX_STYLE_RULE_RECURSION_DEPTH: usize = 1024;
 
 /// Result of evaluating an if() condition.
 /// Sass atoms evaluate to True/False; CSS atoms remain as CSS.
-enum ConditionResult {
+enum ConditionResult<'arena> {
     True,
     False,
-    Css(IfCondition<'static>),
+    Css(IfCondition<'arena>),
 }
 
 /// Check if a condition tree contains any sass() atoms (crossing paren boundaries).
@@ -183,7 +183,7 @@ fn condition_has_raw(cond: &IfCondition<'static>) -> bool {
 }
 
 /// Unwrap a Paren wrapper — used when simplifying And/Or to a single operand.
-fn unwrap_paren(cond: IfCondition<'static>) -> IfCondition<'static> {
+fn unwrap_paren(cond: IfCondition<'_>) -> IfCondition<'_> {
     match cond {
         IfCondition::Paren(inner) => inner.clone(),
         other => other,
@@ -406,9 +406,22 @@ impl<'a> Visitor<'a> {
         Self::with_fs_cache(path, options, map, arena, empty_span, FsCache::default())
     }
 
-    /// Like [`Visitor::new`], continuing a compile's filesystem cache (the
-    /// driver fills it while canonicalizing the entry before parsing).
-    pub(crate) fn with_fs_cache(
+    /// The driver and all captured environments share ownership of the same
+    /// arena. Only this constructor is used to evaluate a stylesheet.
+    pub(crate) fn for_compile(
+        path: &Path,
+        options: &'a Options<'a>,
+        map: &'a mut CodeMap,
+        arena: &'a Rc<bumpalo::Bump>,
+        empty_span: Span,
+        fs_cache: FsCache,
+    ) -> Self {
+        let mut visitor = Self::with_fs_cache(path, options, map, arena, empty_span, fs_cache);
+        visitor.env.scopes.retain_arena(arena);
+        visitor
+    }
+
+    fn with_fs_cache(
         path: &Path,
         options: &'a Options<'a>,
         map: &'a mut CodeMap,
@@ -613,10 +626,9 @@ impl<'a> Visitor<'a> {
     /// each user-defined callable's closure shares the map it is stored in,
     /// a cycle that otherwise leaked every `@function`/`@mixin` (#9).
     ///
-    /// Runs from `Drop`, so failed compiles free their graph too. Nothing
-    /// reads the graph or the scopes afterwards. A function value that a
-    /// custom function smuggled out of the compile keeps its closure, but
-    /// with emptied scopes; it can't be called outside a compile anyway.
+    /// Runs from `Drop` on success, error and unwind. Escaped callables
+    /// retain their arena through the shared pool, but their scopes are
+    /// emptied here. Only the originating compilation may execute them.
     fn teardown_module_graph(&mut self) {
         let mut drained = DrainedScopes::default();
         drained.drain(&self.env.scopes);
@@ -3075,8 +3087,9 @@ impl<'a> Visitor<'a> {
             InputSyntax::Css => CssParser::new(lexer, self.options, empty_span, path, self.arena)
                 .__parse(canonical_url),
         }?;
-        // Safety: the arena lives for the entire compilation (stored in Visitor).
-        // INVARIANT: the erased-'static StyleSheet must not outlive the Visitor's arena.
+        // SAFETY: imported AST nodes and text use the driver arena. The import
+        // cache dies with the visitor and captured scopes retain the arena
+        // for any imported declarations passed out through a callback.
         Ok(unsafe { crate::ast::erase_stylesheet_lifetime(result) })
     }
 
@@ -5165,6 +5178,13 @@ impl<'a> Visitor<'a> {
         callable_node_span: Span,
         run: R,
     ) -> SassResult<V> {
+        // A callback can return a saved callable to a later or nested compile.
+        // Its AST is still allocated, but its scopes and source spans belong
+        // to the original visitor. Check before either argument-binding path.
+        if !self.env.scopes.same_compilation(&env.scopes) {
+            return Err(("Cannot invoke a callable from another compilation.", span).into());
+        }
+
         if self.recursion_depth >= MAX_CALLABLE_RECURSION_DEPTH {
             return Err(("Too much nesting.", span).into());
         }
@@ -5538,6 +5558,10 @@ impl<'a> Visitor<'a> {
         match func {
             SassFunction::Builtin(func, _name) => {
                 let evaluated = self.eval_maybe_args(arguments, span, span)?;
+                // A safe callback receives &mut Visitor and can replace it
+                // with Visitor::new. Never resume evaluation of the driver's
+                // AST with a different arena and unowned scope pool.
+                let arena = self.arena;
                 let val = match &func.0 {
                     BuiltinFn::Static(f) => f(evaluated, self)?,
                     BuiltinFn::Dynamic { f, signature } => {
@@ -5545,6 +5569,9 @@ impl<'a> Visitor<'a> {
                         f(bound, self)?
                     }
                 };
+                if !std::ptr::eq(arena, self.arena) {
+                    return Err(("Custom function replaced the compiler visitor.", span).into());
+                }
                 self.without_slash(val, || span)
             }
             SassFunction::UserDefined(UserDefinedFunction { function, env, .. }) => self
@@ -5576,7 +5603,7 @@ impl<'a> Visitor<'a> {
             } => {
                 let has_named;
                 let mut rest = None;
-                let is_calc = name.as_str() == "calc";
+                let is_calc = name.with_str(|s| s == "calc");
 
                 // todo: somewhat hacky solution to support plain css fns passed
                 // as strings to `call(..)`
@@ -5686,7 +5713,7 @@ impl<'a> Visitor<'a> {
 
         // If the function name starts with -- AND was written with hyphens in source
         // (not underscores normalized to hyphens), treat as CSS custom function
-        if name.as_str().starts_with("--") && func_call.is_css_custom_function {
+        if name.with_str(|s| s.starts_with("--")) && func_call.is_css_custom_function {
             return self.run_function_callable(
                 SassFunction::Plain {
                     name,
@@ -5706,9 +5733,9 @@ impl<'a> Visitor<'a> {
                     return Err(("Undefined function.", func_call.span).into());
                 }
 
-                if let Some(f) = self.options.custom_fns.get(name.as_str()) {
+                if let Some(f) = name.with_str(|s| self.options.custom_fns.get(s)) {
                     SassFunction::Builtin(f.clone(), name)
-                } else if let Some(f) = GLOBAL_FUNCTIONS.get(name.as_str()) {
+                } else if let Some(f) = name.with_str(|s| GLOBAL_FUNCTIONS.get(s)) {
                     if let Some((module, fn_name)) = f.2 {
                         self.emit_deprecation(Deprecation::GlobalBuiltin, func_call.span, || {
                             Ok(global_builtin_message(module, fn_name))
@@ -6259,7 +6286,7 @@ impl<'a> Visitor<'a> {
 
     fn build_css_if_output(
         &mut self,
-        first_remaining: &IfCondition<'static>,
+        first_remaining: &IfCondition<'_>,
         first_clause: &IfClause<'static>,
         css_if: &CssIfExpression<'static>,
     ) -> SassResult<Value> {
@@ -6316,32 +6343,23 @@ impl<'a> Visitor<'a> {
     fn eval_if_condition(
         &mut self,
         condition: &IfCondition<'static>,
-    ) -> SassResult<ConditionResult> {
+    ) -> SassResult<ConditionResult<'a>> {
         match condition {
             IfCondition::Else => Ok(ConditionResult::True),
             IfCondition::Atom(atom) => self.eval_if_atom(atom),
-            IfCondition::Not(inner, _span) => {
-                match self.eval_if_condition(inner)? {
-                    ConditionResult::True => Ok(ConditionResult::False),
-                    ConditionResult::False => Ok(ConditionResult::True),
-                    ConditionResult::Css(inner_cond) => {
-                        // Safety: see `erase_ref_lifetime` — `self.arena` lives for
-                        // the whole compilation, so this reference is valid for
-                        // as long as any other 'static-erased AST reference.
-                        let inner_cond = unsafe {
-                            crate::ast::erase_ref_lifetime(self.arena.alloc_node(inner_cond))
-                        };
-                        Ok(ConditionResult::Css(IfCondition::Not(inner_cond, *_span)))
-                    }
+            IfCondition::Not(inner, _span) => match self.eval_if_condition(inner)? {
+                ConditionResult::True => Ok(ConditionResult::False),
+                ConditionResult::False => Ok(ConditionResult::True),
+                ConditionResult::Css(inner_cond) => {
+                    let inner_cond = self.arena.alloc_node(inner_cond);
+                    Ok(ConditionResult::Css(IfCondition::Not(inner_cond, *_span)))
                 }
-            }
+            },
             IfCondition::Paren(inner) => match self.eval_if_condition(inner)? {
                 ConditionResult::True => Ok(ConditionResult::True),
                 ConditionResult::False => Ok(ConditionResult::False),
                 ConditionResult::Css(inner_cond) => {
-                    let inner_cond = unsafe {
-                        crate::ast::erase_ref_lifetime(self.arena.alloc_node(inner_cond))
-                    };
+                    let inner_cond = self.arena.alloc_node(inner_cond);
                     Ok(ConditionResult::Css(IfCondition::Paren(inner_cond)))
                 }
             },
@@ -6369,10 +6387,7 @@ impl<'a> Visitor<'a> {
                         remaining_css.pop().unwrap(),
                     )))
                 } else {
-                    // Safety: as for `Not` above — `self.arena` outlives the compile.
-                    let remaining_css = unsafe {
-                        crate::ast::erase_ref_lifetime(self.arena.alloc_nodes(remaining_css))
-                    };
+                    let remaining_css = self.arena.alloc_nodes(remaining_css);
                     Ok(ConditionResult::Css(IfCondition::And(remaining_css)))
                 }
             }
@@ -6399,10 +6414,7 @@ impl<'a> Visitor<'a> {
                         remaining_css.pop().unwrap(),
                     )))
                 } else {
-                    // Safety: as for `Not` above — `self.arena` outlives the compile.
-                    let remaining_css = unsafe {
-                        crate::ast::erase_ref_lifetime(self.arena.alloc_nodes(remaining_css))
-                    };
+                    let remaining_css = self.arena.alloc_nodes(remaining_css);
                     Ok(ConditionResult::Css(IfCondition::Or(remaining_css)))
                 }
             }
@@ -6457,7 +6469,7 @@ impl<'a> Visitor<'a> {
         Ok(())
     }
 
-    fn eval_if_atom(&mut self, atom: &IfConditionAtom<'static>) -> SassResult<ConditionResult> {
+    fn eval_if_atom(&mut self, atom: &IfConditionAtom<'static>) -> SassResult<ConditionResult<'a>> {
         match atom {
             IfConditionAtom::Sass(expr, _span) => {
                 let value = self.visit_expr_ref(expr)?;
@@ -6472,11 +6484,7 @@ impl<'a> Visitor<'a> {
                 let text = self.perform_interpolation_ref(interp, false)?;
                 Ok(ConditionResult::Css(IfCondition::Atom(
                     IfConditionAtom::Css(
-                        unsafe {
-                            crate::ast::erase_interpolation_lifetime(
-                                InterpolationBuilder::new_plain(text).finish(self.arena),
-                            )
-                        },
+                        InterpolationBuilder::new_plain(text).finish(self.arena),
                         *span,
                     ),
                 )))
@@ -6486,11 +6494,7 @@ impl<'a> Visitor<'a> {
                 let text = self.serialize(value, QuoteKind::None, *span)?;
                 Ok(ConditionResult::Css(IfCondition::Atom(
                     IfConditionAtom::Css(
-                        unsafe {
-                            crate::ast::erase_interpolation_lifetime(
-                                InterpolationBuilder::new_plain(text).finish(self.arena),
-                            )
-                        },
+                        InterpolationBuilder::new_plain(text).finish(self.arena),
                         *span,
                     ),
                 )))
@@ -6500,7 +6504,7 @@ impl<'a> Visitor<'a> {
 
     // `self` is required for recursive calls; this is a 1.88 clippy gate allowance.
     #[allow(clippy::only_used_in_recursion)]
-    fn serialize_if_condition(&mut self, condition: &IfCondition<'static>) -> SassResult<String> {
+    fn serialize_if_condition(&mut self, condition: &IfCondition<'_>) -> SassResult<String> {
         match condition {
             IfCondition::Else => Ok("else".to_string()),
             IfCondition::Atom(atom) => match atom {

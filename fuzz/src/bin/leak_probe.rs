@@ -202,6 +202,30 @@ fn compile_builtin_use() {
     );
 }
 
+// A saved callback argument must keep the arena live past teardown, then
+// release it when the last external value drops, including after errors.
+fn compile_with_saved_callable(fail: bool) {
+    use grass::sass_value::Value;
+
+    thread_local! {
+        static SAVED: std::cell::RefCell<Option<Value>> = const { std::cell::RefCell::new(None) };
+    }
+
+    let options = grass::Options::default()
+        .add_custom_fn_with_signature("save($value)", |mut args, _| {
+            SAVED.set(Some(args.get_err(0, "value")?));
+            Ok(Value::True)
+        })
+        .unwrap();
+    let tail = if fail { "@error 'stop';" } else { "" };
+    let source = format!(
+        "@use 'sass:meta'; @mixin paint {{ color: red; }}
+         $x: save(meta.get-mixin('paint')); {tail}"
+    );
+    assert_eq!(grass::from_string(source, &options).is_err(), fail);
+    drop(SAVED.take().expect("callback retained the mixin"));
+}
+
 fn run_case(name: &str, mut compile: impl FnMut(usize)) -> isize {
     for iteration in 0..100 {
         compile(iteration);
@@ -250,6 +274,10 @@ fn main() {
         return;
     }
     run_case("arena_payloads", |_| compile_arena_payloads());
+    run_case("saved_callable", |_| compile_with_saved_callable(false));
+    run_case("saved_callable_after_error", |_| {
+        compile_with_saved_callable(true)
+    });
     // A callable's closure shares the scope map that stores it (#9).
     run_case("root_callables", |_| {
         compile_with_callables(

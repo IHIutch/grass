@@ -4,11 +4,8 @@ use rustc_hash::FxBuildHasher;
 use std::cell::RefCell;
 use std::fmt::{self, Display};
 
-// Global interner storage. Uses thread_local! to eliminate mutex overhead entirely.
-// Each thread gets its own Rodeo, which is sound because cargo test runs tests on
-// separate threads. In production (single-threaded compilation), there is exactly
-// one Rodeo instance with zero synchronization cost.
-//
+// Each thread has its own table. Keys are meaningful only on their originating
+// thread, and resolved strings must stay within the table borrow.
 // Hashed with Fx rather than lasso's default SipHash: interning sits on the
 // parse and evaluation hot paths, and the rest of the compiler already keys
 // identifier maps with Fx.
@@ -35,27 +32,15 @@ impl InternedString {
         STRINGS.with(|cell| Self(cell.borrow_mut().get_or_intern(s)))
     }
 
-    /// Resolve without copying.
-    ///
-    /// SAFETY invariants (why the returned reference is usable):
-    /// - lasso's `Rodeo` stores strings in stable arena memory that is never
-    ///   moved or freed while the `Rodeo` lives;
-    /// - the `Rodeo` lives in a `thread_local!`, destroyed only at thread exit;
-    /// - in practice, one compilation runs on one thread and does not stash
-    ///   this key or the resolved `&str` past that thread's lifetime (see the
-    ///   type-level doc comment above: this is a convention, not a
-    ///   compiler-enforced guarantee, since `InternedString` cannot be made
-    ///   `!Send` without breaking the `Unit` conversion tables). Callers must
-    ///   not stash the result in a `static`/leaked struct that outlives the
-    ///   thread, nor move an `InternedString` to another thread and resolve
-    ///   it there.
-    pub fn resolve_ref(self) -> &'static str {
-        STRINGS.with(|cell| unsafe { &*(cell.borrow().resolve(&self.0) as *const str) })
+    /// The callback cannot return a borrow of the thread-local table. It must
+    /// finish before interning another string, which needs a mutable borrow.
+    pub fn with_str<R>(self, f: impl FnOnce(&str) -> R) -> R {
+        STRINGS.with(|cell| f(cell.borrow().resolve(&self.0)))
     }
 }
 
 impl Display for InternedString {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        STRINGS.with(|cell| write!(f, "{}", cell.borrow().resolve(&self.0)))
+        self.with_str(|s| f.write_str(s))
     }
 }

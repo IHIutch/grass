@@ -334,10 +334,7 @@ impl Modules {
         match self.0.get(&name) {
             Some(v) => Ok(Rc::clone(v)),
             None => Err((
-                format!(
-                    "There is no module with the namespace \"{}\".",
-                    name.as_str()
-                ),
+                format!("There is no module with the namespace \"{name}\"."),
                 span,
             )
                 .into()),
@@ -352,10 +349,7 @@ impl Modules {
         match self.0.get_mut(&name) {
             Some(v) => Ok(v),
             None => Err((
-                format!(
-                    "There is no module with the namespace \"{}\".",
-                    name.as_str()
-                ),
+                format!("There is no module with the namespace \"{name}\"."),
                 span,
             )
                 .into()),
@@ -522,7 +516,7 @@ impl Module {
                 }
 
                 let inner_name = match &fwd.forward_rule.prefix {
-                    Some(prefix) => Identifier::from(name.as_str().strip_prefix(prefix.as_str())?),
+                    Some(prefix) => name.strip_prefix(prefix)?,
                     None => name,
                 };
 
@@ -557,8 +551,8 @@ impl Module {
             }
             Self::Forwarded(fwd) => {
                 let inner_name = match &fwd.forward_rule.prefix {
-                    Some(prefix) => match name.as_str().strip_prefix(prefix.as_str()) {
-                        Some(stripped) => Identifier::from(stripped),
+                    Some(prefix) => match name.strip_prefix(prefix) {
+                        Some(stripped) => stripped,
                         None => return,
                     },
                     None => name,
@@ -684,7 +678,7 @@ impl Module {
                 .functions
                 .iter()
                 .into_iter()
-                .filter(|(key, _)| !key.as_str().starts_with('-'))
+                .filter(|(key, _)| key.is_public())
                 .map(|(key, value)| {
                     (
                         Value::String(key.to_string().into(), QuoteKind::Quoted).span(span),
@@ -701,7 +695,7 @@ impl Module {
                 .mixins
                 .iter()
                 .into_iter()
-                .filter(|(key, _)| !key.as_str().starts_with('-'))
+                .filter(|(key, _)| key.is_public())
                 .map(|(key, value)| {
                     (
                         Value::String(key.to_string().into(), QuoteKind::Quoted).span(span),
@@ -721,7 +715,7 @@ impl Module {
                 .variables
                 .iter()
                 .into_iter()
-                .filter(|(key, _)| !key.as_str().starts_with('-'))
+                .filter(|(key, _)| key.is_public())
                 .map(|(key, value)| {
                     (
                         Value::String(key.to_string().into(), QuoteKind::Quoted).span(span),
