@@ -123,7 +123,7 @@ jobs:
 
       - name: Test native module
         working-directory: crates/napi
-        run: node test.mjs
+        run: node --unhandled-rejections=strict test.mjs
 
   # package-wasm (below) runs the pkg-publish suite on every PR against a
   # dev-profile `wasm-pack build` (no LTO/wasm-opt), which stays within the
