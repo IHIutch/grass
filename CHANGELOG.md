@@ -7,6 +7,14 @@ called out explicitly where relevant.
 
 # Unreleased
 
+## Breaking change for `grass_compiler` callers
+
+- Replace `identifier.as_str()` and `interned_string.resolve_ref()` with
+  `name.with_str(|s| ...)` for a scoped lookup or `name.to_string()` for an
+  owned copy. The old methods could expose references beyond the lifetime of
+  the thread-local string table. Make an owned copy before interning another
+  name or passing the text to another thread.
+
 ## Breaking (npm packages only: `ihiutch-grass`, `ihiutch-grass-napi`)
 
 - **JS API: `css` no longer ends with a trailing newline.** `compile()`,

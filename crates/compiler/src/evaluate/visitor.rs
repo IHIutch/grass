@@ -5576,7 +5576,7 @@ impl<'a> Visitor<'a> {
             } => {
                 let has_named;
                 let mut rest = None;
-                let is_calc = name.as_str() == "calc";
+                let is_calc = name.with_str(|s| s == "calc");
 
                 // todo: somewhat hacky solution to support plain css fns passed
                 // as strings to `call(..)`
@@ -5686,7 +5686,7 @@ impl<'a> Visitor<'a> {
 
         // If the function name starts with -- AND was written with hyphens in source
         // (not underscores normalized to hyphens), treat as CSS custom function
-        if name.as_str().starts_with("--") && func_call.is_css_custom_function {
+        if name.with_str(|s| s.starts_with("--")) && func_call.is_css_custom_function {
             return self.run_function_callable(
                 SassFunction::Plain {
                     name,
@@ -5706,9 +5706,9 @@ impl<'a> Visitor<'a> {
                     return Err(("Undefined function.", func_call.span).into());
                 }
 
-                if let Some(f) = self.options.custom_fns.get(name.as_str()) {
+                if let Some(f) = name.with_str(|s| self.options.custom_fns.get(s)) {
                     SassFunction::Builtin(f.clone(), name)
-                } else if let Some(f) = GLOBAL_FUNCTIONS.get(name.as_str()) {
+                } else if let Some(f) = name.with_str(|s| GLOBAL_FUNCTIONS.get(s)) {
                     if let Some((module, fn_name)) = f.2 {
                         self.emit_deprecation(Deprecation::GlobalBuiltin, func_call.span, || {
                             Ok(global_builtin_message(module, fn_name))

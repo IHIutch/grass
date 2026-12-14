@@ -100,7 +100,7 @@ impl PrefixNameCache {
             return mapped;
         }
 
-        let mapped = name.as_str().strip_prefix(prefix).map(Identifier::from);
+        let mapped = name.strip_prefix(prefix);
         self.unprefixed.borrow_mut().insert(name, mapped);
         mapped
     }

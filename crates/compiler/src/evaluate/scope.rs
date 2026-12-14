@@ -630,6 +630,6 @@ impl Scopes {
             return true;
         }
 
-        GLOBAL_FUNCTIONS.contains_key(name.as_str())
+        name.with_str(|s| GLOBAL_FUNCTIONS.contains_key(s))
     }
 }
