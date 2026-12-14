@@ -203,6 +203,10 @@ impl<'a> Options<'a> {
 
     /// Add a custom function accessible from within Sass
     ///
+    /// Retaining a user-defined function or mixin, even inside a collection,
+    /// keeps its compilation arena alive. It can only be invoked during the
+    /// compilation that created it.
+    ///
     /// See the [`Builtin`] documentation for additional information
     #[must_use]
     #[inline]
@@ -218,6 +222,9 @@ impl<'a> Options<'a> {
     /// same calling convention as an `@function`, rather than the raw
     /// unbound [`ArgumentResult`](crate::sass_value::ArgumentResult) that
     /// [`Builtin::new`]/[`Options::add_custom_fn`] receive.
+    ///
+    /// The same callable retention and invocation rules as
+    /// [`Options::add_custom_fn`] apply.
     ///
     /// `signature` is a full function signature string, e.g.
     /// `"sum($a, $b: 1)"` or `"scale($a, $b: $a)"` (defaults may reference

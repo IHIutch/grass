@@ -133,7 +133,8 @@ fn raw_to_parse_error(map: &CodeMap, err: Error, unicode: bool) -> Box<Error> {
 /// ⚠ Memory note: each call permanently leaks its parse arena (the returned
 /// `StyleSheet<'static>` borrows from it). Do not call this per-request in a
 /// long-running process; for one-shot compilation use [`from_string`] /
-/// [`from_path`], which free everything.
+/// [`from_path`], which release the arena once the compilation and any
+/// retained user-defined callables have been dropped.
 pub fn parse_stylesheet<P: AsRef<Path>>(
     input: String,
     file_name: P,
@@ -352,7 +353,7 @@ fn compile_impl<P: AsRef<Path>>(
     Vec<Arc<codemap::File>>,
     Vec<std::path::PathBuf>,
 )> {
-    let arena = bumpalo::Bump::new();
+    let arena = std::rc::Rc::new(bumpalo::Bump::new());
     let mut map = CodeMap::new();
     let path = file_name.as_ref();
 
@@ -388,16 +389,15 @@ fn compile_impl<P: AsRef<Path>>(
         }
     };
 
-    // Safety: the arena lives on the stack for the entire compilation.
-    // The stylesheet references data in the arena, which won't be dropped
-    // until after the visitor finishes and this function returns.
-    // INVARIANT: the erased-'static StyleSheet must not outlive the arena it was allocated in.
+    // SAFETY: the driver owns the arena through serialization. The visitor's
+    // scope pool retains a second owner for any callable a callback saves.
+    // The parser copies borrowed AST text and nodes into this same arena.
     let stylesheet = match stylesheet {
         Ok(v) => unsafe { crate::ast::erase_stylesheet_lifetime(v) },
         Err(e) => return Err(raw_to_parse_error(&map, *e, options.unicode_error_messages)),
     };
 
-    let mut visitor = Visitor::with_fs_cache(path, options, &mut map, &arena, empty_span, fs_cache);
+    let mut visitor = Visitor::for_compile(path, options, &mut map, &arena, empty_span, fs_cache);
     if let Err(e) = visitor.visit_stylesheet(&stylesheet) {
         // Dropping the visitor tears down its module graph (#9) and releases
         // its borrow of `map`.

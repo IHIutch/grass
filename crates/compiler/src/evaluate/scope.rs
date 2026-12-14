@@ -93,6 +93,10 @@ struct ScopePool {
     retired_variables: Vec<SharedMap<Value>>,
     retired_mixins: Vec<SharedMap<Mixin>>,
     retired_functions: Vec<SharedMap<SassFunction>>,
+    // A custom builtin may keep a Value (including a nested callable) after
+    // teardown. Every user callable captures this pool through its environment.
+    // Keep the arena until the last capture drops, even on errors or unwinding.
+    arena: Option<Rc<bumpalo::Bump>>,
 }
 
 impl ScopePool {
@@ -155,6 +159,15 @@ impl Scopes {
             pool: Rc::new(RefCell::new(ScopePool::default())),
             variable_spans: None,
         }
+    }
+
+    pub(super) fn retain_arena(&mut self, arena: &Rc<bumpalo::Bump>) {
+        let pool = Rc::get_mut(&mut self.pool).expect("fresh root scope pool");
+        pool.get_mut().arena = Some(Rc::clone(arena));
+    }
+
+    pub(super) fn same_compilation(&self, other: &Self) -> bool {
+        Rc::ptr_eq(&self.pool, &other.pool)
     }
 
     /// A fresh global scope that shares `other`'s pool, so module
