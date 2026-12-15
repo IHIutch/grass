@@ -399,6 +399,31 @@ macro_rules! try_in_scope {
     };
 }
 
+/// Runs an `@each` body once per item, after `$bind` assigns the loop
+/// variables, and evaluates to the value of the first `@return`, if any.
+/// Errors leave the loop's scope through [`try_in_scope`]. A macro rather
+/// than a generic method or an iterator enum: sharing the loop either of
+/// those ways measured 0.2-0.5% more instructions on USWDS and Bulma.
+macro_rules! each_loop {
+    ($visitor:ident, $each_stmt:expr, $items:expr, |$item:pat_param| $bind:block) => {{
+        let mut result = None;
+
+        'items: for $item in $items {
+            $bind
+
+            for stmt in $each_stmt.body.iter() {
+                let val = try_in_scope!($visitor, $visitor.visit_stmt_ref(stmt));
+                if val.is_some() {
+                    result = val;
+                    break 'items;
+                }
+            }
+        }
+
+        result
+    }};
+}
+
 impl<'a> Visitor<'a> {
     pub fn new(
         path: &Path,
@@ -4628,82 +4653,84 @@ impl<'a> Visitor<'a> {
             }
         }
 
-        let mut result = None;
-
-        // A map iterates as a list of `key value` pairs. Walk its entries in
-        // place instead of going through `Value::as_list`, which copies the
-        // shared entry vector (a map read from a variable is always shared)
-        // and then builds a two-element list per entry that destructuring
-        // immediately takes apart again. A single variable still receives the
-        // pair, built one entry at a time. `map` is a handle this loop owns,
-        // so rebinding the map's variable in the body cannot change what is
-        // iterated.
-        if let Value::Map(map) = &list {
-            'map: for (key, value) in map.iter() {
-                if let [var] = each_stmt.variables {
-                    let pair = Value::List(
-                        Rc::new(vec![key.node.clone(), value.clone()]),
-                        ListSeparator::Space,
-                        Brackets::None,
+        // A map iterates as `key value` pairs. Going through
+        // `Value::as_list` would build a two-element list per entry only for
+        // destructuring to take it apart again, and would first copy every
+        // entry of a shared map into a new vector. Entries of a map nothing
+        // else holds move out; a shared map (one read from a variable, say)
+        // is walked in place, cloning only what each iteration binds. The
+        // loop owns its map handle, so rebinding the map's variable in the
+        // body cannot change what is iterated.
+        let result = match list {
+            Value::Map(map) => match map.try_into_entries() {
+                Ok(entries) => each_loop!(self, each_stmt, entries, |(key, value)| {
+                    try_in_scope!(self, self.bind_each_entry(each_stmt, key.node, value));
+                }),
+                Err(map) => each_loop!(self, each_stmt, map.iter(), |(key, value)| {
+                    try_in_scope!(
+                        self,
+                        self.bind_each_entry(each_stmt, key.node.clone(), value.clone())
                     );
-                    self.env.scopes_mut().insert_var_last(*var, pair);
-                } else {
-                    let mut entry = [&key.node, value].into_iter();
-                    for &var in each_stmt.variables {
-                        let val = match entry.next() {
-                            Some(val) => try_in_scope!(
-                                self,
-                                self.without_slash(val.clone(), || each_stmt.list_span)
-                            ),
-                            None => Value::Null,
-                        };
-                        self.env.scopes_mut().insert_var_last(var, val);
-                    }
-                }
-
-                for stmt in each_stmt.body.iter() {
-                    let val = try_in_scope!(self, self.visit_stmt_ref(stmt));
-                    if val.is_some() {
-                        result = val;
-                        break 'map;
-                    }
-                }
-            }
-
-            self.env.scope_exit();
-
-            return Ok(result);
-        }
-
-        'outer: for val in list.as_list() {
-            if each_stmt.variables.len() == 1 {
-                let val = try_in_scope!(self, self.without_slash(val, || each_stmt.list_span));
-                self.env
-                    .scopes_mut()
-                    .insert_var_last(each_stmt.variables[0], val);
-            } else {
-                for (&var, val) in each_stmt.variables.iter().zip(
-                    val.as_list()
-                        .into_iter()
-                        .chain(std::iter::once(Value::Null).cycle()),
-                ) {
-                    let val = try_in_scope!(self, self.without_slash(val, || each_stmt.list_span));
-                    self.env.scopes_mut().insert_var_last(var, val);
-                }
-            }
-
-            for stmt in each_stmt.body.iter() {
-                let val = try_in_scope!(self, self.visit_stmt_ref(stmt));
-                if val.is_some() {
-                    result = val;
-                    break 'outer;
-                }
-            }
-        }
+                }),
+            },
+            list => each_loop!(self, each_stmt, list.as_list(), |val| {
+                try_in_scope!(self, self.bind_each_element(each_stmt, val));
+            }),
+        };
 
         self.env.scope_exit();
 
         Ok(result)
+    }
+
+    fn bind_each_element(&mut self, each_stmt: &AstEach<'static>, val: Value) -> SassResult<()> {
+        if let [var] = each_stmt.variables {
+            let val = self.without_slash(val, || each_stmt.list_span)?;
+            self.env.scopes_mut().insert_var_last(*var, val);
+            return Ok(());
+        }
+
+        for (&var, val) in each_stmt.variables.iter().zip(
+            val.as_list()
+                .into_iter()
+                .chain(std::iter::once(Value::Null).cycle()),
+        ) {
+            let val = self.without_slash(val, || each_stmt.list_span)?;
+            self.env.scopes_mut().insert_var_last(var, val);
+        }
+
+        Ok(())
+    }
+
+    fn bind_each_entry(
+        &mut self,
+        each_stmt: &AstEach<'static>,
+        key: Value,
+        value: Value,
+    ) -> SassResult<()> {
+        if let [var] = each_stmt.variables {
+            // A single variable receives the `key value` pair. Wrapping it in
+            // a list leaves no slash to strip, so this skips `without_slash`
+            // as the list path does for a pair.
+            let pair = Value::List(
+                Rc::new(vec![key, value]),
+                ListSeparator::Space,
+                Brackets::None,
+            );
+            self.env.scopes_mut().insert_var_last(*var, pair);
+            return Ok(());
+        }
+
+        let mut entry = [key, value].into_iter();
+        for &var in each_stmt.variables {
+            let val = match entry.next() {
+                Some(val) => self.without_slash(val, || each_stmt.list_span)?,
+                None => Value::Null,
+            };
+            self.env.scopes_mut().insert_var_last(var, val);
+        }
+
+        Ok(())
     }
 
     fn visit_for_stmt(&mut self, for_stmt: AstFor<'static>) -> SassResult<Option<Value>> {

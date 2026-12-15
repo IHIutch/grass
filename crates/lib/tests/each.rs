@@ -103,7 +103,7 @@ test!(
 );
 test!(
     each_two_vars_in_empty_map,
-    "a {\n  @each $k, $v in () {\n    color: $k;\n  }\n  color: b;\n}\n",
+    "@use 'sass:map';\na {\n  @each $k, $v in map.remove((a: 1), a) {\n    color: $k;\n  }\n  color: b;\n}\n",
     "a {\n  color: b;\n}\n"
 );
 test!(
