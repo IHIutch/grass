@@ -99,10 +99,9 @@ impl SassMap {
         *self.index.get_mut() = None;
     }
 
-    /// Returns the position of `key` in `entries`, using the index if one is
-    /// built (building it first if `entries` is large enough to warrant it),
-    /// falling back to a linear scan otherwise.
-    fn find(&self, key: &Value) -> Option<usize> {
+    /// Finds the entry position, or returns the hash used for an indexed miss
+    /// so insertion can reuse it. Small maps use a linear scan.
+    fn find(&self, key: &Value) -> Result<usize, Option<u64>> {
         self.ensure_index();
 
         let index_guard = self.index.borrow();
@@ -113,15 +112,19 @@ impl SassMap {
                 .into_iter()
                 .flatten()
                 .map(|&pos| pos as usize)
-                .find(|&pos| &self.entries[pos].0.node == key);
+                .find(|&pos| &self.entries[pos].0.node == key)
+                .ok_or(Some(hash));
         }
         drop(index_guard);
 
-        self.entries.iter().position(|(k, ..)| &k.node == key)
+        self.entries
+            .iter()
+            .position(|(k, ..)| &k.node == key)
+            .ok_or(None)
     }
 
     pub fn get_ref(&self, key: &Value) -> Option<&Value> {
-        self.find(key).map(|pos| &self.entries[pos].1)
+        self.find(key).ok().map(|pos| &self.entries[pos].1)
     }
 
     pub fn remove(&mut self, key: &Value) {
@@ -140,15 +143,21 @@ impl SassMap {
     }
 
     pub fn keys(self) -> Vec<Value> {
-        self.into_vec().into_iter().map(|(k, ..)| k.node).collect()
+        match self.try_into_entries() {
+            Ok(entries) => entries.into_iter().map(|(key, _)| key.node).collect(),
+            Err(map) => map.iter().map(|(key, _)| key.node.clone()).collect(),
+        }
     }
 
     pub fn values(self) -> Vec<Value> {
-        self.into_vec().into_iter().map(|(.., v)| v).collect()
+        match self.try_into_entries() {
+            Ok(entries) => entries.into_iter().map(|(_, value)| value).collect(),
+            Err(map) => map.iter().map(|(_, value)| value.clone()).collect(),
+        }
     }
 
     pub fn contains(&self, key: &Value) -> bool {
-        self.find(key).is_some()
+        self.find(key).is_ok()
     }
 
     pub fn as_list(self) -> Vec<Value> {
@@ -166,23 +175,21 @@ impl SassMap {
 
     /// Returns true if the key already exists
     pub fn insert(&mut self, key: Spanned<Value>, value: Value) -> bool {
-        if let Some(pos) = self.find(&key.node) {
-            // Overwrite in place: original key Spanned and position are
-            // preserved, and since neither moved, the index (if any) stays
-            // valid -- no invalidation needed.
-            Rc::make_mut(&mut self.entries)[pos].1 = value;
-            return true;
-        }
-
-        let hash = value_key_hash(&key.node);
+        let hash = match self.find(&key.node) {
+            Ok(pos) => {
+                // Overwriting the value preserves the original key, span and index.
+                Rc::make_mut(&mut self.entries)[pos].1 = value;
+                return true;
+            }
+            Err(hash) => hash,
+        };
         let new_pos = self.entries.len() as u32;
         Rc::make_mut(&mut self.entries).push((key, value));
 
         // Extend the index in place rather than invalidating it, if one is
         // already built: appending a new entry doesn't move any existing
         // position, so the cheaper update is correct.
-        let mut index_guard = self.index.borrow_mut();
-        if let Some(index) = index_guard.as_mut() {
+        if let (Some(hash), Some(index)) = (hash, self.index.get_mut()) {
             Rc::make_mut(index).entry(hash).or_default().push(new_pos);
         }
 
