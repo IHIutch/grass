@@ -193,6 +193,14 @@ impl SassMap {
         self.entries.is_empty()
     }
 
+    /// Moves the entries out when no other handle shares them. Otherwise
+    /// returns the map unchanged, so a caller can read the shared entries in
+    /// place instead of copying all of them.
+    pub fn try_into_entries(self) -> Result<Vec<(Spanned<Value>, Value)>, SassMap> {
+        let SassMap { entries, index } = self;
+        Rc::try_unwrap(entries).map_err(|entries| SassMap { entries, index })
+    }
+
     /// Unwrap the Arc, cloning the inner Vec only if there are other references.
     fn into_vec(self) -> Vec<(Spanned<Value>, Value)> {
         Rc::try_unwrap(self.entries).unwrap_or_else(|arc| (*arc).clone())
