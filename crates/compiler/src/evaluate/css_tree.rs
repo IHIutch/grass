@@ -376,13 +376,13 @@ impl CssTree {
             .map_or(0, |children| children.len())
     }
 
-    /// Returns the CssTreeIdx values of children under `parent`, starting at
-    /// index `start`. Used to identify which ROOT children were added during
-    /// a module's execution.
-    pub fn root_children_from(&self, start: usize) -> Vec<CssTreeIdx> {
+    /// Borrows the ROOT children starting at index `start`. Used to identify
+    /// which ROOT children were added during a module's execution. Callers
+    /// that mutate the tree while walking the result must copy it first.
+    pub fn root_children_from(&self, start: usize) -> &[CssTreeIdx] {
         self.parent_to_child
             .get(&Self::ROOT)
-            .map_or_else(Vec::new, |children| children[start..].to_vec())
+            .map_or(&[], |children| &children[start..])
     }
 
     /// Deep-clone a subtree rooted at `idx` into a new parent.
@@ -441,6 +441,14 @@ impl CssTree {
     /// Mark a node as hidden. It will be excluded from finish() output.
     pub fn hide(&mut self, idx: CssTreeIdx) {
         self.hidden.insert(idx);
+    }
+
+    /// Hide every ROOT child from index `start` onward. Like [`Self::hide`],
+    /// this only touches `hidden`, so it leaves the sibling memo intact.
+    pub fn hide_root_children_from(&mut self, start: usize) {
+        if let Some(children) = self.parent_to_child.get(&Self::ROOT) {
+            self.hidden.extend(children[start..].iter().copied());
+        }
     }
 
     /// Clone a subtree into a hidden area (no parent in the visible tree).
@@ -804,5 +812,29 @@ mod tests {
             "set_inner on the shared handle must be observed once the explicit hook runs"
         );
         assert_eq!(tree.recompute_count, recompute_before + 1);
+    }
+
+    #[test]
+    fn root_children_from_borrows_the_suffix_and_hiding_it_keeps_the_prefix() {
+        let mut tree = CssTree::new();
+        assert!(tree.root_children_from(0).is_empty());
+
+        let before = tree.add_child(comment(), CssTree::ROOT);
+        let nested_parent = tree.add_child(comment(), CssTree::ROOT);
+        let nested = tree.add_child(comment(), nested_parent);
+        let after = tree.add_child(comment(), CssTree::ROOT);
+
+        assert_eq!(tree.root_children_from(0), &[before, nested_parent, after]);
+        assert_eq!(tree.root_children_from(1), &[nested_parent, after]);
+        assert!(tree.root_children_from(3).is_empty());
+
+        tree.hide_root_children_from(1);
+        assert!(!tree.is_hidden(before));
+        assert!(tree.is_hidden(nested_parent));
+        assert!(tree.is_hidden(after));
+        assert!(
+            !tree.is_hidden(nested),
+            "only ROOT children are hidden; descendants follow their parent"
+        );
     }
 }

@@ -921,11 +921,14 @@ impl<'a> Visitor<'a> {
     /// import prefix until output traversal has started (including with
     /// comment-only nodes), then remain in traversal order.
     fn emit_pre_module_comments(&mut self, comments: &[CssStmt]) {
+        if comments.is_empty() {
+            return;
+        }
         let css_started = self
             .css_tree
             .root_children_from(0)
-            .into_iter()
-            .any(|idx| !self.css_tree.is_hidden(idx) && self.css_tree.get(idx).is_some());
+            .iter()
+            .any(|&idx| !self.css_tree.is_hidden(idx) && self.css_tree.get(idx).is_some());
         for comment in comments {
             if css_started {
                 self.css_tree.add_stmt(comment.clone(), None);
@@ -936,7 +939,7 @@ impl<'a> Visitor<'a> {
     }
 
     fn css_tree_has_emitted_css(&self) -> bool {
-        self.css_tree.root_children_from(0).into_iter().any(|idx| {
+        self.css_tree.root_children_from(0).iter().any(|&idx| {
             !self.css_tree.is_hidden(idx)
                 && self
                     .css_tree
@@ -2018,7 +2021,8 @@ impl<'a> Visitor<'a> {
             let new_css_indices: Vec<CssTreeIdx> = visitor
                 .css_tree
                 .root_children_from(root_children_before)
-                .into_iter()
+                .iter()
+                .copied()
                 .filter(|idx| !visitor.css_tree.is_hidden(*idx))
                 .collect();
             visitor
@@ -2108,7 +2112,13 @@ impl<'a> Visitor<'a> {
 
         self.module_ptr_to_url
             .insert(Rc::as_ptr(&module) as usize, url.clone());
-        self.modules.insert(url.clone(), Rc::clone(&module));
+        if let Some(replaced) = self.modules.insert(url.clone(), Rc::clone(&module)) {
+            // `execute` returns cached modules before reaching here, so this
+            // should not happen. If it ever does, keep the pointer map an
+            // exact inverse of `self.modules` (see `original_module_url`).
+            self.module_ptr_to_url
+                .remove(&(Rc::as_ptr(&replaced) as usize));
+        }
         self.module_configurations
             .insert(url.clone(), config_for_tracking);
 
@@ -2162,10 +2172,8 @@ impl<'a> Visitor<'a> {
         // On first load, execute() emitted CSS directly at ROOT. Hide that
         // output — we'll emit cloned CSS instead (so extends don't bleed back
         // to the original selectors via Rc<RefCell> sharing).
-        let execute_children = self.css_tree.root_children_from(root_children_before);
-        for idx in &execute_children {
-            self.css_tree.hide(*idx);
-        }
+        let execute_end = self.css_tree.child_count(CssTree::ROOT);
+        self.css_tree.hide_root_children_from(root_children_before);
 
         // Collect CSS indices from the loaded module's FULL transitive dependency
         // tree (templates point to hidden copies after ensure_hidden_templates).
@@ -2211,10 +2219,11 @@ impl<'a> Visitor<'a> {
         Self::extend_cloned_selectors(&module, &selector_map)?;
 
         // Resolve cloned CSS selectors with the caller's parent selector.
-        let cloned_start = root_children_before + execute_children.len();
+        let cloned_start = execute_end;
         if let Some(ref parent_selector) = old_style_rule {
             let parent_list = parent_selector.as_selector_list().clone();
-            let cloned_children = self.css_tree.root_children_from(cloned_start);
+            // Resolution mutates statements through `get_mut`, so walk a copy.
+            let cloned_children = self.css_tree.root_children_from(cloned_start).to_vec();
             for idx in &cloned_children {
                 // Skip wrapper RuleSets created for plain CSS `&` nesting —
                 // their selector is already the parent.
@@ -2246,8 +2255,7 @@ impl<'a> Visitor<'a> {
         // Register cloned CSS selectors in the caller's extension store,
         // so that @extend rules in the caller can target them.
         {
-            let cloned_children = self.css_tree.root_children_from(cloned_start);
-            for idx in &cloned_children {
+            for idx in self.css_tree.root_children_from(cloned_start) {
                 let stmt = self.css_tree.get(*idx);
                 if let Some(CssStmt::RuleSet { ref selector, .. }) = &*stmt {
                     self.extender.register_existing_selector(selector)?;
@@ -2272,56 +2280,83 @@ impl<'a> Visitor<'a> {
         Ok(())
     }
 
-    /// Collect deduplicated CSS tree indices from the full transitive dependency
-    /// tree of a module, in upstream-first topological order.
-    fn collect_transitive_css_indices(&self, module: &Rc<RefCell<Module>>) -> Vec<CssTreeIdx> {
-        // Build reverse mapping: module pointer → URL for looking up CSS indices.
-        let ptr_to_url: FxHashMap<*const RefCell<Module>, PathBuf> = self
-            .modules
-            .iter()
-            .map(|(url, m)| (Rc::as_ptr(m), url.clone()))
-            .collect();
-
-        let mut sorted: Vec<Rc<RefCell<Module>>> = Vec::new();
-        let mut seen: FxHashSet<*const RefCell<Module>> = FxHashSet::default();
-
+    /// The module and its full upstream graph, each module once, in
+    /// upstream-first topological order.
+    fn modules_upstream_first(module: &Rc<RefCell<Module>>) -> Vec<Rc<RefCell<Module>>> {
         fn visit_module(
             module: &Rc<RefCell<Module>>,
             sorted: &mut Vec<Rc<RefCell<Module>>>,
             seen: &mut FxHashSet<*const RefCell<Module>>,
         ) {
-            let ptr = Rc::as_ptr(module);
-            if !seen.insert(ptr) {
+            if !seen.insert(Rc::as_ptr(module)) {
                 return;
             }
-            let upstream: Vec<Rc<RefCell<Module>>> = {
-                let m = module.borrow();
-                if let Module::Environment { upstream, .. } = &*m {
-                    upstream.clone()
-                } else {
-                    Vec::new()
+            if let Module::Environment { upstream, .. } = &*module.borrow() {
+                for up in upstream {
+                    visit_module(up, sorted, seen);
                 }
-            };
-            for up in &upstream {
-                visit_module(up, sorted, seen);
             }
             sorted.push(Rc::clone(module));
         }
 
+        let mut sorted = Vec::new();
+        let mut seen = FxHashSet::default();
         visit_module(module, &mut sorted, &mut seen);
+        sorted
+    }
 
-        // Collect CSS indices from each module, deduplicating.
+    /// The URL of an original module in `self.modules`. Cloned `@import`
+    /// copies and built-in modules have no entry. `module_ptr_to_url` mirrors
+    /// `self.modules`, which keeps every mapped module alive, so a pointer
+    /// cannot be reused by another module during the compile.
+    fn original_module_url(&self, module: &Rc<RefCell<Module>>) -> Option<&PathBuf> {
+        self.module_ptr_to_url.get(&(Rc::as_ptr(module) as usize))
+    }
+
+    /// Whether the module or anything upstream of it recorded root-level CSS.
+    /// Equivalent to `!collect_transitive_css_indices(module).is_empty()`
+    /// without collecting the indices.
+    fn module_has_transitive_css(&self, module: &Rc<RefCell<Module>>) -> bool {
+        fn visit(
+            visitor: &Visitor<'_>,
+            module: &Rc<RefCell<Module>>,
+            seen: &mut FxHashSet<*const RefCell<Module>>,
+        ) -> bool {
+            if !seen.insert(Rc::as_ptr(module)) {
+                return false;
+            }
+            let has_own_css = visitor
+                .original_module_url(module)
+                .and_then(|url| visitor.module_css_indices.get(url))
+                .is_some_and(|indices| !indices.is_empty());
+            if has_own_css {
+                return true;
+            }
+            match &*module.borrow() {
+                Module::Environment { upstream, .. } => {
+                    upstream.iter().any(|up| visit(visitor, up, seen))
+                }
+                _ => false,
+            }
+        }
+
+        visit(self, module, &mut FxHashSet::default())
+    }
+
+    /// Collect deduplicated CSS tree indices from the full transitive dependency
+    /// tree of a module, in upstream-first topological order.
+    fn collect_transitive_css_indices(&self, module: &Rc<RefCell<Module>>) -> Vec<CssTreeIdx> {
         let mut all_indices = Vec::new();
         let mut seen_indices: FxHashSet<CssTreeIdx> = FxHashSet::default();
 
-        for module_ref in &sorted {
-            let ptr = Rc::as_ptr(module_ref);
-            if let Some(url) = ptr_to_url.get(&ptr) {
-                if let Some(indices) = self.module_css_indices.get(url) {
-                    for idx in indices {
-                        if seen_indices.insert(*idx) {
-                            all_indices.push(*idx);
-                        }
+        for module_ref in &Self::modules_upstream_first(module) {
+            if let Some(indices) = self
+                .original_module_url(module_ref)
+                .and_then(|url| self.module_css_indices.get(url))
+            {
+                for idx in indices {
+                    if seen_indices.insert(*idx) {
+                        all_indices.push(*idx);
                     }
                 }
             }
@@ -2335,55 +2370,22 @@ impl<'a> Visitor<'a> {
     /// original CSS at ROOT. We create hidden copies so the originals are
     /// preserved for the root's output, and future clones come from templates.
     fn ensure_hidden_templates_for_module(&mut self, module: &Rc<RefCell<Module>>) {
-        // Build reverse mapping: module pointer → URL
-        let ptr_to_url: FxHashMap<*const RefCell<Module>, PathBuf> = self
-            .modules
-            .iter()
-            .map(|(url, m)| (Rc::as_ptr(m), url.clone()))
-            .collect();
-
-        let mut sorted: Vec<Rc<RefCell<Module>>> = Vec::new();
-        let mut seen: FxHashSet<*const RefCell<Module>> = FxHashSet::default();
-
-        fn visit_module(
-            module: &Rc<RefCell<Module>>,
-            sorted: &mut Vec<Rc<RefCell<Module>>>,
-            seen: &mut FxHashSet<*const RefCell<Module>>,
-        ) {
-            let ptr = Rc::as_ptr(module);
-            if !seen.insert(ptr) {
-                return;
-            }
-            let upstream: Vec<Rc<RefCell<Module>>> = {
-                let m = module.borrow();
-                if let Module::Environment { upstream, .. } = &*m {
-                    upstream.clone()
-                } else {
-                    Vec::new()
-                }
-            };
-            for up in &upstream {
-                visit_module(up, sorted, seen);
-            }
-            sorted.push(Rc::clone(module));
-        }
-
-        visit_module(module, &mut sorted, &mut seen);
+        let sorted = Self::modules_upstream_first(module);
 
         // First pass: create ONE hidden copy per unique original index.
         let mut original_to_hidden: FxHashMap<CssTreeIdx, CssTreeIdx> = FxHashMap::default();
         let mut selector_map = FxHashMap::default();
 
         for module_ref in &sorted {
-            let ptr = Rc::as_ptr(module_ref);
-            if let Some(url) = ptr_to_url.get(&ptr) {
-                if let Some(indices) = self.module_css_indices.get(url) {
-                    for &idx in indices {
-                        if !self.css_tree.is_hidden(idx) && !original_to_hidden.contains_key(&idx) {
-                            let hidden_idx =
-                                self.css_tree.clone_subtree_hidden(idx, &mut selector_map);
-                            original_to_hidden.insert(idx, hidden_idx);
-                        }
+            let ptr = Rc::as_ptr(module_ref) as usize;
+            let Some(url) = self.module_ptr_to_url.get(&ptr) else {
+                continue;
+            };
+            if let Some(indices) = self.module_css_indices.get(url) {
+                for &idx in indices {
+                    if !self.css_tree.is_hidden(idx) && !original_to_hidden.contains_key(&idx) {
+                        let hidden_idx = self.css_tree.clone_subtree_hidden(idx, &mut selector_map);
+                        original_to_hidden.insert(idx, hidden_idx);
                     }
                 }
             }
@@ -2395,15 +2397,14 @@ impl<'a> Visitor<'a> {
 
         // Second pass: update module_css_indices to point to hidden copies.
         for module_ref in &sorted {
-            let ptr = Rc::as_ptr(module_ref);
-            if let Some(url) = ptr_to_url.get(&ptr) {
-                if let Some(indices) = self.module_css_indices.get(url).cloned() {
-                    let new_indices: Vec<CssTreeIdx> = indices
-                        .iter()
-                        .map(|idx| original_to_hidden.get(idx).copied().unwrap_or(*idx))
-                        .collect();
-                    if new_indices != indices {
-                        self.module_css_indices.insert(url.clone(), new_indices);
+            let ptr = Rc::as_ptr(module_ref) as usize;
+            let Some(url) = self.module_ptr_to_url.get(&ptr) else {
+                continue;
+            };
+            if let Some(indices) = self.module_css_indices.get_mut(url) {
+                for idx in indices.iter_mut() {
+                    if let Some(&hidden) = original_to_hidden.get(idx) {
+                        *idx = hidden;
                     }
                 }
             }
@@ -2557,7 +2558,7 @@ impl<'a> Visitor<'a> {
         self.active_modules.remove(&canonical_url);
 
         if first_load && !pre_module_comments.is_empty() {
-            let module_has_css = !self.collect_transitive_css_indices(&module).is_empty();
+            let module_has_css = self.module_has_transitive_css(&module);
             if module_has_css {
                 let comments = self
                     .pre_module_comments
