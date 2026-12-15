@@ -116,6 +116,19 @@ error!(
     "a {\n  color: map-values(foo);\n}\n", "Error: $map: foo is not a map."
 );
 test!(
+    map_projections_of_shared_entries,
+    r#"@use "sass:map";
+@use "sass:meta";
+$original: ("first": (1 2), second: null, third: (nested: 3));
+$updated: map.set($original, first, 4);
+a {
+  keys: meta.inspect(map.keys($original));
+  values: meta.inspect(map.values($original));
+  updated: meta.inspect($updated);
+}"#,
+    "a {\n  keys: \"first\", second, third;\n  values: 1 2, null, (nested: 3);\n  updated: (\"first\": 4, second: null, third: (nested: 3));\n}\n"
+);
+test!(
     map_merge_one,
     "a {\n  color: inspect(map-merge((a: b), (c: d)));\n}\n",
     "a {\n  color: (a: b, c: d);\n}\n"
@@ -205,6 +218,11 @@ test!(
 error!(
     duplicate_key_in_declaration,
     "a {\n  $a: (foo: a, foo: b);\n}\n", "Error: Duplicate key."
+);
+error!(
+    duplicate_key_appended_to_map_index,
+    "$m: (a: 0, b: 0, c: 0, d: 0, e: 0, f: 0, g: 0, h: 0, 1in: null, 96px: 1);",
+    "Error: Duplicate key."
 );
 error!(
     display_map,

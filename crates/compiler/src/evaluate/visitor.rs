@@ -6697,17 +6697,15 @@ impl<'a> Visitor<'a> {
             let key = self.visit_expr_ref(&pair.0.node)?;
             let value = self.visit_expr_ref(&pair.1)?;
 
-            if sass_map.get_ref(&key).is_some() {
-                return Err(("Duplicate key.", key_span).into());
-            }
-
-            sass_map.insert(
+            if sass_map.insert(
                 Spanned {
                     node: key,
                     span: key_span,
                 },
                 value,
-            );
+            ) {
+                return Err(("Duplicate key.", key_span).into());
+            }
         }
 
         Ok(Value::Map(sass_map))
