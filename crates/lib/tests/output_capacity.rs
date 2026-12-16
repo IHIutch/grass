@@ -26,6 +26,37 @@ fn small_results_do_not_retain_a_large_buffer() {
 }
 
 #[test]
+fn statements_that_emit_nothing_do_not_keep_a_buffer() {
+    // Each tree holds thousands of statements, but the serializer drops all
+    // of them, so the result is empty.
+    let cases = [
+        // Compressed output strips ordinary comments.
+        (
+            "@for $i from 1 through 5000 { /* c #{$i} */ }",
+            grass::OutputStyle::Compressed,
+        ),
+        // Unextended placeholder rules and their declarations.
+        (
+            "@for $i from 1 through 2000 { %p-#{$i} { color: red; } }",
+            grass::OutputStyle::Expanded,
+        ),
+        (
+            "@for $i from 1 through 2000 { %p-#{$i} { color: red; } }",
+            grass::OutputStyle::Compressed,
+        ),
+    ];
+    for (input, style) in cases {
+        let css = compile(input, style);
+        assert_eq!(css, "", "{input:?} ({style:?})");
+        assert!(
+            css.capacity() <= 4 * 1024,
+            "{input:?} ({style:?}) kept {} bytes for empty CSS",
+            css.capacity()
+        );
+    }
+}
+
+#[test]
 fn output_longer_than_the_estimate_is_complete() {
     // Two statements with a long selector exceed the minimum reservation.
     let selector = (0..2_000)
