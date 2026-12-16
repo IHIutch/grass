@@ -256,3 +256,8 @@ test!(
     ".é { /* ü */\n  b: c; /* 😀 */\n  d: e;\n}\n",
     "@charset \"UTF-8\";\n.é { /* ü */\n  b: c; /* 😀 */\n  d: e;\n}\n"
 );
+test!(
+    consecutive_comments_in_block_keep_source_lines,
+    "a {\n  /* x */ /* y */\n  /* z */\n  b: c;\n}\n",
+    "a {\n  /* x */ /* y */\n  /* z */\n  b: c;\n}\n"
+);

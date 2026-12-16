@@ -2562,7 +2562,9 @@ impl<'a> Serializer<'a> {
                 // Sub-problem A: If we just wrote a Style and the next visible child
                 // is a Comment on the same source line, write it inline
                 let next_is_comment = Self::first_visible_is_comment(children.iter());
-                let end_line = if next_is_comment {
+                // Only a statement with a semicolon can take the comment inline here.
+                // Consecutive comments are handled by the check below.
+                let end_line = if next_is_comment && needs_semicolon {
                     end_pos.map(|pos| self.source_line(pos))
                 } else {
                     None
@@ -2573,16 +2575,14 @@ impl<'a> Serializer<'a> {
                     None
                 };
                 if let Some(style_end_line) = end_line {
-                    if needs_semicolon {
-                        let next_visible = children.iter().position(|c| !c.is_invisible());
-                        if let Some(idx) = next_visible {
-                            if let Some(comment_line) = self.comment_start_line(&children[idx]) {
-                                if comment_line == style_end_line {
-                                    if let CssStmt::Comment(ref comment, span) = children[idx] {
-                                        let comment = comment.clone();
-                                        self.write_inline_comment(&comment, span, false)?;
-                                        children.remove(idx);
-                                    }
+                    let next_visible = children.iter().position(|c| !c.is_invisible());
+                    if let Some(idx) = next_visible {
+                        if let Some(comment_line) = self.comment_start_line(&children[idx]) {
+                            if comment_line == style_end_line {
+                                if let CssStmt::Comment(ref comment, span) = children[idx] {
+                                    let comment = comment.clone();
+                                    self.write_inline_comment(&comment, span, false)?;
+                                    children.remove(idx);
                                 }
                             }
                         }
