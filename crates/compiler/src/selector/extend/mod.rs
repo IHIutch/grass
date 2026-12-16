@@ -75,7 +75,7 @@ pub(crate) struct ExtensionStore {
     ///
     /// This tracks the contexts in which each selector's style rule is defined.
     /// If a rule is defined at the top level, it doesn't have an entry.
-    media_contexts: FxHashMap<ExtendedSelector, Vec<CssMediaQuery>>,
+    media_contexts: FxHashMap<ExtendedSelector, Rc<Vec<CssMediaQuery>>>,
 
     /// A map from `SimpleSelector`s to the specificity of their source
     /// selectors.
@@ -1055,7 +1055,7 @@ impl ExtensionStore {
         &mut self,
         mut selector: SelectorList,
         // span: Span,
-        media_query_context: &Option<Vec<CssMediaQuery>>,
+        media_query_context: Option<&Rc<Vec<CssMediaQuery>>>,
     ) -> SassResult<ExtendedSelector> {
         if !selector.is_invisible() {
             for complex in &mut selector.components {
@@ -1064,12 +1064,15 @@ impl ExtensionStore {
         }
 
         if !self.extensions.is_empty() {
-            selector = self.extend_list(selector, None, media_query_context.as_ref())?;
+            selector = self.extend_list(selector, None, media_query_context.map(|q| &**q))?;
         }
+        // Store a compact copy. Storing `selector` itself keeps the spare
+        // capacity it grew while being built for the rest of the compile,
+        // which measured higher peak RSS than the clone costs (#16).
         let extended_selector = ExtendedSelector::new(selector.clone());
-        if let Some(media_query_context) = media_query_context.clone() {
+        if let Some(media_query_context) = media_query_context {
             self.media_contexts
-                .insert(extended_selector.clone(), media_query_context);
+                .insert(extended_selector.clone(), Rc::clone(media_query_context));
         }
         self.register_selector(&selector, &extended_selector);
         Ok(extended_selector)
@@ -1141,7 +1144,7 @@ impl ExtensionStore {
         extender: SelectorList,
         target: &SimpleSelector,
         extend: &ExtendRule,
-        media_context: &Option<Vec<CssMediaQuery>>,
+        media_context: Option<&Rc<Vec<CssMediaQuery>>>,
         span: Span,
     ) -> SassResult<()> {
         let selectors = self.selectors.get(target).cloned();
@@ -1154,9 +1157,9 @@ impl ExtensionStore {
 
         let mut new_extensions: Option<FxIndexMap<ComplexSelector, Extension>> = None;
 
-        // Built once and `Rc::clone`d per complex selector below, instead of
-        // deep-cloning the whole media-query Vec for every one.
-        let media_context_rc: Option<Rc<Vec<CssMediaQuery>>> = media_context.clone().map(Rc::new);
+        // Shared with the visitor's media context and `Rc::clone`d per complex
+        // selector below, instead of deep-cloning the media-query Vec.
+        let media_context_rc: Option<Rc<Vec<CssMediaQuery>>> = media_context.cloned();
 
         for complex in extender.components {
             let state = Extension {
@@ -1348,7 +1351,7 @@ impl ExtensionStore {
             let new_value = self.extend_list(
                 old_value,
                 Some(new_extensions),
-                media_query_context.as_ref(),
+                media_query_context.as_deref(),
             )?;
 
             // If no extends actually happened (for example because unification

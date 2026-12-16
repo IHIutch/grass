@@ -1056,3 +1056,18 @@ error!(
     nth_child_loud_comment_between_n_and_of,
     ":nth-child(n/**/of a) {\n  color: &;\n}\n", "Error: expected \")\"."
 );
+test!(
+    parent_list_resolves_every_ampersand_in_complex,
+    ".a, .b > .c {\n  & + & { x: y; }\n  .d & .e & { x: y; }\n  &.h & { x: y; }\n}\n",
+    ".a + .a, .a + .b > .c, .b > .c + .a, .b > .c + .b > .c {\n  x: y;\n}\n.d .a .e .a, .d .a .e .b > .c, .d .b > .c .e .a, .d .b > .c .e .b > .c {\n  x: y;\n}\n.a.h .a, .a.h .b > .c, .b > .c.h .a, .b > .c.h .b > .c {\n  x: y;\n}\n"
+);
+test!(
+    parent_list_resolves_suffix_and_selector_pseudos,
+    ".a, .b > .c {\n  &-suffix .f, :not(&) { x: y; }\n  :is(.g, &) & { x: y; }\n}\n",
+    ".a-suffix .f, :not(.a, .b > .c), .b > .c-suffix .f {\n  x: y;\n}\n:is(.g, .a, .b > .c) .a, :is(.g, .a, .b > .c) .b > .c {\n  x: y;\n}\n"
+);
+test!(
+    parent_list_keeps_line_breaks,
+    ".a,\n.b {\n  & .c,\n  & .d { x: y; }\n  .e &,\n  .f & { x: y; }\n}\n",
+    ".a .c, .a .d,\n.b .c,\n.b .d {\n  x: y;\n}\n.e .a, .f .a,\n.e .b,\n.f .b {\n  x: y;\n}\n"
+);

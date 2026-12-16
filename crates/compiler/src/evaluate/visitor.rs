@@ -274,7 +274,9 @@ pub struct Visitor<'a> {
     // a (deprecation, span) pair has already fired once, so the common one-shot case above
     // never pays for this.
     pub(crate) deprecation_messages_emitted: FxHashSet<(Span, String)>,
-    pub(crate) media_queries: Option<Vec<MediaQuery>>,
+    /// Shared so that each style rule and `@extend` inside `@media` records its
+    /// media context with a reference-count bump instead of a deep copy.
+    pub(crate) media_queries: Option<Rc<Vec<MediaQuery>>>,
     pub(crate) media_query_sources: Option<FxIndexSet<MediaQuery>>,
     pub(crate) extender: ExtensionStore,
 
@@ -2076,8 +2078,8 @@ impl<'a> Visitor<'a> {
                             }) = &mut *stmt
                             {
                                 let old_list = selector.as_selector_list().clone();
-                                let resolved = old_list
-                                    .resolve_parent_selectors(Some(parent_list.clone()), true)?;
+                                let resolved =
+                                    old_list.resolve_parent_selectors(Some(&parent_list), true)?;
                                 selector.set_inner(resolved);
                                 // Clear group_end since these are conceptually
                                 // children of the enclosing style rule, flattened
@@ -2269,7 +2271,7 @@ impl<'a> Visitor<'a> {
                     {
                         let old_list = selector.as_selector_list().clone();
                         let resolved =
-                            old_list.resolve_parent_selectors(Some(parent_list.clone()), true)?;
+                            old_list.resolve_parent_selectors(Some(&parent_list), true)?;
                         selector.set_inner(resolved);
                         *is_group_end = false;
                     }
@@ -3821,7 +3823,7 @@ impl<'a> Visitor<'a> {
                 &ExtendRule {
                     is_optional: extend_rule.is_optional,
                 },
-                &self.media_queries,
+                self.media_queries.as_ref(),
                 extend_rule.span,
             )?;
             // `@extend` can flip an already-registered selector (e.g. a
@@ -3880,10 +3882,9 @@ impl<'a> Visitor<'a> {
         let (merged_queries, merged_sources) = if nest_at_rule {
             (None, FxIndexSet::default())
         } else {
-            // todo: superfluous clone?
-            let queries2 = self.media_queries.clone();
-            let merged = queries2
-                .as_ref()
+            let merged = self
+                .media_queries
+                .as_deref()
                 .and_then(|queries2| Self::merge_media_queries(queries2, &queries1));
 
             let sources = match &merged {
@@ -3891,8 +3892,8 @@ impl<'a> Visitor<'a> {
                 Some(..) => {
                     let mut set = FxIndexSet::default();
                     set.extend(self.media_query_sources.clone().unwrap());
-                    set.extend(self.media_queries.clone().unwrap());
-                    set.extend(queries1.clone());
+                    set.extend(self.media_queries.as_deref().unwrap().iter().cloned());
+                    set.extend(queries1.iter().cloned());
                     set
                 }
                 None => FxIndexSet::default(),
@@ -3904,11 +3905,11 @@ impl<'a> Visitor<'a> {
         let children = media_rule.body;
         let at_rule_span = media_rule.span;
 
-        let query = merged_queries.clone().unwrap_or_else(|| queries1.clone());
+        let queries = Rc::new(merged_queries.unwrap_or(queries1));
 
         let media_rule = CssStmt::Media(
             MediaRule {
-                query,
+                query: Vec::clone(&queries),
                 body: Vec::new(),
                 query_span: Some(media_rule.query_span),
                 at_rule_span: Some(at_rule_span),
@@ -3920,47 +3921,43 @@ impl<'a> Visitor<'a> {
             media_rule,
             true,
             |visitor| {
-                visitor.with_media_queries(
-                    Some(merged_queries.unwrap_or(queries1)),
-                    Some(merged_sources.clone()),
-                    |visitor| {
-                        if !visitor.style_rule_exists() || nest_at_rule {
-                            for stmt in children {
-                                let result = visitor.visit_stmt(stmt)?;
-                                debug_assert!(result.is_none());
-                            }
-                        } else {
-                            // If we're in a style rule, copy it into the media query so that
-                            // declarations immediately inside @media have somewhere to go.
-                            //
-                            // For example, "a {@media screen {b: c}}" should produce
-                            // "@media screen {a {b: c}}".
-                            let selector = visitor.style_rule_ignoring_at_root.clone().unwrap();
-                            let ruleset = CssStmt::RuleSet {
-                                selector,
-                                body: Vec::new(),
-                                is_group_end: false,
-                                source_span: None,
-                            };
-
-                            visitor.with_parent(
-                                ruleset,
-                                false,
-                                |visitor| {
-                                    for stmt in children {
-                                        let result = visitor.visit_stmt(stmt)?;
-                                        debug_assert!(result.is_none());
-                                    }
-
-                                    Ok(())
-                                },
-                                |_| false,
-                            )?;
+                visitor.with_media_queries(Some(queries), Some(merged_sources.clone()), |visitor| {
+                    if !visitor.style_rule_exists() || nest_at_rule {
+                        for stmt in children {
+                            let result = visitor.visit_stmt(stmt)?;
+                            debug_assert!(result.is_none());
                         }
+                    } else {
+                        // If we're in a style rule, copy it into the media query so that
+                        // declarations immediately inside @media have somewhere to go.
+                        //
+                        // For example, "a {@media screen {b: c}}" should produce
+                        // "@media screen {a {b: c}}".
+                        let selector = visitor.style_rule_ignoring_at_root.clone().unwrap();
+                        let ruleset = CssStmt::RuleSet {
+                            selector,
+                            body: Vec::new(),
+                            is_group_end: false,
+                            source_span: None,
+                        };
 
-                        Ok(())
-                    },
-                )
+                        visitor.with_parent(
+                            ruleset,
+                            false,
+                            |visitor| {
+                                for stmt in children {
+                                    let result = visitor.visit_stmt(stmt)?;
+                                    debug_assert!(result.is_none());
+                                }
+
+                                Ok(())
+                            },
+                            |_| false,
+                        )?;
+                    }
+
+                    Ok(())
+                })
             },
             {
                 let merged_sources = merged_sources.clone();
@@ -4346,7 +4343,7 @@ impl<'a> Visitor<'a> {
 
     fn with_media_queries<T>(
         &mut self,
-        queries: Option<Vec<MediaQuery>>,
+        queries: Option<Rc<Vec<MediaQuery>>>,
         sources: Option<FxIndexSet<MediaQuery>>,
         callback: impl FnOnce(&mut Self) -> T,
     ) -> T {
@@ -7098,11 +7095,12 @@ impl<'a> Visitor<'a> {
             && (self.plain_css_style_rule_depth > 0 || parsed_selector.contains_parent_selector());
 
         if !skip_resolution {
+            let parent = self
+                .style_rule_ignoring_at_root
+                .as_ref()
+                .map(|x| x.as_selector_list());
             parsed_selector = parsed_selector.resolve_parent_selectors(
-                self.style_rule_ignoring_at_root
-                    .as_ref()
-                    // todo: this clone should be superfluous(?)
-                    .map(|x| x.as_selector_list().clone()),
+                parent.as_deref(),
                 !self.flags.at_root_excluding_style_rule(),
             )?;
         }
@@ -7114,7 +7112,7 @@ impl<'a> Visitor<'a> {
         // todo: _mediaQueries
         let selector = self
             .extender
-            .add_selector(parsed_selector, &self.media_queries)?;
+            .add_selector(parsed_selector, self.media_queries.as_ref())?;
 
         let only_nests_style_rules = !ruleset_body.is_empty()
             && ruleset_body

@@ -2080,3 +2080,8 @@ fn equal_selector_lists_are_extended_independently() {
     let css = grass::from_string(input, &grass::Options::default()).unwrap();
     assert_eq!(css, expected);
 }
+test!(
+    extend_within_nested_media_shares_media_context,
+    "@media screen {\n  @media (min-width: 10px) {\n    .a { x: y; }\n    .b { @extend .a; @extend .c; }\n    .c { z: w; }\n  }\n}\n.e { @extend .a; v: u; }\n",
+    "@media screen and (min-width: 10px) {\n  .a, .e, .b {\n    x: y;\n  }\n  .c, .b {\n    z: w;\n  }\n}\n.e {\n  v: u;\n}\n"
+);

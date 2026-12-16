@@ -1,4 +1,5 @@
 use std::{
+    borrow::Cow,
     fmt::{self, Write},
     rc::Rc,
 };
@@ -173,9 +174,9 @@ impl CompoundSelector {
     ///
     /// Returns `None` if `compound` doesn't contain any `SimpleSelector::Parent`s.
     pub fn resolve_parent_selectors(
-        self,
+        &self,
         span: Span,
-        parent: SelectorList,
+        parent: &SelectorList,
     ) -> SassResult<Option<Vec<ComplexSelector>>> {
         let contains_selector_pseudo = self.components.iter().any(|simple| {
             if let SimpleSelector::Pseudo(Pseudo {
@@ -193,58 +194,62 @@ impl CompoundSelector {
             return Ok(None);
         }
 
-        let resolved_members: Vec<SimpleSelector> = if contains_selector_pseudo {
-            self.components
-                .clone()
-                .into_iter()
-                .map(|simple| {
-                    if let SimpleSelector::Pseudo(mut pseudo) = simple {
-                        if let Some(sel) = pseudo.selector.clone() {
-                            if !sel.contains_parent_selector() {
-                                return Ok(SimpleSelector::Pseudo(pseudo));
-                            }
-
+        let resolved_members: Cow<'_, [SimpleSelector]> = if contains_selector_pseudo {
+            Cow::Owned(
+                self.components
+                    .iter()
+                    .map(|simple| match simple {
+                        SimpleSelector::Pseudo(
+                            pseudo @ Pseudo {
+                                selector: Some(sel),
+                                ..
+                            },
+                        ) if sel.contains_parent_selector() => {
+                            let mut pseudo = pseudo.clone();
                             pseudo.selector = Some(Box::new(
-                                sel.resolve_parent_selectors(Some(parent.clone()), false)?,
+                                (**sel)
+                                    .clone()
+                                    .resolve_parent_selectors(Some(parent), false)?,
                             ));
+                            Ok(SimpleSelector::Pseudo(pseudo))
                         }
-
-                        Ok(SimpleSelector::Pseudo(pseudo))
-                    } else {
-                        Ok(simple)
-                    }
-                })
-                .collect::<SassResult<Vec<SimpleSelector>>>()?
+                        _ => Ok(simple.clone()),
+                    })
+                    .collect::<SassResult<Vec<SimpleSelector>>>()?,
+            )
         } else {
-            self.components.clone()
+            Cow::Borrowed(&self.components)
         };
 
-        if let Some(SimpleSelector::Parent(suffix)) = self.components.first() {
-            if self.components.len() == 1 && suffix.is_none() {
-                return Ok(Some(parent.components));
+        let suffix = match self.components.first() {
+            Some(SimpleSelector::Parent(suffix)) => suffix,
+            _ => {
+                return Ok(Some(vec![ComplexSelector::new(
+                    vec![ComplexSelectorComponent::Compound(Rc::new(
+                        CompoundSelector {
+                            components: resolved_members.into_owned(),
+                        },
+                    ))],
+                    false,
+                )]));
             }
-        } else {
-            return Ok(Some(vec![ComplexSelector::new(
-                vec![ComplexSelectorComponent::Compound(Rc::new(
-                    CompoundSelector {
-                        components: resolved_members,
-                    },
-                ))],
-                false,
-            )]));
+        };
+
+        if self.components.len() == 1 && suffix.is_none() {
+            return Ok(Some(parent.components.clone()));
         }
 
         let parent_span = parent.span;
+        let members_after_parent = &resolved_members[1..];
 
         Ok(Some(
             parent
                 .components
-                .into_iter()
-                .map(move |mut complex| {
-                    let last_component = complex.components.last();
-                    let last = if let Some(ComplexSelectorComponent::Compound(c)) = last_component {
-                        c.clone()
-                    } else {
+                .iter()
+                .map(|complex| {
+                    let Some((ComplexSelectorComponent::Compound(last), init)) =
+                        complex.components.split_last()
+                    else {
                         return Err((
                             format!("Parent \"{complex}\" is incompatible with this selector."),
                             span,
@@ -252,24 +257,25 @@ impl CompoundSelector {
                             .into());
                     };
 
-                    let mut components = Rc::unwrap_or_clone(last).components;
+                    let mut components =
+                        Vec::with_capacity(last.components.len() + members_after_parent.len());
+                    components.extend_from_slice(&last.components);
 
-                    if let Some(SimpleSelector::Parent(Some(suffix))) = self.components.first() {
+                    if let Some(suffix) = suffix {
                         let mut end = components.pop().unwrap();
                         end.add_suffix(suffix, parent_span)?;
                         components.push(end);
                     }
 
-                    components.extend(resolved_members.clone().into_iter().skip(1));
+                    components.extend_from_slice(members_after_parent);
 
-                    let last = CompoundSelector { components };
+                    let mut new_components = Vec::with_capacity(complex.components.len());
+                    new_components.extend_from_slice(init);
+                    new_components.push(ComplexSelectorComponent::Compound(Rc::new(
+                        CompoundSelector { components },
+                    )));
 
-                    complex.components.pop();
-
-                    let mut components = complex.components;
-                    components.push(ComplexSelectorComponent::Compound(Rc::new(last)));
-
-                    Ok(ComplexSelector::new(components, complex.line_break))
+                    Ok(ComplexSelector::new(new_components, complex.line_break))
                 })
                 .collect::<SassResult<Vec<ComplexSelector>>>()?,
         ))
