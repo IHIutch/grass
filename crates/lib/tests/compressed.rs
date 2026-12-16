@@ -157,3 +157,9 @@ test!(
     "a{color:aqua}",
     grass::Options::default().style(grass::OutputStyle::Compressed)
 );
+test!(
+    compressed_keeps_same_line_loud_comments,
+    "a { /*! x */\n  b: c; /*! y */\n  d {\n    e: f;\n  } /*! z */\n}\n",
+    "a{/*! x */b:c;/*! y */}a d{e:f}a{/*! z */}",
+    grass::Options::default().style(grass::OutputStyle::Compressed)
+);
