@@ -21,6 +21,23 @@ use crate::{
     Options,
 };
 
+/// Counts `stmts` and every statement nested in their bodies.
+fn count_stmts(stmts: &[CssStmt]) -> usize {
+    stmts
+        .iter()
+        .map(|stmt| {
+            1 + match stmt {
+                CssStmt::RuleSet { body, .. } => count_stmts(body),
+                CssStmt::Media(rule, _) => count_stmts(&rule.body),
+                CssStmt::UnknownAtRule(rule, _) => count_stmts(&rule.body),
+                CssStmt::Supports(rule, _) => count_stmts(&rule.body),
+                CssStmt::KeyframesRuleSet(rule) => count_stmts(&rule.body),
+                CssStmt::Style(_) | CssStmt::Comment(..) | CssStmt::Import(..) => 0,
+            }
+        })
+        .sum()
+}
+
 pub(crate) fn serialize_selector_list(
     list: &SelectorList,
     options: &Options,
@@ -282,6 +299,29 @@ impl<'a> Serializer<'a> {
             // produces mappings, regardless of `options.source_map`.
             mapping_state: None,
         }
+    }
+
+    /// Estimates the output size of `stmts` for the stylesheet's buffer.
+    ///
+    /// Output size is estimated from the number of statements, including
+    /// statements nested in rule and at-rule bodies. Across the 14 corpus
+    /// projects, expanded output ranged from 22.5 to 50.4 bytes per statement
+    /// and compressed output from 16.5 to 45.5. The per-statement factors
+    /// sit just above the largest of those ratios (Bulma). Every corpus
+    /// stylesheet then fits without regrowing and keeps at most about three
+    /// times its length in capacity. A stylesheet with a higher ratio, such
+    /// as one with long selectors, regrows the buffer as before.
+    ///
+    /// The lower bound stops a small stylesheet from regrowing several times.
+    /// The upper bound limits how much a stylesheet of many short statements
+    /// can reserve beyond what it emits; past it, the buffer grows on demand.
+    pub fn output_capacity(stmts: &[CssStmt], compressed: bool) -> usize {
+        const MIN: usize = 4 * 1024;
+        const MAX: usize = 4 * 1024 * 1024;
+        let bytes_per_stmt = if compressed { 48 } else { 52 };
+        count_stmts(stmts)
+            .saturating_mul(bytes_per_stmt)
+            .clamp(MIN, MAX)
     }
 
     pub fn with_capacity(
@@ -2874,4 +2914,75 @@ fn normalize_whitespace(s: &str) -> String {
     }
 
     result
+}
+
+#[cfg(test)]
+mod tests {
+    use codemap::CodeMap;
+
+    use super::*;
+    use crate::ast::{KeyframesRuleSet, MediaRule, UnknownAtRule};
+
+    fn comments(n: usize) -> Vec<CssStmt> {
+        let mut map = CodeMap::new();
+        let span = map.add_file("test".into(), "/* c */".into()).span;
+        (0..n)
+            .map(|_| CssStmt::Comment("/* c */".into(), span))
+            .collect()
+    }
+
+    #[test]
+    fn counts_statements_in_every_body() {
+        let supports = |body| {
+            CssStmt::Supports(
+                SupportsRule {
+                    params: String::new(),
+                    body,
+                    at_rule_span: None,
+                },
+                false,
+            )
+        };
+        let media = CssStmt::Media(
+            MediaRule {
+                query: Vec::new(),
+                body: comments(2),
+                query_span: None,
+                at_rule_span: None,
+            },
+            false,
+        );
+        let keyframes = CssStmt::KeyframesRuleSet(KeyframesRuleSet {
+            selector: Vec::new(),
+            body: comments(1),
+            selector_span: None,
+        });
+        let unknown = CssStmt::UnknownAtRule(
+            UnknownAtRule {
+                name: "foo".into(),
+                params: String::new(),
+                body: vec![keyframes],
+                has_body: true,
+                at_rule_span: None,
+            },
+            false,
+        );
+        let mut stmts = vec![supports(vec![media, unknown])];
+        stmts.extend(comments(1));
+
+        // supports, media, 2 comments, unknown, keyframes, comment, comment
+        assert_eq!(count_stmts(&stmts), 8);
+    }
+
+    #[test]
+    fn output_capacity_scales_with_statements_within_bounds() {
+        assert_eq!(Serializer::output_capacity(&[], false), 4 * 1024);
+        assert_eq!(Serializer::output_capacity(&comments(10), false), 4 * 1024);
+        assert_eq!(Serializer::output_capacity(&comments(1_000), false), 52_000);
+        assert_eq!(Serializer::output_capacity(&comments(1_000), true), 48_000);
+        assert_eq!(
+            Serializer::output_capacity(&comments(100_000), false),
+            4 * 1024 * 1024
+        );
+    }
 }
