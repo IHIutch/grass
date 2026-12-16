@@ -177,7 +177,7 @@ impl SelectorList {
     /// `SimpleSelector::Parent`s. If it does, this returns a `SassError`.
     pub fn resolve_parent_selectors(
         self,
-        parent: Option<Self>,
+        parent: Option<&Self>,
         implicit_parent: bool,
     ) -> SassResult<Self> {
         let parent = match parent {
@@ -197,6 +197,8 @@ impl SelectorList {
             }
         };
 
+        let span = self.span;
+
         Ok(Self {
             components: flatten_vertically(
                 self.components
@@ -210,10 +212,11 @@ impl SelectorList {
                                 .components
                                 .iter()
                                 .map(|parent_complex| {
-                                    let mut components = parent_complex.components.clone();
-                                    components.extend_from_slice(&complex.components);
                                     ComplexSelector::new(
-                                        components,
+                                        concat_components(
+                                            &parent_complex.components,
+                                            &complex.components,
+                                        ),
                                         complex.line_break || parent_complex.line_break,
                                     )
                                 })
@@ -225,52 +228,64 @@ impl SelectorList {
                         let mut line_breaks = vec![false];
 
                         for component in complex.components {
-                            if component.is_compound() {
-                                let resolved = match component
-                                    .clone()
-                                    .resolve_parent_selectors(self.span, parent.clone())?
-                                {
-                                    Some(r) => r,
-                                    None => {
-                                        for new_complex in &mut new_complexes {
-                                            new_complex.push(component.clone());
-                                        }
-                                        continue;
-                                    }
-                                };
+                            // Only compounds that contain `&` (directly or in a
+                            // selector pseudo) resolve to something new. Check
+                            // by reference so the rest are moved, not copied.
+                            let resolved = match &component {
+                                ComplexSelectorComponent::Compound(compound) => {
+                                    compound.resolve_parent_selectors(span, parent)?
+                                }
+                                ComplexSelectorComponent::Combinator(..) => None,
+                            };
 
-                                let previous_complexes = mem::take(&mut new_complexes);
-                                let previous_line_breaks = mem::take(&mut line_breaks);
+                            let Some(resolved) = resolved else {
+                                push_to_each(&mut new_complexes, component);
+                                continue;
+                            };
 
-                                for (i, new_complex) in previous_complexes.into_iter().enumerate() {
-                                    // todo: use .get(i)
-                                    let line_break = previous_line_breaks[i];
-                                    for mut resolved_complex in resolved.clone() {
-                                        let mut new_this_complex = new_complex.clone();
-                                        new_this_complex.append(&mut resolved_complex.components);
-                                        new_complexes.push(mem::take(&mut new_this_complex));
-                                        line_breaks.push(line_break || resolved_complex.line_break);
-                                    }
+                            let previous_complexes = mem::take(&mut new_complexes);
+                            let previous_line_breaks = mem::take(&mut line_breaks);
+                            new_complexes.reserve(previous_complexes.len() * resolved.len());
+                            line_breaks.reserve(previous_complexes.len() * resolved.len());
+
+                            if let [prefix] = previous_complexes.as_slice() {
+                                // One prefix: move each resolved complex's
+                                // components instead of copying them.
+                                let line_break = previous_line_breaks[0];
+                                for resolved_complex in resolved {
+                                    line_breaks.push(line_break || resolved_complex.line_break);
+                                    new_complexes.push(if prefix.is_empty() {
+                                        resolved_complex.components
+                                    } else {
+                                        concat_components(prefix, &resolved_complex.components)
+                                    });
                                 }
                             } else {
-                                for new_complex in &mut new_complexes {
-                                    new_complex.push(component.clone());
+                                for (prefix, line_break) in
+                                    previous_complexes.iter().zip(previous_line_breaks)
+                                {
+                                    for resolved_complex in &resolved {
+                                        new_complexes.push(concat_components(
+                                            prefix,
+                                            &resolved_complex.components,
+                                        ));
+                                        line_breaks.push(line_break || resolved_complex.line_break);
+                                    }
                                 }
                             }
                         }
 
-                        let mut i = 0;
                         Ok(new_complexes
                             .into_iter()
-                            .map(|new_complex| {
-                                i += 1;
-                                ComplexSelector::new(new_complex, line_breaks[i - 1])
+                            .zip(line_breaks)
+                            .map(|(new_complex, line_break)| {
+                                ComplexSelector::new(new_complex, line_break)
                             })
                             .collect())
                     })
                     .collect::<SassResult<Vec<Vec<ComplexSelector>>>>()?,
             ),
-            span: self.span,
+            span,
         })
     }
 
@@ -280,6 +295,30 @@ impl SelectorList {
                 .iter()
                 .any(|complex2| complex2.is_super_selector(complex1))
         })
+    }
+}
+
+/// Returns `prefix` followed by `suffix`, allocated once at the exact length.
+fn concat_components(
+    prefix: &[ComplexSelectorComponent],
+    suffix: &[ComplexSelectorComponent],
+) -> Vec<ComplexSelectorComponent> {
+    let mut components = Vec::with_capacity(prefix.len() + suffix.len());
+    components.extend_from_slice(prefix);
+    components.extend_from_slice(suffix);
+    components
+}
+
+/// Appends `component` to every complex in `complexes`, moving it into the last.
+fn push_to_each(
+    complexes: &mut [Vec<ComplexSelectorComponent>],
+    component: ComplexSelectorComponent,
+) {
+    if let Some((last, rest)) = complexes.split_last_mut() {
+        for complex in rest {
+            complex.push(component.clone());
+        }
+        last.push(component);
     }
 }
 

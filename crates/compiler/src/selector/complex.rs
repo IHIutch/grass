@@ -4,12 +4,9 @@ use std::{
     rc::Rc,
 };
 
-use codemap::Span;
 use rustc_hash::FxBuildHasher;
 
-use crate::error::SassResult;
-
-use super::{CompoundSelector, Pseudo, SelectorList, SimpleSelector, Specificity};
+use super::{CompoundSelector, Pseudo, SimpleSelector, Specificity};
 
 /// A complex selector.
 ///
@@ -520,17 +517,6 @@ impl ComplexSelectorComponent {
 
     pub fn is_combinator(&self) -> bool {
         matches!(self, Self::Combinator(..))
-    }
-
-    pub fn resolve_parent_selectors(
-        self,
-        span: Span,
-        parent: SelectorList,
-    ) -> SassResult<Option<Vec<ComplexSelector>>> {
-        match self {
-            Self::Compound(c) => Rc::unwrap_or_clone(c).resolve_parent_selectors(span, parent),
-            Self::Combinator(..) => todo!(),
-        }
     }
 
     pub fn as_compound(&self) -> &CompoundSelector {

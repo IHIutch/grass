@@ -37,7 +37,7 @@ impl Selector {
             if parent.is_empty() {
                 None
             } else {
-                Some(parent.0.clone())
+                Some(&parent.0)
             },
             implicit_parent,
         )?))
