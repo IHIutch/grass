@@ -21,6 +21,42 @@ use crate::{
     Options,
 };
 
+/// Smallest buffer [`Serializer::output_capacity`] reserves.
+const MIN_OUTPUT_CAPACITY: usize = 4 * 1024;
+
+/// Counts `stmts` and the statements nested in their bodies, except comments
+/// that [`comment_is_emitted`] rejects.
+///
+/// Other dropped statements still count: invisible or bogus rules, blank
+/// declarations, and containers left empty. Checking selectors and values
+/// here cost 0.1–0.2% of instructions on the corpus. [`Serializer::finish`]
+/// releases the buffer when the output is under a quarter of it.
+fn count_stmts(stmts: &[CssStmt], compressed: bool) -> usize {
+    stmts
+        .iter()
+        .map(|stmt| match stmt {
+            CssStmt::RuleSet { body, .. } => 1 + count_stmts(body, compressed),
+            CssStmt::Media(rule, _) => 1 + count_stmts(&rule.body, compressed),
+            CssStmt::UnknownAtRule(rule, _) => 1 + count_stmts(&rule.body, compressed),
+            CssStmt::Supports(rule, _) => 1 + count_stmts(&rule.body, compressed),
+            CssStmt::KeyframesRuleSet(rule) => 1 + count_stmts(&rule.body, compressed),
+            CssStmt::Comment(comment, _) => usize::from(comment_is_emitted(comment, compressed)),
+            CssStmt::Style(_) | CssStmt::Import(..) => 1,
+        })
+        .sum()
+}
+
+/// Whether the serializer writes `comment`. Compressed output keeps only
+/// `/*!` comments, and no output keeps source-map URL comments, per the CSS
+/// spec. Comment writers and [`count_stmts`] share this filter.
+fn comment_is_emitted(comment: &str, compressed: bool) -> bool {
+    if compressed && !comment.starts_with("/*!") {
+        return false;
+    }
+    let trimmed = comment.trim_start_matches("/*").trim_start();
+    !(trimmed.starts_with("# sourceMappingURL=") || trimmed.starts_with("# sourceURL="))
+}
+
 pub(crate) fn serialize_selector_list(
     list: &SelectorList,
     options: &Options,
@@ -282,6 +318,30 @@ impl<'a> Serializer<'a> {
             // produces mappings, regardless of `options.source_map`.
             mapping_state: None,
         }
+    }
+
+    /// Estimates the output size of `stmts` for the stylesheet's buffer.
+    ///
+    /// Output size is estimated from the number of statements, including
+    /// statements nested in rule and at-rule bodies, as counted by
+    /// [`count_stmts`]. Across the 14 corpus projects, expanded output ranged
+    /// from 22.5 to 50.4 bytes per statement and compressed output from 16.5
+    /// to 45.6. The per-statement factors sit just above the largest of those
+    /// ratios (Bulma). Every corpus stylesheet then fits without regrowing and
+    /// keeps at most 2.9 times its length in capacity. A stylesheet with a
+    /// higher ratio, such as one with long selectors, regrows the buffer as
+    /// before. One whose statements are mostly dropped, such as unextended
+    /// placeholder rules, has its spare capacity released by [`Self::finish`].
+    ///
+    /// The lower bound stops a small stylesheet from regrowing several times.
+    /// The upper bound limits how much a stylesheet of many short statements
+    /// can reserve beyond what it emits; past it, the buffer grows on demand.
+    pub fn output_capacity(stmts: &[CssStmt], compressed: bool) -> usize {
+        const MAX: usize = 4 * 1024 * 1024;
+        let bytes_per_stmt = if compressed { 48 } else { 52 };
+        count_stmts(stmts, compressed)
+            .saturating_mul(bytes_per_stmt)
+            .clamp(MIN_OUTPUT_CAPACITY, MAX)
     }
 
     pub fn with_capacity(
@@ -1623,6 +1683,16 @@ impl<'a> Serializer<'a> {
             }
         }
 
+        // Release the buffer when the result is under a quarter of it. The
+        // estimate counts statements that the serializer may drop, such as
+        // unextended placeholder rules, and output of very short statements
+        // can also fall under this ratio. Every corpus project stays above
+        // it, so none pays the copy.
+        if as_string.capacity() > MIN_OUTPUT_CAPACITY && as_string.capacity() / 4 > as_string.len()
+        {
+            as_string.shrink_to_fit();
+        }
+
         as_string
     }
 
@@ -2148,13 +2218,7 @@ impl<'a> Serializer<'a> {
     }
 
     fn write_comment(&mut self, comment: &str, span: Span) -> SassResult<()> {
-        if self.options.is_compressed() && !comment.starts_with("/*!") {
-            return Ok(());
-        }
-
-        // Strip source map comments per CSS spec
-        let trimmed = comment.trim_start_matches("/*").trim_start();
-        if trimmed.starts_with("# sourceMappingURL=") || trimmed.starts_with("# sourceURL=") {
+        if !comment_is_emitted(comment, self.options.is_compressed()) {
             return Ok(());
         }
 
@@ -2357,13 +2421,7 @@ impl<'a> Serializer<'a> {
         span: Span,
         after_closing_brace: bool,
     ) -> SassResult<()> {
-        if self.options.is_compressed() && !comment.starts_with("/*!") {
-            return Ok(());
-        }
-
-        // Strip source map comments per CSS spec
-        let trimmed = comment.trim_start_matches("/*").trim_start();
-        if trimmed.starts_with("# sourceMappingURL=") || trimmed.starts_with("# sourceURL=") {
+        if !comment_is_emitted(comment, self.options.is_compressed()) {
             return Ok(());
         }
 
@@ -2874,4 +2932,102 @@ fn normalize_whitespace(s: &str) -> String {
     }
 
     result
+}
+
+#[cfg(test)]
+mod tests {
+    use codemap::CodeMap;
+
+    use super::*;
+    use crate::ast::{KeyframesRuleSet, MediaRule, UnknownAtRule};
+
+    fn comments(text: &str, n: usize) -> Vec<CssStmt> {
+        let mut map = CodeMap::new();
+        let span = map.add_file("test".into(), text.into()).span;
+        (0..n)
+            .map(|_| CssStmt::Comment(text.into(), span))
+            .collect()
+    }
+
+    fn supports(body: Vec<CssStmt>) -> CssStmt {
+        CssStmt::Supports(
+            SupportsRule {
+                params: String::new(),
+                body,
+                at_rule_span: None,
+            },
+            false,
+        )
+    }
+
+    fn unknown(body: Vec<CssStmt>) -> CssStmt {
+        CssStmt::UnknownAtRule(
+            UnknownAtRule {
+                name: "foo".into(),
+                params: String::new(),
+                body,
+                has_body: true,
+                at_rule_span: None,
+            },
+            false,
+        )
+    }
+
+    #[test]
+    fn counts_statements_in_every_body() {
+        let media = CssStmt::Media(
+            MediaRule {
+                query: Vec::new(),
+                body: comments("/* c */", 2),
+                query_span: None,
+                at_rule_span: None,
+            },
+            false,
+        );
+        let keyframes = CssStmt::KeyframesRuleSet(KeyframesRuleSet {
+            selector: Vec::new(),
+            body: comments("/* c */", 1),
+            selector_span: None,
+        });
+        let mut stmts = vec![supports(vec![media, unknown(vec![keyframes])])];
+        stmts.extend(comments("/* c */", 1));
+
+        // supports, media, 2 comments, unknown, keyframes, comment, comment
+        assert_eq!(count_stmts(&stmts, false), 8);
+    }
+
+    #[test]
+    fn skips_comments_the_serializer_strips() {
+        // Compressed output strips ordinary comments. Their container still
+        // counts; `finish` releases the spare capacity if it emits nothing.
+        let stripped = vec![supports(comments("/* c */", 3))];
+        assert_eq!(count_stmts(&stripped, false), 4);
+        assert_eq!(count_stmts(&stripped, true), 1);
+
+        // `/*!` comments survive compression.
+        assert_eq!(count_stmts(&comments("/*! c */", 3), true), 3);
+
+        // Source-map URL comments are stripped in every style.
+        let source_map = comments("/*# sourceMappingURL=a.map */", 2);
+        assert_eq!(count_stmts(&source_map, false), 0);
+
+        assert_eq!(count_stmts(&[unknown(Vec::new())], true), 1);
+    }
+
+    #[test]
+    fn output_capacity_scales_with_statements_within_bounds() {
+        let kept = |n| comments("/*! c */", n);
+        assert_eq!(Serializer::output_capacity(&[], false), 4 * 1024);
+        assert_eq!(Serializer::output_capacity(&kept(10), false), 4 * 1024);
+        assert_eq!(Serializer::output_capacity(&kept(1_000), false), 52_000);
+        assert_eq!(Serializer::output_capacity(&kept(1_000), true), 48_000);
+        assert_eq!(
+            Serializer::output_capacity(&kept(100_000), false),
+            4 * 1024 * 1024
+        );
+        assert_eq!(
+            Serializer::output_capacity(&comments("/* c */", 100_000), true),
+            4 * 1024
+        );
+    }
 }
