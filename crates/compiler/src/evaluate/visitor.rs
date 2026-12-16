@@ -6687,7 +6687,7 @@ impl<'a> Visitor<'a> {
     }
 
     fn visit_map(&mut self, map: &AstSassMap<'static>) -> SassResult<Value> {
-        let mut sass_map = SassMap::new();
+        let mut sass_map = SassMap::new_with(Vec::with_capacity(map.0.len()));
 
         for pair in map.0 {
             let key_span = pair.0.span;
