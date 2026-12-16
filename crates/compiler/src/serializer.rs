@@ -2005,10 +2005,12 @@ impl<'a> Serializer<'a> {
             self.in_custom_property = true;
             self.visit_value(&style.value.node, style.value.span)?;
             self.in_custom_property = false;
-            let name_col = self.map.map_or(0, |m| {
-                m.look_up_pos(style.property_span.low()).position.column
-            });
-            self.reindent_buffer_from(start, name_col);
+            if self.buffer[start..].contains(&b'\n') {
+                let name_col = self.map.map_or(0, |m| {
+                    m.look_up_pos(style.property_span.low()).position.column
+                });
+                self.reindent_buffer_from(start, name_col);
+            }
         } else {
             self.visit_value(&style.value.node, style.value.span)?;
         }
@@ -2407,13 +2409,33 @@ impl<'a> Serializer<'a> {
         Ok(())
     }
 
-    /// Get the end source line of a statement (for same-line comment detection)
-    fn stmt_end_line(&self, stmt: &CssStmt) -> Option<usize> {
+    /// Source position whose line a same-line trailing comment must match.
+    fn stmt_end_pos(stmt: &CssStmt) -> Option<codemap::Pos> {
         match stmt {
-            CssStmt::Style(style) => Some(self.source_line(style.value.span.high())),
-            CssStmt::Comment(_, span) => Some(self.source_line(span.high())),
+            CssStmt::Style(style) => Some(style.value.span.high()),
+            CssStmt::Comment(_, span) => Some(span.high()),
             _ => None,
         }
+    }
+
+    /// Source position of a block statement's closing `}`.
+    fn stmt_closing_brace_pos(stmt: &CssStmt) -> Option<codemap::Pos> {
+        match stmt {
+            CssStmt::RuleSet {
+                source_span: Some(span),
+                ..
+            } => Some(span.high()),
+            _ => None,
+        }
+    }
+
+    /// Whether the first visible statement is a comment, the only case in
+    /// which a source-line comparison can change the output.
+    fn first_visible_is_comment<'s>(stmts: impl IntoIterator<Item = &'s CssStmt>) -> bool {
+        stmts
+            .into_iter()
+            .find(|c| !c.is_invisible())
+            .is_some_and(|c| matches!(c, CssStmt::Comment(..)))
     }
 
     /// Get the source line of the closing `}` for block-level statements
@@ -2515,8 +2537,8 @@ impl<'a> Serializer<'a> {
 
         while let Some(child) = children.pop_front() {
             let needs_semicolon = Self::requires_semicolon(&child);
-            let end_line = self.stmt_end_line(&child);
-            let closing_brace_line = self.stmt_closing_brace_line(&child);
+            let end_pos = Self::stmt_end_pos(&child);
+            let closing_brace_pos = Self::stmt_closing_brace_pos(&child);
             let previous_comment_span = match &child {
                 CssStmt::Comment(_, span) => Some(*span),
                 _ => None,
@@ -2539,6 +2561,17 @@ impl<'a> Serializer<'a> {
             if !self.options.is_compressed() {
                 // Sub-problem A: If we just wrote a Style and the next visible child
                 // is a Comment on the same source line, write it inline
+                let next_is_comment = Self::first_visible_is_comment(children.iter());
+                let end_line = if next_is_comment {
+                    end_pos.map(|pos| self.source_line(pos))
+                } else {
+                    None
+                };
+                let closing_brace_line = if next_is_comment {
+                    closing_brace_pos.map(|pos| self.source_line(pos))
+                } else {
+                    None
+                };
                 if let Some(style_end_line) = end_line {
                     if needs_semicolon {
                         let next_visible = children.iter().position(|c| !c.is_invisible());
@@ -2655,7 +2688,9 @@ impl<'a> Serializer<'a> {
             CssStmt::RuleSet { selector, body, .. } => {
                 self.write_indentation();
                 let sel_list = selector.as_selector_list();
-                let brace_line = Some(self.source_line(sel_list.span.high()));
+                let brace_line = (!self.options.is_compressed()
+                    && Self::first_visible_is_comment(&body))
+                .then(|| self.source_line(sel_list.span.high()));
                 self.record_mapping(sel_list.span.low());
                 self.write_top_level_selector_list(&sel_list);
 
@@ -2699,9 +2734,15 @@ impl<'a> Serializer<'a> {
                     self.write_media_query(last);
                 }
 
-                let brace_line = media_rule
-                    .query_span
-                    .map(|span| self.source_line(span.high()));
+                let brace_line = if !self.options.is_compressed()
+                    && Self::first_visible_is_comment(&media_rule.body)
+                {
+                    media_rule
+                        .query_span
+                        .map(|span| self.source_line(span.high()))
+                } else {
+                    None
+                };
                 self.write_children(media_rule.body, brace_line)?;
             }
             CssStmt::UnknownAtRule(unknown_at_rule, ..) => {

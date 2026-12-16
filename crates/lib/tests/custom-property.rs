@@ -101,3 +101,8 @@ test!(
     }",
     "a {\n  --color:;\n}\n"
 );
+test!(
+    multiline_value_is_reindented_to_property_column,
+    ".p {\n  .q {\n    --x: [\n      1,\n      2\n    ];\n    --y: 1;\n  }\n}\n",
+    ".p .q {\n  --x: [\n    1,\n    2\n  ];\n  --y: 1;\n}\n"
+);

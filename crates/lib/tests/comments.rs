@@ -226,3 +226,33 @@ fn comments_before_module_css_follow_module_order() {
         &grass::from_string(input.to_string(), &grass::Options::default()).expect(input)
     );
 }
+test!(
+    comment_on_opening_brace_line_stays_inline,
+    "a { /* x */\n  b: c;\n}\n",
+    "a { /* x */\n  b: c;\n}\n"
+);
+test!(
+    comment_after_declaration_on_same_line_stays_inline,
+    "a {\n  b: c; /* x */\n  d: e;\n}\n",
+    "a {\n  b: c; /* x */\n  d: e;\n}\n"
+);
+test!(
+    comment_only_body_on_brace_line_stays_single_line,
+    "a { /* x */ }\n",
+    "a { /* x */ }\n"
+);
+test!(
+    comment_on_media_query_brace_line_stays_inline,
+    "@media screen { /* x */\n  a {\n    b: c;\n  }\n}\n",
+    "@media screen { /* x */\n  a {\n    b: c;\n  }\n}\n"
+);
+test!(
+    comment_after_closing_brace_on_same_line_stays_inline,
+    "@media screen {\n  a {\n    b: c;\n  } /* x */\n  d {\n    e: f;\n  }\n}\n",
+    "@media screen {\n  a {\n    b: c;\n  } /* x */\n  d {\n    e: f;\n  }\n}\n"
+);
+test!(
+    same_line_comments_after_multibyte_text_stay_inline,
+    ".é { /* ü */\n  b: c; /* 😀 */\n  d: e;\n}\n",
+    "@charset \"UTF-8\";\n.é { /* ü */\n  b: c; /* 😀 */\n  d: e;\n}\n"
+);
