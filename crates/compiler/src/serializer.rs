@@ -25,13 +25,12 @@ use crate::{
 const MIN_OUTPUT_CAPACITY: usize = 4 * 1024;
 
 /// Counts `stmts` and the statements nested in their bodies, except comments
-/// that [`Serializer::write_comment`] strips.
+/// that [`comment_is_emitted`] rejects.
 ///
 /// Other dropped statements still count: invisible or bogus rules, blank
 /// declarations, and containers left empty. Checking selectors and values
 /// here cost 0.1–0.2% of instructions on the corpus. [`Serializer::finish`]
-/// releases spare capacity when a dropped tree leaves the output much
-/// shorter than the estimate.
+/// releases the buffer when the output is under a quarter of it.
 fn count_stmts(stmts: &[CssStmt], compressed: bool) -> usize {
     stmts
         .iter()
@@ -47,8 +46,9 @@ fn count_stmts(stmts: &[CssStmt], compressed: bool) -> usize {
         .sum()
 }
 
-/// Whether `write_comment` writes `comment`. Compressed output keeps only
-/// `/*!` comments, and no output keeps source-map URL comments.
+/// Whether the serializer writes `comment`. Compressed output keeps only
+/// `/*!` comments, and no output keeps source-map URL comments, per the CSS
+/// spec. Comment writers and [`count_stmts`] share this filter.
 fn comment_is_emitted(comment: &str, compressed: bool) -> bool {
     if compressed && !comment.starts_with("/*!") {
         return false;
@@ -1683,10 +1683,11 @@ impl<'a> Serializer<'a> {
             }
         }
 
-        // The estimate counts statements that the serializer may drop, such
-        // as unextended placeholder rules. Don't hand a result that is much
-        // shorter than its buffer to the caller with that buffer attached.
-        // Every corpus project stays under this ratio, so none pays the copy.
+        // Release the buffer when the result is under a quarter of it. The
+        // estimate counts statements that the serializer may drop, such as
+        // unextended placeholder rules, and output of very short statements
+        // can also fall under this ratio. Every corpus project stays above
+        // it, so none pays the copy.
         if as_string.capacity() > MIN_OUTPUT_CAPACITY && as_string.capacity() / 4 > as_string.len()
         {
             as_string.shrink_to_fit();
@@ -2217,13 +2218,7 @@ impl<'a> Serializer<'a> {
     }
 
     fn write_comment(&mut self, comment: &str, span: Span) -> SassResult<()> {
-        if self.options.is_compressed() && !comment.starts_with("/*!") {
-            return Ok(());
-        }
-
-        // Strip source map comments per CSS spec
-        let trimmed = comment.trim_start_matches("/*").trim_start();
-        if trimmed.starts_with("# sourceMappingURL=") || trimmed.starts_with("# sourceURL=") {
+        if !comment_is_emitted(comment, self.options.is_compressed()) {
             return Ok(());
         }
 
@@ -2426,13 +2421,7 @@ impl<'a> Serializer<'a> {
         span: Span,
         after_closing_brace: bool,
     ) -> SassResult<()> {
-        if self.options.is_compressed() && !comment.starts_with("/*!") {
-            return Ok(());
-        }
-
-        // Strip source map comments per CSS spec
-        let trimmed = comment.trim_start_matches("/*").trim_start();
-        if trimmed.starts_with("# sourceMappingURL=") || trimmed.starts_with("# sourceURL=") {
+        if !comment_is_emitted(comment, self.options.is_compressed()) {
             return Ok(());
         }
 
