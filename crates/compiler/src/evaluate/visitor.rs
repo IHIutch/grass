@@ -5060,7 +5060,12 @@ impl<'a> Visitor<'a> {
             positional.push(self.without_slash(val, || Self::expr_span(expr, span))?);
         }
 
-        let mut named = SmallOrderedMap::default();
+        // A spread can add more keywords, so keep normal vector growth for those calls.
+        let mut named = if arguments.rest.is_none() {
+            SmallOrderedMap::with_capacity(arguments.named.len())
+        } else {
+            SmallOrderedMap::default()
+        };
 
         for (key, expr) in arguments.named {
             let val = self.visit_expr_ref(expr)?;
