@@ -188,8 +188,6 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
-        with:
-          fetch-depth: 2
 
       - uses: dtolnay/rust-toolchain@fa04a1451ff1842e2626ccb99004d0195b455a88 # v1, resolves 1.97.0
         with:
@@ -214,18 +212,3 @@ jobs:
         env:
           GRASS_BINARY: target/ci-spec/grass
         run: python3 ci/check-sass-spec.py
-
-      - name: Exercise changed watch and startup diagnostics
-        if: github.event_name == 'pull_request'
-        env:
-          GRASS_BINARY: target/ci-spec/grass
-        run: |
-          if ! git diff --quiet HEAD^ HEAD -- bench/diagnostics/watch.mjs; then
-            node bench/diagnostics/watch.mjs
-            node bench/diagnostics/watch.mjs --poll --runs 1
-          fi
-          if ! git diff --quiet HEAD^ HEAD -- bench/diagnostics/sass-spec-startup.py run-sass-specs.py; then
-            # Instrument only after the ordinary CLI has passed conformance.
-            GRASS_BENCH_STARTUP=1 cargo build --locked --profile ci-spec -p grass
-            python3 bench/diagnostics/sass-spec-startup.py
-          fi

@@ -16,7 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 runner = import_module("run-sass-specs")
 
 
-def timed_job(process, path, spec_dir, binary):
+def timed_job(run_fixture, path, spec_dir, binary):
     intervals = []
 
     class TimedCompiler(subprocess.Popen):
@@ -39,7 +39,7 @@ def timed_job(process, path, spec_dir, binary):
             intervals.append((self.started, ready))
             return stdout, diagnostics
 
-    results = process(path, spec_dir, binary, popen=TimedCompiler)
+    results = run_fixture(path, spec_dir, binary, popen=TimedCompiler)
     # The runner returns launch errors and timeouts as failed cases. Report
     # those first since these processes may never reach the startup marker.
     for name, passed, actual, _, _ in results:

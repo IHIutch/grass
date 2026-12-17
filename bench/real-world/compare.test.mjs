@@ -100,7 +100,7 @@ function fakeCommands(t) {
   const script = (name, body) => {
     const path = join(dir, name);
     writeFileSync(path, "#!/bin/sh\n" + body + "\n", { mode: 0o755 });
-    return { cli: { path } };
+    return { revision: name, cli: { path } };
   };
   script("npx", "echo css");
   const path = process.env.PATH;
@@ -133,7 +133,7 @@ test("check diagnostics, exit status and every timed output", async t => {
   }
   const mismatch = { samples: [] };
   await assert.rejects(measure(mismatch, { repo: dir, entry: "entry", paths: [] }, dir,
-    { base: script("wrong", "echo wrong"), candidate: base }, null, {}), /base CSS differs/);
+    { base: script("wrong", "echo wrong"), candidate: base }, null, {}), /base wrong preflight failed: CSS differs/);
   assert.equal(mismatch.checks.base.matchesReference, false);
   assert.equal(mismatch.checks.candidate.matchesReference, true);
   assert.deepEqual(mismatch.samples, []);
@@ -265,8 +265,8 @@ fi`);
   async function run({ baseMapsOn, candidateMapsOn, candidateMapsOff, cachegrind = false } = {}) {
     const record = { name: "project", samples: [] };
     const builds = {
-      base: { revision: "abc", ...cli("base", { mapsOn: baseMapsOn }) },
-      candidate: { revision: "def", ...cli("candidate", { mapsOn: candidateMapsOn, mapsOff: candidateMapsOff }) },
+      base: cli("abc", { mapsOn: baseMapsOn }),
+      candidate: cli("def", { mapsOn: candidateMapsOn, mapsOff: candidateMapsOff }),
     };
     await measure(record, { repo: dir, entry: "entry", paths: [] }, dir, builds, null,
       { sourceMaps: true, warmups: 0, runs: 2, cachegrind });
@@ -292,7 +292,7 @@ fi`);
 
   await t.test("a maps-off preflight diagnostic leaves the mapped run intact", async () => {
     const warning = await run({ candidateMapsOff: 'if [ "$stage" = preflight ]; then echo file-only >&2; fi' });
-    assert.match(warning.error, /diagnostics/);
+    assert.match(warning.error, /preflight diagnostics differ between base abc and candidate def/);
     assert.equal(warning.checks.base.stderr, "");
     assert.equal(warning.checks.candidate.stderr, "file-only\n");
     assert.equal(warning.checks.candidate.cssHash, record.cssHash);
@@ -317,7 +317,8 @@ fi`);
   });
 
   await t.test("mapped preflight rejects differences in CSS, diagnostics and serialized bytes", async () => {
-    assert.match((await run({ candidateMapsOn: 'echo changed > "$css"' })).mapped.error, /candidate CSS differs/);
+    const changed = await run({ candidateMapsOn: 'echo changed > "$css"' });
+    assert.match(changed.mapped.error, /candidate def preflight failed: CSS differs/);
     assert.match((await run({ candidateMapsOn: 'echo warning >&2' })).mapped.error, /diagnostics/);
     assert.match((await run({ candidateMapsOn: 'echo >> "$map"' })).mapped.error, /Serialized source map/);
   });
@@ -339,12 +340,19 @@ fi`);
     }
   });
 
+  await t.test("a late timed failure retains the first complete measured pair", async () => {
+    const { mapped } = await run({ candidateMapsOn: 'if [ "$stage" = timed ]; then mkdir once || exit 7; fi' });
+    assert.match(mapped.error, /candidate def timed pair 2 failed: .*exit 7/);
+    assert.equal(mapped.partialPairs, 1);
+    assert.deepEqual(mapped.metrics, summarize(mapped.samples, 0));
+  });
+
   await t.test("a failed base preflight preserves both outcomes and partial CSS hashes", async () => {
     const failed = await run({
       baseMapsOn: 'echo old >&2; echo partial > "$css"; exit 42',
       candidateMapsOn: "echo new >&2",
     });
-    assert.match(failed.mapped.error, /base exit 42/);
+    assert.match(failed.mapped.error, /base abc preflight failed: exit 42/);
     const { base, candidate } = failed.mapped.checks;
     assert.equal(base.status, 42);
     assert.equal(base.stderr, "old\n");
@@ -357,7 +365,7 @@ fi`);
 
   await t.test("a missing base map still records the candidate map hash", async () => {
     const missing = await run({ baseMapsOn: 'rm "$map"' });
-    assert.match(missing.mapped.error, /base Missing source map/);
+    assert.match(missing.mapped.error, /base abc preflight failed: Missing source map/);
     assert.equal(missing.mapped.checks.base.mapHash, null);
     assert.equal(missing.mapped.checks.candidate.mapHash, record.mapped.checks.candidate.mapHash);
   });
@@ -422,6 +430,17 @@ test("a mapped regression alone fails the comparison", () => {
   const mapped = { name: "project", metrics: summarize([pair(100, 102)], 0) };
   const report = mapsReport([{ ...project, mapped }]);
   assert.equal(finishReport(report).failed, true);
+});
+
+test("partial medians retain instruction warnings and omit aggregates", () => {
+  const metrics = summarize([pair(100, 102)], 0);
+  const record = { name: "partial", metrics, partialPairs: 1, error: "timed pair 2 failed" };
+  const { text, failed } = finishReport(mapsReport([{ name: "partial", metrics, mapped: record }]));
+  const mapped = text.split("## Source maps on")[1];
+  assert.equal(failed, true);
+  assert.ok(mapped.includes("partial **ERROR** (1 measured pair) | 100 → 102"));
+  assert.match(mapped, /Review required.*partial exceeded/);
+  assert.doesNotMatch(text, /Project totals|Median project change/);
 });
 
 test("a fixture setup failure appears in both tables", () => {

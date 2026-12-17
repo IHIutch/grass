@@ -298,6 +298,9 @@ unrounded values and exclude the synthetic control, as do the totals.
 `results.json` retains raw pairs, percentage comparisons, revisions,
 toolchains, binary hashes and errors. The report leaves
 the published parity baseline untouched. Failures suppress aggregate claims.
+If timing stops early, a row with completed measurements shows their
+medians and pair count. Warmups and unfinished pairs never contribute.
+Instruction warnings still apply to the completed measurements.
 An instruction increase over 1% on any fixture fails the comparison. Check
 the raw results and reproduce any regression before merging. Confirm small
 gains on an idle machine alongside a same-revision control. If a control
@@ -344,6 +347,10 @@ positional calls in projects such as Bulma and USWDS use the general binder.
 Use the synthetic source-map scaling diagnostic to isolate line length.
 
 ### Watch startup and leaf edits
+
+The [CLI diagnostics workflow](../.github/workflows/diagnostics.yml) runs
+the watch and startup experiments separately from the sass-spec conformance
+check when the diagnostics or the shared runner change.
 
 ```sh
 cargo build --release -p grass

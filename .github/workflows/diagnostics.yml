@@ -1,0 +1,40 @@
+name: CLI diagnostics
+
+on:
+  pull_request:
+    paths:
+      - 'bench/diagnostics/watch.mjs'
+      - 'bench/diagnostics/sass-spec-startup.py'
+      - 'run-sass-specs.py'
+      - '.github/workflows/diagnostics.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  diagnostics:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      GRASS_BINARY: target/ci-spec/grass
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: true
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24.14.0
+      - uses: dtolnay/rust-toolchain@fa04a1451ff1842e2626ccb99004d0195b455a88
+        with:
+          toolchain: "1.97.0"
+      - uses: Swatinem/rust-cache@c19371144df3bb44fab255c43d04cbc2ab54d1c4
+      - name: Watch readiness, edits and recovery
+        run: |
+          cargo build --locked --profile ci-spec -p grass
+          node bench/diagnostics/watch.mjs
+          node bench/diagnostics/watch.mjs --poll --runs 1
+      - name: Measure startup through CLI initialization
+        run: |
+          GRASS_BENCH_STARTUP=1 cargo build --locked --profile ci-spec -p grass
+          python3 bench/diagnostics/sass-spec-startup.py

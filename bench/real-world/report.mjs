@@ -89,9 +89,10 @@ export function markdown({ builds, records, summary, counter }) {
     "|---|---:|---:|---:|---:|",
   ];
   for (const r of records) {
-    const name = r.synthetic ? r.name + " (synthetic)" : r.name;
-    // Cachegrind runs last. Retain wall and RSS if just the counter failed.
-    lines.push(row(r.error ? name + " **ERROR**" : name, ({ key }) => pair(key, r.metrics?.[key])));
+    let name = r.synthetic ? r.name + " (synthetic)" : r.name;
+    if (r.error) name += " **ERROR**";
+    if (r.partialPairs) name += ` (${r.partialPairs} measured ${r.partialPairs === 1 ? "pair" : "pairs"})`;
+    lines.push(row(name, ({ key }) => pair(key, r.metrics?.[key])));
   }
   const changes = projectChanges(records, m => m.candidate - m.base);
   if (summary) {
@@ -117,7 +118,19 @@ export function markdown({ builds, records, summary, counter }) {
 }
 
 export function regressions(records) {
-  return records.filter(record => !record.error && record.metrics.instructions?.percent > 1);
+  return records.filter(record => record.metrics?.instructions?.percent > 1);
+}
+
+// Keep the routine JSON row intact and nest the optional second measurement.
+export function beginMappedMeasurement(record, config) {
+  if (!config.sourceMaps || record.synthetic) return null;
+  record.mapped = { name: record.name, samples: [] };
+  return record.mapped;
+}
+
+export function logProject(record) {
+  console.error(record.name, record.error ?? record.metrics);
+  if (record.mapped) console.error(record.name, "maps on", record.mapped.error ?? record.mapped.metrics);
 }
 
 // Failures suppress aggregate claims, never completed rows or their warnings.

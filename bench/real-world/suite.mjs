@@ -2,6 +2,7 @@ import { mkdirSync, readFileSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { prepareProject } from "./fixtures.mjs";
 import { measure, startNative } from "./measure.mjs";
+import { logProject } from "./report.mjs";
 
 export async function compare(report, work) {
   const { config } = report;
@@ -34,8 +35,7 @@ export async function compare(report, work) {
           repo: process.cwd(), entry: resolve("bench/fixtures/extend-synth.scss"), paths: [resolve("bench/fixtures")],
         } : prepareProject(project, dir, !config.routine);
         await measure(record, fixture, dir, report.builds, workers, config);
-        console.error(project.name, record.error ?? record.metrics);
-        if (record.mapped) console.error(project.name, "maps on", record.mapped.error ?? record.mapped.metrics);
+        logProject(record);
       } catch (error) {
         record.error = error.message;
         console.error(project.name, error);

@@ -2,7 +2,7 @@ import { fork, spawnSync } from "node:child_process";
 import { lstatSync, mkdtempSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { sha256 } from "./build.mjs";
-import { summarize } from "./report.mjs";
+import { beginMappedMeasurement, summarize } from "./report.mjs";
 
 export const DART_SASS = "1.101.0";
 
@@ -164,19 +164,33 @@ function capture(binary, { args, output }, repo) {
   return { ...actual, check };
 }
 
+function revisionLabel(builds, role) {
+  return `${role} ${builds[role].revision}`;
+}
+
 async function measureMode(session, record, mode) {
   const { builds, fixture: { entry, repo, paths } } = session;
   const loadPaths = paths.flatMap(p => ["-I", p]);
   const options = outputMode => ["--style=expanded", ...outputMode.flags, ...loadPaths];
   const args = [entry, ...options(mode)];
-  const preflight = build => capture(build.cli.path, invocation(session.work, mode, args), repo);
+  function preflight(build) {
+    try {
+      return capture(build.cli.path, invocation(session.work, mode, args), repo);
+    } catch (error) {
+      return { check: { error: error.message } };
+    }
+  }
   const base = preflight(builds.base);
   const candidate = preflight(builds.candidate);
   record.checks = { base: base.check, candidate: candidate.check };
   // The Dart Sass bytes are independent of either Grass mode's success.
   let css = base.check.status === 0 ? base.css : null;
   if (!record.synthetic) {
-    session.dartCss ??= run("npx", ["-y", "sass@" + DART_SASS, ...options(STDOUT), entry], repo).stdout;
+    try {
+      session.dartCss ??= run("npx", ["-y", "sass@" + DART_SASS, ...options(STDOUT), entry], repo).stdout;
+    } catch (error) {
+      throw new Error(`Dart Sass ${DART_SASS} preflight failed: ${error.message}`, { cause: error });
+    }
     css = mode.expectedCss(session.dartCss);
   }
   record.cssHash = css && sha256(css);
@@ -184,29 +198,33 @@ async function measureMode(session, record, mode) {
   const errors = [];
   for (const [role, actual] of Object.entries({ base, candidate })) {
     const { check } = actual;
+    const failure = revisionLabel(builds, role) + " preflight failed: ";
     if (check.error || check.status !== 0) {
-      errors.push(role + " " + (check.error ?? "exit " + (check.status ?? check.signal)));
+      errors.push(failure + (check.error ?? "exit " + (check.status ?? check.signal)));
       continue;
     }
     try {
       validateOutput(actual, reference, { preflight: true });
     } catch (error) {
-      errors.push(role + " " + error.message);
+      errors.push(failure + error.message);
     }
   }
   if (errors.length) throw new Error(errors.join(", "));
-  if (!candidate.result.stderr.equals(base.result.stderr)) throw new Error("CLI diagnostics changed");
+  if (!candidate.result.stderr.equals(base.result.stderr)) {
+    const revisions = ["base", "candidate"].map(role => revisionLabel(builds, role));
+    throw new Error("CLI preflight diagnostics differ between " + revisions.join(" and "));
+  }
   record.diagnosticsHash = sha256(base.result.stderr);
   await measurePairs(session, record, args, reference);
 }
 
 export async function measure(record, fixture, work, builds, workers, config) {
   const session = { fixture, work, builds, workers, config };
-  if (!config.sourceMaps || record.synthetic) return measureMode(session, record, STDOUT);
+  const mapped = beginMappedMeasurement(record, config);
+  if (!mapped) return measureMode(session, record, STDOUT);
 
   // Each mode retains its own failures.
-  record.mapped = { name: record.name, samples: [] };
-  for (const [mode, result] of [[CSS_FILE, record], [MAPPED_FILE, record.mapped]]) {
+  for (const [mode, result] of [[CSS_FILE, record], [MAPPED_FILE, mapped]]) {
     try {
       await measureMode(session, result, mode);
     } catch (error) {
@@ -231,7 +249,7 @@ async function measurePairs(session, record, args, reference) {
         repo, work, reference, role,
       });
     } catch (error) {
-      throw new Error(`${role} ${build.revision} ${stage} failed: ${error.message}`, { cause: error });
+      throw new Error(`${revisionLabel(builds, role)} ${stage} failed: ${error.message}`, { cause: error });
     }
   }
 
@@ -245,15 +263,22 @@ async function measurePairs(session, record, args, reference) {
     return metrics;
   }
 
-  for (let i = 0; i < config.warmups + config.runs; i++) {
-    const order = i % 2 ? roles.toReversed() : roles;
-    const pair = { order };
-    for (const role of order) {
-      pair[role] = await measureRevision(role, `timed pair ${i + 1}`, sample);
+  try {
+    for (let i = 0; i < config.warmups + config.runs; i++) {
+      const order = i % 2 ? roles.toReversed() : roles;
+      const pair = { order };
+      for (const role of order) {
+        pair[role] = await measureRevision(role, `timed pair ${i + 1}`, sample);
+      }
+      record.samples.push(pair);
     }
-    record.samples.push(pair);
+  } finally {
+    const completed = record.samples.length - config.warmups;
+    if (completed > 0) {
+      record.metrics = summarize(record.samples, config.warmups);
+      if (completed < config.runs) record.partialPairs = completed;
+    }
   }
-  record.metrics = summarize(record.samples, config.warmups);
   if (config.cachegrind) {
     const base = await measureRevision("base", "Cachegrind", count);
     const candidate = await measureRevision("candidate", "Cachegrind", count);
