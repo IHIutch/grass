@@ -91,7 +91,7 @@ export function markdown({ builds, records, summary, counter }) {
   for (const r of records) {
     const name = r.synthetic ? r.name + " (synthetic)" : r.name;
     // Cachegrind runs last. Retain wall and RSS if just the counter failed.
-    lines.push(row(name, ({ key }) => r.error && key === "instructions" ? "**ERROR**" : pair(key, r.metrics?.[key])));
+    lines.push(row(r.error ? name + " **ERROR**" : name, ({ key }) => pair(key, r.metrics?.[key])));
   }
   const changes = projectChanges(records, m => m.candidate - m.base);
   if (summary) {

@@ -320,7 +320,9 @@ node bench/real-world/compare.mjs --routine --source-maps \
 ```
 
 This CLI comparison gives the four real projects separate maps-off and
-maps-on tables and instruction gates. Both modes write the same output path.
+maps-on tables and instruction gates. Each invocation writes the same file
+names in a fresh sibling directory, keeping relative URLs stable without
+reusing another invocation's files. The fixture is removed after both modes.
 The ordinary routine run captures stdout, so use the maps-off measurements
 from **this invocation** as the control. Synthetic extensions stay on stdout
 with maps off. Add `--cachegrind` on Linux for instruction counts.
@@ -333,7 +335,8 @@ compile fails. Missing or unreadable files have null hashes. Preflight
 collection errors appear in the affected CLI's `outputErrors`. Later
 measurement failures appear in `mapped.error`. Both modes run independently
 once the fixture is prepared. An incomplete comparison omits totals and median
-changes. Each table still reports completed measurements, their largest
+changes. The project name carries the error label and missing metrics read
+`n/a`. Each table still reports completed measurements, their largest
 observed changes and any instruction warnings. This checks stability
 across Grass revisions, not map equivalence with Dart Sass. The cost includes
 file I/O and the alternate argument handling from #75. With maps enabled,
@@ -352,7 +355,8 @@ Use the same three-file fixture for #25 and edit measurements. Each of five
 fresh sessions loads an entry, a component and a leaf partial. The script
 times spawn to the readiness banner and correct CSS, then each leaf write
 to observed output, including event delivery and debounce. It checks an
-ordinary edit, error CSS and diagnostic, repair, and a further edit. Times
+ordinary edit, error CSS through the final content declaration and closing
+brace, the error diagnostic, repair, and a further edit. Times
 are in ms with a 2 ms output polling interval. Change the session count with
 `--runs N` or select a CLI with `GRASS_BINARY`.
 
@@ -364,7 +368,7 @@ poll results separately. This small fixture measures watcher behavior.
 Keep the registration-race and retry tests (`cargo test -p grass --bin grass`
 and `cargo test -p grass --test cli watch`) as the correctness gate.
 
-### Estimating sass-spec startup cost
+### Measuring sass-spec subprocess launches
 
 ```sh
 git submodule update --init sass-spec
@@ -372,19 +376,28 @@ cargo build --release -p grass
 python3 bench/diagnostics/sass-spec-startup.py
 ```
 
-Each repetition times the normal parallel suite, then replays the same
-number of launches grouped by archive or disk job using `grass --version`.
-It subtracts an empty pool run with identical job sizes and divides by the
-suite wall time. The two controls alternate order. JSON lines report seconds,
-worker and case counts, and the median percentage across three repetitions.
-Use `--category callable --runs 1` for a smoke test. `GRASS_BINARY` selects
-the same executable for both the suite and control.
+Each repetition runs the real HRX and disk jobs in a process pool, using
+the existing CLI arguments, output checks and per-case timeouts. The timer
+in each worker spans the call to `subprocess.Popen` for each case. It includes
+pipe setup, process creation and scheduling delays until the parent returns
+from launch. It does not time the subsequent wait for output or isolate
+the child's dynamic loading and argument parsing.
 
-This proxy includes process creation, loading, CLI initialization, printing
-the version and teardown. Scheduling and output costs can differ from real
-compiles. Use it to decide whether to investigate a persistent worker.
-It doesn't predict the speedup. The CLI conformance gate and its per-case
-timeout isolation still run independently.
+The denominator is elapsed time from job discovery through pool shutdown,
+including transfer of the timing samples. JSON lines report seconds, case
+and worker counts, and two percentages with medians over three repetitions.
+
+- `launch_wall_percent` counts the time during which at least one worker
+  is launching Grass. Overlapping intervals count once. Other workers may
+  be compiling at the same time.
+- `launch_capacity_percent` divides the sum of all worker launch durations
+  by elapsed seconds times the configured worker count. This includes idle
+  capacity in the denominator.
+
+Neither percentage predicts the speedup from reusing processes. Use them
+to decide whether to investigate a persistent worker. The independent CLI
+conformance gate is unchanged. Use `--category callable --runs 1` for a
+smoke test and `GRASS_BINARY` to select the executable.
 
 ## Real-world parity corpus
 

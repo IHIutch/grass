@@ -29,7 +29,12 @@ const edits = [
   widthPhase("edit", 2),
   {
     phase: "error", settleMs: recoveryMs, source: `@error "${diagnostic}";`,
-    matches: css => css.includes("body::before") && css.includes(diagnostic),
+    matches(css) {
+      // The opening comment already contains the error. Wait for the
+      // diagnostic in the content declaration and the end of the rule.
+      const content = css.match(/\n  content: (["'])([^\n]*)\1;\n}\n$/);
+      return css.includes(" */\n\nbody::before {\n") && content?.[2].includes(diagnostic);
+    },
   },
   widthPhase("repair", 3, recoveryMs),
   widthPhase("afterRepair", 4),

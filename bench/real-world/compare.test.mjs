@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { prepareProject } from "./fixtures.mjs";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -270,6 +270,15 @@ fi
   }
   const record = await run();
 
+  await t.test("every preflight and timed invocation owns a fresh output directory", () => {
+    const outputs = readdirSync(dir).filter(name => name.startsWith("output-"));
+    // Two revisions, two modes, one preflight and two samples each.
+    assert.equal(outputs.length, 2 * 2 * 3);
+    for (const name of outputs) {
+      assert.ok(readdirSync(join(dir, name)).some(file => file.endsWith(".css")));
+    }
+  });
+
   await t.test("both modes alternate the revisions and mapped hashes agree", () => {
     assert.equal(record.mapped.checks.base.mapHash, record.mapped.checks.candidate.mapHash);
     for (const mode of [record, record.mapped]) {
@@ -297,7 +306,7 @@ fi
     }
   });
 
-  await t.test("a timed maps-off exit identifies the revision and leaves no stale output", async () => {
+  await t.test("a timed maps-off exit identifies the revision and isolates partial output", async () => {
     const aborted = await run({ candidateMapsOff: 'if [ "$5" = --quiet ]; then mkdir "$4.map"; exit 7; fi' });
     assert.match(aborted.error, /candidate def timed pair 1 failed: .*exit 7/);
     assert.equal(aborted.mapped.samples.length, 2);
@@ -390,7 +399,7 @@ test("incomplete comparisons report each mode's completed rows, worst changes an
   const [off, on] = text.split("## Source maps on");
   assert.match(off, /\| project \| .* → /);
   assert.doesNotMatch(off, /ERROR/);
-  assert.match(on, /\| project \| \*\*ERROR/);
+  assert.match(on, /\| project \*\*ERROR\*\* \| n\/a/);
   assert.match(on, /slow \| 100 → 102/);
   assert.match(on, /Review required.*slow exceeded/);
   assert.match(off, /Largest observed.*[\s\S]*CLI time — project/);
@@ -399,7 +408,7 @@ test("incomplete comparisons report each mode's completed rows, worst changes an
   assert.equal(report.summary, null);
   assert.equal(report.mappedSummary, null);
   const reverse = finishReport(mapsReport([{ ...failure, mapped: project }])).text.split("## Source maps on");
-  assert.match(reverse[0], /project \| \*\*ERROR/);
+  assert.match(reverse[0], /project \*\*ERROR\*\* \| n\/a/);
   assert.doesNotMatch(reverse[1], /ERROR/);
   assert.match(reverse[1], /CLI time — project/);
 });
@@ -413,5 +422,6 @@ test("a mapped regression alone fails the comparison", () => {
 
 test("a fixture setup failure appears in both tables", () => {
   const report = mapsReport([{ name: "unavailable", error: "fixture setup failed" }]);
-  assert.equal(finishReport(report).text.match(/unavailable \| \*\*ERROR/g).length, 2);
+  const row = "| unavailable **ERROR** | n/a | n/a | n/a | n/a |";
+  assert.equal(finishReport(report).text.split("\n").filter(line => line === row).length, 2);
 });

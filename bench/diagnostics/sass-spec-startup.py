@@ -1,65 +1,74 @@
-"""Estimate parallel CLI startup cost using the existing sass-spec case mix."""
+"""Measure time inside Popen while running real sass-spec compiler jobs."""
 
 import argparse
-from collections import Counter
-from concurrent.futures import ProcessPoolExecutor
-from contextlib import redirect_stderr
+from concurrent.futures import ProcessPoolExecutor, as_completed
 from importlib import import_module
-from io import StringIO
 import json
 import os
 from pathlib import Path
 from statistics import median
 import subprocess
 import sys
-from time import perf_counter
+from time import monotonic
+from unittest.mock import patch
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 runner = import_module("run-sass-specs")
 
 
-def launch_group(count, binary):
-    # One work item per archive or disk case, as in run_all. Subtract a
-    # no-launch pass with the same pool and task sizes from the control.
-    for _ in range(count):
-        if binary:
-            subprocess.run([binary, "--version"], capture_output=True, text=True,
-                           check=True, timeout=5, start_new_session=True)
+def timed_job(process, path):
+    """Time only the launch, leaving communicate, timeouts and checks intact."""
+    intervals = []
+    popen = subprocess.Popen
+
+    def launch(*args, **kwargs):
+        start = monotonic()
+        child = popen(*args, **kwargs)
+        intervals.append((start, monotonic()))
+        return child
+
+    # One archive or disk job at a time per worker. The parent and the
+    # independent CLI conformance run never see this temporary wrapper.
+    with patch.object(subprocess, "Popen", launch):
+        results = process(str(path), runner.SPEC_DIR, runner.GRASS)
+    if len(intervals) != len(results):
+        raise RuntimeError(f"Expected one launch per case in {path}")
+    return results, intervals
 
 
-def control(groups, workers, binary):
-    start = perf_counter()
-    with ProcessPoolExecutor(max_workers=workers) as pool:
-        jobs = [pool.submit(launch_group, n, binary) for n in groups]
-        for job in jobs:
-            job.result()
-    return perf_counter() - start
+def covered_seconds(intervals):
+    """Wall time with at least one launch in progress, counting overlaps once."""
+    total = 0.0
+    end = float("-inf")
+    for start, stop in sorted(intervals):
+        total += max(0.0, stop - max(start, end))
+        end = max(end, stop)
+    return total
 
 
-def measure(category, workers, reverse):
-    start = perf_counter()
-    # run_all reports worker exceptions on stderr and omits those results.
-    with redirect_stderr(StringIO()) as errors:
-        results, _ = runner.run_all(runner.SPEC_DIR, category, max_workers=workers)
-    suite = perf_counter() - start
-    if errors.getvalue():
-        raise RuntimeError(errors.getvalue())
-    if not results or any(not passed for _, passed, *_ in results):
-        raise RuntimeError("Require a passing suite before estimating startup")
-
-    counts = Counter(name.split("::", 1)[0] for name, *_ in results)
+def measure(category, workers):
+    # Match run_all's job order, process pool, and result transfers.
+    start = monotonic()
     hrx, disk = runner.collect_work(runner.SPEC_DIR, category)
-    groups = [counts.pop(str(path.relative_to(runner.SPEC_DIR)), 0) for path in hrx + disk]
-    if counts:
-        raise RuntimeError("Unmatched sass-spec jobs")
-    order = ["empty", "version"]
-    if reverse:
-        order.reverse()
-    times = {key: control(groups, workers, runner.GRASS if key == "version" else None)
-             for key in order}
-    return dict(cases=len(results), suite=suite, **times,
-                startup_percent=100 * (times["version"] - times["empty"]) / suite)
+    results = []
+    intervals = []
+    with ProcessPoolExecutor(max_workers=workers) as pool:
+        jobs = [pool.submit(timed_job, runner.process_hrx, path) for path in hrx]
+        jobs.extend(pool.submit(timed_job, runner.process_disk_test, path) for path in disk)
+        for job in as_completed(jobs):
+            cases, launches = job.result()
+            results.extend(cases)
+            intervals.extend(launches)
+    suite = monotonic() - start
+    if not results or any(not passed for _, passed, *_ in results):
+        raise RuntimeError("Require a passing suite before reporting startup")
+
+    wall = covered_seconds(intervals)
+    worker_seconds = sum(stop - begin for begin, stop in intervals)
+    return dict(cases=len(results), suite_seconds=suite, launch_wall_seconds=wall,
+                launch_worker_seconds=worker_seconds, launch_wall_percent=100 * wall / suite,
+                launch_capacity_percent=100 * worker_seconds / (workers * suite))
 
 
 def main():
@@ -72,13 +81,14 @@ def main():
     workers = os.cpu_count() or 4
     print(json.dumps(dict(binary=runner.GRASS, workers=workers, category=args.category)))
     samples = []
-    for i in range(args.runs):
-        sample = measure(args.category, workers, i % 2)
+    for _ in range(args.runs):
+        sample = measure(args.category, workers)
         print(json.dumps(sample), flush=True)
         samples.append(sample)
     if len({s["cases"] for s in samples}) != 1:
         raise RuntimeError("Inconsistent case counts")
-    print(json.dumps(dict(median_startup_percent=median(s["startup_percent"] for s in samples))))
+    print(json.dumps({f"median_{key}": median(s[key] for s in samples)
+                      for key in ("launch_wall_percent", "launch_capacity_percent")}))
 
 
 if __name__ == "__main__":
