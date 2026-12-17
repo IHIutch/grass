@@ -1,5 +1,5 @@
-import { readFileSync, statSync, realpathSync, existsSync, readdirSync } from "fs";
-import { resolve, dirname, isAbsolute, relative } from "path";
+import { readFileSync, statSync, lstatSync, realpathSync, existsSync, readdirSync } from "fs";
+import { resolve, dirname, basename, join, isAbsolute, relative } from "path";
 import { pathToFileURL, fileURLToPath } from "url";
 import { createRequire } from "module";
 
@@ -14,26 +14,35 @@ let nativeBinding = null;
 // cannot load (for example on an older glibc, #49) is diagnosable.
 let nativeUnavailableReason = null;
 
+function isMusl() {
+  // Inspect the libraries mapped into this Node process. An ldd installed
+  // alongside a compatibility libc can describe a different runtime.
+  try {
+    const maps = readFileSync("/proc/self/maps", "utf8");
+    const musl = /\/(?:ld-musl-|libc\.musl-)[^/\s]+\.so\.1$/m.test(maps);
+    const glibc = /\/libc(?:\.so\.6|-\d+\.\d+\.so)$/m.test(maps);
+    if (musl !== glibc) return musl;
+  } catch {}
+
+  // Restricted procfs or an unfamiliar loader. Only pay for a diagnostic
+  // report here, and tolerate runtimes where reports are disabled.
+  try {
+    const header = process.report?.getReport?.().header;
+    if (header) return !header.glibcVersionRuntime;
+  } catch {}
+  try {
+    return readFileSync("/usr/bin/ldd", "utf8").includes("musl");
+  } catch {
+    return null;
+  }
+}
+
 function tryLoadNative() {
   if (!(Number(process.versions.napi) >= 8)) {
     nativeUnavailableReason = "the native addon requires Node-API 8 for Sass value type tags";
     return null;
   }
   const { platform, arch } = process;
-
-  function isMusl() {
-    if (!process.report || typeof process.report.getReport !== "function") {
-      try {
-        const lddPath = require("child_process").execSync("which ldd").toString().trim();
-        return readFileSync(lddPath, "utf8").includes("musl");
-      } catch {
-        return true;
-      }
-    } else {
-      const { glibcVersionRuntime } = process.report.getReport().header;
-      return !glibcVersionRuntime;
-    }
-  }
 
   let suffix;
   switch (platform) {
@@ -42,6 +51,10 @@ function tryLoadNative() {
       break;
     case "linux": {
       const musl = isMusl();
+      if (musl === null) {
+        nativeUnavailableReason = "could not determine whether Linux uses glibc or musl";
+        return null;
+      }
       if (arch === "arm64" || arch === "aarch64") {
         suffix = musl ? "linux-arm64-musl" : "linux-arm64-gnu";
       } else {
@@ -344,22 +357,71 @@ function loadWasm() {
 
 // --- Filesystem callbacks for WASM ---
 
+function statCandidate(path) {
+  try { return statSync(path, { throwIfNoEntry: false }); } catch { return undefined; }
+}
+
+// Rust's wasm32 Path splits on '/' only. Keep the leading backslashes
+// of a UNC root so Path normalization doesn't collapse them to one slash.
+function wasmPath(path) {
+  if (process.platform !== "win32") return path;
+  const absolute = resolve(path).replace(/^[a-z]:/, (drive) => drive.toUpperCase());
+  return absolute.startsWith("\\\\")
+    ? "\\\\" + absolute.slice(2).replaceAll("\\", "/")
+    : absolute.replaceAll("\\", "/");
+}
+
+// Like native Grass, correct case without substituting a symlink target.
+// Only walk ancestors when realpath differs, and share their spelling
+// within one compile (e.g. every file under /var on macOS).
+function realCase(path, parents) {
+  const parent = dirname(path);
+  if (parent === path) return path;
+  const real = realpathSync.native(path);
+  if (real === path) return path;
+
+  if (!parents.has(parent)) parents.set(parent, realCase(parent, parents));
+  let name = basename(real);
+  const given = basename(path);
+  if (lstatSync(path).isSymbolicLink()) {
+    name = given;
+    try {
+      const entries = readdirSync(parent);
+      if (!entries.includes(given)) {
+        const matches = entries.filter((entry) => entry.toLowerCase() === given.toLowerCase());
+        if (matches.length === 1) name = matches[0];
+      }
+    } catch {} // A searchable directory need not be listable.
+  }
+  return join(parents.get(parent), name);
+}
+
+function wasmFs() {
+  const parents = new Map();
+  return {
+    ...fsCallbacks,
+    canonicalize(path) {
+      if (path === "stdin") return path;
+      const absolute = resolve(path);
+      if (process.platform !== "darwin" && process.platform !== "win32") return absolute;
+      return wasmPath(realCase(absolute, parents));
+    },
+  };
+}
+
 const fsCallbacks = {
   is_file(path) {
-    try { return statSync(path).isFile(); } catch { return false; }
+    return statCandidate(path)?.isFile() ?? false;
   },
   is_dir(path) {
-    try { return statSync(path).isDirectory(); } catch { return false; }
+    return statCandidate(path)?.isDirectory() ?? false;
   },
   read(path) {
-    return readFileSync(path);
-  },
-  canonicalize(path) {
-    return realpathSync(path);
+    return readFileSync(resolve(path));
   },
   resolve_first_existing(candidates) {
     for (const p of candidates) {
-      try { if (statSync(p).isFile()) return p; } catch {}
+      if (statCandidate(p)?.isFile()) return p;
     }
     return null;
   },
@@ -447,13 +509,13 @@ export function compile(path, options = {}) {
   const wasm = loadWasm();
   try {
     const result = wasm.compile_file(
-      path,
-      opts.loadPaths,
+      wasmPath(path),
+      opts.loadPaths.map(wasmPath),
       opts.style,
       opts.quiet,
       opts.sourceMap,
       opts.sourceMapIncludeSources,
-      fsCallbacks
+      wasmFs()
     );
     return makeResult(result.css, path, result.sourceMap);
   } catch (e) {
@@ -489,12 +551,12 @@ export function compileString(source, options = {}) {
   try {
     const result = wasm.compile(
       source,
-      opts.loadPaths,
+      opts.loadPaths.map(wasmPath),
       opts.style,
       opts.quiet,
       opts.sourceMap,
       opts.sourceMapIncludeSources,
-      fsCallbacks
+      wasmFs()
     );
     return makeResult(result.css, null, result.sourceMap);
   } catch (e) {
