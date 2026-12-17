@@ -66,10 +66,13 @@ impl Lexer {
     }
 
     pub fn span_from(&self, start: usize) -> Span {
-        let start = self.span_at_index(start);
-        let end = self.prev_span();
+        self.span_range(start, self.cursor)
+    }
 
-        start.merge(end)
+    /// The span of tokens in the half-open range `start..end`.
+    pub fn span_range(&self, start: usize, end: usize) -> Span {
+        self.span_at_index(start)
+            .merge(self.span_at_index(end.saturating_sub(1)))
     }
 
     pub fn prev_span(&self) -> Span {

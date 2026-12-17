@@ -219,6 +219,31 @@ test!(
     grass::Options::default().style(grass::OutputStyle::Compressed)
 );
 test!(
+    css_if_preserves_quoted_branches_and_inspected_values,
+    r#"$c: transparent; a {
+        same: if(style(--q): #{$c}; else: blue) == if(style(--q): "transparent"; else: blue);
+        first: if(style(--q): "transparent"; style(--r): "red"; else: "blue");
+        last: if(style(--q): #{$c}; sass(true): "quoted");
+        colors: if(style(--q): hwb(0 0% 0%); else: null);
+        lists: if(style(--q): ("a", "b"); else: [1, 2]);
+    }"#,
+    "a{same:false;first:if(style(--q): \"transparent\"; style(--r): \"red\"; else: \"blue\");\
+       last:if(style(--q): transparent; else: \"quoted\");\
+       colors:if(style(--q): hwb(0 0% 0%); else: null);\
+       lists:if(style(--q): (\"a\", \"b\"); else: [1, 2])}",
+    grass::Options::default().style(grass::OutputStyle::Compressed)
+);
+test!(
+    concatenation_preserves_quoted_suffixes,
+    r#"a {
+        suffix: transparent + "-suffix";
+        list: (a b) + "-suffix";
+        sum: calc(1% + 1px) + "-suffix";
+    }"#,
+    r#"a{suffix:"transparent-suffix";list:"a b-suffix";sum:"calc(1% + 1px)-suffix"}"#,
+    grass::Options::default().style(grass::OutputStyle::Compressed)
+);
+test!(
     css_if_and_color_fallbacks_preserve_expanded_arguments,
     "$c: transparent; a {
         conditional: if(style(--q): $c; style(--r): #ff0000; else: .5);

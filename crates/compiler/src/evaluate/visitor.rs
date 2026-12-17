@@ -47,7 +47,7 @@ use crate::{
         ComplexSelectorComponent, ExtendRule, ExtendedSelector, Extension, ExtensionStore,
         SelectorList, SelectorParser, SimpleSelector,
     },
-    serializer::serialize_number,
+    serializer::{inspect_if_branch, serialize_number},
     unit::Unit,
     utils::{to_sentence, trim_ascii},
     value::{
@@ -4906,7 +4906,7 @@ impl<'a> Visitor<'a> {
         Ok(())
     }
 
-    // CSS if() and @supports build text during Sass evaluation. Applying
+    // @supports builds text during Sass evaluation. Applying
     // compression here would change the string before Sass can compare it.
     fn evaluate_to_css_text(
         &mut self,
@@ -6396,88 +6396,37 @@ impl<'a> Visitor<'a> {
             self.check_no_sass_with_raw(&clause.condition, css_if.span)?;
         }
 
-        // Evaluate each clause
+        let mut parts = Vec::new();
         for clause in css_if.clauses {
-            match self.eval_if_condition(&clause.condition)? {
-                ConditionResult::True => {
+            let condition = match self.eval_if_condition(&clause.condition)? {
+                ConditionResult::False => continue,
+                ConditionResult::True if parts.is_empty() => {
                     let value = self.visit_expr_ref(&clause.value)?;
                     return self
                         .without_slash(value, || Self::expr_span(&clause.value, css_if.span));
                 }
-                ConditionResult::False => continue,
-                ConditionResult::Css(remaining) => {
-                    // This clause has CSS parts that can't be evaluated.
-                    // Collect remaining clauses as CSS output.
-                    return self.build_css_if_output(&remaining, clause, css_if);
-                }
+                ConditionResult::True => None,
+                ConditionResult::Css(remaining) => Some(self.serialize_if_condition(&remaining)?),
+            };
+
+            // CSS if() retains the Sass representation of each branch, including
+            // quotes. Interpolation within the branch has already been evaluated.
+            let value = inspect_if_branch(&self.visit_expr_ref(&clause.value)?, css_if.span)?;
+            if let Some(condition) = condition {
+                parts.push(format!("{condition}: {value}"));
+            } else {
+                parts.push(format!("else: {value}"));
+                break;
             }
         }
 
-        // No clause matched, no else → null
-        Ok(Value::Null)
-    }
-
-    fn build_css_if_output(
-        &mut self,
-        first_remaining: &IfCondition<'_>,
-        first_clause: &IfClause<'static>,
-        css_if: &CssIfExpression<'static>,
-    ) -> SassResult<Value> {
-        let mut parts = Vec::new();
-
-        // Add the first remaining clause
-        let cond_str = self.serialize_if_condition(first_remaining)?;
-        let val_str =
-            self.evaluate_to_css_text(&first_clause.value, QuoteKind::None, css_if.span)?;
-        parts.push(format!("{cond_str}: {val_str}"));
-
-        // Find remaining clauses after the first CSS one
-        let first_idx = css_if
-            .clauses
-            .iter()
-            .position(|c| std::ptr::eq(c, first_clause))
-            .unwrap_or(0);
-
-        for clause in &css_if.clauses[first_idx + 1..] {
-            match &clause.condition {
-                IfCondition::Else => {
-                    let val_str =
-                        self.evaluate_to_css_text(&clause.value, QuoteKind::None, css_if.span)?;
-                    parts.push(format!("else: {val_str}"));
-                }
-                other => {
-                    match self.eval_if_condition(other)? {
-                        ConditionResult::True => {
-                            // Sass condition that's true — this becomes the value
-                            let val_str = self.evaluate_to_css_text(
-                                &clause.value,
-                                QuoteKind::None,
-                                css_if.span,
-                            )?;
-                            // Replace all remaining with just this value
-                            parts.push(format!("else: {val_str}"));
-                            break;
-                        }
-                        ConditionResult::False => {
-                            // Sass condition that's false — skip this clause
-                            continue;
-                        }
-                        ConditionResult::Css(remaining) => {
-                            let cond_str = self.serialize_if_condition(&remaining)?;
-                            let val_str = self.evaluate_to_css_text(
-                                &clause.value,
-                                QuoteKind::None,
-                                css_if.span,
-                            )?;
-                            parts.push(format!("{cond_str}: {val_str}"));
-                        }
-                    }
-                }
-            }
+        if parts.is_empty() {
+            return Ok(Value::Null);
         }
-
-        let output = format!("if({})", parts.join("; "));
-        Ok(Value::String(output.into(), QuoteKind::None))
+        Ok(Value::String(
+            format!("if({})", parts.join("; ")).into(),
+            QuoteKind::None,
+        ))
     }
 
     fn eval_if_condition(

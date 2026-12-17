@@ -12,6 +12,17 @@ const grass = process.env.GRASS_BINARY
   ? resolve(process.env.GRASS_BINARY)
   : fileURLToPath(new URL("../../target/release/grass", import.meta.url));
 
+// The pinned Tabler entry has one flat rule for this selector. An earlier
+// whitespace difference already makes the whole stylesheet compare unequal.
+export function checkTablerRule(actual, expected) {
+  const rule = /(?:^|[{}])(\.bg-pattern-transparent\{[^{}]*\})/;
+  const reference = expected.toString().match(rule)?.[1];
+  if (!reference) throw new Error("Dart Sass did not emit Tabler's .bg-pattern-transparent rule");
+  if (actual.toString().match(rule)?.[1] !== reference) {
+    throw new Error("Tabler's .bg-pattern-transparent rule is missing or differs from Dart Sass");
+  }
+}
+
 function checkProject(project) {
   const work = mkdtempSync(join(tmpdir(), "grass-compressed-"));
   try {
@@ -20,6 +31,7 @@ function checkProject(project) {
     const opts = { cwd: repo, timeout: 180_000, maxBuffer: 64 * 1024 * 1024, stdio: "pipe" };
     const actual = execFileSync(grass, args, opts);
     const expected = execFileSync("npx", ["-y", "sass@" + DART_SASS, ...args], opts);
+    if (project.name === "tabler") checkTablerRule(actual, expected);
     if (actual.equals(expected)) {
       console.log(project.name, "PASS", actual.length, "bytes");
     } else {
@@ -33,7 +45,7 @@ function checkProject(project) {
   }
 }
 
-try {
+function main() {
   const { projects } = JSON.parse(readFileSync(new URL("./manifest.json", import.meta.url)));
   const filter = process.argv[2] ?? "all";
   const selected = projects.filter(p => filter === "all" || p.name === filter);
@@ -47,7 +59,13 @@ try {
       process.exitCode = 2;
     }
   }
-} catch (error) {
-  console.error("ERROR", error.message);
-  process.exitCode = 2;
+}
+
+if (import.meta.main) {
+  try {
+    main();
+  } catch (error) {
+    console.error("ERROR", error.message);
+    process.exitCode = 2;
+  }
 }

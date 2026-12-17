@@ -157,23 +157,28 @@ pub(crate) fn add(left: Value, right: Value, span: Span) -> SassResult<Value> {
     if let (Value::Dimension(n1), Value::Dimension(n2)) = (&left, &right) {
         return add_numbers(n1, n2, span);
     }
+    if let (
+        Value::Calculation(..) | Value::Color(..) | Value::List(..) | Value::ArgList(..),
+        Value::String(s, quotes),
+    ) = (&left, &right)
+    {
+        return Ok(Value::String(
+            format!("{}{s}", left.to_sass_text(span)?).into(),
+            *quotes,
+        ));
+    }
     Ok(match left {
-        Value::Calculation(..) => match right {
-            Value::String(s, quotes) => {
-                Value::String(format!("{}{}", left.to_sass_text(span)?, s).into(), quotes)
-            }
-            _ => {
-                return Err((
-                    format!(
-                        "Undefined operation \"{} + {}\".",
-                        left.inspect(span)?,
-                        right.inspect(span)?
-                    ),
-                    span,
-                )
-                    .into())
-            }
-        },
+        Value::Calculation(..) => {
+            return Err((
+                format!(
+                    "Undefined operation \"{} + {}\".",
+                    left.inspect(span)?,
+                    right.inspect(span)?
+                ),
+                span,
+            )
+                .into())
+        }
         Value::Map(..) | Value::FunctionRef(..) | Value::MixinRef(..) => {
             return Err((
                 format!("{} isn't a valid CSS value.", left.inspect(span)?),
@@ -239,9 +244,6 @@ pub(crate) fn add(left: Value, right: Value, span: Span) -> SassResult<Value> {
             }
         },
         c @ Value::Color(..) => match right {
-            Value::String(s, quotes) => {
-                Value::String(format!("{}{s}", c.to_sass_text(span)?).into(), quotes)
-            }
             Value::Null | Value::List(..) => Value::String(
                 format!("{}{}", c.to_sass_text(span)?, right.to_sass_text(span)?,).into(),
                 QuoteKind::None,
@@ -262,15 +264,10 @@ pub(crate) fn add(left: Value, right: Value, span: Span) -> SassResult<Value> {
             Value::String(text2, ..) => Value::String(text + &text2, quotes),
             _ => Value::String(text + &right.to_sass_text(span)?, quotes),
         },
-        Value::List(..) | Value::ArgList(..) => match right {
-            Value::String(s, q) => {
-                Value::String(format!("{}{}", left.to_sass_text(span)?, s).into(), q)
-            }
-            _ => Value::String(
-                format!("{}{}", left.to_sass_text(span)?, right.to_sass_text(span)?).into(),
-                QuoteKind::None,
-            ),
-        },
+        Value::List(..) | Value::ArgList(..) => Value::String(
+            format!("{}{}", left.to_sass_text(span)?, right.to_sass_text(span)?).into(),
+            QuoteKind::None,
+        ),
     })
 }
 

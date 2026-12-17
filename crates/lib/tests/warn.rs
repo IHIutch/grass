@@ -95,6 +95,27 @@ fn color_warning_preserves_precedence_in_suggested_concatenation() {
 }
 
 #[test]
+fn color_warning_excludes_trailing_comments_from_suggestions() {
+    let input = r#"$c: transparent;
+        .a-#{$c // note
+        }{b:c}
+        .b-#{$c or red // note
+        }{b:c}
+        .c-#{if(sass(true): red; else: "//") // note
+        }{b:c}"#;
+    for style in [grass::OutputStyle::Expanded, grass::OutputStyle::Compressed] {
+        let logger = TestLogger::default();
+        let options = grass::Options::default().logger(&logger).style(style);
+        grass::from_string(input, &options).unwrap();
+        let warnings = logger.warning_messages();
+        assert_eq!(warnings.len(), 3);
+        assert!(warnings[0].contains(r#"use '"" + $c'"#));
+        assert!(warnings[1].contains(r#"use '"" + ($c or red)'"#));
+        assert!(warnings[2].contains(r#"use '"" + if(sass(true): red; else: "//")'"#));
+    }
+}
+
+#[test]
 fn color_warning_distinguishes_values_with_identical_css() {
     let input = "@each $v in red, hwb(0 0% 0%), red { .a-#{$v} {x:y} }";
     let logger = TestLogger::default();

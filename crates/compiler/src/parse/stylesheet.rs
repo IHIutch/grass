@@ -2404,7 +2404,7 @@ pub(crate) trait StylesheetParser<'a>: BaseParser + Sized {
         let was_consuming_newlines = self.is_consuming_newlines();
         self.set_consume_newlines(true);
         self.whitespace()?;
-        let contents = self.parse_expression(None, None, None)?;
+        let contents = ValueParser::parse_interpolation_expression(self)?;
         self.set_consume_newlines(was_consuming_newlines);
         self.expect_char('}')?;
 

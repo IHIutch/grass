@@ -144,7 +144,6 @@ impl<'a, 'c, P: StylesheetParser<'a>> ValueParser<'a, 'c, P> {
             }
         }
 
-        value_parser.was_consuming_newlines = parser.is_consuming_newlines();
         if value_parser.inside_bracketed_list {
             let bracket_start = parser.toks().cursor();
 
@@ -163,15 +162,26 @@ impl<'a, 'c, P: StylesheetParser<'a>> ValueParser<'a, 'c, P> {
             }
         };
 
-        value_parser.start = parser.toks().cursor();
-
-        value_parser.single_expression = Some(value_parser.parse_single_expression(parser)?);
-        value_parser.single_expr_bounds = (value_parser.start, parser.toks().cursor());
-
-        let mut value = value_parser.parse_value(parser)?;
-        value.span = parser.toks_mut().span_from(start);
-
+        let mut value = value_parser.parse_expression_body(parser)?;
+        value.span = parser.toks().span_from(start);
         Ok(value)
+    }
+
+    pub fn parse_interpolation_expression(parser: &mut P) -> SassResult<Spanned<AstExpr<'a>>> {
+        let mut value_parser = Self::new(parser, None, false, false);
+        let mut value = value_parser.parse_expression_body(parser)?;
+        // Parsing consumes trailing comments. Keep them out of the source
+        // copied into warning suggestions, even after a binary expression.
+        let end = value_parser.single_expr_bounds.1;
+        value.span = parser.toks().span_range(value_parser.start, end);
+        Ok(value)
+    }
+
+    fn parse_expression_body(&mut self, parser: &mut P) -> SassResult<Spanned<AstExpr<'a>>> {
+        self.start = parser.toks().cursor();
+        self.single_expression = Some(self.parse_single_expression(parser)?);
+        self.single_expr_bounds = (self.start, parser.toks().cursor());
+        self.parse_value(parser)
     }
 
     pub fn new(
@@ -191,7 +201,7 @@ impl<'a, 'c, P: StylesheetParser<'a>> ValueParser<'a, 'c, P> {
             parse_until,
             inside_bracketed_list,
             single_equals,
-            was_consuming_newlines: false,
+            was_consuming_newlines: parser.is_consuming_newlines(),
             _a: PhantomData,
             single_expr_bounds: (0, 0),
             operand_bounds: None,

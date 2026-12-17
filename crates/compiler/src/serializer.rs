@@ -109,6 +109,15 @@ pub(crate) fn inspect_value(val: &Value, options: &Options, span: Span) -> SassR
     Ok(serializer.into_string())
 }
 
+/// A CSS if() branch uses the Sass representation of a single expression.
+/// Group unbracketed lists just as within a space-separated list.
+pub(crate) fn inspect_if_branch(val: &Value, span: Span) -> SassResult<String> {
+    let options = Options::default();
+    let mut serializer = Serializer::new_expr(&options, true, span);
+    serializer.visit_list_element(val, ListSeparator::Space, span)?;
+    Ok(serializer.into_string())
+}
+
 pub(crate) fn inspect_float(number: f64, options: &Options, span: Span) -> String {
     let mut serializer = Serializer::new_expr(options, true, span);
 
@@ -1755,6 +1764,23 @@ impl<'a> Serializer<'a> {
         }
     }
 
+    fn visit_list_element(
+        &mut self,
+        elem: &Value,
+        sep: ListSeparator,
+        span: Span,
+    ) -> SassResult<()> {
+        let needs_parens = self.inspect && Self::elem_needs_parens(sep, elem);
+        if needs_parens {
+            self.buffer.push(b'(');
+        }
+        self.visit_value(elem, span)?;
+        if needs_parens {
+            self.buffer.push(b')');
+        }
+        Ok(())
+    }
+
     fn visit_list(
         &mut self,
         list_elems: &[Value],
@@ -1793,20 +1819,7 @@ impl<'a> Serializer<'a> {
         let mut elems = elems.peekable();
 
         while let Some(elem) = elems.next() {
-            if self.inspect {
-                let needs_parens = Self::elem_needs_parens(sep, elem);
-                if needs_parens {
-                    self.buffer.push(b'(');
-                }
-
-                self.visit_value(elem, span)?;
-
-                if needs_parens {
-                    self.buffer.push(b')');
-                }
-            } else {
-                self.visit_value(elem, span)?;
-            }
+            self.visit_list_element(elem, sep, span)?;
 
             if elems.peek().is_some() {
                 self.write_list_separator(sep);
