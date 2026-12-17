@@ -100,6 +100,8 @@ JavaScript exceptions. Plain `--release` aborts the Node process on panic.
 Record the profile with the results and use `release-napi` for both training
 and measurement in [addon PGO experiments](https://github.com/IHIutch/grass/issues/28).
 The full revision comparison builds its own addons with this profile.
+See the [paired profile measurements](real-world/results.md#cost-of-matching-the-shipped-profile)
+for the effect on Bootstrap and USWDS.
 
 ### Cross-engine benchmarks
 
@@ -364,8 +366,10 @@ same warm method through the shipped `crates/lib/pkg-publish` JS API with
 and byte-compares the WASM output against the dart-sass CLI reference (modulo
 the single trailing newline the CLI adds and the JS API omits). `quietDeps` and
 silent logging keep diagnostics out of the timing loops. The timing medians and
-speedups for both engines are in [results.md](real-world/results.md); the warm
-medians are ratcheted in [BASELINE.json](real-world/BASELINE.json).
+speedups for both engines are in [results.md](real-world/results.md).
+The historical [timing baseline](real-world/BASELINE.json) predates the
+switch to `release-napi`. Treat timing warnings across profiles or machines
+as a reason to rerun a paired comparison.
 
 The WASM leg measures `crates/lib/pkg-publish/grass_bg.wasm`, which is
 gitignored and never rebuilds on checkout or merge — rebuild it first
