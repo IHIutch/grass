@@ -497,9 +497,10 @@ impl ListSeparator {
     }
 }
 
-/// In Sass, underscores and hyphens are considered equal when inside identifiers.
+/// An interned Sass name. Ordinary identifiers, including explicit keyword
+/// arguments, normalize underscores to hyphens when converted with `From`.
 ///
-/// This struct protects that invariant by normalizing all underscores into hyphens.
+/// Use [`Identifier::verbatim`] when the spelling must be preserved.
 #[derive(Clone, Eq, PartialEq, Hash, PartialOrd, Ord, Copy)]
 pub struct Identifier(InternedString);
 
@@ -520,8 +521,8 @@ impl Identifier {
         }
     }
 
-    /// Create an identifier without normalizing underscores to dashes.
-    /// Used for module namespace lookups, which are dash-sensitive.
+    /// Preserve underscores in names that distinguish them from hyphens,
+    /// such as module namespaces and string keys in splatted maps.
     pub fn verbatim(s: &str) -> Self {
         Identifier(InternedString::get_or_intern(s))
     }

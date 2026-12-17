@@ -6359,6 +6359,21 @@ impl<'a> Visitor<'a> {
         }
     }
 
+    /// Validate a legacy `if()` call and return its parameter names in binding order.
+    fn verify_if_arguments<T, N: NamedArgsView<Identifier, T> + ?Sized>(
+        positional_count: usize,
+        named: &N,
+        span: Span,
+    ) -> SassResult<[Identifier; 3]> {
+        let params = if_parameters();
+        ArgumentDeclaration {
+            args: &params,
+            rest: None,
+        }
+        .verify(positional_count, named, span)?;
+        Ok(params.map(|param| param.name))
+    }
+
     fn visit_ternary(&mut self, if_expr: &Ternary<'static>) -> SassResult<Value> {
         if if_expr.0.rest.is_some() {
             return self.visit_ternary_with_rest(&if_expr.0);
@@ -6375,19 +6390,14 @@ impl<'a> Visitor<'a> {
             if let ([condition, if_true, if_false], []) = (positional, named) {
                 (condition, if_true, if_false)
             } else {
-                let params = if_parameters();
-                ArgumentDeclaration {
-                    args: &params,
-                    rest: None,
-                }
-                .verify(positional.len(), named, if_expr.0.span)?;
+                let names = Self::verify_if_arguments(positional.len(), named, if_expr.0.span)?;
 
                 // Verification guarantees that each parameter past the positional
                 // arguments was passed by name.
                 let arg = |i: usize| {
                     positional
                         .get(i)
-                        .unwrap_or_else(|| NamedArgsView::get(named, &params[i].name).unwrap())
+                        .unwrap_or_else(|| NamedArgsView::get(named, &names[i]).unwrap())
                 };
                 (arg(0), arg(1), arg(2))
             };
@@ -6425,12 +6435,7 @@ impl<'a> Visitor<'a> {
             named.insert(name, Arg::Evaluated(value));
         }
 
-        let params = if_parameters();
-        ArgumentDeclaration {
-            args: &params,
-            rest: None,
-        }
-        .verify(
+        let names = Self::verify_if_arguments(
             args.positional.len() + expanded_splats.positional.len(),
             &named,
             args.span,
@@ -6441,10 +6446,10 @@ impl<'a> Visitor<'a> {
             .iter()
             .map(Arg::Expr)
             .chain(expanded_splats.positional.into_iter().map(Arg::Evaluated));
-        let [condition, if_true, if_false] = params.map(|param| {
+        let [condition, if_true, if_false] = names.map(|name| {
             positional
                 .next()
-                .unwrap_or_else(|| named.shift_remove(&param.name).unwrap())
+                .unwrap_or_else(|| named.shift_remove(&name).unwrap())
         });
         let truthy = match condition {
             Arg::Expr(expr) => self.visit_expr_truthiness(expr)?,
