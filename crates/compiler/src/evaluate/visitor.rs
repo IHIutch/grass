@@ -4943,61 +4943,98 @@ impl<'a> Visitor<'a> {
         }
     }
 
-    /// Best-effort AST-based reconstruction of dart-sass's `recommendation()`
-    /// text for the slash-div warning (dart builds this from the original,
-    /// unevaluated expression's `toString()`, so e.g. `12 / $n` recommends
-    /// `math.div(12, $n)` rather than substituting `$n`'s current value).
-    /// Covers the common shapes explicitly (Number, Variable, Paren, nested
-    /// `/`); returns `None` for anything else so the caller falls back to the
-    /// evaluated value's text.
-    fn div_operand_source_text(expr: &AstExpr<'static>, span: Span) -> Option<String> {
+    /// Dart Sass converts chained divisions to nested math.div() calls. A
+    /// parenthesized operand instead loses just its outer pair of parentheses
+    /// and keeps the inner expression in ordinary Sass syntax.
+    fn div_operand_math_text(expr: &AstExpr<'static>, file: &codemap::File) -> Option<String> {
         match expr {
-            AstExpr::Number { n, unit } => Some(
-                Value::Dimension(SassNumber {
-                    num: *n,
-                    unit: unit.unit().clone(),
-                    as_slash: None,
-                })
-                .to_css_string(span, false)
-                .unwrap_or_else(|_| format!("{}{}", n.0, unit.unit())),
-            ),
+            AstExpr::Paren(inner) => Self::div_operand_plain_text(inner, file),
+            AstExpr::BinaryOp(op) if op.op == BinaryOp::Div => Some(format!(
+                "math.div({}, {})",
+                Self::div_operand_math_text(&op.lhs, file)?,
+                Self::div_operand_math_text(&op.rhs, file)?
+            )),
+            _ => Self::div_operand_plain_text(expr, file),
+        }
+    }
+
+    /// Reconstruct the original arithmetic for the calc() suggestion. In
+    /// particular, a / (b / c) and a / b / c have different values.
+    fn div_operand_plain_text(expr: &AstExpr<'static>, file: &codemap::File) -> Option<String> {
+        match expr {
+            // A migration suggestion is Sass source. CSS serialization can
+            // round a small nonzero operand to zero and change the quotient.
+            AstExpr::Number { n, unit } if n.0.is_finite() => {
+                Some(format!("{}{}", n.0, unit.unit()))
+            }
+            AstExpr::String(StringExpr(text, QuoteKind::None), _) => {
+                text.as_plain().map(str::to_owned)
+            }
             AstExpr::Variable { name, namespace } => {
                 let ns = namespace
                     .map(|ns| format!("{}.", ns.node))
                     .unwrap_or_default();
                 Some(format!("{ns}${}", name.node))
             }
-            // dart-sass's `ParenthesizedExpression() => expression.expression.toString()`
-            // reconstructs from the INNER expression's plain syntax, dropping the
-            // parens — critically, this does NOT recurse through the math.div
-            // conversion below: a parenthesized nested division prints as literal
-            // `a / b`, not `math.div(a, b)` (verified: `(12 / $n) / 2` recommends
-            // `math.div(12 / $n, 2)` in dart, not `math.div(math.div(12, $n), 2)`).
-            AstExpr::Paren(inner) => Self::div_operand_plain_text(inner, span),
-            AstExpr::BinaryOp(binop) if binop.op == BinaryOp::Div => Some(format!(
-                "math.div({}, {})",
-                Self::div_operand_source_text(&binop.lhs, span)?,
-                Self::div_operand_source_text(&binop.rhs, span)?
-            )),
+            AstExpr::Paren(inner) => {
+                Some(format!("({})", Self::div_operand_plain_text(inner, file)?))
+            }
+            AstExpr::BinaryOp(op)
+                if matches!(
+                    op.op,
+                    BinaryOp::Plus | BinaryOp::Minus | BinaryOp::Mul | BinaryOp::Div
+                ) =>
+            {
+                Some(format!(
+                    "{} {} {}",
+                    Self::div_operand_plain_text(&op.lhs, file)?,
+                    op.op,
+                    Self::div_operand_plain_text(&op.rhs, file)?
+                ))
+            }
+            // The ordinary invocation retains source operands like pi and e
+            // that the calculation parser already replaced with numbers.
+            AstExpr::CalculationWithFallback(call) => {
+                Some(Self::div_call_text(call.invocation, call.span, file))
+            }
+            AstExpr::FunctionCall(call) => {
+                Some(Self::div_call_text(call.arguments, call.span, file))
+            }
+            AstExpr::Calculation(calc) => Some(file.source_slice(calc.span).to_owned()),
             _ => None,
         }
     }
 
-    /// Plain (non-`math.div`-converted) reconstruction used for the content of
-    /// a `Paren` inside `div_operand_source_text` — see its doc comment.
-    fn div_operand_plain_text(expr: &AstExpr<'static>, span: Span) -> Option<String> {
-        match expr {
-            AstExpr::Number { .. } | AstExpr::Variable { .. } => {
-                Self::div_operand_source_text(expr, span)
-            }
-            AstExpr::Paren(inner) => Self::div_operand_plain_text(inner, span),
-            AstExpr::BinaryOp(binop) if binop.op == BinaryOp::Div => Some(format!(
-                "{} / {}",
-                Self::div_operand_plain_text(&binop.lhs, span)?,
-                Self::div_operand_plain_text(&binop.rhs, span)?
-            )),
-            _ => None,
+    fn div_call_text(
+        args: &ArgumentInvocation<'static>,
+        span: Span,
+        file: &codemap::File,
+    ) -> String {
+        let source = file.source_slice(span);
+        // Format positional arguments like Dart Sass. Preserve the source
+        // for unsupported syntax so the rewrite still works across iterations.
+        if !args.named.is_empty()
+            || args.rest.is_some()
+            || args.keyword_rest.is_some()
+            || !span.contains(args.span)
+        {
+            return source.to_owned();
         }
+        // A function name can contain an escaped '('. Only the parser's
+        // argument span identifies the opening parenthesis of the call.
+        let start = (args.span.low() - span.low()) as usize;
+        if start == 0 || source.as_bytes().get(start) != Some(&b'(') {
+            return source.to_owned();
+        }
+        let operands = args
+            .positional
+            .iter()
+            .map(|arg| Self::div_operand_plain_text(arg, file))
+            .collect::<Option<Vec<_>>>();
+        if let Some(operands) = operands {
+            return format!("{}({})", &source[..start], operands.join(", "));
+        }
+        source.to_owned()
     }
 
     fn without_slash(&mut self, v: Value, span: impl FnOnce() -> Span) -> SassResult<Value> {
@@ -6818,29 +6855,32 @@ impl<'a> Visitor<'a> {
                         span,
                     );
                 } else if left_is_number && right_is_number {
-                    // dart-sass builds this recommendation from the original
-                    // (unevaluated) expression AST, so e.g. `12 / $n`
-                    // recommends `math.div(12, $n)` rather than substituting
-                    // $n's current value. `div_operand_source_text` covers
-                    // the common shapes (Number, Variable, Paren, nested `/`)
-                    // structurally, without evaluating; anything else falls
-                    // back to the evaluated value's text (dart-exact for
-                    // literal operands like `(1/2)`, diverges for e.g.
-                    // function-call operands — narrower than dart's general
-                    // AST `toString()`, see todo #159).
+                    let file = Arc::clone(self.map.find_file(span.low()));
                     self.emit_deprecation(Deprecation::SlashDiv, span, || {
-                        let left_text = match Self::div_operand_source_text(lhs, span) {
-                            Some(t) => t,
-                            None => left.to_css_string(span, false)?,
+                        // Retain unevaluated operands (including variables and
+                        // calc() calls). Fall back to the value for unsupported ASTs.
+                        let operand = |expr: &AstExpr<'static>, value: &Value| -> SassResult<_> {
+                            let plain = match Self::div_operand_plain_text(expr, &file) {
+                                Some(text) => text,
+                                None => value.to_css_string(span, false)?,
+                            };
+                            let math = match expr {
+                                AstExpr::Paren(_) | AstExpr::BinaryOp(_) => {
+                                    Self::div_operand_math_text(expr, &file)
+                                }
+                                _ => None,
+                            };
+                            Ok((plain, math))
                         };
-                        let right_text = match Self::div_operand_source_text(rhs, span) {
-                            Some(t) => t,
-                            None => right.to_css_string(span, false)?,
-                        };
+                        let (calc_left, math_left) = operand(lhs, &left)?;
+                        let (calc_right, math_right) = operand(rhs, &right)?;
+                        let left_text = math_left.as_deref().unwrap_or(&calc_left);
+                        let right_text = math_right.as_deref().unwrap_or(&calc_right);
+                        // We match Dart Sass even when escaped or mixed units make rewrites unsafe.
                         Ok(format!(
                             "Using / for division outside of calc() is deprecated and will be \
                              removed in Dart Sass 2.0.0.\n\nRecommendation: math.div({left_text}, \
-                             {right_text}) or calc({left_text} / {right_text})\n\nMore info and \
+                             {right_text}) or calc({calc_left} / {calc_right})\n\nMore info and \
                              automated migrator: https://sass-lang.com/d/slash-div"
                         ))
                     })?;

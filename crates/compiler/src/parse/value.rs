@@ -1025,10 +1025,13 @@ impl<'a, 'c, P: StylesheetParser<'a>> ValueParser<'a, 'c, P> {
         let first = parser.parse_expression_until_comma(false)?;
         if parser.scan_char(':') {
             parser.whitespace()?;
+            // Keep the first key's parenthesis context for the rest of the map.
+            // This makes numeric slashes division unless we encounter a list.
+            let map = Self::parse_map(parser, first, start, was_consuming_newlines);
             parser
                 .flags_mut()
                 .set(ContextFlags::IN_PARENS, was_in_parentheses);
-            return Self::parse_map(parser, first, start, was_consuming_newlines);
+            return map;
         }
 
         if !parser.scan_char(',') {
@@ -1037,7 +1040,10 @@ impl<'a, 'c, P: StylesheetParser<'a>> ValueParser<'a, 'c, P> {
             parser
                 .flags_mut()
                 .set(ContextFlags::IN_PARENS, was_in_parentheses);
-            return Ok(AstExpr::Paren(parser.arena().alloc_node(first.node)).span(first.span));
+            // An enclosing operation includes both parentheses in its span.
+            // The inner expression keeps its own span for nested warnings.
+            return Ok(AstExpr::Paren(parser.arena().alloc_node(first.node))
+                .span(parser.toks().span_from(start)));
         }
 
         parser.whitespace()?;
