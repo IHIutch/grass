@@ -97,6 +97,8 @@ pub mod sass_value {
 
 pub mod sass_ast {
     pub use crate::ast::*;
+
+    pub type InterpolationBuilder<'a> = crate::ast::PartsBuilder<Vec<InterpolationPartBuilder<'a>>>;
 }
 
 pub use codemap;

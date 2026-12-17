@@ -101,3 +101,14 @@ fn configuration_first_uses_identifier_order() {
     let implicit = Configuration::implicit(values()).first().unwrap();
     assert_eq!(implicit.node, names[0]);
 }
+
+#[test]
+fn interpolation_builder_accepts_and_returns_vec() {
+    use grass_compiler::sass_ast::{InterpolationBuilder, InterpolationPartBuilder};
+    let mut builder = InterpolationBuilder {
+        contents: vec![InterpolationPartBuilder::String("a".into())],
+    };
+    builder.add_char('b');
+    assert_eq!(builder.as_plain(), Some("ab"));
+    let _: Vec<_> = builder.contents;
+}

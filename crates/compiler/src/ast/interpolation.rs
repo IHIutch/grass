@@ -1,6 +1,6 @@
 use bumpalo::Bump;
 use codemap::Spanned;
-use smallvec::{smallvec, SmallVec};
+use smallvec::SmallVec;
 
 use crate::arena::AstArena;
 
@@ -59,14 +59,25 @@ impl<'a> IntoIterator for Interpolation<'a> {
     }
 }
 
-/// Keep the common single literal or expression inline while parsing.
-/// Only the finished parts and their text live in the AST arena.
+/// Keep one part inline internally. The public sass_ast builder still
+/// accepts a Vec in struct literals and exposes it through `contents`.
+pub(crate) type InterpolationBuilder<'a> =
+    PartsBuilder<SmallVec<[InterpolationPartBuilder<'a>; 1]>>;
+
 #[derive(Debug, Clone, Default)]
-pub struct InterpolationBuilder<'a> {
-    pub contents: SmallVec<[InterpolationPartBuilder<'a>; 1]>,
+pub struct PartsBuilder<Parts> {
+    pub contents: Parts,
 }
 
-impl<'a> InterpolationBuilder<'a> {
+impl<'a, Parts> PartsBuilder<Parts>
+where
+    Parts: Default
+        + std::ops::DerefMut<Target = [InterpolationPartBuilder<'a>]>
+        + Extend<InterpolationPartBuilder<'a>>
+        + FromIterator<InterpolationPartBuilder<'a>>
+        + IntoIterator<Item = InterpolationPartBuilder<'a>>,
+    Parts::IntoIter: ExactSizeIterator,
+{
     pub fn new() -> Self {
         Self::default()
     }
@@ -96,24 +107,24 @@ impl<'a> InterpolationBuilder<'a> {
 
     pub fn new_with_expr(e: Spanned<AstExpr<'a>>) -> Self {
         Self {
-            contents: smallvec![InterpolationPartBuilder::Expr(e)],
+            contents: [InterpolationPartBuilder::Expr(e)].into_iter().collect(),
         }
     }
 
     pub fn new_plain(s: String) -> Self {
         Self {
-            contents: smallvec![InterpolationPartBuilder::String(s)],
+            contents: [InterpolationPartBuilder::String(s)].into_iter().collect(),
         }
     }
 
     pub fn add_expr(&mut self, expr: Spanned<AstExpr<'a>>) {
-        self.contents.push(InterpolationPartBuilder::Expr(expr));
+        self.contents.extend([InterpolationPartBuilder::Expr(expr)]);
     }
 
     pub fn add_string(&mut self, s: String) {
         match self.contents.last_mut() {
             Some(InterpolationPartBuilder::String(existing)) => existing.push_str(&s),
-            _ => self.contents.push(InterpolationPartBuilder::String(s)),
+            _ => self.contents.extend([InterpolationPartBuilder::String(s)]),
         }
     }
 
@@ -125,7 +136,7 @@ impl<'a> InterpolationBuilder<'a> {
             Some(InterpolationPartBuilder::String(existing)) => existing.push_str(s),
             _ => self
                 .contents
-                .push(InterpolationPartBuilder::String(s.to_owned())),
+                .extend([InterpolationPartBuilder::String(s.to_owned())]),
         }
     }
 
@@ -133,13 +144,16 @@ impl<'a> InterpolationBuilder<'a> {
     /// empty one if the interpolation is empty or ends in an expression.
     /// Appends made through this handle merge into the existing text
     /// without any intermediate `String` allocation.
-    pub fn trailing_string_mut(&mut self) -> &mut String {
+    pub fn trailing_string_mut<'b>(&'b mut self) -> &'b mut String
+    where
+        'a: 'b,
+    {
         if !matches!(
             self.contents.last(),
             Some(InterpolationPartBuilder::String(_))
         ) {
             self.contents
-                .push(InterpolationPartBuilder::String(String::new()));
+                .extend([InterpolationPartBuilder::String(String::new())]);
         }
 
         match self.contents.last_mut() {
@@ -154,23 +168,30 @@ impl<'a> InterpolationBuilder<'a> {
             _ => {
                 let mut text = String::with_capacity(16);
                 text.push(c);
-                self.contents.push(InterpolationPartBuilder::String(text));
+                self.contents
+                    .extend([InterpolationPartBuilder::String(text)]);
             }
         }
     }
 
-    pub fn add_interpolation(&mut self, mut other: Self) {
-        self.contents.append(&mut other.contents);
+    pub fn add_interpolation(&mut self, other: Self) {
+        self.contents.extend(other.contents);
     }
 
-    pub fn initial_plain(&self) -> &str {
+    pub fn initial_plain<'b>(&'b self) -> &'b str
+    where
+        'a: 'b,
+    {
         match self.contents.first() {
             Some(InterpolationPartBuilder::String(s)) => s,
             _ => "",
         }
     }
 
-    pub fn as_plain(&self) -> Option<&str> {
+    pub fn as_plain<'b>(&'b self) -> Option<&'b str>
+    where
+        'a: 'b,
+    {
         if self.contents.is_empty() {
             Some("")
         } else if self.contents.len() > 1 {
@@ -183,7 +204,10 @@ impl<'a> InterpolationBuilder<'a> {
         }
     }
 
-    pub fn trailing_string(&self) -> &str {
+    pub fn trailing_string<'b>(&'b self) -> &'b str
+    where
+        'a: 'b,
+    {
         match self.contents.last() {
             Some(InterpolationPartBuilder::String(s)) => s,
             Some(InterpolationPartBuilder::Expr(..)) | None => "",
@@ -196,11 +220,11 @@ impl<'a> InterpolationBuilder<'a> {
             InterpolationPartBuilder::String(s) => InterpolationPart::String(arena.alloc_str(&s)),
             InterpolationPartBuilder::Expr(e) => InterpolationPart::Expr(e),
         };
-        let mut parts = self.contents;
+        let mut parts = self.contents.into_iter();
         let contents = match parts.len() {
             0 => &[][..],
-            1 => std::slice::from_ref(arena.alloc_node(finish_part(parts.pop().unwrap()))),
-            _ => arena.alloc_nodes(parts.into_iter().map(finish_part)),
+            1 => std::slice::from_ref(arena.alloc_node(finish_part(parts.next().unwrap()))),
+            _ => arena.alloc_nodes(parts.map(finish_part)),
         };
         Interpolation { contents }
     }
