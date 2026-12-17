@@ -136,7 +136,18 @@ function capture(binary, args, repo, output) {
   return { ...actual, check };
 }
 
-async function measureMode(session, { record, mapped, output }) {
+const STDOUT = "stdout";
+const CSS_FILE = "css-file";
+const MAPPED_FILE = "mapped-file";
+
+function outputFiles(work) {
+  const css = join(work, "out.css");
+  return { css, map: css + ".map" };
+}
+
+async function measureMode(session, record, mode) {
+  const output = mode === STDOUT ? null : outputFiles(session.work);
+  const mapped = mode === MAPPED_FILE;
   const { builds, fixture: { entry, repo, paths } } = session;
   const loadPaths = paths.flatMap(p => ["-I", p]);
   const options = ["--style=expanded", "--no-source-map", ...loadPaths];
@@ -176,22 +187,19 @@ async function measureMode(session, { record, mapped, output }) {
 
 export async function measure(record, fixture, work, builds, workers, config) {
   const session = { fixture, work, builds, workers, config };
-  if (!config.sourceMaps || record.synthetic) return measureMode(session, { record, mapped: false });
+  if (!config.sourceMaps || record.synthetic) return measureMode(session, record, STDOUT);
 
   // Both modes write the same destination and retain their own failures.
-  const css = join(work, "out.css");
-  const output = { css, map: css + ".map" };
   record.mapped = { name: record.name, samples: [] };
-  const modes = [{ record, mapped: false, output }, { record: record.mapped, mapped: true, output }];
-  for (const mode of modes) {
+  for (const [mode, result] of [[CSS_FILE, record], [MAPPED_FILE, record.mapped]]) {
     try {
       // A nonzero timed exit can leave partial output before validation.
-      if (mode.mapped && record.error) {
-        for (const path of Object.values(output)) rmSync(path, { recursive: true, force: true });
+      if (mode === MAPPED_FILE && record.error) {
+        for (const path of Object.values(outputFiles(work))) rmSync(path, { recursive: true, force: true });
       }
-      await measureMode(session, mode);
+      await measureMode(session, result, mode);
     } catch (error) {
-      mode.record.error = error.message;
+      result.error = error.message;
     }
   }
 }
