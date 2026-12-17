@@ -123,7 +123,6 @@ fn construct_color_inner(
     // pass through as a plain CSS string instead of trying to evaluate.
     let any_special = channels.iter().any(|v| v.is_special_function());
     if any_special {
-        let is_compressed = visitor.options.is_compressed();
         // RGB and HSL use comma-separated syntax; HWB and all modern spaces use space-separated
         let comma_sep = matches!(space, ColorSpace::Rgb | ColorSpace::Hsl);
         let sep = if comma_sep { ", " } else { " " };
@@ -144,7 +143,7 @@ fn construct_color_inner(
             } else if i > 0 {
                 result.push_str(sep);
             }
-            result.push_str(&ch.to_css_string(span, is_compressed)?);
+            result.push_str(&ch.to_css_string(span, false)?);
         }
         result.push(')');
         return Ok(Value::String(result.into(), QuoteKind::None));
@@ -235,7 +234,6 @@ pub(crate) fn lab(mut args: ArgumentResult, visitor: &mut Visitor) -> SassResult
         "lab",
         &["lightness", "a", "b"],
         args.get_err(0, "channels")?,
-        visitor,
         span,
     )?;
     match &parsed {
@@ -264,7 +262,6 @@ pub(crate) fn lch(mut args: ArgumentResult, visitor: &mut Visitor) -> SassResult
         "lch",
         &["lightness", "chroma", "hue"],
         args.get_err(0, "channels")?,
-        visitor,
         span,
     )?;
     match &parsed {
@@ -293,7 +290,6 @@ pub(crate) fn oklab(mut args: ArgumentResult, visitor: &mut Visitor) -> SassResu
         "oklab",
         &["lightness", "a", "b"],
         args.get_err(0, "channels")?,
-        visitor,
         span,
     )?;
     match &parsed {
@@ -329,7 +325,6 @@ pub(crate) fn oklch(mut args: ArgumentResult, visitor: &mut Visitor) -> SassResu
         "oklch",
         &["lightness", "chroma", "hue"],
         args.get_err(0, "channels")?,
-        visitor,
         span,
     )?;
     match &parsed {
@@ -365,7 +360,7 @@ pub(crate) fn color_fn(mut args: ArgumentResult, visitor: &mut Visitor) -> SassR
     let description = args.get_err(0, "description")?;
 
     if description.is_var() {
-        let fn_string = function_string("color", &[description], visitor, span)?;
+        let fn_string = function_string("color", &[description], span)?;
         return Ok(Value::String(fn_string.into(), QuoteKind::None));
     }
 
@@ -418,7 +413,7 @@ pub(crate) fn color_fn(mut args: ArgumentResult, visitor: &mut Visitor) -> SassR
     // Detect unquoted `from` keyword and pass through as CSS string.
     if let Some(Value::String(s, QuoteKind::None)) = items.first() {
         if s.eq_ignore_ascii_case("from") {
-            let fn_string = function_string("color", &[description], visitor, span)?;
+            let fn_string = function_string("color", &[description], span)?;
             return Ok(Value::String(fn_string.into(), QuoteKind::None));
         }
     }
@@ -431,7 +426,7 @@ pub(crate) fn color_fn(mut args: ArgumentResult, visitor: &mut Visitor) -> SassR
     let space_name = match &items[0] {
         Value::String(s, QuoteKind::None) => s.clone(),
         v if v.is_special_function() || v.is_var() => {
-            let fn_string = function_string("color", &[description], visitor, span)?;
+            let fn_string = function_string("color", &[description], span)?;
             return Ok(Value::String(fn_string.into(), QuoteKind::None));
         }
         v => {
@@ -484,26 +479,10 @@ pub(crate) fn color_fn(mut args: ArgumentResult, visitor: &mut Visitor) -> SassR
         }
     }
 
-    // If there are fewer than 3 channels but any is a special function (var(), calc(), etc.),
-    // the var() could expand to multiple values at runtime — pass through as CSS string.
-    if channel_items.len() < 3 {
-        if channel_items
-            .iter()
-            .any(|v| v.is_special_function() || v.is_var())
-        {
-            let is_compressed = visitor.options.is_compressed();
-            let mut result = format!("color({space_name}");
-            for ch in &channel_items {
-                result.push(' ');
-                result.push_str(&ch.to_css_string(span, is_compressed)?);
-            }
-            if let Some(alpha) = &alpha_val {
-                result.push('/');
-                result.push_str(&alpha.to_css_string(span, is_compressed)?);
-            }
-            result.push(')');
-            return Ok(Value::String(result.into(), QuoteKind::None));
-        }
+    // A dynamic channel such as var() can supply multiple values at runtime.
+    // A dynamic alpha alone cannot fill missing channels.
+    let has_dynamic_channel = channel_items.iter().any(Value::is_special_function);
+    if channel_items.len() < 3 && !has_dynamic_channel {
         let channel_defs = space.channels();
         let missing = channel_defs
             .get(channel_items.len())
@@ -523,17 +502,16 @@ pub(crate) fn color_fn(mut args: ArgumentResult, visitor: &mut Visitor) -> SassR
 
     // Check if any channel or alpha is a special function — pass through as CSS string
     let alpha_is_special = alpha_val.as_ref().is_some_and(|a| a.is_special_function());
-    if channel_items.iter().any(|v| v.is_special_function()) || alpha_is_special {
-        let is_compressed = visitor.options.is_compressed();
+    if has_dynamic_channel || alpha_is_special {
         let mut result = format!("color({space_name}");
         for ch in &channel_items {
             result.push(' ');
-            result.push_str(&ch.to_css_string(span, is_compressed)?);
+            result.push_str(&ch.to_css_string(span, false)?);
         }
         if let Some(alpha) = &alpha_val {
             // dart-sass uses no spaces around / for color() passthrough
             result.push('/');
-            result.push_str(&alpha.to_css_string(span, is_compressed)?);
+            result.push_str(&alpha.to_css_string(span, false)?);
         }
         result.push(')');
         return Ok(Value::String(result.into(), QuoteKind::None));

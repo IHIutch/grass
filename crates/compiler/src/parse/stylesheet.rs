@@ -480,6 +480,17 @@ pub(crate) trait StylesheetParser<'a>: BaseParser + Sized {
     }
 
     fn parse_at_root_query(&mut self) -> SassResult<InterpolationBuilder<'a>> {
+        // Expose unquoted interpolation to the query's color warning check.
+        // Quoted strings and compound expressions evaluate as a single value.
+        fn add_query_expr<'a>(buffer: &mut InterpolationBuilder<'a>, expr: Spanned<AstExpr<'a>>) {
+            match expr.node {
+                AstExpr::String(StringExpr(text, QuoteKind::None), _) => {
+                    buffer.add_interpolation(InterpolationBuilder::from_interpolation(text));
+                }
+                _ => buffer.add_expr(expr),
+            }
+        }
+
         let mut buffer = InterpolationBuilder::new();
         self.expect_char('(')?;
         buffer.add_char('(');
@@ -489,13 +500,13 @@ pub(crate) trait StylesheetParser<'a>: BaseParser + Sized {
         self.set_consume_newlines(true);
         self.whitespace()?;
 
-        buffer.add_expr(self.parse_expression(None, None, None)?);
+        add_query_expr(&mut buffer, self.parse_expression(None, None, None)?);
 
         if self.scan_char(':') {
             self.whitespace()?;
             buffer.add_char(':');
             buffer.add_char(' ');
-            buffer.add_expr(self.parse_expression(None, None, None)?);
+            add_query_expr(&mut buffer, self.parse_expression(None, None, None)?);
         }
 
         self.set_consume_newlines(was_consuming_newlines);

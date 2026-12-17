@@ -1789,7 +1789,7 @@ impl<'a> Visitor<'a> {
                 self.parenthesize_supports_condition((*inner).clone(), None)?
             )),
             AstSupportsCondition::Interpolation(expr) => {
-                self.evaluate_to_css(expr, QuoteKind::None, self.empty_span)
+                self.evaluate_to_css_text(expr, QuoteKind::None, self.empty_span)
             }
             AstSupportsCondition::Declaration { name, value } => {
                 let old_in_supports_decl = self.flags.in_supports_declaration();
@@ -1804,9 +1804,9 @@ impl<'a> Visitor<'a> {
 
                 let result = format!(
                     "({}:{}{})",
-                    self.evaluate_to_css(name, QuoteKind::Quoted, self.empty_span)?,
+                    self.evaluate_to_css_text(name, QuoteKind::Quoted, self.empty_span)?,
                     if is_custom_property { "" } else { " " },
-                    self.evaluate_to_css(value, QuoteKind::Quoted, self.empty_span)?,
+                    self.evaluate_to_css_text(value, QuoteKind::Quoted, self.empty_span)?,
                 );
 
                 self.flags
@@ -4842,32 +4842,36 @@ impl<'a> Visitor<'a> {
         })
     }
 
-    /// Resolve interpolation by reference, cloning only string parts and
-    /// evaluating expressions via visit_expr_ref.
-    fn perform_interpolation_ref(
-        &mut self,
+    fn resolve_interpolation(
         interpolation: &Interpolation<'static>,
-        warn_for_color: bool,
+        mut evaluate: impl FnMut(&Spanned<AstExpr<'static>>) -> SassResult<String>,
     ) -> SassResult<String> {
         let mut resolve = |part: &InterpolationPart<'static>| match part {
             InterpolationPart::String(s) => Ok((*s).to_owned()),
-            InterpolationPart::Expr(e) => {
-                let value = self.visit_expr_ref(&e.node)?.unquote();
-                // Interpolation builds Sass text before the final CSS output style applies.
-                let text = value.to_css_string(e.span, false)?;
-                if warn_for_color && !self.options.quiet {
-                    if let Value::Color(color) = &value {
-                        self.warn_for_color_interpolation(color, &text, e.span);
-                    }
-                }
-                Ok(text)
-            }
+            InterpolationPart::Expr(e) => evaluate(e),
         };
         match interpolation.contents {
             [] => Ok(String::new()),
             [part] => resolve(part),
             parts => parts.iter().map(resolve).collect(),
         }
+    }
+
+    fn perform_interpolation_ref(
+        &mut self,
+        interpolation: &Interpolation<'static>,
+        warn_for_color: bool,
+    ) -> SassResult<String> {
+        Self::resolve_interpolation(interpolation, |e| {
+            let value = self.visit_expr_ref(&e.node)?.unquote();
+            let text = value.to_css_string(e.span, false)?;
+            if warn_for_color && !self.options.quiet {
+                if let Value::Color(color) = &value {
+                    self.warn_for_color_interpolation(color, &text, e.span);
+                }
+            }
+            Ok(text)
+        })
     }
 
     fn warn_for_color_interpolation(&mut self, color: &Color, text: &str, span: Span) {
@@ -4887,14 +4891,19 @@ impl<'a> Visitor<'a> {
         }
     }
 
-    fn evaluate_to_css(
+    // CSS if() and @supports build text during Sass evaluation. Applying
+    // compression here would change the string before Sass can compare it.
+    fn evaluate_to_css_text(
         &mut self,
         expr: &AstExpr<'static>,
         quote: QuoteKind,
         span: Span,
     ) -> SassResult<String> {
-        let result = self.visit_expr_ref(expr)?;
-        self.serialize(result, quote, span)
+        let mut value = self.visit_expr_ref(expr)?;
+        if quote == QuoteKind::None {
+            value = value.unquote();
+        }
+        value.to_css_string(span, false)
     }
 
     /// The dart-sass `recommendation()` helper for a slash-separated
@@ -6398,7 +6407,8 @@ impl<'a> Visitor<'a> {
 
         // Add the first remaining clause
         let cond_str = self.serialize_if_condition(first_remaining)?;
-        let val_str = self.evaluate_to_css(&first_clause.value, QuoteKind::None, css_if.span)?;
+        let val_str =
+            self.evaluate_to_css_text(&first_clause.value, QuoteKind::None, css_if.span)?;
         parts.push(format!("{cond_str}: {val_str}"));
 
         // Find remaining clauses after the first CSS one
@@ -6412,15 +6422,18 @@ impl<'a> Visitor<'a> {
             match &clause.condition {
                 IfCondition::Else => {
                     let val_str =
-                        self.evaluate_to_css(&clause.value, QuoteKind::None, css_if.span)?;
+                        self.evaluate_to_css_text(&clause.value, QuoteKind::None, css_if.span)?;
                     parts.push(format!("else: {val_str}"));
                 }
                 other => {
                     match self.eval_if_condition(other)? {
                         ConditionResult::True => {
                             // Sass condition that's true — this becomes the value
-                            let val_str =
-                                self.evaluate_to_css(&clause.value, QuoteKind::None, css_if.span)?;
+                            let val_str = self.evaluate_to_css_text(
+                                &clause.value,
+                                QuoteKind::None,
+                                css_if.span,
+                            )?;
                             // Replace all remaining with just this value
                             parts.push(format!("else: {val_str}"));
                             break;
@@ -6431,8 +6444,11 @@ impl<'a> Visitor<'a> {
                         }
                         ConditionResult::Css(remaining) => {
                             let cond_str = self.serialize_if_condition(&remaining)?;
-                            let val_str =
-                                self.evaluate_to_css(&clause.value, QuoteKind::None, css_if.span)?;
+                            let val_str = self.evaluate_to_css_text(
+                                &clause.value,
+                                QuoteKind::None,
+                                css_if.span,
+                            )?;
                             parts.push(format!("{cond_str}: {val_str}"));
                         }
                     }
@@ -6652,23 +6668,14 @@ impl<'a> Visitor<'a> {
         text: &Interpolation<'static>,
         quote: QuoteKind,
     ) -> SassResult<Value> {
-        // Don't use [performInterpolation] here because we need to get the raw text
-        // from strings, rather than the semantic value.
         let old_in_supports_declaration = self.flags.in_supports_declaration();
         self.flags.set(ContextFlags::IN_SUPPORTS_DECLARATION, false);
 
-        let mut resolve = |part: &InterpolationPart<'static>| match part {
-            InterpolationPart::String(s) => Ok((*s).to_owned()),
-            InterpolationPart::Expr(Spanned { node, span }) => match self.visit_expr_ref(node)? {
-                Value::String(s, ..) => Ok(s.to_string()),
-                value => value.unquote().to_css_string(*span, false),
-            },
-        };
-        let result = match text.contents {
-            [] => Ok(String::new()),
-            [part] => resolve(part),
-            parts => parts.iter().map(resolve).collect(),
-        };
+        // Preserve raw string contents inside a Sass string.
+        let result = Self::resolve_interpolation(text, |e| match self.visit_expr_ref(&e.node)? {
+            Value::String(s, ..) => Ok(s.to_string()),
+            value => value.unquote().to_css_string(e.span, false),
+        });
 
         self.flags.set(
             ContextFlags::IN_SUPPORTS_DECLARATION,
@@ -6942,15 +6949,6 @@ impl<'a> Visitor<'a> {
             return Ok(self.env.var_ref(*name, *namespace)?.is_truthy());
         }
         Ok(self.visit_expr_ref(expr)?.is_truthy())
-    }
-
-    // todo: superfluous taking `expr` by value
-    fn serialize(&mut self, mut expr: Value, quote: QuoteKind, span: Span) -> SassResult<String> {
-        if quote == QuoteKind::None {
-            expr = expr.unquote();
-        }
-
-        expr.to_css_string(span, self.options.is_compressed())
     }
 
     pub(crate) fn visit_ruleset(

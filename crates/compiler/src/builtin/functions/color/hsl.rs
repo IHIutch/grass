@@ -107,7 +107,6 @@ fn inner_hsl(
             name,
             &["hue", "saturation", "lightness"],
             args.get_err(0, "channels")?,
-            visitor,
             args.span(),
         )? {
             ParsedChannels::String(s) => Ok(Value::String(s.into(), QuoteKind::None)),
@@ -138,7 +137,7 @@ fn inner_hsl(
 
         if hue.is_var() || saturation.is_var() {
             Ok(Value::String(
-                function_string(name, &[hue, saturation], visitor, span)?.into(),
+                function_string(name, &[hue, saturation], span)?.into(),
                 QuoteKind::None,
             ))
         } else {

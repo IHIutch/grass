@@ -201,3 +201,40 @@ test!(
     "a{x:var(--color, transparent);a:rgba(0,0,0,0);b:var(--color, transparent);d:foo(transparent);e:x/transparent;f:foo(a=transparent);g:foo(0.5, #ff0000);h:var(transparent);u:-transparent;p:+transparent;s:/transparent}",
     grass::Options::default().style(grass::OutputStyle::Compressed)
 );
+test!(
+    css_if_and_color_fallbacks_preserve_sass_equality,
+    "$c: transparent; a {
+        x: if(style(--q): $c; else: blue) == if(style(--q): #{$c}; else: blue);
+        y: rgb(from $c r g b) == rgb(from #{$c} r g b);
+        z: rgba(var(--rgb), .5) == rgba(var(--rgb), #{.5});
+    }",
+    "a{x:true;y:true;z:true}",
+    grass::Options::default().style(grass::OutputStyle::Compressed)
+);
+test!(
+    css_if_and_color_fallbacks_preserve_expanded_arguments,
+    "$c: transparent; a {
+        conditional: if(style(--q): $c; style(--r): #ff0000; else: .5);
+        relative: rgb(from $c r g b);
+        alpha: rgba(var(--rgb), .5);
+        lab: lab(var(--l) .5 .25);
+        color: color(srgb var(--r) .5 .25);
+        hwb: hwb(var(--h) .5% 10%);
+        direct: $c;
+    }",
+    "a{conditional:if(style(--q): transparent; style(--r): #ff0000; else: 0.5);\
+       relative:rgb(from transparent r g b);alpha:rgba(var(--rgb), 0.5);\
+       lab:lab(var(--l) 0.5 0.25);color:color(srgb var(--r) 0.5 0.25);\
+       hwb:hwb(var(--h) 0.5% 10%);direct:rgba(0,0,0,0)}",
+    grass::Options::default().style(grass::OutputStyle::Compressed)
+);
+test!(
+    dynamic_color_channels_and_alpha_preserve_fractional_values,
+    "a {
+        nested: color(srgb var(--ch) / .5);
+        test: color(srgb var(--ch) .5);
+        v: rgba(rgb(.5 20 30), var(--opacity));
+    }",
+    "a{nested:color(srgb var(--ch)/0.5);test:color(srgb var(--ch) 0.5);v:rgba(0.5, 20, 30, var(--opacity))}",
+    grass::Options::default().style(grass::OutputStyle::Compressed)
+);

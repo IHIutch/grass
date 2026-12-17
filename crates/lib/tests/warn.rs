@@ -93,3 +93,22 @@ fn color_interpolation_checks_missing_channels_in_rgb() {
     assert!(warnings[0].contains("color value red in interpolation"));
     assert!(warnings[1].contains("color value black in interpolation"));
 }
+
+#[test]
+fn at_root_query_warns_for_unquoted_color_interpolation() {
+    let input = r##"$c: transparent;
+        @at-root (without: #{$c}) {a{x:y}}
+        @at-root (without: prefix-#{$c}) {a{x:y}}
+        @at-root (without: "#{$c}") {a{x:y}}"##;
+    for style in [grass::OutputStyle::Expanded, grass::OutputStyle::Compressed] {
+        let logger = TestLogger::default();
+        let options = grass::Options::default().logger(&logger).style(style);
+        grass::from_string(input, &options).unwrap();
+        let warnings = logger.warning_messages();
+        assert_eq!(warnings.len(), 2);
+        for warning in warnings {
+            assert!(warning.contains("color value transparent in interpolation"));
+            assert!(warning.contains(r#"use '"" + $c'"#));
+        }
+    }
+}
