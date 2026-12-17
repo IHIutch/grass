@@ -48,22 +48,33 @@ export function startNative(path) {
 // Consume every output before the next invocation. A missing write must
 // fail even when both revisions reuse the same path for stable map URLs.
 function readOutput(path) {
+  if (!existsSync(path)) return null;
   const bytes = readFileSync(path);
   unlinkSync(path);
   return bytes;
 }
 
-function validate(result, reference) {
-  if (result.stderr.length) throw new Error("CLI diagnostics changed");
+function collectOutput(result, output) {
+  const css = output ? readOutput(output) : result.stdout;
+  const map = output ? readOutput(output + ".map") : null;
+  return { result, css, map };
+}
+
+function validateOutput({ result, css, map, check }, reference) {
+  if (reference.css) {
+    const matches = css?.equals(reference.css) ?? false;
+    if (check) check.matchesReference = matches;
+    if (!matches) throw new Error("CSS differs from " + (reference.synthetic ? "base" : "Dart Sass"));
+  }
   if (reference.output && result.stdout.length) throw new Error("Unexpected CLI stdout");
-  const css = reference.output ? readOutput(reference.output) : result.stdout;
-  if (!css.equals(reference.css)) throw new Error("CSS differs from Dart Sass");
-  if (reference.output && !reference.map && existsSync(reference.output + ".map")) {
-    throw new Error("Unexpected map with --no-source-map");
-  }
-  if (reference.map && !readOutput(reference.output + ".map").equals(reference.map)) {
-    throw new Error("Serialized source map changed");
-  }
+  if (!reference.mapped && map) throw new Error("Unexpected map with --no-source-map");
+  if (reference.mapped && !map) throw new Error("Missing source map");
+  if (reference.mapped && reference.map && !reference.map.equals(map)) throw new Error("Serialized source map changed");
+}
+
+function validateQuiet(result, reference) {
+  if (result.stderr.length) throw new Error("CLI diagnostics changed");
+  validateOutput(collectOutput(result, reference.output), reference);
 }
 
 function timed(binary, args, repo, work, reference) {
@@ -71,7 +82,7 @@ function timed(binary, args, repo, work, reference) {
   const mac = process.platform === "darwin";
   const flags = mac ? ["-l"] : ["-f", "%M"];
   const result = run("/usr/bin/time", [...flags, "-o", stats, binary, ...args], repo);
-  validate(result, reference);
+  validateQuiet(result, reference);
   const text = readFileSync(stats, "utf8");
   const rssBytes = mac ? Number(text.match(/(\d+)\s+maximum resident set size/)?.[1]) : Number(text) * 1024;
   const instructions = mac ? Number(text.match(/(\d+)\s+instructions retired/)?.[1]) : null;
@@ -84,7 +95,7 @@ function count(binary, args, repo, work, reference) {
   const file = join(work, "cachegrind.out");
   const result = run("valgrind", ["--tool=cachegrind", "--cache-sim=no", "--quiet",
     "--log-file=" + join(work, "valgrind.log"), "--cachegrind-out-file=" + file, binary, ...args], repo);
-  validate(result, reference);
+  validateQuiet(result, reference);
   return cachegrindInstructions(readFileSync(file, "utf8"));
 }
 
@@ -100,9 +111,7 @@ export function cachegrindInstructions(text) {
 // exact arguments without --quiet, including the file destination if any.
 function capture(binary, args, repo, output) {
   const result = execute(binary, args, repo);
-  const file = path => existsSync(path) ? readOutput(path) : null;
-  const css = output ? file(output) : result.stdout;
-  const map = output ? file(output + ".map") : null;
+  const { css, map } = collectOutput(result, output);
   const check = {
     status: result.status, signal: result.signal, error: result.error?.message,
     stderr: result.stderr?.toString() ?? "", cssHash: css && sha256(css),
@@ -118,30 +127,29 @@ async function measureMode(session, record, options, output, mappedCss) {
   const base = capture(builds.base.cli.path, args, repo, output);
   const candidate = capture(builds.candidate.cli.path, args, repo, output);
   record.checks = { base: base.check, candidate: candidate.check };
-  const css = mappedCss ?? (record.synthetic ? base.css :
+  const baseline = base.check.status === 0 ? base.css : null;
+  const css = mappedCss ?? (record.synthetic ? baseline :
     run("npx", ["-y", "sass@" + DART_SASS, ...options, entry], repo).stdout);
   record.cssHash = css && sha256(css);
+  const reference = { css, output, synthetic: record.synthetic, mapped: !!mappedCss, map: base.map };
   const errors = [];
-  for (const [role, { result, check, map, css: actual }] of Object.entries({ base, candidate })) {
+  for (const [role, actual] of Object.entries({ base, candidate })) {
+    const { check } = actual;
     if (check.error || check.status !== 0) {
       errors.push(role + " " + (check.error ?? "exit " + (check.status ?? check.signal)));
       continue;
     }
-    if (output && result.stdout.length) errors.push("Unexpected CLI stdout for " + role);
-    if (css && (!record.synthetic || base.check.status === 0)) {
-      check.matchesReference = actual?.equals(css) ?? false;
-      if (!check.matchesReference) {
-        errors.push(role + " CSS differs from " + (record.synthetic ? "base" : "Dart Sass"));
-      }
+    try {
+      validateOutput(actual, reference);
+    } catch (error) {
+      errors.push(role + " " + error.message);
     }
-    if (mappedCss && (!map || !JSON.parse(map).mappings)) errors.push("Missing or empty source map for " + role);
-    if (!mappedCss && map) errors.push("Unexpected map with --no-source-map for " + role);
   }
   if (errors.length) throw new Error(errors.join(", "));
   if (!candidate.result.stderr.equals(base.result.stderr)) throw new Error("CLI diagnostics changed");
-  if (mappedCss && !candidate.map.equals(base.map)) throw new Error("Serialized source map changed");
+  if (mappedCss && !JSON.parse(base.map).mappings) throw new Error("Empty source map");
   record.diagnosticsHash = sha256(base.result.stderr);
-  await measurePairs(session, record, args, { css, output, map: base.map });
+  await measurePairs(session, record, args, reference);
   return css;
 }
 

@@ -248,9 +248,7 @@ if [ "$3" = --no-source-map ]; then
     echo css
   else
     echo css > "$4"
-    if [ "$5" != --quiet ]; then
-      ${fileChange || ":"}
-    fi
+    ${fileChange || ":"}
   fi
 else
   printf 'css\\n\\n/*# sourceMappingURL=out.css.map */\\n' > "$3"
@@ -272,16 +270,24 @@ fi
     assert.deepEqual(mode.samples.map(s => s.order), [["base", "candidate"], ["candidate", "base"]]);
   }
   const warning = { name: "warning", samples: [] };
-  await assert.rejects(run("", { record: warning, fileChange: "echo file-only >&2" }), /diagnostics/);
+  const fileChange = 'if [ "$5" != --quiet ]; then echo file-only >&2; fi';
+  await assert.rejects(run("", { record: warning, fileChange }), /diagnostics/);
   assert.equal(warning.checks.base.stderr, "");
   assert.equal(warning.checks.candidate.stderr, "file-only\n");
   assert.equal(warning.checks.candidate.cssHash, record.cssHash);
   assert.deepEqual(warning.samples, []);
 
+  for (const stage of ["=", "!="]) {
+    const inject = command => run("", { fileChange: `if [ "$5" ${stage} --quiet ]; then ${command}; fi` });
+    await assert.rejects(inject("echo extra"), /Unexpected CLI stdout/);
+    await assert.rejects(inject('echo wrong > "$4"'), /CSS differs/);
+    await assert.rejects(inject('echo stray > "$4.map"'), /Unexpected map/);
+  }
+
   assert.match((await run('echo changed > "$3"')).mapped.error, /candidate CSS differs/);
   assert.match((await run('echo warning >&2')).mapped.error, /diagnostics/);
   assert.match((await run('if [ "$4" = --quiet ]; then echo >> "$3.map"; fi')).mapped.error, /Serialized source map/);
-  assert.match((await run('if [ "$4" = --quiet ]; then rm "$3.map"; fi')).mapped.error, /ENOENT/);
+  assert.match((await run('if [ "$4" = --quiet ]; then rm "$3.map"; fi')).mapped.error, /Missing source map/);
 
   const failed = await run("echo new >&2", { baseChange: 'echo old >&2; echo partial > "$3"; exit 42' });
   assert.match(failed.mapped.error, /base exit 42/);
@@ -294,7 +300,7 @@ fi
   assert.equal(candidate.cssHash, record.mapped.cssHash);
   assert.deepEqual(failed.mapped.samples, []);
   const missing = await run("", { baseChange: 'rm "$3.map"' });
-  assert.match(missing.mapped.error, /Missing or empty source map for base/);
+  assert.match(missing.mapped.error, /base Missing source map/);
   assert.equal(missing.mapped.checks.base.mapHash, null);
   assert.equal(missing.mapped.checks.candidate.mapHash, record.mapped.checks.candidate.mapHash);
 
