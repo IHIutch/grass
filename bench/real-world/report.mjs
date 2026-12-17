@@ -125,10 +125,6 @@ export function regressions(records) {
   return records.filter(record => record.metrics?.instructions?.percent > 1);
 }
 
-export function includesMappedRun(config, record) {
-  return config.sourceMaps && !record.synthetic;
-}
-
 export function logProject(record) {
   console.error(record.name, record.error ?? record.metrics);
   if (record.mapped) console.error(record.name, "maps on", record.mapped.error ?? record.mapped.metrics);
@@ -137,8 +133,8 @@ export function logProject(record) {
 // Failures suppress aggregate claims, never completed rows or their warnings.
 export function finishReport(report) {
   const { records, config } = report;
-  const mapped = records.filter(r => includesMappedRun(config, r)).map(r =>
-    r.mapped ?? { name: r.name, error: r.error ?? "Maps not measured" });
+  const mapped = records.filter(r => r.mapped).map(r =>
+    r.mapped.error || r.mapped.metrics ? r.mapped : { name: r.name, error: r.error ?? "Maps not measured" });
   const all = [...records, ...mapped];
   const incomplete = all.some(r => r.error);
   report.summary = incomplete ? null : aggregate(records);

@@ -8,7 +8,7 @@ import test from "node:test";
 import { cachegrindInstructions, measure } from "./measure.mjs";
 import { sha256 } from "./build.mjs";
 import { aggregate, finishReport, markdown, regressions, summarize, validateMetric } from "./report.mjs";
-import { compare } from "./suite.mjs";
+import { compare, projectRecord } from "./suite.mjs";
 
 function pair(base, candidate) {
   return { base: { instructions: base }, candidate: { instructions: candidate } };
@@ -259,8 +259,16 @@ test("retrying a failed initial fetch completes checkout and preserves later edi
   assert.equal(readFileSync(cached, "utf8"), "local edit");
 });
 
+test("only real projects in a source map comparison get a second measurement", () => {
+  const project = { name: "project" };
+  assert.equal(projectRecord(project, { sourceMaps: false }).mapped, undefined);
+  assert.equal(projectRecord({ ...project, synthetic: true }, { sourceMaps: true }).mapped, undefined);
+  assert.deepEqual(projectRecord(project, { sourceMaps: true }).mapped, { name: "project", samples: [] });
+});
+
 test("CLI file comparisons with source maps off and on", async t => {
   const { dir, script } = fakeCommands(t);
+  const sourceMap = { version: 3, sources: ["entry.scss"], names: [], mappings: "AAAA" };
   function cli(name, { mapsOn = ":", mapsOff = ":" }) {
     return script(name, `
 stage=preflight
@@ -280,18 +288,18 @@ if [ "$maps" = off ]; then
   ${mapsOff}
 else
   printf 'css\\n\\n/*# sourceMappingURL=%s */\\n' "\${map##*/}" > "$css"
-  echo '{"mappings":"AAAA"}' > "$map"
+  echo '${JSON.stringify(sourceMap)}' > "$map"
   ${mapsOn}
 fi`);
   }
   async function run({ baseMapsOn, candidateMapsOn, candidateMapsOff, cachegrind = false } = {}) {
-    const record = { name: "project", samples: [] };
+    const config = { sourceMaps: true, warmups: 0, runs: 2, cachegrind };
+    const record = projectRecord({ name: "project" }, config);
     const builds = {
       base: cli("abc", { mapsOn: baseMapsOn }),
       candidate: cli("def", { mapsOn: candidateMapsOn, mapsOff: candidateMapsOff }),
     };
-    await measure(record, { repo: dir, entry: "entry", paths: [] }, dir, builds, null,
-      { sourceMaps: true, warmups: 0, runs: 2, cachegrind });
+    await measure(record, { repo: dir, entry: "entry", paths: [] }, dir, builds, null, config);
     return record;
   }
   const record = await run();
@@ -342,7 +350,8 @@ fi`);
     const changed = await run({ candidateMapsOn: 'echo changed > "$css"' });
     assert.match(changed.mapped.error, /candidate def preflight failed: CSS differs/);
     assert.match((await run({ candidateMapsOn: 'echo warning >&2' })).mapped.error, /diagnostics/);
-    assert.match((await run({ candidateMapsOn: 'echo >> "$map"' })).mapped.error, /Serialized source map/);
+    const different = await run({ candidateMapsOn: 'echo >> "$map"' });
+    assert.match(different.mapped.error, /Serialized source map bytes differ in preflight between base abc and candidate def/);
   });
 
   await t.test("timed map changes and missing files identify the failing revision", async () => {
@@ -393,15 +402,30 @@ fi`);
   });
 
   await t.test("only the revision with invalid map content fails preflight", async () => {
-    for (const command of ['echo broken > "$map"', 'echo \'{"mappings":[]}\' > "$map"']) {
+    const invalidMaps = [
+      "broken", { mappings: "AAAA" }, { ...sourceMap, version: 2 },
+      { ...sourceMap, sources: undefined }, { ...sourceMap, sources: [] },
+      { ...sourceMap, names: 1 }, { ...sourceMap, mappings: [] }, { ...sourceMap, mappings: "!" },
+    ];
+    for (const invalid of invalidMaps) {
+      const bytes = typeof invalid === "string" ? invalid : JSON.stringify(invalid);
+      const command = `echo '${bytes}' > "$map"`;
       const { mapped } = await run({ baseMapsOn: command });
       assert.match(mapped.error, /^base abc preflight failed/);
-      assert.doesNotMatch(mapped.error, /candidate|Serialized source map changed/);
+      assert.doesNotMatch(mapped.error, /candidate|Serialized source map/);
       assert.equal(mapped.checks.candidate.mapHash, record.mapped.checks.candidate.mapHash);
       const badCandidate = await run({ candidateMapsOn: command });
       assert.match(badCandidate.mapped.error, /^candidate def preflight failed/);
-      assert.doesNotMatch(badCandidate.mapped.error, /Serialized source map changed/);
+      assert.doesNotMatch(badCandidate.mapped.error, /base abc|Serialized source map/);
     }
+  });
+
+  await t.test("identical maps without sources fail on both revisions", async () => {
+    const missingSources = `echo '{"version":3,"names":[],"mappings":"AAAA"}' > "$map"`;
+    const { mapped } = await run({ baseMapsOn: missingSources, candidateMapsOn: missingSources });
+    assert.match(mapped.error, /base abc preflight failed: Invalid source map sources/);
+    assert.match(mapped.error, /candidate def preflight failed: Invalid source map sources/);
+    assert.deepEqual(mapped.samples, []);
   });
 
   await t.test("malformed CSS or map paths preserve the other file and both outcomes", async () => {
@@ -478,7 +502,10 @@ test("partial medians retain instruction warnings and omit aggregates", () => {
 });
 
 test("a fixture setup failure appears in both tables", () => {
-  const report = mapsReport([{ name: "unavailable", error: "fixture setup failed" }]);
+  const report = mapsReport([]);
+  const record = projectRecord({ name: "unavailable" }, report.config);
+  record.error = "fixture setup failed";
+  report.records.push(record);
   const row = "| unavailable **ERROR** | n/a | n/a | n/a | n/a |";
   assert.equal(finishReport(report).text.split("\n").filter(line => line === row).length, 2);
 });

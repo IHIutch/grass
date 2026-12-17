@@ -4,6 +4,15 @@ import { prepareProject } from "./fixtures.mjs";
 import { measure, startNative } from "./measure.mjs";
 import { logProject } from "./report.mjs";
 
+// Plan both measurements before fixture setup so even a setup failure
+// appears in every applicable table. Synthetic controls stay on stdout.
+export function projectRecord(project, config) {
+  const { name, commit, synthetic = false } = project;
+  const record = { name, commit, synthetic, samples: [] };
+  if (config.sourceMaps && !synthetic) record.mapped = { name, samples: [] };
+  return record;
+}
+
 export async function compare(report, work) {
   const { config } = report;
   const { base, candidate } = report.builds;
@@ -26,7 +35,7 @@ export async function compare(report, work) {
     }).concat({ name: "extend", synthetic: true }) : projects;
 
     for (const project of selected) {
-      const record = { name: project.name, commit: project.commit, synthetic: !!project.synthetic, samples: [] };
+      const record = projectRecord(project, config);
       report.records.push(record);
       const dir = join(work, "fixture");
       try {

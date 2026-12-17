@@ -2,7 +2,7 @@ import { fork, spawnSync } from "node:child_process";
 import { lstatSync, mkdtempSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { sha256 } from "./build.mjs";
-import { includesMappedRun, summarize, validateMetric } from "./report.mjs";
+import { summarize, validateMetric } from "./report.mjs";
 
 export const DART_SASS = "1.101.0";
 
@@ -65,16 +65,26 @@ const STDOUT = {
   },
 };
 const CSS_FILE = { ...STDOUT, destination: fileDestination };
+
+// Check the structure emitted by Grass for these nonempty projects.
+// The comparison below uses the original bytes, never reserialized JSON.
+function validateMapStructure(bytes) {
+  const map = JSON.parse(bytes);
+  if (map?.version !== 3) throw new Error("Expected a version 3 source map");
+  const strings = values => Array.isArray(values) && values.every(v => typeof v === "string");
+  if (!strings(map.sources) || !map.sources.length) throw new Error("Invalid source map sources");
+  if (!strings(map.names)) throw new Error("Invalid source map names");
+  if (typeof map.mappings !== "string" || !/^[A-Za-z0-9+/,;]+$/.test(map.mappings) ||
+      !/[A-Za-z0-9+/]/.test(map.mappings)) throw new Error("Invalid source map mappings");
+}
+
 const MAPPED_FILE = {
   flags: [],
   destination: fileDestination,
   expectedCss: css => Buffer.concat([css, Buffer.from(`\n/*# sourceMappingURL=${MAP_NAME} */\n`)]),
   checkMap(map, expected, preflight) {
     if (!map) throw new Error("Missing source map");
-    if (preflight) {
-      const mappings = JSON.parse(map)?.mappings;
-      if (typeof mappings !== "string" || !mappings.length) throw new Error("Invalid source map mappings");
-    }
+    if (preflight) validateMapStructure(map);
     if (expected && !expected.equals(map)) throw new Error("Serialized source map changed");
   },
 };
@@ -208,27 +218,27 @@ async function measureMode(session, record, mode) {
     }
     try {
       validateOutput(actual, reference, { preflight: true });
-      // Only compare bytes against a base that passed its own preflight.
-      if (role === "base") reference.map = actual.map;
     } catch (error) {
       errors.push(failure + error.message);
     }
   }
   if (errors.length) throw new Error(errors.join(", "));
+  const revisions = ["base", "candidate"].map(role => revisionLabel(builds, role)).join(" and ");
   if (!candidate.result.stderr.equals(base.result.stderr)) {
-    const revisions = ["base", "candidate"].map(role => revisionLabel(builds, role));
-    throw new Error("CLI preflight diagnostics differ between " + revisions.join(" and "));
+    throw new Error("CLI preflight diagnostics differ between " + revisions);
   }
+  if (base.map && !base.map.equals(candidate.map)) {
+    throw new Error("Serialized source map bytes differ in preflight between " + revisions);
+  }
+  reference.map = base.map;
   record.diagnosticsHash = sha256(base.result.stderr);
   await measurePairs(session, record, args, reference);
 }
 
 export async function measure(record, fixture, work, builds, workers, config) {
   const session = { fixture, work, builds, workers, config };
-  if (!includesMappedRun(config, record)) return measureMode(session, record, STDOUT);
+  if (!record.mapped) return measureMode(session, record, STDOUT);
 
-  // Keep the routine JSON row intact and nest the independent maps-on run.
-  record.mapped = { name: record.name, samples: [] };
   for (const [mode, result] of [[CSS_FILE, record], [MAPPED_FILE, record.mapped]]) {
     try {
       await measureMode(session, result, mode);

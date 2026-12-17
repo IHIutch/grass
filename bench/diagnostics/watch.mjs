@@ -50,7 +50,7 @@ async function session(dir) {
   const output = join(dir, "out.css");
   writeFileSync(join(src, "entry.scss"), '@use "component";\n');
   writeFileSync(join(src, "_component.scss"), '@use "leaf";\n.probe { width: leaf.$size; }\n');
-  function edit({ phase, source }) {
+  function publishLeaf({ phase, source }) {
     // Unique messages survive watch's per-batch diagnostic deduplication,
     // including the otherwise silent second compile after a registration.
     // Publish a complete leaf atomically. A watcher reading mid-write
@@ -59,9 +59,11 @@ async function session(dir) {
 @debug string.unquote("${marker(phase)}#{string.unique-id()}");
 ${source}
 `);
+    const editStart = performance.now();
     renameSync(stagedLeaf, leaf);
+    return editStart;
   }
-  edit(ready);
+  publishLeaf(ready);
   const args = ["--watch", "--no-source-map", "src/entry.scss", "out.css"];
   if (poll) args.push("--poll");
   const start = performance.now();
@@ -99,9 +101,8 @@ ${source}
   try {
     await observe(ready, start);
     for (const step of edits) {
-      const from = performance.now();
-      edit(step);
-      await observe(step, from);
+      const editStart = publishLeaf(step);
+      await observe(step, editStart);
     }
     if (!stderr.includes(diagnostic)) throw new Error("Missing error diagnostic");
     for (const sample of samples) {

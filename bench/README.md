@@ -333,8 +333,10 @@ from **this invocation** as the control. Synthetic extensions stay on stdout
 with maps off. Add `--cachegrind` on Linux for instruction counts.
 
 Every file compile must reproduce the Dart Sass CSS, plus the exact map link
-when enabled. Each external map must match the base CLI's serialized bytes,
-including whitespace and URL spelling. Each project's `mapped.checks` records
+when enabled. Preflight checks each map's version, source and name arrays,
+and nonempty mappings with the expected character set. It does not decode
+individual segments. Each external map must match the base CLI's serialized
+bytes, including whitespace and URL spelling. Each project's `mapped.checks` records
 both CLI outcomes and file hashes from the maps-on preflight, even if one
 compile fails. Missing or unreadable files have null hashes. Preflight
 collection errors appear in the affected CLI's `outputErrors`. Later
@@ -363,10 +365,10 @@ node bench/diagnostics/watch.mjs --poll
 
 Use the same three-file fixture for #25 and edit measurements. Each of five
 fresh sessions loads an entry, a component and a leaf partial. The script
-times spawn to the readiness banner and correct CSS, then each leaf edit
-to observed output, including event delivery and debounce. Each timed edit
-writes a complete replacement outside the watched directory and atomically
-renames it over the leaf so no compile sees a truncated file. It checks an
+times spawn to the readiness banner and correct CSS. It stages each complete
+replacement outside the watched directory. Edit timing starts immediately
+before the atomic rename over the leaf and ends at the first correct output,
+including event delivery and debounce. The script checks an
 ordinary edit, error CSS through the final content declaration and closing
 brace, the error diagnostic, repair, and a further edit. Times
 are in ms with a 2 ms output polling interval. Change the session count with
