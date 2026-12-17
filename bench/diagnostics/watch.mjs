@@ -1,7 +1,7 @@
 // Time the release CLI from spawn to readiness and from each leaf edit to
 // the first observation of the correct file. Leave the compiler unmodified.
 import { spawn } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -16,10 +16,14 @@ if (!Number.isSafeInteger(+runs) || +runs < 1) throw new Error("Expected a posit
 const binary = resolve(process.env.GRASS_BINARY || "target/release/grass");
 
 async function session(dir) {
-  const leaf = join(dir, "_leaf.scss");
+  // Keep output polling outside the watch set. On Linux each read emits
+  // IN_OPEN, which can keep the watcher's 50 ms debounce timer restarting.
+  const src = join(dir, "src");
+  mkdirSync(src);
+  const leaf = join(src, "_leaf.scss");
   const output = join(dir, "out.css");
-  writeFileSync(join(dir, "entry.scss"), '@use "component";\n');
-  writeFileSync(join(dir, "_component.scss"), '@use "leaf";\n.probe { width: leaf.$size; }\n');
+  writeFileSync(join(src, "entry.scss"), '@use "component";\n');
+  writeFileSync(join(src, "_component.scss"), '@use "leaf";\n.probe { width: leaf.$size; }\n');
   function edit(id) {
     // Unique messages survive watch's per-batch diagnostic deduplication,
     // including the otherwise silent second compile after a registration.
@@ -29,7 +33,7 @@ ${id === "error" ? '@error "broken leaf";' : `$size: ${id}px;`}
 `);
   }
   edit(1);
-  const args = ["--watch", "--no-source-map", "entry.scss", "out.css"];
+  const args = ["--watch", "--no-source-map", "src/entry.scss", "out.css"];
   if (poll) args.push("--poll");
   const start = performance.now();
   const child = spawn(binary, args, { cwd: dir, stdio: ["ignore", "pipe", "pipe"] });
