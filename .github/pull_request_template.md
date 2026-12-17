@@ -16,10 +16,10 @@ See AGENTS.md and bench/README.md. Link the raw report if available. -->
 - Worst regression, investigation of any instruction increase over 1%, and trade-offs
 - CSS and diagnostic parity, conformance and memory checks
 
-<!-- Use candidate vs base percentage changes. Explain any unavailable metrics.
+<!-- Show base → candidate medians in each cell. Explain any unavailable metrics.
 Add rows for affected surfaces. Keep stress cases separate from project claims. -->
 
-| Project | Instructions | Wall time | Peak RSS |
+| Project | Instructions | Wall time (ms) | Peak RSS (MiB) |
 | --- | ---: | ---: | ---: |
 | USWDS | | | |
 | Bootstrap | | | |

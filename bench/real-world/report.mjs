@@ -39,30 +39,67 @@ export function aggregate(records) {
   return summary;
 }
 
+const columns = [
+  { key: "instructions", label: "Instructions" },
+  { key: "cliMs", label: "CLI time", unit: "ms" },
+  { key: "rssBytes", label: "Peak RSS", unit: "MiB" },
+  { key: "nodeMs", label: "Warm Node", unit: "ms" },
+];
+
+function format(key, value) {
+  if (key === "instructions") return value.toLocaleString("en-US");
+  return (key === "rssBytes" ? value / 2 ** 20 : value).toFixed(3);
+}
+
+function pair(key, metric) {
+  return metric ? format(key, metric.base) + " → " + format(key, metric.candidate) : "n/a";
+}
+
+function signed(key, value) {
+  return (value > 0 ? "+" : "") + format(key, value);
+}
+
+// Keep the percentage-based JSON summary and gate independent of display units.
+function projectChanges(projects, key) {
+  const rows = projects.map(p => p.metrics[key]);
+  const changes = rows.map(m => m.candidate - m.base);
+  const worst = Math.max(...changes);
+  const total = role => rows.reduce((sum, m) => sum + m[role], 0);
+  return {
+    totals: key === "rssBytes" ? null : { base: total("base"), candidate: total("candidate") },
+    median: median(changes),
+    worst,
+    project: projects[changes.indexOf(worst)].name,
+  };
+}
+
 export function markdown({ builds, records, summary, counter }) {
-  const fmt = x => x == null ? "n/a" : x.toFixed(2) + "%";
-  const cols = ["instructions", "cliMs", "rssBytes", "nodeMs"];
-  const row = (name, fn) => "| " + [name, ...cols.map(k => fmt(fn(k)))].join(" | ") + " |";
+  const row = (name, fn) => "| " + [name, ...columns.map(fn)].join(" | ") + " |";
   const lines = [
     "### Grass project comparison",
     "",
     builds.base.revision + " → " + builds.candidate.revision,
     "",
-    "Candidate change from base. Lower is better. Instruction source is " + counter + ".",
+    "Base → candidate medians. Lower is better. Instruction source is " + counter + ".",
     "",
-    "| Project | Instructions | CLI time | Peak RSS | Warm Node |",
+    row("Project", ({ label, unit }) => unit ? label + " (" + unit + ")" : label),
     "|---|---:|---:|---:|---:|",
   ];
   for (const r of records) {
-    lines.push(r.error ? `| ${r.name} | **ERROR** | | | |` : row(r.name, k => r.metrics[k]?.percent));
+    const name = r.synthetic ? r.name + " (synthetic)" : r.name;
+    lines.push(r.error ? `| ${name} | **ERROR** | | | |` : row(name, ({ key }) => pair(key, r.metrics[key])));
   }
   if (summary) {
-    lines.push(row("Project median", k => summary[k]?.medianPercent));
-    lines.push(row("Change in totals", k => summary[k]?.totalPercent));
+    const projects = records.filter(r => !r.synthetic);
+    const changes = Object.fromEntries(Object.keys(summary).map(key => [key, projectChanges(projects, key)]));
+    lines.push(row("Project totals", ({ key }) => pair(key, changes[key]?.totals)));
+    lines.push(row("Median project change", ({ key }) => changes[key] ? signed(key, changes[key].median) : "n/a"));
     lines.push("", "Largest increases or smallest gains by project", "");
-    const labels = { instructions: "Instructions", cliMs: "CLI time", rssBytes: "Peak RSS", nodeMs: "Warm Node" };
-    for (const [key, m] of Object.entries(summary)) {
-      lines.push(`- ${labels[key]} — ${m.worst} (${fmt(m.worstPercent)})`);
+    for (const { key, label, unit } of columns) {
+      if (!changes[key]) continue;
+      const { project, worst } = changes[key];
+      const amount = signed(key, worst) + (unit ? " " + unit : "");
+      lines.push(`- ${label} — ${project} (${amount})`);
     }
   } else {
     lines.push("", "Incomplete comparison. See the artifact and logs for failures.");

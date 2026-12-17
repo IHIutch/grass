@@ -286,10 +286,15 @@ and add `--cachegrind` with Valgrind installed to count executed instructions
 once per revision and fixture, outside the wall-time and RSS samples. Without
 this flag Linux omits instructions. Compare counts only within the same mode.
 
-Read `summary.md` for each project's change and the worst result per metric.
-The median percentage change weights projects equally. The change in summed
-medians gives larger workloads more influence. `results.json` includes raw
-pairs, revisions, toolchains, binary hashes and errors. The report leaves
+Read `summary.md` for each project's base → candidate medians. The report
+shows instruction counts, CLI and warm Node times in ms, and peak RSS in
+MiB. An even sample count can produce a fractional median instruction count.
+The totals sum project medians for each revision. Peak RSS has no total.
+The median project change takes the median of candidate minus base across
+projects. The largest increase uses the same units. Both calculations use
+unrounded values and exclude the synthetic control, as do the totals.
+`results.json` retains raw pairs, percentage comparisons, revisions,
+toolchains, binary hashes and errors. The report leaves
 the published parity baseline untouched. Failures suppress aggregate claims.
 An instruction increase over 1% on any fixture fails the comparison. Check
 the raw results and reproduce any regression before merging. Confirm small
