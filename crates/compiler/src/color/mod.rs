@@ -111,7 +111,11 @@ impl Eq for Color {}
 impl Color {
     /// Match named colors by value, without rounding fractional channels to a name.
     pub(crate) fn name(&self) -> Option<&'static str> {
-        if !self.space.is_legacy() || self.channels.contains(&None) {
+        // HSL and HWB resolve missing components during RGB conversion.
+        // A missing RGB component itself cannot match a named color.
+        if !self.space.is_legacy()
+            || (self.space == ColorSpace::Rgb && self.channels.contains(&None))
+        {
             return None;
         }
         let rgb = self.to_rgb_channels_raw();

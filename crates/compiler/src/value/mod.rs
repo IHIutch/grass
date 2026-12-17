@@ -576,7 +576,7 @@ impl Value {
         }))
     }
 
-    pub fn unary_plus(self, visitor: &mut Visitor, span: Span) -> SassResult<Self> {
+    pub fn unary_plus(self, _: &mut Visitor, span: Span) -> SassResult<Self> {
         Ok(match self {
             Self::Dimension(SassNumber { .. }) => self,
             Self::Calculation(..) => {
@@ -587,17 +587,13 @@ impl Value {
                     .into())
             }
             _ => Self::String(
-                format!(
-                    "+{}",
-                    &self.to_css_string(span, visitor.options.is_compressed())?
-                )
-                .into(),
+                format!("+{}", self.to_css_string(span, false)?).into(),
                 QuoteKind::None,
             ),
         })
     }
 
-    pub fn unary_neg(self, visitor: &mut Visitor, span: Span) -> SassResult<Self> {
+    pub fn unary_neg(self, _: &mut Visitor, span: Span) -> SassResult<Self> {
         Ok(match self {
             Self::Calculation(..) => {
                 return Err((
@@ -616,23 +612,15 @@ impl Value {
                 as_slash,
             }),
             _ => Self::String(
-                format!(
-                    "-{}",
-                    &self.to_css_string(span, visitor.options.is_compressed())?
-                )
-                .into(),
+                format!("-{}", self.to_css_string(span, false)?).into(),
                 QuoteKind::None,
             ),
         })
     }
 
-    pub fn unary_div(self, visitor: &mut Visitor, span: Span) -> SassResult<Self> {
+    pub fn unary_div(self, _: &mut Visitor, span: Span) -> SassResult<Self> {
         Ok(Self::String(
-            format!(
-                "/{}",
-                &self.to_css_string(span, visitor.options.is_compressed())?
-            )
-            .into(),
+            format!("/{}", self.to_css_string(span, false)?).into(),
             QuoteKind::None,
         ))
     }

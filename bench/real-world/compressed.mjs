@@ -11,12 +11,8 @@ import { DART_SASS } from "./measure.mjs";
 const grass = process.env.GRASS_BINARY
   ? resolve(process.env.GRASS_BINARY)
   : fileURLToPath(new URL("../../target/release/grass", import.meta.url));
-const { projects } = JSON.parse(readFileSync(new URL("./manifest.json", import.meta.url)));
-const filter = process.argv[2] ?? "all";
-const selected = projects.filter(p => filter === "all" || p.name === filter);
-if (!selected.length) throw new Error("Unknown project " + filter);
 
-for (const project of selected) {
+function checkProject(project) {
   const work = mkdtempSync(join(tmpdir(), "grass-compressed-"));
   try {
     const { repo, entry, paths } = prepareProject(project, work);
@@ -32,10 +28,26 @@ for (const project of selected) {
       console.log(project.name, "DIFF", `grass ${actual.length} bytes, Dart Sass ${expected.length} bytes, first difference at byte ${i}`);
       process.exitCode ||= 1;
     }
-  } catch (error) {
-    console.error(project.name, "ERROR", error.message);
-    process.exitCode = 2;
   } finally {
     rmSync(work, { recursive: true, force: true });
   }
+}
+
+try {
+  const { projects } = JSON.parse(readFileSync(new URL("./manifest.json", import.meta.url)));
+  const filter = process.argv[2] ?? "all";
+  const selected = projects.filter(p => filter === "all" || p.name === filter);
+  if (!selected.length) throw new Error("Unknown project " + filter);
+
+  for (const project of selected) {
+    try {
+      checkProject(project);
+    } catch (error) {
+      console.error(project.name, "ERROR", error.message);
+      process.exitCode = 2;
+    }
+  }
+} catch (error) {
+  console.error("ERROR", error.message);
+  process.exitCode = 2;
 }

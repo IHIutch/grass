@@ -182,3 +182,22 @@ test!(
     r##".bg-pattern-transparent{x:rgba(0,0,0,0);y:"#ff0000-suffix";z:"prefix-0.5"}"##,
     grass::Options::default().style(grass::OutputStyle::Compressed)
 );
+test!(
+    compression_does_not_change_sass_string_equality,
+    r##"$c: transparent; a {
+        same: x-#{$c} == #{x - $c};
+        fallback: #{var(--color, $c)} == "var(--color, #{$c})";
+    }"##,
+    "a{same:true;fallback:true}",
+    grass::Options::default().style(grass::OutputStyle::Compressed)
+);
+test!(
+    operators_and_css_functions_build_expanded_sass_strings,
+    "$c: transparent; $f: var; $r: ($c,); a {
+        x: var(--color, $c); a: $c; b: #{$f}(--color, $c); d: foo($r...);
+        e: x / $c; f: foo(a=$c); g: foo(.5, #ff0000); h: #{$f}($r...);
+        u: -$c; p: +$c; s: /$c;
+    }",
+    "a{x:var(--color, transparent);a:rgba(0,0,0,0);b:var(--color, transparent);d:foo(transparent);e:x/transparent;f:foo(a=transparent);g:foo(0.5, #ff0000);h:var(transparent);u:-transparent;p:+transparent;s:/transparent}",
+    grass::Options::default().style(grass::OutputStyle::Compressed)
+);

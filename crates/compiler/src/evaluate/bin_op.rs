@@ -1,3 +1,5 @@
+// Operators that produce Sass strings must preserve their contents across
+// output styles. Only the final CSS serializer should compress values.
 use std::cmp::Ordering;
 
 use codemap::Span;
@@ -7,7 +9,6 @@ use crate::{
     error::SassResult,
     unit::Unit,
     value::{SassNumber, Value},
-    Options,
 };
 
 /// `+` on two numbers. Shared by [`add`] and [`apply_borrowed`] so the owned
@@ -111,13 +112,12 @@ pub(crate) fn apply_borrowed(
     left: &Value,
     op: OperandReadingOp,
     right: &Value,
-    options: &Options,
     span: Span,
 ) -> Option<SassResult<Value>> {
     Some(match (op, left, right) {
         (OperandReadingOp::Equal, ..) => Ok(Value::bool(left == right)),
         (OperandReadingOp::NotEqual, ..) => Ok(Value::bool(left != right)),
-        (OperandReadingOp::Compare(op), ..) => cmp(left, right, options, span, op),
+        (OperandReadingOp::Compare(op), ..) => cmp(left, right, span, op),
         (OperandReadingOp::Plus, Value::Dimension(n1), Value::Dimension(n2)) => {
             add_numbers(n1, n2, span)
         }
@@ -141,22 +141,18 @@ pub(crate) fn apply_owned(
     left: Value,
     op: OperandReadingOp,
     right: Value,
-    options: &Options,
     span: Span,
 ) -> SassResult<Value> {
     match op {
         OperandReadingOp::Plus => add(left, right, span),
-        OperandReadingOp::Minus => sub(left, right, options, span),
-        OperandReadingOp::Mul => mul(left, right, options, span),
+        OperandReadingOp::Minus => sub(left, right, span),
+        OperandReadingOp::Mul => mul(left, right, span),
         OperandReadingOp::Equal | OperandReadingOp::NotEqual | OperandReadingOp::Compare(..) => {
-            apply_borrowed(&left, op, &right, options, span)
-                .expect("comparisons never need owned operands")
+            apply_borrowed(&left, op, &right, span).expect("comparisons never need owned operands")
         }
     }
 }
 
-// Concatenation produces a Sass string, which may later be used in a selector.
-// The final CSS output style must not change the contents of that string.
 pub(crate) fn add(left: Value, right: Value, span: Span) -> SassResult<Value> {
     if let (Value::Dimension(n1), Value::Dimension(n2)) = (&left, &right) {
         return add_numbers(n1, n2, span);
@@ -296,7 +292,7 @@ pub(crate) fn add(left: Value, right: Value, span: Span) -> SassResult<Value> {
     })
 }
 
-pub(crate) fn sub(left: Value, right: Value, options: &Options, span: Span) -> SassResult<Value> {
+pub(crate) fn sub(left: Value, right: Value, span: Span) -> SassResult<Value> {
     if let (Value::Dimension(n1), Value::Dimension(n2)) = (&left, &right) {
         return sub_numbers(n1, n2, span);
     }
@@ -313,7 +309,7 @@ pub(crate) fn sub(left: Value, right: Value, options: &Options, span: Span) -> S
                 .into())
         }
         Value::Null => Value::String(
-            format!("-{}", right.to_css_string(span, options.is_compressed())?).into(),
+            format!("-{}", right.to_css_string(span, false)?).into(),
             QuoteKind::None,
         ),
         Value::Dimension(SassNumber {
@@ -329,9 +325,9 @@ pub(crate) fn sub(left: Value, right: Value, options: &Options, span: Span) -> S
             | Value::ArgList(..) => Value::String(
                 format!(
                     "{}{}-{}",
-                    num.to_string(options.is_compressed()),
+                    num.to_string(false),
                     unit,
-                    right.to_css_string(span, options.is_compressed())?
+                    right.to_css_string(span, false)?
                 )
                 .into(),
                 QuoteKind::None,
@@ -356,7 +352,7 @@ pub(crate) fn sub(left: Value, right: Value, options: &Options, span: Span) -> S
                     .into())
             }
             Value::Null => Value::String(
-                format!("{}{}-", num.to_string(options.is_compressed()), unit).into(),
+                format!("{}{}-", num.to_string(false), unit).into(),
                 QuoteKind::None,
             ),
         },
@@ -375,8 +371,8 @@ pub(crate) fn sub(left: Value, right: Value, options: &Options, span: Span) -> S
             _ => Value::String(
                 format!(
                     "{}-{}",
-                    c.to_css_string(span, options.is_compressed())?,
-                    right.to_css_string(span, options.is_compressed())?
+                    c.to_css_string(span, false)?,
+                    right.to_css_string(span, false)?
                 )
                 .into(),
                 QuoteKind::None,
@@ -385,8 +381,8 @@ pub(crate) fn sub(left: Value, right: Value, options: &Options, span: Span) -> S
         Value::String(..) => Value::String(
             format!(
                 "{}-{}",
-                left.to_css_string(span, options.is_compressed())?,
-                right.to_css_string(span, options.is_compressed())?
+                left.to_css_string(span, false)?,
+                right.to_css_string(span, false)?
             )
             .into(),
             QuoteKind::None,
@@ -394,25 +390,18 @@ pub(crate) fn sub(left: Value, right: Value, options: &Options, span: Span) -> S
         // todo: can be greatly simplified
         _ => match right {
             Value::String(s, q) => Value::String(
-                format!(
-                    "{}-{}{}{}",
-                    left.to_css_string(span, options.is_compressed())?,
-                    q,
-                    s,
-                    q
-                )
-                .into(),
+                format!("{}-{}{}{}", left.to_css_string(span, false)?, q, s, q).into(),
                 QuoteKind::None,
             ),
             Value::Null => Value::String(
-                format!("{}-", left.to_css_string(span, options.is_compressed())?).into(),
+                format!("{}-", left.to_css_string(span, false)?).into(),
                 QuoteKind::None,
             ),
             _ => Value::String(
                 format!(
                     "{}-{}",
-                    left.to_css_string(span, options.is_compressed())?,
-                    right.to_css_string(span, options.is_compressed())?
+                    left.to_css_string(span, false)?,
+                    right.to_css_string(span, false)?
                 )
                 .into(),
                 QuoteKind::None,
@@ -421,7 +410,7 @@ pub(crate) fn sub(left: Value, right: Value, options: &Options, span: Span) -> S
     })
 }
 
-pub(crate) fn mul(left: Value, right: Value, _: &Options, span: Span) -> SassResult<Value> {
+pub(crate) fn mul(left: Value, right: Value, span: Span) -> SassResult<Value> {
     let message = match (&left, &right) {
         (Value::Dimension(n1), Value::Dimension(n2)) => return Ok(mul_numbers(n1, n2)),
         (Value::Dimension(SassNumber { num, unit, .. }), _) => format!(
@@ -439,13 +428,7 @@ pub(crate) fn mul(left: Value, right: Value, _: &Options, span: Span) -> SassRes
     Err((message, span).into())
 }
 
-pub(crate) fn cmp(
-    left: &Value,
-    right: &Value,
-    _: &Options,
-    span: Span,
-    op: BinaryOp,
-) -> SassResult<Value> {
+pub(crate) fn cmp(left: &Value, right: &Value, span: Span, op: BinaryOp) -> SassResult<Value> {
     let ordering = match left.cmp(right, span, op)? {
         Some(ord) => ord,
         None => return Ok(Value::False),
@@ -472,24 +455,19 @@ pub(crate) fn cmp(
     })
 }
 
-pub(crate) fn single_eq(
-    left: &Value,
-    right: &Value,
-    options: &Options,
-    span: Span,
-) -> SassResult<Value> {
+pub(crate) fn single_eq(left: &Value, right: &Value, span: Span) -> SassResult<Value> {
     Ok(Value::String(
         format!(
             "{}={}",
-            left.to_css_string(span, options.is_compressed())?,
-            right.to_css_string(span, options.is_compressed())?
+            left.to_css_string(span, false)?,
+            right.to_css_string(span, false)?
         )
         .into(),
         QuoteKind::None,
     ))
 }
 
-pub(crate) fn div(left: Value, right: Value, options: &Options, span: Span) -> SassResult<Value> {
+pub(crate) fn div(left: Value, right: Value, span: Span) -> SassResult<Value> {
     Ok(match (left, right) {
         (Value::Dimension(num1), Value::Dimension(num2)) => {
             if num2.unit == Unit::None {
@@ -529,8 +507,8 @@ pub(crate) fn div(left: Value, right: Value, options: &Options, span: Span) -> S
         (left, right) => Value::String(
             format!(
                 "{}/{}",
-                left.to_css_string(span, options.is_compressed())?,
-                right.to_css_string(span, options.is_compressed())?
+                left.to_css_string(span, false)?,
+                right.to_css_string(span, false)?
             )
             .into(),
             QuoteKind::None,
@@ -538,7 +516,7 @@ pub(crate) fn div(left: Value, right: Value, options: &Options, span: Span) -> S
     })
 }
 
-pub(crate) fn rem(left: Value, right: Value, _: &Options, span: Span) -> SassResult<Value> {
+pub(crate) fn rem(left: Value, right: Value, span: Span) -> SassResult<Value> {
     Ok(match (left, right) {
         (Value::Dimension(num1), Value::Dimension(num2)) => {
             if !num1.unit.comparable(&num2.unit) {

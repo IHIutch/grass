@@ -67,3 +67,29 @@ fn interpolation_warns_only_for_color_names_in_identifier_contexts() {
         }
     }
 }
+
+#[test]
+fn color_interpolation_warns_once_per_message_and_span() {
+    let input = "@each $v in red, red, blue, #ff0000 { .a-#{$v} {x:y} } a { b-#{red}: ok }";
+    let logger = TestLogger::default();
+    let options = grass::Options::default().logger(&logger);
+    grass::from_string(input, &options).unwrap();
+    let warnings = logger.warning_messages();
+    assert_eq!(warnings.len(), 4);
+    for (warning, text) in warnings.iter().zip(["red", "blue", "#ff0000", "red"]) {
+        assert!(warning.contains(&format!("represented as {text},")));
+    }
+}
+
+#[test]
+fn color_interpolation_checks_missing_channels_in_rgb() {
+    let input =
+        "a { b-#{hsl(none 100% 50%)}:ok; c-#{hwb(none 0% 100%)}:ok; d-#{rgb(none 0 0)}:ok }";
+    let logger = TestLogger::default();
+    let options = grass::Options::default().logger(&logger);
+    grass::from_string(input, &options).unwrap();
+    let warnings = logger.warning_messages();
+    assert_eq!(warnings.len(), 2);
+    assert!(warnings[0].contains("color value red in interpolation"));
+    assert!(warnings[1].contains("color value black in interpolation"));
+}

@@ -271,13 +271,13 @@ pub(crate) fn max(args: ArgumentResult, _visitor: &mut Visitor) -> SassResult<Va
     }))
 }
 
-pub(crate) fn divide(mut args: ArgumentResult, visitor: &mut Visitor) -> SassResult<Value> {
+pub(crate) fn divide(mut args: ArgumentResult, _: &mut Visitor) -> SassResult<Value> {
     args.max_args(2)?;
 
     let number1 = args.get_err(0, "number1")?;
     let number2 = args.get_err(1, "number2")?;
 
-    div(number1, number2, visitor.options, args.span())
+    div(number1, number2, args.span())
 }
 
 pub(crate) fn declare(f: &mut GlobalFunctionMap) {

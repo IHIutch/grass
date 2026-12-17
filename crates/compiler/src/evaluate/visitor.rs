@@ -267,13 +267,9 @@ pub struct Visitor<'a> {
     // many times (e.g. once per @each iteration). This is the fast-path check in
     // `emit_deprecation` — first-time call sites stop here without ever building a message.
     pub(crate) deprecation_warnings_emitted: FxHashSet<(Deprecation, Span)>,
-    // Second-level dedup, matching dart-sass's `_warningsEmitted` key of (message, span):
-    // a call site already recorded above that's revisited with a DIFFERENT message (e.g.
-    // bogus-combinators' interpolated selector text, or the same source line evaluated with
-    // different operands across loop iterations) must still warn again. Only consulted once
-    // a (deprecation, span) pair has already fired once, so the common one-shot case above
-    // never pays for this.
-    pub(crate) deprecation_messages_emitted: FxHashSet<(Span, String)>,
+    // Color interpolation and deprecations whose message can vary across
+    // loop iterations warn once per distinct (span, message) pair.
+    pub(crate) warning_messages_emitted: FxHashSet<(Span, String)>,
     /// Shared so that each style rule and `@extend` inside `@media` records its
     /// media context with a reference-count bump instead of a deep copy.
     pub(crate) media_queries: Option<Rc<Vec<MediaQuery>>>,
@@ -479,7 +475,7 @@ impl<'a> Visitor<'a> {
             flags,
             warnings_emitted: FxHashSet::default(),
             deprecation_warnings_emitted: FxHashSet::default(),
-            deprecation_messages_emitted: FxHashSet::default(),
+            warning_messages_emitted: FxHashSet::default(),
             media_queries: None,
             media_query_sources: None,
             env,
@@ -4159,10 +4155,7 @@ impl<'a> Visitor<'a> {
             }
 
             let msg = (message.take().unwrap())()?;
-            if !self
-                .deprecation_messages_emitted
-                .insert((span, msg.clone()))
-            {
+            if !self.warning_messages_emitted.insert((span, msg.clone())) {
                 return Ok(());
             }
             prebuilt_message = Some(msg);
@@ -4200,7 +4193,7 @@ impl<'a> Visitor<'a> {
                 // message now so a later revisit with the SAME text dedupes
                 // against it (see the revisit branch above).
                 let m = (message.take().unwrap())()?;
-                self.deprecation_messages_emitted.insert((span, m.clone()));
+                self.warning_messages_emitted.insert((span, m.clone()));
                 m
             }
         };
@@ -4880,15 +4873,18 @@ impl<'a> Visitor<'a> {
     fn warn_for_color_interpolation(&mut self, color: &Color, text: &str, span: Span) {
         let Some(name) = color.name() else { return };
         let expression = self.map.find_file(span.low()).source_slice(span).trim();
-        self.emit_warning(
-            &format!(
-                "You probably don't mean to use the color value {name} in interpolation here.\n\
-                 It may end up represented as {text}, which will likely produce invalid CSS.\n\
-                 Always quote color names when using them as strings or map keys (for example, \"{name}\").\n\
-                 If you really want to use the color value here, use '\"\" + {expression}'."
-            ),
-            span,
+        let message = format!(
+            "You probably don't mean to use the color value {name} in interpolation here.\n\
+             It may end up represented as {text}, which will likely produce invalid CSS.\n\
+             Always quote color names when using them as strings or map keys (for example, \"{name}\").\n\
+             If you really want to use the color value here, use '\"\" + {expression}'."
         );
+        if self
+            .warning_messages_emitted
+            .insert((span, message.clone()))
+        {
+            self.emit_warning(&message, span);
+        }
     }
 
     fn evaluate_to_css(
@@ -5729,7 +5725,8 @@ impl<'a> Visitor<'a> {
                                 Self::validate_calc_value(&value, span)?;
                             }
 
-                            result.push(self.serialize(value, QuoteKind::Quoted, span)?);
+                            // Plain CSS functions evaluate to Sass strings.
+                            result.push(value.to_css_string(span, false)?);
                         }
                         result
                     }
@@ -5738,7 +5735,7 @@ impl<'a> Visitor<'a> {
 
                         args.positional
                             .into_iter()
-                            .map(|arg| arg.to_css_string(span, self.options.is_compressed()))
+                            .map(|arg| arg.to_css_string(span, false))
                             .collect::<SassResult<Vec<_>>>()?
                     }
                 };
@@ -5767,7 +5764,7 @@ impl<'a> Visitor<'a> {
                     if !first {
                         buffer.push_str(", ");
                     }
-                    buffer.push_str(&self.serialize(rest, QuoteKind::Quoted, span)?);
+                    buffer.push_str(&rest.to_css_string(span, false)?);
                 }
                 buffer.push(')');
 
@@ -5912,7 +5909,7 @@ impl<'a> Visitor<'a> {
             } else {
                 buffer.push_str(", ");
             }
-            let evaluated = self.evaluate_to_css(arg, QuoteKind::Quoted, span)?;
+            let evaluated = self.visit_expr_ref(arg)?.to_css_string(span, false)?;
             buffer.push_str(&evaluated);
         }
 
@@ -5921,7 +5918,7 @@ impl<'a> Visitor<'a> {
             if !first {
                 buffer.push_str(", ");
             }
-            buffer.push_str(&self.serialize(rest, QuoteKind::None, span)?);
+            buffer.push_str(&rest.unquote().to_css_string(span, false)?);
         }
 
         buffer.push(')');
@@ -6660,30 +6657,17 @@ impl<'a> Visitor<'a> {
         let old_in_supports_declaration = self.flags.in_supports_declaration();
         self.flags.set(ContextFlags::IN_SUPPORTS_DECLARATION, false);
 
-        let result = match text.contents.len() {
-            0 => String::new(),
-            1 => match &text.contents[0] {
-                InterpolationPart::String(s) => (*s).to_owned(),
-                InterpolationPart::Expr(Spanned { node, span }) => {
-                    match self.visit_expr_ref(node)? {
-                        Value::String(s, ..) => s.to_string(),
-                        e => e.unquote().to_css_string(*span, false)?,
-                    }
-                }
+        let mut resolve = |part: &InterpolationPart<'static>| match part {
+            InterpolationPart::String(s) => Ok((*s).to_owned()),
+            InterpolationPart::Expr(Spanned { node, span }) => match self.visit_expr_ref(node)? {
+                Value::String(s, ..) => Ok(s.to_string()),
+                value => value.unquote().to_css_string(*span, false),
             },
-            _ => text
-                .contents
-                .iter()
-                .map(|part| match part {
-                    InterpolationPart::String(s) => Ok((*s).to_owned()),
-                    InterpolationPart::Expr(Spanned { node, span }) => {
-                        match self.visit_expr_ref(node)? {
-                            Value::String(s, ..) => Ok(s.to_string()),
-                            e => e.unquote().to_css_string(*span, false),
-                        }
-                    }
-                })
-                .collect::<SassResult<String>>()?,
+        };
+        let result = match text.contents {
+            [] => Ok(String::new()),
+            [part] => resolve(part),
+            parts => parts.iter().map(resolve).collect(),
         };
 
         self.flags.set(
@@ -6691,7 +6675,7 @@ impl<'a> Visitor<'a> {
             old_in_supports_declaration,
         );
 
-        Ok(Value::String(result.into(), quote))
+        Ok(Value::String(result?.into(), quote))
     }
 
     fn visit_map(&mut self, map: &AstSassMap<'static>) -> SassResult<Value> {
@@ -6733,7 +6717,7 @@ impl<'a> Visitor<'a> {
         Ok(match op {
             BinaryOp::SingleEq => {
                 let right = self.visit_expr_ref(rhs)?;
-                single_eq(&left, &right, self.options, span)?
+                single_eq(&left, &right, span)?
             }
             BinaryOp::Or => {
                 if left.is_truthy() {
@@ -6762,7 +6746,7 @@ impl<'a> Visitor<'a> {
             | BinaryOp::LessThan
             | BinaryOp::LessThanEqual => {
                 let right = self.visit_expr_ref(rhs)?;
-                cmp(&left, &right, self.options, span, op)?
+                cmp(&left, &right, span, op)?
             }
             BinaryOp::Plus => {
                 let right = self.visit_expr_ref(rhs)?;
@@ -6770,11 +6754,11 @@ impl<'a> Visitor<'a> {
             }
             BinaryOp::Minus => {
                 let right = self.visit_expr_ref(rhs)?;
-                sub(left, right, self.options, span)?
+                sub(left, right, span)?
             }
             BinaryOp::Mul => {
                 let right = self.visit_expr_ref(rhs)?;
-                mul(left, right, self.options, span)?
+                mul(left, right, span)?
             }
             BinaryOp::Div => {
                 let right = self.visit_expr_ref(rhs)?;
@@ -6783,7 +6767,7 @@ impl<'a> Visitor<'a> {
                 let right_is_number = matches!(right, Value::Dimension { .. });
 
                 if left_is_number && right_is_number && allows_slash {
-                    let result = div(left.clone(), right.clone(), self.options, span)?;
+                    let result = div(left.clone(), right.clone(), span)?;
                     return result.with_slash(
                         left.assert_number(span)?,
                         right.assert_number(span)?,
@@ -6818,11 +6802,11 @@ impl<'a> Visitor<'a> {
                     })?;
                 }
 
-                div(left, right, self.options, span)?
+                div(left, right, span)?
             }
             BinaryOp::Rem => {
                 let right = self.visit_expr_ref(rhs)?;
-                rem(left, right, self.options, span)?
+                rem(left, right, span)?
             }
         })
     }
@@ -6888,33 +6872,27 @@ impl<'a> Visitor<'a> {
             ) => {
                 let left = self.env.var_ref(*left_name, *left_namespace)?;
                 let right = self.env.var_ref(*right_name, *right_namespace)?;
-                if let Some(result) = apply_borrowed(&left, op, &right, self.options, span) {
+                if let Some(result) = apply_borrowed(&left, op, &right, span) {
                     return result;
                 }
-                apply_owned(
-                    left.into_owned(),
-                    op,
-                    right.into_owned(),
-                    self.options,
-                    span,
-                )
+                apply_owned(left.into_owned(), op, right.into_owned(), span)
             }
             (AstExpr::Variable { name, namespace }, rhs) => {
                 // `rhs` is inert, so evaluating it first is unobservable.
                 let right = self.visit_expr_ref(rhs)?;
                 let left = self.env.var_ref(*name, *namespace)?;
-                if let Some(result) = apply_borrowed(&left, op, &right, self.options, span) {
+                if let Some(result) = apply_borrowed(&left, op, &right, span) {
                     return result;
                 }
-                apply_owned(left.into_owned(), op, right, self.options, span)
+                apply_owned(left.into_owned(), op, right, span)
             }
             (lhs, AstExpr::Variable { name, namespace }) => {
                 let left = self.visit_expr_ref(lhs)?;
                 let right = self.env.var_ref(*name, *namespace)?;
-                if let Some(result) = apply_borrowed(&left, op, &right, self.options, span) {
+                if let Some(result) = apply_borrowed(&left, op, &right, span) {
                     return result;
                 }
-                apply_owned(left, op, right.into_owned(), self.options, span)
+                apply_owned(left, op, right.into_owned(), span)
             }
             _ => unreachable!("checked by can_borrow_bin_op_operands"),
         }
