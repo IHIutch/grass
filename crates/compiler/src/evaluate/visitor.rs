@@ -5279,7 +5279,9 @@ impl<'a> Visitor<'a> {
             match key.node {
                 Value::String(text, ..) => {
                     let val = self.without_slash(val, &span)?;
-                    let name = Identifier::from(text.as_str());
+                    // Map keys are strings. Only explicit keyword identifiers
+                    // normalize underscores to hyphens during parsing.
+                    let name = Identifier::verbatim(text.as_str());
                     named.insert(name, val);
                     if let Some((named_spans, rest_span)) = &mut span_record {
                         named_spans.insert(name, *rest_span);
@@ -6413,12 +6415,13 @@ impl<'a> Visitor<'a> {
             keyword_rest: args.keyword_rest.clone(),
             ..ArgumentInvocation::empty(args.span)
         };
-        let rest = self.eval_args_impl::<false>(&splats, args.span, args.span)?;
-        let mut named = SmallOrderedMap::with_capacity(args.named.len() + rest.named.len());
+        let expanded_splats = self.eval_args_impl::<false>(&splats, args.span, args.span)?;
+        let mut named =
+            SmallOrderedMap::with_capacity(args.named.len() + expanded_splats.named.len());
         for (name, expr) in args.named {
             named.insert(*name, Arg::Expr(expr));
         }
-        for (name, value) in rest.named {
+        for (name, value) in expanded_splats.named {
             named.insert(name, Arg::Evaluated(value));
         }
 
@@ -6428,7 +6431,7 @@ impl<'a> Visitor<'a> {
             rest: None,
         }
         .verify(
-            args.positional.len() + rest.positional.len(),
+            args.positional.len() + expanded_splats.positional.len(),
             &named,
             args.span,
         )?;
@@ -6437,7 +6440,7 @@ impl<'a> Visitor<'a> {
             .positional
             .iter()
             .map(Arg::Expr)
-            .chain(rest.positional.into_iter().map(Arg::Evaluated));
+            .chain(expanded_splats.positional.into_iter().map(Arg::Evaluated));
         let [condition, if_true, if_false] = params.map(|param| {
             positional
                 .next()
