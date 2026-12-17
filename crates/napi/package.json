@@ -29,7 +29,7 @@
     "@napi-rs/cli": "^3.7.3"
   },
   "scripts": {
-    "build": "napi build --manifest-path Cargo.toml --platform --release",
+    "build": "napi build --manifest-path Cargo.toml --platform --profile release-napi",
     "build-debug": "napi build --manifest-path Cargo.toml --platform",
     "artifacts": "napi artifacts",
     "version": "napi version",

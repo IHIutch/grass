@@ -82,6 +82,27 @@ workload always generates a temporary `input.scss` containing `@use "uswds";`
 and compiles it through the upstream package entry; no custom benchmark entry
 is committed.
 
+### Rebuild the local Node addon
+
+From the repository root, run this before measuring the native binding and
+again after changing compiler or binding code or running `build-debug`:
+
+```sh
+(cd crates/napi && npm ci && npm run build && node test.mjs)
+```
+
+On Apple Silicon, `real-world/run.mjs`, `scripts/cross-engine.mjs`,
+`scripts/wasm-compare.mjs` and `scripts/napi-concurrent.mjs` all load
+`crates/napi/grass.darwin-arm64.node` directly. These scripts expect that
+specific platform file and do not rebuild it. The npm build uses the shipped
+`release-napi` profile so Rust panics can unwind to the binding and become
+JavaScript exceptions. Plain `--release` aborts the Node process on panic.
+Record the profile with the results and use `release-napi` for both training
+and measurement in [addon PGO experiments](https://github.com/IHIutch/grass/issues/28).
+The full revision comparison builds its own addons with this profile.
+
+### Cross-engine benchmarks
+
 Run the consolidated engines. Use `--fixture bootstrap` or `--fixture uswds`;
 `breakdown` also accepts `--diagnose-fs` for its explicitly non-surface shim
 diagnostic.

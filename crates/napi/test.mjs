@@ -12,7 +12,7 @@ import { pathToFileURL } from "url";
 // when several are present, test the one for this process's platform and
 // arch (x64 under Rosetta 2, arm64 natively).
 const nodeFiles = readdirSync(new URL(".", import.meta.url)).filter((f) => f.endsWith(".node"));
-assert(nodeFiles.length, "no .node binary found — run `npx napi build --platform --release` first");
+assert(nodeFiles.length, "no .node binary found — run `npm run build` in crates/napi first");
 const platformPrefix = `grass.${process.platform}-${process.arch}`;
 const nodeFile =
   nodeFiles.length === 1
