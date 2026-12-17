@@ -30,11 +30,7 @@ function detectLinuxLibc() {
     const header = process.report?.getReport?.().header;
     if (header) return header.glibcVersionRuntime ? "gnu" : "musl";
   } catch {}
-  try {
-    return readFileSync("/usr/bin/ldd", "utf8").includes("musl") ? "musl" : "gnu";
-  } catch {
-    return null;
-  }
+  return null;
 }
 
 function tryLoadNative() {
@@ -432,18 +428,16 @@ function wasmFs(entry) {
   function canonicalizeFile(path) {
     const absolute = resolve(path);
     if (process.platform !== "darwin" && process.platform !== "win32") return absolute;
-    return wasmPath(correctPathCase(absolute, directoryCases));
-  }
-  let display, canonical;
-  if (entry !== undefined) {
     try {
-      canonical = canonicalizeFile(entry);
-      display = entryDisplayPath(entry, canonical);
+      return wasmPath(correctPathCase(absolute, directoryCases));
     } catch {
-      // Leave missing or inaccessible files to the compiler's read diagnostic.
-      display = normalize(entry);
+      // Reads can succeed even when SMB denies final-path lookup. Keep the
+      // absolute parent visible to wasm32 and let read report any failure.
+      return wasmPath(absolute);
     }
   }
+  const canonical = entry === undefined ? undefined : canonicalizeFile(entry);
+  const display = entry === undefined ? undefined : entryDisplayPath(entry, canonical);
   return {
     ...fsCallbacks,
     display,
@@ -452,7 +446,7 @@ function wasmFs(entry) {
       return readFileSync(resolve(path === display ? entry : path));
     },
     canonicalize(path) {
-      if (path === display && canonical !== undefined) return canonical;
+      if (path === display) return canonical;
       if (entry === undefined && path === "stdin") return path;
       return canonicalizeFile(path);
     },
@@ -480,8 +474,11 @@ const fsCallbacks = {
     let entries;
     try {
       entries = readdirSync(dir, { withFileTypes: true });
-    } catch {
-      return [];
+    } catch (error) {
+      if (error.code === "ENOENT" || error.code === "ENOTDIR") return [];
+      // An unreadable directory can still contain readable files. The
+      // WASM bridge catches this and falls back to individual stat probes.
+      throw error;
     }
     return entries.map((e) => {
       let kind = "o";

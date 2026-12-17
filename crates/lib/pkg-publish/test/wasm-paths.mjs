@@ -127,7 +127,7 @@ try {
     fs.statSync = (path) => files.has(resolve(path)) ? { isFile: () => true } : undefined;
     fs.readdirSync = (dir) => {
       listed.push(resolve(dir));
-      return resolve(dir) === share
+      return files.has(resolve(dir, "_sibling.scss"))
         ? [{ name: "_sibling.scss", isFile: () => true }]
         : [];
     };
@@ -135,6 +135,24 @@ try {
     try {
       assert.equal(wasm.compile(main).css, rule);
       assert.deepEqual(listed, [share]);
+
+      // An SMB server may permit reads but deny final-path lookup. The
+      // lexical entry must still own relative imports, even with a cwd match.
+      files.set(main, '@use "sibling";');
+      files.set(join(cwd, "_sibling.scss"), '@error "wrong sibling";');
+      function denyAccess() {
+        throw Object.assign(new Error("denied"), { code: "EACCES" });
+      }
+      fs.realpathSync.native = denyAccess;
+      assert.equal(wasm.compile(main).css, rule);
+      assert.deepEqual(listed, [share, share]);
+      const listFiles = fs.readdirSync;
+      fs.readdirSync = denyAccess;
+      syncBuiltinESMExports();
+      assert.equal(wasm.compile(main).css, rule);
+      fs.readdirSync = listFiles;
+      syncBuiltinESMExports();
+      fs.realpathSync.native = resolve;
 
       // Simulate two distinct NTFS directories differing only in case.
       process.chdir(real);

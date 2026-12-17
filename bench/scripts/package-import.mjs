@@ -11,19 +11,26 @@ function run(cwd, source) {
 
 const samples = { base: [], candidate: [] };
 for (const cwd of Object.keys(samples)) {
-  const reportCalls = run(cwd, `
+  // Profile separately so instrumentation stays out of the timed imports.
+  const profile = run(cwd, `
     const report = process.report.getReport;
-    let calls = 0;
-    process.report.getReport = (...args) => { calls++; return report.apply(process.report, args); };
+    const reportMs = [];
+    process.report.getReport = (...args) => {
+      const start = performance.now();
+      const result = report.apply(process.report, args);
+      reportMs.push(performance.now() - start);
+      return result;
+    };
     const grass = require("ihiutch-grass");
     const assert = require("node:assert/strict");
     assert.equal(grass.implementation, "native");
     assert.ok(Object.keys(require.cache).some(p => p.endsWith("/grass.linux-x64-${libc}.node")));
     assert.equal(grass.compileString("a{b:c}", { style: "compressed" }).css, "a{b:c}");
-    console.log(calls);
+    console.log(JSON.stringify(reportMs));
   `);
-  console.log(cwd, libc, process.version, "getReport calls", reportCalls.trim());
-  if (cwd === "candidate") assert.equal(Number(reportCalls), 0);
+  const reportMs = JSON.parse(profile);
+  console.log(cwd, libc, process.version, "getReport calls", reportMs.length, "ms", reportMs);
+  if (cwd === "candidate") assert.equal(reportMs.length, 0);
 }
 
 // Two warmup pairs, then 20 pairs alternating order. Every sample includes

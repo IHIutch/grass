@@ -15,7 +15,7 @@ fs.readFileSync = (path, ...args) => {
     if (maps === null) throw new Error("procfs unavailable");
     return maps;
   }
-  if (path === "/usr/bin/ldd") throw new Error("no ldd");
+  if (path === "/usr/bin/ldd") return "unrelated compatibility loader";
   return readFileSync(path, ...args);
 };
 fs.existsSync = (path) => path.endsWith(".node") ? false : existsSync(path);
