@@ -6354,18 +6354,8 @@ impl<'a> Visitor<'a> {
     }
 
     fn visit_ternary(&mut self, if_expr: &Ternary<'static>) -> SassResult<Value> {
-        // When rest args are present, evaluate all args eagerly (can't do lazy
-        // evaluation since rest values are already evaluated)
         if if_expr.0.rest.is_some() {
-            let span = if_expr.0.span;
-            let mut args = self.eval_args(&if_expr.0, span, span)?;
-            args.max_args(3)?;
-            let value = if args.get_err(0, "condition")?.is_truthy() {
-                args.get_err(1, "if-true")?
-            } else {
-                args.get_err(2, "if-false")?
-            };
-            return self.without_slash(value, || span);
+            return self.visit_ternary_with_rest(&if_expr.0);
         }
 
         let positional = if_expr.0.positional;
@@ -6404,6 +6394,62 @@ impl<'a> Visitor<'a> {
         let value = self.visit_expr_ref(chosen)?;
 
         self.without_slash(value, || Self::expr_span(chosen, if_expr.0.span))
+    }
+
+    fn visit_ternary_with_rest(&mut self, args: &ArgumentInvocation<'static>) -> SassResult<Value> {
+        // Only the splats must be evaluated to know the call's shape. Keep
+        // explicit arguments lazy, even when a splat overrides a named one.
+        enum Arg<'a> {
+            Expr(&'a AstExpr<'static>),
+            Evaluated(Value),
+        }
+
+        let splats = ArgumentInvocation {
+            rest: args.rest.clone(),
+            keyword_rest: args.keyword_rest.clone(),
+            ..ArgumentInvocation::empty(args.span)
+        };
+        let rest = self.eval_args_impl::<false>(&splats, args.span, args.span)?;
+        let mut named = SmallOrderedMap::with_capacity(args.named.len() + rest.named.len());
+        for (name, expr) in args.named {
+            named.insert(*name, Arg::Expr(expr));
+        }
+        for (name, value) in rest.named {
+            named.insert(name, Arg::Evaluated(value));
+        }
+
+        let params = if_parameters();
+        ArgumentDeclaration {
+            args: &params,
+            rest: None,
+        }
+        .verify(
+            args.positional.len() + rest.positional.len(),
+            &named,
+            args.span,
+        )?;
+
+        let mut positional = args
+            .positional
+            .iter()
+            .map(Arg::Expr)
+            .chain(rest.positional.into_iter().map(Arg::Evaluated));
+        let [condition, if_true, if_false] = params.map(|param| {
+            positional
+                .next()
+                .unwrap_or_else(|| named.shift_remove(&param.name).unwrap())
+        });
+        let truthy = match condition {
+            Arg::Expr(expr) => self.visit_expr_truthiness(expr)?,
+            Arg::Evaluated(value) => value.is_truthy(),
+        };
+        match if truthy { if_true } else { if_false } {
+            Arg::Expr(expr) => {
+                let value = self.visit_expr_ref(expr)?;
+                self.without_slash(value, || Self::expr_span(expr, args.span))
+            }
+            Arg::Evaluated(value) => Ok(value),
+        }
     }
 
     fn visit_css_if(&mut self, css_if: &CssIfExpression<'static>) -> SassResult<Value> {
