@@ -11,8 +11,10 @@ used the shipped `release-napi` profile on Ubuntu 24.04 x64 with Rust 1.97.0
 and Node 24.14.0. The [verification script](https://github.com/IHIutch/grass/blob/ffc0c05e6b4e5395a5ee79ca8121f7835e3e9524/.github/workflows/measure-addon-52.yml)
 ran the CLI and native legs of `run.mjs`, pointing its hardcoded macOS
 filename at the Linux build via a temporary symlink. Each time is the median
-of five warm in-process calls after two warmups. The timing reference was
-sass-embedded 1.100.0.
+of five module-level compile calls after two warmups in a single Node
+process. The reference timings include starting and disposing of a compiler
+subprocess for each `sass-embedded` 1.100.0 call. Instruction counts and
+peak RSS are unavailable for these Node timings.
 
 | Project | Commit | dart-sass (warm, ms) | grass (warm, ms) | speedup |
 |---|---|---:|---:|---:|
@@ -37,6 +39,8 @@ The same job also compared the previous local `release` build (abort) with
 `release-napi` (unwind) in separate long-lived Node processes. Each round
 alternated the order of the two builds, discarded two warmup pairs and took
 the median of ten measured pairs per build. CSS hashes matched throughout.
+The workers measured elapsed time only. Instruction counts and peak RSS
+are unavailable for both profiles.
 
 | Project | Round | release (ms) | release-napi (ms) | Change |
 |---|---:|---:|---:|---:|
@@ -76,5 +80,6 @@ grass's WASM build produced output byte-identical to dart-sass 1.101.0 on 14 of 
 
 The July run measured the shipped `crates/lib/pkg-publish` JS API with
 `GRASS_FORCE_WASM=1` and sass-embedded 1.100.0. Both used two warmups and
-five measured calls. The runner checks that the native binding stays
+five measured calls, including the compiler subprocess lifecycle for each
+Sass Embedded call. The runner checks that the native binding stays
 unloaded and compares WASM output with the Dart Sass 1.101.0 CLI reference.

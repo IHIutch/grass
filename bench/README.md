@@ -352,21 +352,27 @@ Every active project is shallow-cloned at a commit re-pinned on 2026-07-13.
 The cache is gitignored.
 
 ```sh
-node bench/real-world/run.mjs all
-node bench/real-world/run.mjs --project uswds
+GRASS_NAPI_PROFILE=release-napi node bench/real-world/run.mjs all
+GRASS_NAPI_PROFILE=release-napi node bench/real-world/run.mjs --project uswds
 ```
 
 The runner has three separate legs. First, it compiles each entry once through
 the Grass and `npx -y sass@1.101.0` CLIs and byte-compares the raw outputs as a
-parity gate. Then it performs two warmups and five measured in-process reps of
-the same entry through the N-API binding and `sass-embedded` 1.100.0; neither
-timing includes CLI, npx, or compiler-process startup. Third, it repeats the
+parity gate. Then it times module-level compile calls in a warm Node process
+through the N-API binding and `sass-embedded` 1.100.0 (two warmups and five
+measured calls). Each Sass Embedded call includes starting and disposing
+of its compiler subprocess. Third, it repeats the
 same warm method through the shipped `crates/lib/pkg-publish` JS API with
 `GRASS_FORCE_WASM=1` — the runner aborts if the native binding loads instead —
 and byte-compares the WASM output against the dart-sass CLI reference (modulo
 the single trailing newline the CLI adds and the JS API omits). `quietDeps` and
-silent logging keep diagnostics out of the timing loops. The timing medians and
-speedups for both engines are in [results.md](real-world/results.md).
+silent logging keep diagnostics out of the timing loops.
+
+Each run writes `bench/real-world/results.local.md`, leaving the
+[published results](real-world/results.md) intact. The report identifies
+the loaded addon by its SHA-256 prefix. `GRASS_NAPI_PROFILE` records the
+profile you built with and defaults to `unspecified`. It does not select
+or rebuild the addon.
 The historical [timing baseline](real-world/BASELINE.json) predates the
 switch to `release-napi`. Treat timing warnings across profiles or machines
 as a reason to rerun a paired comparison.
@@ -386,7 +392,7 @@ parity failure. Dropped projects and their setup requirements are recorded in
 the manifest.
 
 To re-pin, update each project’s commit from its repository’s default HEAD,
-verify the detached checkout, rerun `node bench/real-world/run.mjs all` twice,
+verify the detached checkout, repeat the full corpus command above twice,
 inspect the raw diff signatures and errors, then update `BASELINE.json` only
 when the change is understood. Do not add this corpus to the per-PR pipeline;
 it is a local/manual gate.
