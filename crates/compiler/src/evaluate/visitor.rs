@@ -6793,10 +6793,19 @@ impl<'a> Visitor<'a> {
                             Some(t) => t,
                             None => right.to_css_string(span, false)?,
                         };
+                        // A chain like 8/2/2 nests math.div() on the left, but
+                        // the calc() alternative keeps the original divisions.
+                        let calc_left = match lhs {
+                            AstExpr::BinaryOp(op) if op.op == BinaryOp::Div => {
+                                Self::div_operand_plain_text(lhs, span)
+                            }
+                            _ => None,
+                        };
+                        let calc_left = calc_left.as_deref().unwrap_or(&left_text);
                         Ok(format!(
                             "Using / for division outside of calc() is deprecated and will be \
                              removed in Dart Sass 2.0.0.\n\nRecommendation: math.div({left_text}, \
-                             {right_text}) or calc({left_text} / {right_text})\n\nMore info and \
+                             {right_text}) or calc({calc_left} / {right_text})\n\nMore info and \
                              automated migrator: https://sass-lang.com/d/slash-div"
                         ))
                     })?;

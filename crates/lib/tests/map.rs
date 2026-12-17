@@ -388,3 +388,133 @@ error!(
     nothing_after_first_comma,
     "$map: (a: b,", "Error: expected \")\"."
 );
+
+// Dart Sass 1.101.0 reports each division at the literal, in evaluation order.
+// Line and column are one-based and the end column is exclusive.
+fn assert_map_divisions(
+    logger: &macros::TestLogger,
+    expected: &[(usize, std::ops::Range<usize>, &str)],
+) {
+    let warnings = logger.warnings();
+    assert_eq!(warnings.len(), expected.len(), "{warnings:?}");
+    for ((span, message), (line, columns, recommendation)) in warnings.iter().zip(expected) {
+        assert_eq!(
+            (span.begin.line + 1, span.begin.column + 1),
+            (*line, columns.start)
+        );
+        assert_eq!(
+            (span.end.line + 1, span.end.column + 1),
+            (*line, columns.end)
+        );
+        assert_eq!(
+            message,
+            &format!(
+                "DEPRECATION WARNING [slash-div]: Using / for division outside of calc() is \
+                 deprecated and will be removed in Dart Sass 2.0.0.\n\n\
+                 Recommendation: {recommendation}\n\n\
+                 More info and automated migrator: https://sass-lang.com/d/slash-div"
+            )
+        );
+    }
+}
+
+#[test]
+fn map_division_warns_once_before_access() {
+    let input = r#"@use "sass:map";
+@use "sass:list";
+@use "sass:meta";
+$m: (q: 1/2);
+a {
+  get: map.get($m, q);
+  insp: meta.inspect($m);
+  vals: map.values($m);
+  nth: list.nth($m, 1);
+  @each $p in $m { pair: $p; }
+  @each $k, $v in (q: 3/4) { split: $k $v; }
+}"#;
+    let logger = macros::TestLogger::default();
+    let css =
+        grass::from_string(input.to_owned(), &grass::Options::default().logger(&logger)).unwrap();
+    assert_eq!(
+        css,
+        "a {
+  get: 0.5;
+  insp: (q: 0.5);
+  vals: 0.5;
+  nth: q 0.5;
+  pair: q 0.5;
+  split: q 0.75;
+}
+"
+    );
+    assert_map_divisions(
+        &logger,
+        &[
+            (4, 9..12, "math.div(1, 2) or calc(1 / 2)"),
+            (11, 23..26, "math.div(3, 4) or calc(3 / 4)"),
+        ],
+    );
+}
+
+#[test]
+fn map_division_in_first_and_later_keys_and_values() {
+    let input = r#"@use "sass:map";
+@use "sass:meta";
+$m: (1/2: 3/4, 1 / 4: 3 / 8);
+a {
+  keys: map.keys($m);
+  get: map.get($m, 0.25);
+  insp: meta.inspect($m);
+}"#;
+    let logger = macros::TestLogger::default();
+    let css =
+        grass::from_string(input.to_owned(), &grass::Options::default().logger(&logger)).unwrap();
+    assert_eq!(
+        css,
+        "a {\n  keys: 0.5, 0.25;\n  get: 0.375;\n  insp: (0.5: 0.75, 0.25: 0.375);\n}\n"
+    );
+    assert_map_divisions(
+        &logger,
+        &[
+            (3, 6..9, "math.div(1, 2) or calc(1 / 2)"),
+            (3, 11..14, "math.div(3, 4) or calc(3 / 4)"),
+            (3, 16..21, "math.div(1, 4) or calc(1 / 4)"),
+            (3, 23..28, "math.div(3, 8) or calc(3 / 8)"),
+        ],
+    );
+}
+
+#[test]
+fn map_division_chain_warns_even_without_access() {
+    let logger = macros::TestLogger::default();
+    let options = grass::Options::default().logger(&logger);
+    grass::from_string("$m: (q: 8/2/2);".to_owned(), &options).unwrap();
+    assert_map_divisions(
+        &logger,
+        &[
+            (1, 9..12, "math.div(8, 2) or calc(8 / 2)"),
+            (1, 9..14, "math.div(math.div(8, 2), 2) or calc(8 / 2 / 2)"),
+        ],
+    );
+}
+
+#[test]
+fn map_division_duplicate_key() {
+    let logger = macros::TestLogger::default();
+    assert_err!(
+        "$m: (0.5: a, 1/2: b);",
+        "Error: Duplicate key.",
+        grass::Options::default().logger(&logger)
+    );
+    assert_map_divisions(&logger, &[(1, 14..17, "math.div(1, 2) or calc(1 / 2)")]);
+}
+
+test!(
+    map_division_preserves_slash_lists,
+    r#"@use "sass:list";
+@use "sass:meta";
+$m: (ratio: list.slash(1, 2), font: 12px/2 sans-serif, grid: 1/2);
+a { m: meta.inspect($m); aspect-ratio: 16/9; }"#,
+    "a {\n  m: (ratio: 1 / 2, font: 12px/2 sans-serif, grid: 1/2);\n  aspect-ratio: 16/9;\n}\n",
+    grass::Options::default().fatal_deprecation(grass::Deprecation::SlashDiv)
+);

@@ -168,7 +168,7 @@ impl Fs for TestFs {
 #[derive(Debug, Default)]
 struct TestLoggerState {
     debug_messages: Vec<String>,
-    warning_messages: Vec<String>,
+    warnings: Vec<(SpanLoc, String)>,
 }
 
 #[derive(Debug, Default)]
@@ -181,7 +181,16 @@ impl TestLogger {
     }
 
     pub fn warning_messages(&self) -> Vec<String> {
-        self.0.borrow().warning_messages.clone()
+        self.0
+            .borrow()
+            .warnings
+            .iter()
+            .map(|(_, message)| message.clone())
+            .collect()
+    }
+
+    pub fn warnings(&self) -> Vec<(SpanLoc, String)> {
+        self.0.borrow().warnings.clone()
     }
 }
 
@@ -190,7 +199,10 @@ impl Logger for TestLogger {
         self.0.borrow_mut().debug_messages.push(message.into());
     }
 
-    fn warn(&self, _location: SpanLoc, message: &str) {
-        self.0.borrow_mut().warning_messages.push(message.into());
+    fn warn(&self, location: SpanLoc, message: &str) {
+        self.0
+            .borrow_mut()
+            .warnings
+            .push((location, message.into()));
     }
 }

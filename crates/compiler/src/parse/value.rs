@@ -1025,10 +1025,13 @@ impl<'a, 'c, P: StylesheetParser<'a>> ValueParser<'a, 'c, P> {
         let first = parser.parse_expression_until_comma(false)?;
         if parser.scan_char(':') {
             parser.whitespace()?;
+            // Keep the first key's parenthesis context for the rest of the map.
+            // This makes numeric slashes division unless we encounter a list.
+            let map = Self::parse_map(parser, first, start, was_consuming_newlines);
             parser
                 .flags_mut()
                 .set(ContextFlags::IN_PARENS, was_in_parentheses);
-            return Self::parse_map(parser, first, start, was_consuming_newlines);
+            return map;
         }
 
         if !parser.scan_char(',') {
