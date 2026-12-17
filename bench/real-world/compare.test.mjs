@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { cachegrindInstructions, measure } from "./measure.mjs";
-import { aggregate, markdown, regressions, summarize } from "./report.mjs";
+import { aggregate, finishReport, markdown, regressions, summarize } from "./report.mjs";
 import { compare } from "./suite.mjs";
 
 function pair(base, candidate) {
@@ -253,19 +253,60 @@ fi
 `, { mode: 0o755 });
     return { cli: { path } };
   }
-  const base = cli("base");
-  const run = (change, record = { samples: [] }) =>
-    measure(record, { repo: dir, entry: "entry", paths: [] }, dir,
-      { base, candidate: cli("candidate", change) }, null, { sourceMaps: true, warmups: 0, runs: 2 });
-  const record = { samples: [] };
-  await run("", record);
-  assert.equal(record.mapped.base.mapHash, record.mapped.candidate.mapHash);
+  async function run(change, baseChange = "") {
+    const record = { name: "project", samples: [] };
+    await measure(record, { repo: dir, entry: "entry", paths: [] }, dir,
+      { base: cli("base", baseChange), candidate: cli("candidate", change) }, null,
+      { sourceMaps: true, warmups: 0, runs: 2 });
+    return record;
+  }
+  const record = await run("");
+  assert.equal(record.mapped.checks.base.mapHash, record.mapped.checks.candidate.mapHash);
   for (const mode of [record, record.mapped]) {
     assert.deepEqual(mode.samples.map(s => s.order), [["base", "candidate"], ["candidate", "base"]]);
   }
-  await assert.rejects(run('echo changed > "$3"'), /Mapped CSS/);
-  await assert.rejects(run('echo warning >&2'), /diagnostics/);
-  await assert.rejects(run('echo >> "$3.map"'), /Serialized source map/);
-  await assert.rejects(run('if [ "$4" = --quiet ]; then echo >> "$3.map"; fi'), /Serialized source map/);
-  await assert.rejects(run('if [ "$4" = --quiet ]; then rm "$3.map"; fi'), /ENOENT/);
+  assert.match((await run('echo changed > "$3"')).mapped.error, /Mapped CSS/);
+  assert.match((await run('echo warning >&2')).mapped.error, /diagnostics/);
+  assert.match((await run('if [ "$4" = --quiet ]; then echo >> "$3.map"; fi')).mapped.error, /Serialized source map/);
+  assert.match((await run('if [ "$4" = --quiet ]; then rm "$3.map"; fi')).mapped.error, /ENOENT/);
+
+  const failed = await run('echo new >&2', 'echo old >&2; echo partial > "$3"; exit 42');
+  assert.match(failed.mapped.error, /base exit 42/);
+  const { base, candidate } = failed.mapped.checks;
+  assert.equal(base.status, 42);
+  assert.equal(base.stderr, "old\n");
+  assert.equal(candidate.status, 0);
+  assert.equal(candidate.stderr, "new\n");
+  assert.notEqual(base.cssHash, candidate.cssHash);
+  assert.equal(candidate.cssHash, record.mapped.cssHash);
+  assert.deepEqual(failed.mapped.samples, []);
+  const missing = await run("", 'rm "$3.map"');
+  assert.match(missing.mapped.error, /Missing or empty source map for base/);
+  assert.equal(missing.mapped.checks.base.mapHash, null);
+  assert.equal(missing.mapped.checks.candidate.mapHash, record.mapped.checks.candidate.mapHash);
+
+  const mismatch = await run('echo >> "$3.map"');
+  assert.match(mismatch.mapped.error, /Serialized source map/);
+  const report = {
+    config: { sourceMaps: true }, builds: { base: {}, candidate: {} },
+    records: [mismatch, {
+      name: "slow", metrics: summarize([pair(100, 100)], 0),
+      mapped: { name: "slow", metrics: summarize([pair(100, 102)], 0) },
+    }],
+  };
+  const { text, failed: rejected } = finishReport(report);
+  assert.equal(rejected, true);
+  const [off, on] = text.split("## Source maps on");
+  assert.match(off, /\| project \| .* → /);
+  assert.doesNotMatch(off, /ERROR/);
+  assert.match(on, /\| project \| \*\*ERROR/);
+  assert.match(on, /slow \| 100 → 102/);
+  assert.match(on, /Review required.*slow exceeded/);
+  assert.doesNotMatch(text, /Project totals/);
+  assert.equal(report.summary, null);
+  assert.equal(report.mappedSummary, null);
+  report.records.shift();
+  assert.equal(finishReport(report).failed, true, "mapped regression alone must fail");
+  report.records.push({ name: "unavailable", error: "fixture setup failed" });
+  assert.equal(finishReport(report).text.match(/unavailable \| \*\*ERROR/g).length, 2);
 });

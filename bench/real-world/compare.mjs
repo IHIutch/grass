@@ -5,7 +5,7 @@ import { parseArgs } from "node:util";
 import { build } from "./build.mjs";
 import { DART_SASS } from "./measure.mjs";
 import { compare } from "./suite.mjs";
-import { aggregate, markdown, regressions } from "./report.mjs";
+import { finishReport } from "./report.mjs";
 
 const { values } = parseArgs({ options: {
   base: { type: "string" }, candidate: { type: "string", default: "HEAD" },
@@ -33,21 +33,10 @@ try {
     report.builds[role] = build(values[role], join(work, role), !values.routine);
   }
   await compare(report, work);
-  let text = markdown(report);
-  if (config.sourceMaps && report.summary) {
-    const records = report.records.filter(r => !r.synthetic).map(r => r.mapped);
-    report.mappedSummary = aggregate(records);
-    text = "## Source maps off\n\n" + text + "\n## Source maps on\n\n" +
-      markdown({ ...report, records, summary: report.mappedSummary });
-    if (regressions(records).length) process.exitCode = 1;
-  }
+  const { text, failed } = finishReport(report);
   writeFileSync(join(output, "summary.md"), text);
   console.log(text);
-  for (const record of regressions(report.records)) {
-    console.error(record.name, "exceeds the 1% instruction threshold");
-    process.exitCode = 1;
-  }
-  if (!report.summary) process.exitCode = 1;
+  if (failed) process.exitCode = 1;
 } catch (error) {
   report.error = error.message;
   throw error;

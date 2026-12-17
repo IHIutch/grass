@@ -325,8 +325,10 @@ with maps off. Add `--cachegrind` on Linux for instruction counts.
 
 Every file compile must reproduce the Dart Sass CSS, plus the exact map link
 when enabled. Each external map must match the base CLI's serialized bytes,
-including whitespace and URL spelling. JSON records include the mapped
-hashes and pairs under each project's `mapped` field. This checks stability
+including whitespace and URL spelling. Each project's `mapped.checks` records
+both CLI outcomes and file hashes, even on a failed compile. Missing files
+have null hashes. A failure suppresses aggregates while both tables retain
+completed rows and regression warnings. This checks stability
 across Grass revisions, not map equivalence with Dart Sass. The cost includes
 file I/O and the alternate argument handling from #75. With maps enabled,
 positional calls in projects such as Bulma and USWDS use the general binder.

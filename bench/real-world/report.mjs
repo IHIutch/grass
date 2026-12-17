@@ -114,3 +114,20 @@ export function markdown({ builds, records, summary, counter }) {
 export function regressions(records) {
   return records.filter(record => !record.error && record.metrics.instructions?.percent > 1);
 }
+
+// Failures suppress aggregate claims, never completed rows or their warnings.
+export function finishReport(report) {
+  const { records, config } = report;
+  const mapped = config.sourceMaps ? records.filter(r => !r.synthetic).map(r =>
+    r.mapped ?? { name: r.name, error: r.error ?? "Maps not measured" }) : [];
+  const all = [...records, ...mapped];
+  const incomplete = all.some(r => r.error);
+  report.summary = incomplete ? null : aggregate(records);
+  let text = markdown(report);
+  if (config.sourceMaps) {
+    report.mappedSummary = incomplete ? null : aggregate(mapped);
+    text = "## Source maps off\n\n" + text + "\n## Source maps on\n\n" +
+      markdown({ ...report, records: mapped, summary: report.mappedSummary });
+  }
+  return { text, failed: incomplete || regressions(all).length > 0 };
+}

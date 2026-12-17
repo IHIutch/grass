@@ -2,7 +2,6 @@ import { mkdirSync, readFileSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { prepareProject } from "./fixtures.mjs";
 import { measure, startNative } from "./measure.mjs";
-import { aggregate } from "./report.mjs";
 
 export async function compare(report, work) {
   const { config } = report;
@@ -36,6 +35,7 @@ export async function compare(report, work) {
         } : prepareProject(project, dir, !config.routine);
         await measure(record, fixture, dir, report.builds, workers, config);
         console.error(project.name, record.metrics);
+        if (record.mapped) console.error(project.name, "maps on", record.mapped.error ?? record.mapped.metrics);
       } catch (error) {
         record.error = error.message;
         console.error(project.name, error);
@@ -43,7 +43,6 @@ export async function compare(report, work) {
         rmSync(dir, { recursive: true, force: true });
       }
     }
-    report.summary = aggregate(report.records);
   } finally {
     for (const worker of Object.values(workers ?? {})) worker.stop();
   }

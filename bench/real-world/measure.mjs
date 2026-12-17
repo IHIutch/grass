@@ -96,10 +96,10 @@ export function cachegrindInstructions(text) {
   return n;
 }
 
-function outcome(result) {
+function outcome(result, css = result.stdout) {
   return {
     status: result.status, signal: result.signal, error: result.error?.message,
-    stderr: result.stderr?.toString() ?? "", cssHash: result.stdout && sha256(result.stdout),
+    stderr: result.stderr?.toString() ?? "", cssHash: css && sha256(css),
   };
 }
 
@@ -141,24 +141,41 @@ export async function measure(record, fixture, work, builds, workers, config) {
 
   // File output enables external maps by default. Keep both the output
   // filename and the directory identical across revisions and modes.
-  const mapped = { name: record.name, samples: [] };
+  const mapped = { name: record.name, samples: [], checks: {} };
   record.mapped = mapped;
   const mappedArgs = args.filter(arg => arg !== "--no-source-map");
   const expected = Buffer.concat([css, Buffer.from("\n/*# sourceMappingURL=out.css.map */\n")]);
-  let map, diagnostics;
-  for (const role of ["base", "candidate"]) {
-    const result = run(builds[role].cli.path, mappedArgs, repo);
-    const bytes = readOutput(output + ".map");
-    if (!JSON.parse(bytes).mappings) throw new Error("Empty source map");
-    map ??= bytes;
-    diagnostics ??= result.stderr;
-    mapped[role] = { mapHash: sha256(bytes), diagnosticsHash: sha256(result.stderr) };
-    if (!bytes.equals(map)) throw new Error("Serialized source map changed");
-    if (!result.stderr.equals(diagnostics)) throw new Error("CLI diagnostics changed");
-    if (result.stdout.length || !readOutput(output).equals(expected)) throw new Error("Mapped CSS differs");
-  }
   mapped.cssHash = sha256(expected);
-  await measurePairs(session, mapped, mappedArgs, { css: expected, output, map });
+  try {
+    const map = checkMappedOutputs(session, mapped, mappedArgs, output, expected);
+    await measurePairs(session, mapped, mappedArgs, { css: expected, output, map });
+  } catch (error) {
+    // Preserve the completed maps-off measurement on this project.
+    mapped.error = error.message;
+  }
+}
+
+function checkMappedOutputs({ builds, fixture }, mapped, args, output, expected) {
+  // Capture both runs before checking either one, including partial output
+  // from a failed CLI. A missing file has a null hash, unlike an empty file.
+  function capture(role) {
+    const result = execute(builds[role].cli.path, args, fixture.repo);
+    const css = existsSync(output) ? readOutput(output) : null;
+    const map = existsSync(output + ".map") ? readOutput(output + ".map") : null;
+    mapped.checks[role] = { ...outcome(result, css), mapHash: map && sha256(map) };
+    return { result, css, map };
+  }
+  const base = capture("base");
+  const candidate = capture("candidate");
+  for (const [role, { result, css, map }] of Object.entries({ base, candidate })) {
+    if (result.error) throw result.error;
+    if (result.status !== 0) throw new Error(role + " exit " + (result.status ?? result.signal));
+    if (result.stdout.length || !css?.equals(expected)) throw new Error("Mapped CSS differs for " + role);
+    if (!map || !JSON.parse(map).mappings) throw new Error("Missing or empty source map for " + role);
+  }
+  if (!candidate.map.equals(base.map)) throw new Error("Serialized source map changed");
+  if (!candidate.result.stderr.equals(base.result.stderr)) throw new Error("CLI diagnostics changed");
+  return base.map;
 }
 
 async function measurePairs(session, record, options, reference) {
