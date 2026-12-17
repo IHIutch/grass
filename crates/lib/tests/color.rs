@@ -708,6 +708,28 @@ test!(
     "a {\n  color: red;\n  color: 1;\n}\n"
 );
 error!(
+    rgb_unknown_parameter,
+    "a { b: rgb(1, 2, 3, $foo: 2); }", "Error: No parameter named $foo."
+);
+error!(
+    rgb_unknown_parameters,
+    "a { color: rgb(1, 2, 3, $foo: 2, $bar: 1); }", "Error: No parameters named $foo or $bar."
+);
+error!(
+    rgb_invalid_call_uses_positional_overload,
+    "a { b: rgb(1, 2, $blue: 3, $foo: 2); }", "Error: No parameters named $blue or $foo."
+);
+error!(
+    rgb_too_many_positional_with_keyword,
+    "a { b: rgb(1, 2, 3, 4, 5, $foo: 1); }",
+    "Error: Only 4 positional arguments allowed, but 5 were passed."
+);
+test!(
+    rgb_named_overloads,
+    "a { b: rgb($color: red, $alpha: 0.5); c: rgb($channels: 1 2 3); d: rgba($alpha: 0.5, $blue: 3, $red: 1, $green: 2); }",
+    "a {\n  b: rgba(255, 0, 0, 0.5);\n  c: rgb(1, 2, 3);\n  d: rgba(1, 2, 3, 0.5);\n}\n"
+);
+error!(
     rgb_more_than_4_args,
     "a {\n  color: rgb(59%, 169, 69%, 50%, 50%);\n}\n",
     "Error: Only 4 arguments allowed, but 5 were passed."
@@ -823,7 +845,17 @@ error!(
 error!(
     adjust_color_two_unknown_named_args,
     "a {\n  color: adjust-color(red, $foo: 50%, $bar: 50%);\n}\n",
-    "Error: No arguments named $foo or $bar."
+    "Error: $foo: Color space rgb doesn't have a channel with this name."
+);
+error!(
+    adjust_color_unknown_channel_in_inferred_space,
+    "a { b: adjust-color(red, $lightness: 5%, $foo: 1); }",
+    "Error: $foo: Color space hsl doesn't have a channel with this name."
+);
+error!(
+    change_color_unknown_channel_in_inferred_space,
+    "a { b: change-color(red, $whiteness: 5%, $foo: 1); }",
+    "Error: $foo: Color space hwb doesn't have a channel with this name."
 );
 error!(
     adjust_color_two_positional_args,

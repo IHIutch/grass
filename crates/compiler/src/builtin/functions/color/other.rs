@@ -154,6 +154,13 @@ fn check_adjust_alpha(num: &SassNumber, span: Span, visitor: &mut Visitor) -> Sa
     Ok(())
 }
 
+fn unknown_channel(name: &Identifier, space: ColorSpace) -> String {
+    format!(
+        "${name}: Color space {} doesn't have a channel with this name.",
+        space.name()
+    )
+}
+
 /// Handle adjust/scale/change for a modern (non-legacy) working space.
 fn update_modern(
     color: &Rc<Color>,
@@ -238,20 +245,8 @@ fn update_modern(
         None
     };
 
-    // Check for unknown named arguments
-    if !args.named.is_empty() {
-        let argument_names: Vec<String> = args.named.keys().map(|key| format!("${key}")).collect();
-
-        let first_name = &argument_names[0];
-        return Err((
-            format!(
-                "{}: Color space {} doesn't have a channel with this name.",
-                first_name,
-                working_space.name()
-            ),
-            span,
-        )
-            .into());
+    if let Some(name) = args.named.keys().next() {
+        return Err((unknown_channel(name, working_space), span).into());
     }
 
     // Check for missing/powerless channels being modified.
@@ -620,7 +615,26 @@ fn update_components(
     let whiteness = get_arg(&mut args, "whiteness", true, true, visitor)?;
     let blackness = get_arg(&mut args, "blackness", true, true, visitor)?;
 
-    if !args.named.is_empty() {
+    let has_rgb = red.is_some() || green.is_some() || blue.is_some();
+    let has_sl = saturation.is_some() || lightness.is_some();
+    let has_wb = whiteness.is_some() || blackness.is_some();
+
+    if let Some(name) = args.named.keys().next() {
+        // Legacy scale also leaves non-scalable channels (such as hue)
+        // unconsumed. Keep its existing diagnostic separate.
+        if update != UpdateComponents::Scale {
+            let space = if has_rgb {
+                ColorSpace::Rgb
+            } else if has_wb {
+                ColorSpace::Hwb
+            } else if has_sl || hue.is_some() {
+                ColorSpace::Hsl
+            } else {
+                color.color_space()
+            };
+            return Err((unknown_channel(name, space), span).into());
+        }
+
         let argument_word = if args.named.len() == 1 {
             "argument"
         } else {
@@ -634,10 +648,6 @@ fn update_components(
 
         return Err((format!("No {argument_word} named {argument_names}."), span).into());
     }
-
-    let has_rgb = red.is_some() || green.is_some() || blue.is_some();
-    let has_sl = saturation.is_some() || lightness.is_some();
-    let has_wb = whiteness.is_some() || blackness.is_some();
 
     if has_rgb && (has_sl || has_wb || hue.is_some()) {
         let param_type = if has_wb { "HWB" } else { "HSL" };
