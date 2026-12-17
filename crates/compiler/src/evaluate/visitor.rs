@@ -2771,14 +2771,6 @@ impl<'a> Visitor<'a> {
             .parent()
             .unwrap_or_else(|| Path::new(""));
 
-        // A Node string without a URL has no containing directory. Its
-        // dependencies are files and still resolve relative to themselves.
-        #[cfg(feature = "wasm-exports")]
-        let load_paths_only =
-            self.options.string_without_url && self.current_import_path == Path::new("stdin");
-        #[cfg(not(feature = "wasm-exports"))]
-        let load_paths_only = false;
-
         let (path_buf, volume_root) = self.options.resolve_import_path(context_dir, path);
 
         // Build candidate list for a single path (original + partial with _ prefix)
@@ -2876,10 +2868,10 @@ impl<'a> Visitor<'a> {
             Ok(existing.into_iter().next().cloned())
         };
 
-        fn has_sass_extension(path: &Path) -> bool {
-            path.extension() == Some(OsStr::new("scss"))
-                || path.extension() == Some(OsStr::new("sass"))
-                || path.extension() == Some(OsStr::new("css"))
+        fn sass_extension(path: &Path) -> Option<&str> {
+            path.extension()?
+                .to_str()
+                .filter(|ext| matches!(*ext, "scss" | "sass" | "css"))
         }
 
         // A path returned by a FileImporter is already resolved when it has a
@@ -2887,25 +2879,13 @@ impl<'a> Visitor<'a> {
         // .css as extensions; every other suffix remains part of the basename
         // and goes through the normal append-extension logic below.
         let resolve_explicit_extension = |path: &Path,
+                                          extension: &str,
                                           for_import: bool,
                                           context_dir: &Path,
                                           span: Span|
          -> SassResult<Option<PathBuf>> {
-            let Some(extension) = path.extension() else {
-                return Ok(None);
-            };
-            if extension != OsStr::new("sass")
-                && extension != OsStr::new("scss")
-                && extension != OsStr::new("css")
-            {
-                return Ok(None);
-            }
-
             if for_import {
-                let import_path = path.with_extension(format!(
-                    "import.{}",
-                    extension.to_str().expect("Sass extensions are UTF-8")
-                ));
+                let import_path = path.with_extension(format!("import.{extension}"));
                 if let Some(found) = check_conflicts(
                     &explicit_extension_candidates(import_path),
                     context_dir,
@@ -2975,9 +2955,10 @@ impl<'a> Visitor<'a> {
                         // partial/extension/index-file resolution on top,
                         // exactly like a load path".
                         let delegate_path = crate::fs::normalize_path(&delegate_path);
-                        let found = if has_sass_extension(&delegate_path) {
+                        let found = if let Some(extension) = sass_extension(&delegate_path) {
                             resolve_explicit_extension(
                                 &delegate_path,
+                                extension,
                                 for_import,
                                 context_dir,
                                 span,
@@ -3024,40 +3005,6 @@ impl<'a> Visitor<'a> {
             }
         }
 
-        if !load_paths_only && !volume_root && has_sass_extension(&path_buf) {
-            let extension = path_buf.extension().unwrap();
-            if extension == OsStr::new("scss") || extension == OsStr::new("sass") {
-                if for_import {
-                    let import_candidates = explicit_extension_candidates(
-                        path_buf.with_extension(format!("import.{}", extension.to_str().unwrap())),
-                    );
-                    if let Some(found) = check_conflicts(&import_candidates, context_dir, span)? {
-                        return Ok(Some(ImportSource::Path(found)));
-                    }
-                }
-
-                let regular_candidates = explicit_extension_candidates(path_buf.clone());
-                if let Some(found) = check_conflicts(&regular_candidates, context_dir, span)? {
-                    return Ok(Some(ImportSource::Path(found)));
-                }
-
-                return Ok(None);
-            }
-
-            let mut candidates = Vec::new();
-            if for_import {
-                candidates.extend(path_candidates(
-                    path_buf.with_extension(format!("import.{}", extension.to_str().unwrap())),
-                ));
-            }
-            candidates.extend(path_candidates(path_buf));
-            return Ok(self
-                .options
-                .fs
-                .resolve_first_existing(&candidates)
-                .map(ImportSource::Path));
-        }
-
         // A volume root has no filename or parent to probe. Look for its
         // index directly, even when the root came from a load path.
         let resolve_path = |base: &Path, volume_root: bool| {
@@ -3069,23 +3016,76 @@ impl<'a> Visitor<'a> {
             }
             resolve_with_conflicts(&base.join("index"), for_import, context_dir, span)
         };
-        if !load_paths_only {
-            if let Some(found) = resolve_path(&path_buf, volume_root)? {
-                return Ok(Some(ImportSource::Path(found)));
+
+        // Node strings have no containing file. Try explicit load paths in
+        // order before Grass's legacy direct filesystem lookup. A dependency
+        // loaded from a file still starts in that file's own directory.
+        #[cfg(feature = "wasm-exports")]
+        let load_paths_first =
+            self.options.string_without_url && self.current_import_path == Path::new("stdin");
+        #[cfg(not(feature = "wasm-exports"))]
+        let load_paths_first = false;
+
+        let search_load_paths = || -> SassResult<Option<ImportSource>> {
+            for load_path in &self.options.load_paths {
+                let (base, volume_root) = self.options.resolve_import_path(load_path, path);
+                let found = if let Some(extension) =
+                    sass_extension(&base).filter(|_| load_paths_first && !volume_root)
+                {
+                    resolve_explicit_extension(&base, extension, for_import, context_dir, span)?
+                } else {
+                    resolve_path(&base, volume_root)?
+                };
+                if let Some(found) = found {
+                    return Ok(Some(ImportSource::Path(found)));
+                }
             }
-        }
-        for load_path in &self.options.load_paths {
-            let (base, volume_root) = self.options.resolve_import_path(load_path, path);
-            let found = if load_paths_only && !volume_root && has_sass_extension(&base) {
-                resolve_explicit_extension(&base, for_import, context_dir, span)?
-            } else {
-                resolve_path(&base, volume_root)?
-            };
-            if let Some(found) = found {
-                return Ok(Some(ImportSource::Path(found)));
+            Ok(None)
+        };
+        if load_paths_first {
+            if let Some(found) = search_load_paths()? {
+                return Ok(Some(found));
+            }
+            // An unqualified name must not implicitly add "." to the
+            // configured paths. Qualified imports can still resolve directly.
+            if !volume_root
+                && !self.options.load_paths.is_empty()
+                && path_buf.parent() == Some(Path::new(""))
+            {
+                return Ok(None);
             }
         }
 
+        if let Some(extension) = sass_extension(&path_buf).filter(|_| !volume_root) {
+            if extension != "css" {
+                return Ok(resolve_explicit_extension(
+                    &path_buf,
+                    extension,
+                    for_import,
+                    context_dir,
+                    span,
+                )?
+                .map(ImportSource::Path));
+            }
+
+            let mut candidates = Vec::new();
+            if for_import {
+                candidates.extend(path_candidates(path_buf.with_extension("import.css")));
+            }
+            candidates.extend(path_candidates(path_buf));
+            return Ok(self
+                .options
+                .fs
+                .resolve_first_existing(&candidates)
+                .map(ImportSource::Path));
+        }
+
+        if let Some(found) = resolve_path(&path_buf, volume_root)? {
+            return Ok(Some(ImportSource::Path(found)));
+        }
+        if !load_paths_first {
+            return search_load_paths();
+        }
         Ok(None)
     }
 

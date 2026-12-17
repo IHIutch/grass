@@ -368,8 +368,6 @@ function wasmPath(path) {
   if (process.platform !== "win32") return path;
   path = windowsVolumePath(path);
   // A drive-relative load path (S:dir) also needs its drive's cwd.
-  // Only a volume root ends in a slash. The WASM resolver uses that
-  // distinction to look for an index without probing a nonexistent parent.
   const local = parse(path).root ? resolve(path) : normalize(path).replace(/\\$/, "");
   const normalized = local.replace(/^[a-z]:/, (drive) => drive.toUpperCase());
   return normalized.startsWith("\\\\")
@@ -432,16 +430,24 @@ function resolveWindowsImport(directory, path) {
   path = windowsVolumePath(path);
   // A drive prefix replaces the base even in S:theme, which uses the
   // drive's working directory. A lone slash retains the containing volume.
-  if (/^[A-Za-z]:/.test(path)) return wasmPath(path);
-  if (isAbsolute(path)) return wasmPath(resolve(windowsDirectory(directory), path));
-  // Keep relative candidates relative in compileString conflict diagnostics.
-  return wasmPath(join(windowsDirectory(directory), path));
+  if (!/^[A-Za-z]:/.test(path)) {
+    const base = windowsDirectory(directory);
+    // Keep relative candidates relative in compileString conflict diagnostics.
+    path = isAbsolute(path) ? resolve(base, path) : join(base, path);
+  }
+  const candidate = wasmPath(path);
+  // Only the host understands Windows volume roots. Tell WASM directly
+  // when to look for an index without probing a nonexistent parent.
+  return [candidate, parse(candidate).root === candidate];
 }
 
 // Mirror entry_display_path in fs.rs. Preserve leading .. components and
 // take the surviving names from disk. Windows path.relative folds case,
 // even when two directories differing only in case are distinct.
 function entryDisplayPath(path, canonical) {
+  // A rooted path without a volume is relative to the current drive.
+  // Native Windows Grass retains the original spelling for this case.
+  if (process.platform === "win32" && /^[\\/](?![\\/])/.test(path)) return path;
   if (isAbsolute(path)) return normalize(canonical);
   if (parse(path).root) return path; // Drive-relative, e.g. C:entry.scss.
   const parts = normalize(path).split(sep);
@@ -452,7 +458,7 @@ function entryDisplayPath(path, canonical) {
   return parts.join(sep);
 }
 
-function wasmFs(entry) {
+function wasmFs(entry, loadPaths = []) {
   const directoryCases = new Map();
   function canonicalizeFile(path) {
     if (process.platform === "win32") path = windowsVolumePath(path);
@@ -467,6 +473,12 @@ function wasmFs(entry) {
     display,
     stringWithoutUrl: entry === undefined,
     resolveWindowsImport: process.platform === "win32" ? resolveWindowsImport : undefined,
+    readdirSync(dir) {
+      // With no load paths, the empty parent of stdin has no entries.
+      // Keep explicit directories and absolute imports accessible as before.
+      if (dir === "" && entry === undefined && loadPaths.length === 0) return [];
+      return fsCallbacks.readdirSync(dir);
+    },
     read(path) {
       return readFileSync(resolve(path === display ? entry : path));
     },
@@ -627,7 +639,7 @@ export function compileString(source, options = {}) {
       opts.quiet,
       opts.sourceMap,
       opts.sourceMapIncludeSources,
-      wasmFs()
+      wasmFs(undefined, opts.loadPaths)
     );
     return makeResult(result.css, null, result.sourceMap);
   } catch (e) {

@@ -80,7 +80,18 @@ try {
     assert.equal(wasm.compileString('@use "Item";', options).css, rule);
     assert.equal(wasm.compileString('@use "Item.scss";', options).css, rule);
     assert.equal(wasm.compileString('@use "nested";', options).css, rule);
-    assert.throws(() => wasm.compileString('@use "first/Item";'), /find stylesheet/);
+    assert.throws(() => wasm.compileString('@use "Item";', { loadPaths: ["missing"] }),
+      /find stylesheet/);
+    // Grass has always accepted directory-qualified and absolute imports
+    // from strings, even without a load path. Compare with the same file
+    // loaded through an explicit path, which Dart Sass also supports.
+    const absolute = resolve("first/Item").replace(/\\/g, "/");
+    for (const engine of engines) {
+      const expected = engine.compileString('@use "first/Item";', { loadPaths: ["."] }).css;
+      for (const name of ["first/Item", "first/Item.scss", absolute]) {
+        assert.equal(engine.compileString(`@use "${name}" as item;`).css, expected);
+      }
+    }
     writeFileSync("_Item.scss", rule);
     writeFileSync("first/_ambiguous.scss", rule);
     writeFileSync("first/ambiguous.scss", rule);
@@ -112,6 +123,10 @@ try {
       const main = join(drive, "main.scss");
       writeFileSync(main, '@use "sibling"; @use "../sibling" as other;', { flag: "wx" });
       for (const engine of engines) assert.equal(engine.compile(main).css, rule);
+      const rooted = join(drive, "_sibling.scss").slice(2);
+      const rootedResult = wasm.compile(rooted, { sourceMap: true });
+      assert.equal(rootedResult.css, rule);
+      assert.deepEqual(rootedResult.sourceMap.sources, [rooted]);
       writeFileSync(join(drive, "_index.scss"), rule, { flag: "wx" });
       writeFileSync(entry, '@use ".." as root;');
       for (const engine of engines) assert.equal(engine.compile(entry).css, rule);

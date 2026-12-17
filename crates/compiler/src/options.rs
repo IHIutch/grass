@@ -78,17 +78,19 @@ impl<'a> Options<'a> {
     pub(crate) fn resolve_import_path(&self, directory: &Path, path: &Path) -> (PathBuf, bool) {
         #[cfg(feature = "wasm-exports")]
         if let Some(resolve) = &self.resolve_windows_import {
-            use wasm_bindgen::JsValue;
+            use wasm_bindgen::{JsCast, JsValue};
             let directory = JsValue::from_str(&directory.to_string_lossy());
             let input = JsValue::from_str(&path.to_string_lossy());
-            if let Some(path) = resolve
+            if let Some(result) = resolve
                 .call2(&JsValue::UNDEFINED, &directory, &input)
                 .ok()
-                .and_then(|value| value.as_string())
+                .and_then(|value| value.dyn_into::<js_sys::Array>().ok())
             {
-                // The Windows host retains a trailing slash only on roots.
-                let volume_root = path.ends_with('/');
-                return (PathBuf::from(path), volume_root);
+                if let (Some(path), Some(root)) =
+                    (result.get(0).as_string(), result.get(1).as_bool())
+                {
+                    return (PathBuf::from(path), root);
+                }
             }
         }
         let resolved = if path.is_absolute() {
