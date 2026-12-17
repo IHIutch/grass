@@ -304,6 +304,26 @@ fi
   assert.equal(missing.mapped.checks.base.mapHash, null);
   assert.equal(missing.mapped.checks.candidate.mapHash, record.mapped.checks.candidate.mapHash);
 
+  for (const bad of ["base", "candidate"]) {
+    for (const suffix of ["", ".map"]) {
+      const path = '"$3' + suffix + '"';
+      const malformed = `rm ${path}; mkdir ${path}; echo malformed >&2`;
+      const good = "echo valid >&2";
+      const { mapped } = bad === "base" ? await run(good, { baseChange: malformed }) :
+        await run(malformed, { baseChange: good });
+      assert.match(mapped.error, /Expected a regular file/);
+      assert.deepEqual(mapped.samples, []);
+      for (const [role, check] of Object.entries(mapped.checks)) {
+        assert.equal(check.status, 0);
+        assert.equal(check.stderr, role === bad ? "malformed\n" : "valid\n");
+        assert.equal(check.cssHash, role === bad && !suffix ? null : record.mapped.cssHash);
+        assert.equal(check.mapHash, role === bad && suffix ? null : record.mapped.checks.base.mapHash);
+        if (role === bad) assert.match(check.outputErrors[0], /Expected a regular file/);
+        else assert.equal(check.outputErrors, undefined);
+      }
+    }
+  }
+
   const mismatch = await run('echo >> "$3.map"');
   assert.match(mismatch.mapped.error, /Serialized source map/);
   const report = {

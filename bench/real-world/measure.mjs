@@ -1,5 +1,5 @@
 import { fork, spawnSync } from "node:child_process";
-import { existsSync, readFileSync, unlinkSync } from "node:fs";
+import { lstatSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { sha256 } from "./build.mjs";
 import { summarize } from "./report.mjs";
@@ -47,20 +47,34 @@ export function startNative(path) {
 
 // Consume every output before the next invocation. A missing write must
 // fail even when both revisions reuse the same path for stable map URLs.
-function readOutput(path) {
-  if (!existsSync(path)) return null;
-  const bytes = readFileSync(path);
-  unlinkSync(path);
-  return bytes;
-}
-
 function collectOutput(result, output) {
+  // A malformed file must not prevent collection of its sibling or the
+  // other CLI's outcome. Only these two paths in the scratch tree are ours.
+  const outputErrors = [];
+  function readOutput(path) {
+    let bytes = null;
+    try {
+      const stat = lstatSync(path, { throwIfNoEntry: false });
+      if (!stat) return null;
+      if (!stat.isFile()) throw new Error("Expected a regular file at " + path);
+      bytes = readFileSync(path);
+    } catch (error) {
+      outputErrors.push(error.message);
+    }
+    try {
+      rmSync(path, { recursive: true, force: true });
+    } catch (error) {
+      outputErrors.push(error.message);
+    }
+    return bytes;
+  }
   const css = output ? readOutput(output) : result.stdout;
   const map = output ? readOutput(output + ".map") : null;
-  return { result, css, map };
+  return { result, css, map, outputErrors };
 }
 
-function validateOutput({ result, css, map, check }, reference) {
+function validateOutput({ result, css, map, check, outputErrors }, reference) {
+  if (outputErrors.length) throw new Error(outputErrors.join(", "));
   if (reference.css) {
     const matches = css?.equals(reference.css) ?? false;
     if (check) check.matchesReference = matches;
@@ -111,13 +125,15 @@ export function cachegrindInstructions(text) {
 // exact arguments without --quiet, including the file destination if any.
 function capture(binary, args, repo, output) {
   const result = execute(binary, args, repo);
-  const { css, map } = collectOutput(result, output);
+  const actual = collectOutput(result, output);
+  const { css, map, outputErrors } = actual;
   const check = {
     status: result.status, signal: result.signal, error: result.error?.message,
     stderr: result.stderr?.toString() ?? "", cssHash: css && sha256(css),
   };
   if (output) check.mapHash = map && sha256(map);
-  return { result, css, map, check };
+  if (outputErrors.length) check.outputErrors = outputErrors;
+  return { ...actual, check };
 }
 
 async function measureMode(session, record, options, output, mappedCss) {
