@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import fs, { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
-import { join, parse, resolve } from "node:path";
+import { basename, dirname, join, parse, resolve, toNamespacedPath } from "node:path";
 
 const installed = await import("../index.js");
 process.env.GRASS_FORCE_WASM = "1";
@@ -52,6 +52,14 @@ try {
   const cwd = process.cwd();
   process.chdir(real);
   try {
+    if (process.platform === "win32") {
+      writeFileSync("_ambiguous.scss", rule);
+      writeFileSync("ambiguous.scss", rule);
+      for (const engine of engines) {
+        assert.throws(() => engine.compileString('@use "ambiguous";'),
+          /Found:\n  _ambiguous\.scss\n  ambiguous\.scss/);
+      }
+    }
     writeFileSync("Bad.scss", '@error "relative";');
     writeFileSync("stdin", '@use "Item";');
     const insensitive = existsSync("_item.scss");
@@ -72,6 +80,13 @@ try {
       const main = join(drive, "main.scss");
       writeFileSync(main, '@use "sibling"; @use "../sibling" as other;', { flag: "wx" });
       for (const engine of engines) assert.equal(engine.compile(main).css, rule);
+
+      // Drive-relative paths use the drive's working directory, even when
+      // the entry is on the same drive in a different directory.
+      writeFileSync("_theme.scss", rule);
+      writeFileSync(join(root, "_theme.scss"), '@error "wrong theme";');
+      writeFileSync(entry, '@use "' + drive.slice(0, 2) + 'theme" as theme;');
+      for (const engine of engines) assert.equal(engine.compile(entry).css, rule);
     }
   } finally {
     process.chdir(cwd);
@@ -81,6 +96,7 @@ try {
     assert.notEqual(parse(cwd).root, parse(root).root);
     writeFileSync(entry, '@use "/sibling";');
     for (const engine of engines) assert.equal(engine.compile(entry).css, rule);
+    assert.equal(wasm.compile(toNamespacedPath(entry)).css, rule);
   }
 
   // Explicit CSS imports probe the full name before the partial. A
@@ -123,18 +139,27 @@ try {
     const { native } = fs.realpathSync;
     const listed = [];
     fs.realpathSync.native = resolve;
-    fs.readFileSync = (path) => Buffer.from(files.get(resolve(path)));
-    fs.statSync = (path) => files.has(resolve(path)) ? { isFile: () => true } : undefined;
-    fs.readdirSync = (dir) => {
+    function lookup(path) {
+      const key = resolve(path);
+      if (!key.startsWith(share)) return files.get(key);
+      const match = [...files.keys()].find((name) => name.toLowerCase() === key.toLowerCase());
+      return files.get(match);
+    }
+    fs.readFileSync = (path) => Buffer.from(lookup(path));
+    fs.statSync = (path) => lookup(path) !== undefined ? { isFile: () => true } : undefined;
+    fs.readdirSync = (dir, options) => {
+      const names = [...files.keys()].filter((name) => dirname(name) === resolve(dir))
+        .map((name) => basename(name));
+      if (!options?.withFileTypes) return names;
       listed.push(resolve(dir));
-      return files.has(resolve(dir, "_sibling.scss"))
-        ? [{ name: "_sibling.scss", isFile: () => true }]
-        : [];
+      return names.map((name) => ({ name, isFile: () => true }));
     };
     syncBuiltinESMExports();
     try {
       assert.equal(wasm.compile(main).css, rule);
       assert.deepEqual(listed, [share]);
+      files.set(toNamespacedPath(main), files.get(main));
+      assert.equal(wasm.compile(toNamespacedPath(main)).css, rule);
 
       // An SMB server may permit reads but deny final-path lookup. The
       // lexical entry must still own relative imports, even with a cwd match.
@@ -145,7 +170,11 @@ try {
       }
       fs.realpathSync.native = denyAccess;
       assert.equal(wasm.compile(main).css, rule);
-      assert.deepEqual(listed, [share, share]);
+      assert.deepEqual(listed, [share, share, share]);
+      files.set(main, '@use "item"; @use "Item" as other;');
+      files.set(share + "_Item.scss", rule);
+      assert.equal(wasm.compile(main).css, rule);
+      files.set(main, '@use "sibling";');
       const listFiles = fs.readdirSync;
       fs.readdirSync = denyAccess;
       syncBuiltinESMExports();

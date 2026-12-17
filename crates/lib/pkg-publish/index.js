@@ -354,14 +354,25 @@ function statCandidate(path) {
   try { return statSync(path, { throwIfNoEntry: false }); } catch { return undefined; }
 }
 
+// Node's path operations treat the '?' in extended-length paths as the
+// server name. Expose the underlying volume before resolving rooted imports.
+function windowsVolumePath(path) {
+  return path.replaceAll("/", "\\")
+    .replace(/^\\\\\?\\UNC\\/i, "\\\\")
+    .replace(/^\\\\\?\\(?=[A-Za-z]:\\)/, "");
+}
+
 // Rust's wasm32 Path splits on '/' only. Keep the leading backslashes
 // of a UNC root so Path normalization doesn't collapse them to one slash.
 function wasmPath(path) {
   if (process.platform !== "win32") return path;
-  const absolute = resolve(path).replace(/^[a-z]:/, (drive) => drive.toUpperCase());
-  return absolute.startsWith("\\\\")
-    ? "\\\\" + absolute.slice(2).replaceAll("\\", "/")
-    : absolute.replaceAll("\\", "/");
+  path = windowsVolumePath(path);
+  // A drive-relative load path (S:dir) also needs its drive's cwd.
+  const local = parse(path).root ? resolve(path) : normalize(path);
+  const normalized = local.replace(/^[a-z]:/, (drive) => drive.toUpperCase());
+  return normalized.startsWith("\\\\")
+    ? "\\\\" + normalized.slice(2).replaceAll("\\", "/")
+    : normalized.replaceAll("\\", "/");
 }
 
 // Match native Grass's eq_ignore_ascii_case, leaving non-ASCII letters intact.
@@ -369,44 +380,50 @@ function asciiLower(name) {
   return name.replace(/[A-Z]/g, (letter) => letter.toLowerCase());
 }
 
+function listedName(parent, given) {
+  try {
+    const entries = readdirSync(parent);
+    if (entries.includes(given)) return given;
+    const folded = asciiLower(given);
+    const matches = entries.filter((entry) => asciiLower(entry) === folded);
+    if (matches.length === 1) return matches[0];
+  } catch {} // A searchable directory need not be listable.
+  return given;
+}
+
 // Like native Grass, correct case without substituting a symlink target.
-// Only walk ancestors when realpath differs, and share their spelling
+// Only walk ancestors when realpath differs or fails, and share their spelling
 // within one compile (e.g. every file under /var on macOS).
 function correctPathCase(path, directoryCases) {
   const parent = dirname(path);
   if (parent === path) return path;
-  const real = realpathSync.native(path);
-  if (real === path) return path;
+  let name;
+  try {
+    const real = realpathSync.native(path);
+    if (real === path) return path;
+    if (!lstatSync(path).isSymbolicLink()) name = basename(real);
+  } catch {} // SMB may allow reads and listings but deny final-path lookup.
 
   if (!directoryCases.has(parent)) {
     directoryCases.set(parent, correctPathCase(parent, directoryCases));
   }
-  let name = basename(real);
-  const given = basename(path);
-  if (lstatSync(path).isSymbolicLink()) {
-    name = given;
-    try {
-      const entries = readdirSync(parent);
-      if (!entries.includes(given)) {
-        const folded = asciiLower(given);
-        const matches = entries.filter((entry) => asciiLower(entry) === folded);
-        if (matches.length === 1) name = matches[0];
-      }
-    } catch {} // A searchable directory need not be listable.
-  }
-  return join(directoryCases.get(parent), name);
+  return join(directoryCases.get(parent), name ?? listedName(parent, basename(path)));
 }
 
 // The wasm32 parent of C:/file is C:, which Node would otherwise
 // interpret as the drive's working directory.
 function windowsDirectory(dir) {
-  return /^[A-Za-z]:$/.test(dir) ? dir + "/" : dir;
+  return /^[A-Za-z]:$/.test(dir) ? dir + "/" : dir || ".";
 }
 
 function resolveWindowsImport(directory, path) {
-  // Resolve before wasm32 can discard a drive or share, including for
-  // rooted imports such as /theme on a different drive from cwd.
-  return wasmPath(resolve(windowsDirectory(directory), path));
+  path = windowsVolumePath(path);
+  // A drive prefix replaces the base even in S:theme, which uses the
+  // drive's working directory. A lone slash retains the containing volume.
+  if (/^[A-Za-z]:/.test(path)) return wasmPath(path);
+  if (isAbsolute(path)) return wasmPath(resolve(windowsDirectory(directory), path));
+  // Keep relative candidates relative in compileString conflict diagnostics.
+  return wasmPath(join(windowsDirectory(directory), path));
 }
 
 // Mirror entry_display_path in fs.rs. Preserve leading .. components and
@@ -426,15 +443,10 @@ function entryDisplayPath(path, canonical) {
 function wasmFs(entry) {
   const directoryCases = new Map();
   function canonicalizeFile(path) {
+    if (process.platform === "win32") path = windowsVolumePath(path);
     const absolute = resolve(path);
     if (process.platform !== "darwin" && process.platform !== "win32") return absolute;
-    try {
-      return wasmPath(correctPathCase(absolute, directoryCases));
-    } catch {
-      // Reads can succeed even when SMB denies final-path lookup. Keep the
-      // absolute parent visible to wasm32 and let read report any failure.
-      return wasmPath(absolute);
-    }
+    return wasmPath(correctPathCase(absolute, directoryCases));
   }
   const canonical = entry === undefined ? undefined : canonicalizeFile(entry);
   const display = entry === undefined ? undefined : entryDisplayPath(entry, canonical);
