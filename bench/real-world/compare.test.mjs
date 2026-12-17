@@ -37,13 +37,54 @@ test("a large project gain cannot hide a small project's regression", () => {
   assert.deepEqual(regressions(records), [records[0]]);
 });
 
+test("report base and candidate medians in measured units, preserving the instruction gate", () => {
+  const builds = { base: { revision: "abc" }, candidate: { revision: "def" } };
+  const records = [{
+    name: "project",
+    metrics: summarize([{
+      base: { instructions: 1000000.5, cliMs: 10, rssBytes: 1572864, nodeMs: 2.125 },
+      candidate: { instructions: 1020000, cliMs: 9.25, rssBytes: 2097152, nodeMs: 1.25 },
+    }], 0),
+  }];
+  const summary = aggregate(records);
+  assert.ok(!("totalPercent" in summary.rssBytes));
+  const text = markdown({ builds, records, summary, counter: "retired instructions" });
+  assert.match(text, /Base → candidate/);
+  assert.match(text, /CLI time \(ms\).*Peak RSS \(MiB\).*Warm Node \(ms\)/);
+  const template = readFileSync(new URL("../../.github/pull_request_template.md", import.meta.url), "utf8");
+  const header = text.split("\n").find(line => line.startsWith("| Project |"));
+  assert.ok(template.includes(header), "PR template must use the report's metric columns");
+  assert.ok(text.includes("| project | 1,000,000.5 → 1,020,000 | 10.000 → 9.250 | 1.500 → 2.000 | 2.125 → 1.250 |"));
+  assert.ok(text.includes("| Project totals | 1,000,000.5 → 1,020,000 | 10.000 → 9.250 | n/a | 2.125 → 1.250 |"));
+  assert.match(text, /Review required.*project exceeded the 1% instruction threshold/);
+  assert.doesNotMatch(text, /\d+\.\d+%/);
+});
+
+test("summarize project changes in raw units and exclude the synthetic control", () => {
+  const builds = { base: { revision: "abc" }, candidate: { revision: "def" } };
+  const row = (name, base, candidate) => ({
+    name, metrics: summarize([{ base: { cliMs: base }, candidate: { cliMs: candidate } }], 0),
+  });
+  const records = [row("small", 1, 2), row("large", 100, 103), row("medium", 50, 40),
+    { ...row("control", 5, 500), synthetic: true }];
+  const summary = aggregate(records);
+  assert.equal(summary.cliMs.worst, "small");
+  assert.equal(summary.cliMs.totalPercent, 100 * (145 - 151) / 151);
+  const text = markdown({ builds, records, summary, counter: "unavailable" });
+  assert.ok(text.includes("| control (synthetic) | n/a | 5.000 → 500.000 | n/a | n/a |"));
+  assert.ok(text.includes("| Project totals | n/a | 151.000 → 145.000 | n/a | n/a |"));
+  assert.ok(text.includes("| Median project change | n/a | +1.000 | n/a | n/a |"));
+  assert.match(text, /CLI time.*large.*\+3.000 ms/);
+  assert.doesNotMatch(text, /%|NaN/);
+});
+
 test("a failed fixture suppresses the aggregate", () => {
   const records = [{ name: "failed", error: "CSS mismatch" }];
   const summary = aggregate(records);
   assert.equal(summary, null);
   const text = markdown({ builds: { base: {}, candidate: {} }, records, summary });
   assert.match(text, /ERROR/);
-  assert.doesNotMatch(text, /Project median/);
+  assert.doesNotMatch(text, /Median project change|Project totals|Largest increases/);
 });
 
 test("reject mismatched compilers and accidental binary reuse", async () => {
