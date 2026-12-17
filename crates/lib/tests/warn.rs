@@ -26,6 +26,26 @@ fn simple_warn_with_semicolon() {
 }
 
 #[test]
+fn warn_logs_standalone_string_contents_in_both_output_styles() {
+    let input = r#"
+        @warn "quoted";
+        @warn 'single';
+        $message: "from variable";
+        @warn $message;
+        @warn 'say "hi"';
+    "#;
+    for style in [grass::OutputStyle::Expanded, grass::OutputStyle::Compressed] {
+        let logger = TestLogger::default();
+        let options = grass::Options::default().logger(&logger).style(style);
+        assert_eq!(grass::from_string(input, &options).unwrap(), "");
+        assert_eq!(
+            logger.warning_messages(),
+            ["quoted", "single", "from variable", r#"say "hi""#]
+        );
+    }
+}
+
+#[test]
 fn warn_preserves_sass_text_in_both_output_styles() {
     let input = r#"@warn transparent; @warn ("abc", transparent, .5, #ff0000);"#;
     for style in [grass::OutputStyle::Expanded, grass::OutputStyle::Compressed] {

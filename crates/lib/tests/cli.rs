@@ -1095,7 +1095,7 @@ fn watch_prints_each_warning_once_when_the_watch_set_changes() {
         .collect();
     assert_eq!(
         warnings,
-        ["Warning: \"one\"", "Warning: \"two\""],
+        ["Warning: one", "Warning: two"],
         "each warning should print once"
     );
 }

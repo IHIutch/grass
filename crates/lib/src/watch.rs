@@ -867,7 +867,7 @@ mod test {
         std::fs::write(session.input(), "@warn 'entry';\na { b: c }").unwrap();
         let (css, report) = session.compile_with_report(true);
         assert!(css.contains("b: c"));
-        assert_eq!(report.diagnostics, ["\"entry\""], "startup prints once");
+        assert_eq!(report.diagnostics, ["entry"], "startup prints once");
         assert_eq!(report.writes, 1, "startup writes once");
 
         std::fs::write(
@@ -886,7 +886,7 @@ mod test {
         session.edit_during_next_watch(session.shared.join("_vars.scss"), "$x: 2;");
         let (css, report) = session.compile_with_report(false);
         assert!(css.contains("b: 2"), "stale output: {css}");
-        assert_eq!(report.diagnostics, ["\"entry\""]);
+        assert_eq!(report.diagnostics, ["entry"]);
         assert_eq!(report.writes, 2, "b: 1, then b: 2");
     }
 
@@ -898,7 +898,7 @@ mod test {
         session.edit_during_next_watch(session.shared.join("_vars.scss"), "$x: 1;\n@warn 'vars';");
         let (css, report) = session.compile_with_report(false);
         assert!(css.contains("b: 1"), "unexpected output: {css}");
-        assert_eq!(report.diagnostics, ["\"entry\"", "\"vars\""]);
+        assert_eq!(report.diagnostics, ["entry", "vars"]);
         assert_eq!(report.writes, 1, "the CSS didn't change");
     }
 
