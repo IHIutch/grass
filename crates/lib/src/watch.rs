@@ -399,6 +399,11 @@ fn event_is_relevant(evt: &notify::Result<Event>) -> bool {
 /// source-map result used by `render_compile_result`; ordinary watch compiles
 /// use the dependency-only path so serializer mapping state stays disabled.
 fn compile_for_watch(args: &WatchArgs) -> WatchCompileResult {
+    // Share stdout with the readiness banner so the benchmark can count
+    // every invocation before it, including failures and silent rescans.
+    if option_env!("GRASS_BENCH_STARTUP") == Some("1") {
+        println!("grass-watch-compile");
+    }
     if args.write_config.generate_source_map {
         let compile_result = from_path_with_source_map(args.input, args.options);
         let loaded_files = match &compile_result {

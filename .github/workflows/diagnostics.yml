@@ -10,6 +10,8 @@ on:
       - 'bench/real-world/report.mjs'
       - 'sass-spec'
       - 'run-sass-specs.py'
+      - 'ci/check-sass-spec.py'
+      - 'ci/sass-spec-baseline.txt'
       - '.github/workflows/diagnostics.yml'
 
 permissions:
@@ -37,10 +39,8 @@ jobs:
         run: python3 -B bench/diagnostics/test_sass_spec_startup.py
       - name: Watch readiness, edits and recovery
         run: |
-          cargo build --locked --profile ci-spec -p grass
+          GRASS_BENCH_STARTUP=1 cargo build --locked --profile ci-spec -p grass
           node bench/diagnostics/watch.mjs
           node bench/diagnostics/watch.mjs --poll --runs 1
       - name: Measure startup through CLI initialization
-        run: |
-          GRASS_BENCH_STARTUP=1 cargo build --locked --profile ci-spec -p grass
-          python3 bench/diagnostics/sass-spec-startup.py
+        run: python3 bench/diagnostics/sass-spec-startup.py

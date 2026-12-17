@@ -135,7 +135,7 @@ def read_compiler_output(proc):
             raise
 
 
-def run_case(test_name, test, command, popen):
+def run_case(test_name, test, command, popen=subprocess.Popen):
     """Run one disk or HRX case with identical CLI isolation and result checks."""
     kind = test['type']
     try:
@@ -163,7 +163,7 @@ def run_case(test_name, test, command, popen):
     return test_name, passed, actual.rstrip(), expected.rstrip(), kind
 
 
-def process_hrx(hrx_path, spec_dir, grass_binary, popen=subprocess.Popen):
+def process_hrx(hrx_path, spec_dir, grass_binary, execute_case=run_case):
     """Process all tests in a single HRX file.
 
     Creates a temp directory, writes companions and inputs, runs grass
@@ -217,7 +217,7 @@ def process_hrx(hrx_path, spec_dir, grass_binary, popen=subprocess.Popen):
                        '--load-path', str(spec_dir),
                        '--load-path', str(hrx_path.parent),
                        '--style=expanded']
-            results.append(run_case(test_name, test, command, popen))
+            results.append(execute_case(test_name, test, command))
 
     finally:
         shutil.rmtree(tmpdir, ignore_errors=True)
@@ -225,7 +225,7 @@ def process_hrx(hrx_path, spec_dir, grass_binary, popen=subprocess.Popen):
     return results
 
 
-def process_disk_test(test_dir, spec_dir, grass_binary, popen=subprocess.Popen):
+def process_disk_test(test_dir, spec_dir, grass_binary, execute_case=run_case):
     """Process an on-disk directory test (not HRX).
 
     Some tests under libsass-closed-issues exist as directories with
@@ -262,7 +262,7 @@ def process_disk_test(test_dir, spec_dir, grass_binary, popen=subprocess.Popen):
         return [(test_name, False, str(error), "", 'success')]
 
     command = [grass_binary, str(input_file), '--load-path', str(spec_dir), '--style=expanded']
-    return [run_case(test_name, test, command, popen)]
+    return [execute_case(test_name, test, command)]
 
 
 # ── Orchestrator ────────────────────────────────────────────────────────────
@@ -338,8 +338,14 @@ def completed_jobs(spec_dir, category=None, skip_color=False, only_multi=False,
                 name = str(path)
                 futures[executor.submit(job, name, spec_dir, grass_binary)] = name
 
-        for future in as_completed(futures):
-            yield futures[future], future
+        try:
+            for future in as_completed(futures):
+                yield futures.pop(future), future
+        finally:
+            # A diagnostic can stop consuming results after the first failure.
+            # Don't leave the pool draining the rest of the corpus at shutdown.
+            for future in futures:
+                future.cancel()
 
 
 def run_all(spec_dir, category=None, skip_color=False, only_multi=False,

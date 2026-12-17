@@ -358,7 +358,7 @@ check on changes to the compiler, CLI, Cargo workspace, diagnostics,
 shared runner or sass-spec pin.
 
 ```sh
-cargo build --release -p grass
+GRASS_BENCH_STARTUP=1 cargo build --locked --release -p grass --target-dir target/startup
 node bench/diagnostics/watch.mjs
 node bench/diagnostics/watch.mjs --poll
 ```
@@ -372,21 +372,23 @@ including event delivery and debounce. The script checks an
 ordinary edit, error CSS through the final content declaration and closing
 brace, the error diagnostic, repair, and a further edit. Times
 are in ms with a 2 ms output polling interval. Change the session count with
-`--runs N` or select a CLI with `GRASS_BINARY`. The watch fixture needs
-the default `random` feature for `sass:string`'s `unique-id()` function.
+`--runs N` or select an instrumented CLI with `GRASS_BINARY`.
 
-Each leaf evaluation emits a unique debug marker before any Sass error.
-Counts include follow-up compiles even when Grass suppresses duplicate
-writes. They are grouped by the leaf value read, within the observation
-window. Settling waits are outside the latency samples. Report native and
-poll results separately. This small fixture measures watcher behavior.
+The diagnostic build writes one stdout marker on entry to each watch
+compile, including silent rescans and failures before the leaf is read.
+The readiness count stops at the banner on that same stream. Each session
+reports any further invocations before the first edit as `afterBanner`.
+Edit counts include follow-ups during the settling window. Settling waits
+are outside the latency samples. Normal builds omit the markers.
+Report native and poll results separately. This small fixture measures
+watcher behavior.
 Keep the registration-race and retry tests (`cargo test -p grass --bin grass`
 and `cargo test -p grass --test cli watch`) as the correctness gate.
 
 ### Measuring sass-spec subprocess launches
 
 Run `python3 -B bench/diagnostics/test_sass_spec_startup.py` to check
-overlapping launch intervals and failures before the startup marker.
+overlapping intervals, cancellation, baseline handling and failed launches.
 The tests use temporary HRX and disk cases with the real per-case timeout.
 
 ```sh
@@ -396,8 +398,13 @@ GRASS_BINARY=target/startup/ci-spec/grass python3 bench/diagnostics/sass-spec-st
 ```
 
 Each repetition uses the conformance runner's scheduler, HRX and disk jobs,
-CLI arguments, output checks and per-case timeouts. Each interval starts
-just before Python launches Grass and ends in the child immediately before
+CLI arguments, output checks, failure baseline and per-case timeouts.
+The diagnostic counts known failures with valid timing intervals in
+`baseline_failures`. It rejects missing markers, timeouts, signals and
+exit statuses other than 0 or 1 even on expected-error cases. A failed
+measurement stops the current fixture and cancels jobs that have not yet
+started. Each interval starts just before Python launches Grass and ends
+in the child immediately before
 the call to `from_path_with_source_map`. It includes pipe setup, process
 creation, scheduling delays, loading, argument parsing and CLI setup.
 

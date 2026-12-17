@@ -1,5 +1,5 @@
-// Time the release CLI from spawn to readiness and from each leaf edit to
-// the first observation of the correct file. Leave the compiler unmodified.
+// Time the diagnostic CLI from spawn to readiness and from each leaf edit
+// to the first observation of the correct file.
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -13,11 +13,12 @@ const { values: { poll, runs } } = parseArgs({ options: {
   runs: { type: "string", default: "5" },
 } });
 if (!Number.isSafeInteger(+runs) || +runs < 1) throw new Error("Expected a positive number of runs");
-const binary = resolve(process.env.GRASS_BINARY || "target/release/grass");
+const binary = resolve(process.env.GRASS_BINARY || "target/startup/release/grass");
 
 const longSettleMs = 1250;
 const diagnostic = "broken leaf";
-const marker = phase => `probe-${phase}-`;
+const banner = "Sass is watching for changes.";
+const countInvocations = text => text.split("grass-watch-compile\n").length - 1;
 function widthPhase(phase, width, settleMs = 300) {
   return {
     phase, settleMs, source: `$size: ${width}px;`,
@@ -50,15 +51,9 @@ async function session(dir) {
   const output = join(dir, "out.css");
   writeFileSync(join(src, "entry.scss"), '@use "component";\n');
   writeFileSync(join(src, "_component.scss"), '@use "leaf";\n.probe { width: leaf.$size; }\n');
-  function publishLeaf({ phase, source }) {
-    // Unique messages survive watch's per-batch diagnostic deduplication,
-    // including the otherwise silent second compile after a registration.
-    // Publish a complete leaf atomically. A watcher reading mid-write
-    // could otherwise compile a truncated file with no debug marker.
-    writeFileSync(stagedLeaf, `@use "sass:string";
-@debug string.unquote("${marker(phase)}#{string.unique-id()}");
-${source}
-`);
+  function publishLeaf({ source }) {
+    // Stage outside the watch set so only the atomic edit is timed.
+    writeFileSync(stagedLeaf, source + "\n");
     const editStart = performance.now();
     renameSync(stagedLeaf, leaf);
     return editStart;
@@ -81,34 +76,39 @@ ${source}
     if (stopped) throw stopped;
   }
   const samples = [];
-  async function observe({ phase, matches, settleMs }, from) {
+  async function observe({ phase, matches, settleMs }, startedAt) {
     function outputMatchesPhase() {
       return existsSync(output) && matches(readFileSync(output, "utf8"));
     }
-    while (!stdout.includes("Sass is watching for changes.") || !outputMatchesPhase()) {
+    while (!stdout.includes(banner) || !outputMatchesPhase()) {
       assertWatcherRunning();
-      if (performance.now() - from > 60_000) throw new Error(`${phase} timed out\n${stdout}\n${stderr}`);
+      if (performance.now() - startedAt > 60_000) throw new Error(`${phase} timed out\n${stdout}\n${stderr}`);
       await delay(2);
     }
-    samples.push({ phase, ms: performance.now() - from });
+    const ms = performance.now() - startedAt;
     // Outside the timed interval. Let queued events drain and cross a
     // whole-second mtime boundary for notify's polling backend.
     await delay(poll ? longSettleMs : settleMs);
     assertWatcherRunning();
     if (!outputMatchesPhase()) throw new Error("Unstable output during " + phase);
+    return { phase, ms };
   }
 
   try {
-    await observe(ready, start);
+    const startup = await observe(ready, start);
+    startup.compiles = countInvocations(stdout.slice(0, stdout.indexOf(banner)));
+    if (!startup.compiles) throw new Error("Missing watch markers. Build with GRASS_BENCH_STARTUP=1");
+    startup.afterBanner = countInvocations(stdout) - startup.compiles;
+    samples.push(startup);
     for (const step of edits) {
+      const before = countInvocations(stdout);
       const editStart = publishLeaf(step);
-      await observe(step, editStart);
+      const sample = await observe(step, editStart);
+      sample.compiles = countInvocations(stdout) - before;
+      if (!sample.compiles) throw new Error("Missing compile marker for " + sample.phase);
+      samples.push(sample);
     }
     if (!stderr.includes(diagnostic)) throw new Error("Missing error diagnostic");
-    for (const sample of samples) {
-      sample.compiles = stderr.split("DEBUG: " + marker(sample.phase)).length - 1;
-      if (!sample.compiles) throw new Error("Missing compile marker for " + sample.phase);
-    }
     return samples;
   } finally {
     child.kill("SIGKILL");

@@ -812,7 +812,7 @@ fn main() -> std::io::Result<()> {
     }
 
     let compile_result = if let Some(name) = input_arg {
-        // Only the sass-spec startup diagnostic builds with this marker.
+        // Only the CLI diagnostics build includes this marker.
         // Timestamp before printing so reporting is outside the interval.
         if option_env!("GRASS_BENCH_STARTUP") == Some("1") {
             let ready = std::time::SystemTime::now()
