@@ -46,9 +46,14 @@ test("report base and candidate medians in measured units, preserving the instru
       candidate: { instructions: 1020000, cliMs: 9.25, rssBytes: 2097152, nodeMs: 1.25 },
     }], 0),
   }];
-  const text = markdown({ builds, records, summary: aggregate(records), counter: "retired instructions" });
+  const summary = aggregate(records);
+  assert.ok(!("totalPercent" in summary.rssBytes));
+  const text = markdown({ builds, records, summary, counter: "retired instructions" });
   assert.match(text, /Base → candidate/);
   assert.match(text, /CLI time \(ms\).*Peak RSS \(MiB\).*Warm Node \(ms\)/);
+  const template = readFileSync(new URL("../../.github/pull_request_template.md", import.meta.url), "utf8");
+  const header = text.split("\n").find(line => line.startsWith("| Project |"));
+  assert.ok(template.includes(header), "PR template must use the report's metric columns");
   assert.ok(text.includes("| project | 1,000,000.5 → 1,020,000 | 10.000 → 9.250 | 1.500 → 2.000 | 2.125 → 1.250 |"));
   assert.ok(text.includes("| Project totals | 1,000,000.5 → 1,020,000 | 10.000 → 9.250 | n/a | 2.125 → 1.250 |"));
   assert.match(text, /Review required.*project exceeded the 1% instruction threshold/);
@@ -62,7 +67,10 @@ test("summarize project changes in raw units and exclude the synthetic control",
   });
   const records = [row("small", 1, 2), row("large", 100, 103), row("medium", 50, 40),
     { ...row("control", 5, 500), synthetic: true }];
-  const text = markdown({ builds, records, summary: aggregate(records), counter: "unavailable" });
+  const summary = aggregate(records);
+  assert.equal(summary.cliMs.worst, "small");
+  assert.equal(summary.cliMs.totalPercent, 100 * (145 - 151) / 151);
+  const text = markdown({ builds, records, summary, counter: "unavailable" });
   assert.ok(text.includes("| control (synthetic) | n/a | 5.000 → 500.000 | n/a | n/a |"));
   assert.ok(text.includes("| Project totals | n/a | 151.000 → 145.000 | n/a | n/a |"));
   assert.ok(text.includes("| Median project change | n/a | +1.000 | n/a | n/a |"));

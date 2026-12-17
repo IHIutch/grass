@@ -21,19 +21,35 @@ export function summarize(samples, warmups) {
   return result;
 }
 
-export function aggregate(records) {
-  if (records.some(r => r.error)) return null;
+// JSON ranks percentage changes, while Markdown ranks changes in measured units.
+function projectChanges(records, change) {
   const projects = records.filter(r => !r.synthetic);
   const summary = {};
   for (const key of Object.keys(projects[0].metrics)) {
     const rows = projects.map(r => r.metrics[key]);
     const total = role => rows.reduce((sum, row) => sum + row[role], 0);
-    const worst = rows.reduce((a, b) => a.percent >= b.percent ? a : b);
+    const changes = rows.map(change);
+    const worst = Math.max(...changes);
     summary[key] = {
-      medianPercent: median(rows.map(r => r.percent)),
-      ...(key === "rssBytes" ? {} : { totalPercent: delta(total("base"), total("candidate")) }),
-      worst: projects[rows.indexOf(worst)].name,
-      worstPercent: worst.percent,
+      totals: key === "rssBytes" ? null : { base: total("base"), candidate: total("candidate") },
+      median: median(changes),
+      worst,
+      project: projects[changes.indexOf(worst)].name,
+    };
+  }
+  return summary;
+}
+
+export function aggregate(records) {
+  if (records.some(r => r.error)) return null;
+  const changes = projectChanges(records, m => m.percent);
+  const summary = {};
+  for (const [key, m] of Object.entries(changes)) {
+    summary[key] = {
+      medianPercent: m.median,
+      ...(m.totals ? { totalPercent: delta(m.totals.base, m.totals.candidate) } : {}),
+      worst: m.project,
+      worstPercent: m.worst,
     };
   }
   return summary;
@@ -59,20 +75,6 @@ function signed(key, value) {
   return (value > 0 ? "+" : "") + format(key, value);
 }
 
-// Keep the percentage-based JSON summary and gate independent of display units.
-function projectChanges(projects, key) {
-  const rows = projects.map(p => p.metrics[key]);
-  const changes = rows.map(m => m.candidate - m.base);
-  const worst = Math.max(...changes);
-  const total = role => rows.reduce((sum, m) => sum + m[role], 0);
-  return {
-    totals: key === "rssBytes" ? null : { base: total("base"), candidate: total("candidate") },
-    median: median(changes),
-    worst,
-    project: projects[changes.indexOf(worst)].name,
-  };
-}
-
 export function markdown({ builds, records, summary, counter }) {
   const row = (name, fn) => "| " + [name, ...columns.map(fn)].join(" | ") + " |";
   const lines = [
@@ -90,8 +92,7 @@ export function markdown({ builds, records, summary, counter }) {
     lines.push(r.error ? `| ${name} | **ERROR** | | | |` : row(name, ({ key }) => pair(key, r.metrics[key])));
   }
   if (summary) {
-    const projects = records.filter(r => !r.synthetic);
-    const changes = Object.fromEntries(Object.keys(summary).map(key => [key, projectChanges(projects, key)]));
+    const changes = projectChanges(records, m => m.candidate - m.base);
     lines.push(row("Project totals", ({ key }) => pair(key, changes[key]?.totals)));
     lines.push(row("Median project change", ({ key }) => changes[key] ? signed(key, changes[key].median) : "n/a"));
     lines.push("", "Largest increases or smallest gains by project", "");

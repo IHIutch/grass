@@ -16,13 +16,14 @@ See AGENTS.md and bench/README.md. Link the raw report if available. -->
 - Worst regression, investigation of any instruction increase over 1%, and trade-offs
 - CSS and diagnostic parity, conformance and memory checks
 
-<!-- Show base → candidate medians in each cell. Explain any unavailable metrics.
+<!-- Show base → candidate medians in each cell. Use n/a for Warm Node on routine CLI-only runs.
+Explain any other unavailable metrics.
 Add rows for affected surfaces. Keep stress cases separate from project claims. -->
 
-| Project | Instructions | Wall time (ms) | Peak RSS (MiB) |
-| --- | ---: | ---: | ---: |
-| USWDS | | | |
-| Bootstrap | | | |
-| Bulma | | | |
-| Tabler | | | |
-| Synthetic extensions (control) | | | |
+| Project | Instructions | CLI time (ms) | Peak RSS (MiB) | Warm Node (ms) |
+| --- | ---: | ---: | ---: | ---: |
+| USWDS | | | | |
+| Bootstrap | | | | |
+| Bulma | | | | |
+| Tabler | | | | |
+| Synthetic extensions (control) | | | | |
