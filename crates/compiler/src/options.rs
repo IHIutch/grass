@@ -23,6 +23,8 @@ pub struct Options<'a> {
     pub(crate) fs: &'a dyn Fs,
     #[cfg(feature = "wasm-exports")]
     pub(crate) resolve_windows_import: Option<js_sys::Function>,
+    #[cfg(feature = "wasm-exports")]
+    pub(crate) string_without_url: bool,
     pub(crate) logger: &'a dyn Logger,
     pub(crate) style: OutputStyle,
     pub(crate) load_paths: Vec<PathBuf>,
@@ -48,6 +50,8 @@ impl Default for Options<'_> {
             fs: &StdFs,
             #[cfg(feature = "wasm-exports")]
             resolve_windows_import: None,
+            #[cfg(feature = "wasm-exports")]
+            string_without_url: false,
             logger: &StdLogger,
             style: OutputStyle::Expanded,
             load_paths: Vec::new(),

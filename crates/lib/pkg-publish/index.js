@@ -357,7 +357,7 @@ function statCandidate(path) {
 // Node's path operations treat the '?' in extended-length paths as the
 // server name. Expose the underlying volume before resolving rooted imports.
 function windowsVolumePath(path) {
-  return path.replaceAll("/", "\\")
+  return path.replace(/\//g, "\\")
     .replace(/^\\\\\?\\UNC\\/i, "\\\\")
     .replace(/^\\\\\?\\(?=[A-Za-z]:\\)/, "");
 }
@@ -373,14 +373,8 @@ function wasmPath(path) {
   const local = parse(path).root ? resolve(path) : normalize(path).replace(/\\$/, "");
   const normalized = local.replace(/^[a-z]:/, (drive) => drive.toUpperCase());
   return normalized.startsWith("\\\\")
-    ? "\\\\" + normalized.slice(2).replaceAll("\\", "/")
-    : normalized.replaceAll("\\", "/");
-}
-
-function wasmLoadPath(path) {
-  // Keep an explicit "." distinct from the empty parent of a string
-  // compilation so the compiler tries load paths in the supplied order.
-  return process.platform === "win32" ? wasmPath(path) : resolve(path);
+    ? "\\\\" + normalized.slice(2).replace(/\\/g, "/")
+    : normalized.replace(/\\/g, "/");
 }
 
 // Match native Grass's eq_ignore_ascii_case, leaving non-ASCII letters intact.
@@ -405,18 +399,22 @@ function listedName(parent, given) {
 function correctPathCase(path, directoryCases) {
   const parent = dirname(path);
   if (parent === path) return path;
+  let real;
+  try {
+    real = realpathSync.native(path);
+    if (real === path) return path;
+  } catch {} // SMB may allow reads and listings but deny final-path lookup.
+
   let name;
   try {
-    const real = realpathSync.native(path);
-    if (real === path) return path;
-    if (!lstatSync(path).isSymbolicLink()) {
-      name = basename(real);
-    } else if (statCandidate(path)?.isDirectory()) {
+    if (lstatSync(path).isSymbolicLink()) {
       // Dart Sass excludes directories when listing possible link names.
-      // A directory link retains its requested spelling.
-      name = basename(path);
+      // Preserve directory links even when final-path lookup was denied.
+      if (statCandidate(path)?.isDirectory()) name = basename(path);
+    } else if (real !== undefined) {
+      name = basename(real);
     }
-  } catch {} // SMB may allow reads and listings but deny final-path lookup.
+  } catch {} // Try a directory listing when metadata is inaccessible.
 
   if (!directoryCases.has(parent)) {
     directoryCases.set(parent, correctPathCase(parent, directoryCases));
@@ -467,6 +465,7 @@ function wasmFs(entry) {
   return {
     ...fsCallbacks,
     display,
+    stringWithoutUrl: entry === undefined,
     resolveWindowsImport: process.platform === "win32" ? resolveWindowsImport : undefined,
     read(path) {
       return readFileSync(resolve(path === display ? entry : path));
@@ -497,10 +496,9 @@ const fsCallbacks = {
   // by the entry name.
   readdirSync(dir) {
     if (process.platform === "win32") dir = windowsDirectory(dir);
-    if (dir === "") return [];
     let entries;
     try {
-      entries = readdirSync(dir, { withFileTypes: true });
+      entries = readdirSync(dir || ".", { withFileTypes: true });
     } catch (error) {
       if (error.code === "ENOENT" || error.code === "ENOTDIR") return [];
       // An unreadable directory can still contain readable files. The
@@ -583,7 +581,7 @@ export function compile(path, options = {}) {
     const fs = wasmFs(path);
     const result = wasm.compile_file(
       fs.display,
-      opts.loadPaths.map(wasmLoadPath),
+      opts.loadPaths.map(wasmPath),
       opts.style,
       opts.quiet,
       opts.sourceMap,
@@ -624,7 +622,7 @@ export function compileString(source, options = {}) {
   try {
     const result = wasm.compile(
       source,
-      opts.loadPaths.map(wasmLoadPath),
+      opts.loadPaths.map(wasmPath),
       opts.style,
       opts.quiet,
       opts.sourceMap,

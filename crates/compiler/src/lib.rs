@@ -650,6 +650,9 @@ mod wasm_fs {
                 js_sys::Reflect::get(&self.callbacks, &JsValue::from_str("resolveWindowsImport"))
                     .ok()
                     .and_then(|value| value.dyn_into().ok());
+            options.string_without_url =
+                js_sys::Reflect::get(&self.callbacks, &JsValue::from_str("stringWithoutUrl"))
+                    .is_ok_and(|value| value.is_truthy());
             options
         }
     }

@@ -2771,6 +2771,14 @@ impl<'a> Visitor<'a> {
             .parent()
             .unwrap_or_else(|| Path::new(""));
 
+        // A Node string without a URL has no containing directory. Its
+        // dependencies are files and still resolve relative to themselves.
+        #[cfg(feature = "wasm-exports")]
+        let load_paths_only =
+            self.options.string_without_url && self.current_import_path == Path::new("stdin");
+        #[cfg(not(feature = "wasm-exports"))]
+        let load_paths_only = false;
+
         let (path_buf, volume_root) = self.options.resolve_import_path(context_dir, path);
 
         // Build candidate list for a single path (original + partial with _ prefix)
@@ -2868,6 +2876,12 @@ impl<'a> Visitor<'a> {
             Ok(existing.into_iter().next().cloned())
         };
 
+        fn has_sass_extension(path: &Path) -> bool {
+            path.extension() == Some(OsStr::new("scss"))
+                || path.extension() == Some(OsStr::new("sass"))
+                || path.extension() == Some(OsStr::new("css"))
+        }
+
         // A path returned by a FileImporter is already resolved when it has a
         // recognized Sass extension. Dart Sass only treats .sass, .scss, and
         // .css as extensions; every other suffix remains part of the basename
@@ -2961,10 +2975,7 @@ impl<'a> Visitor<'a> {
                         // partial/extension/index-file resolution on top,
                         // exactly like a load path".
                         let delegate_path = crate::fs::normalize_path(&delegate_path);
-                        let found = if delegate_path.extension() == Some(OsStr::new("sass"))
-                            || delegate_path.extension() == Some(OsStr::new("scss"))
-                            || delegate_path.extension() == Some(OsStr::new("css"))
-                        {
+                        let found = if has_sass_extension(&delegate_path) {
                             resolve_explicit_extension(
                                 &delegate_path,
                                 for_import,
@@ -3013,11 +3024,7 @@ impl<'a> Visitor<'a> {
             }
         }
 
-        if !volume_root
-            && (path_buf.extension() == Some(OsStr::new("scss"))
-                || path_buf.extension() == Some(OsStr::new("sass"))
-                || path_buf.extension() == Some(OsStr::new("css")))
-        {
+        if !load_paths_only && !volume_root && has_sass_extension(&path_buf) {
             let extension = path_buf.extension().unwrap();
             if extension == OsStr::new("scss") || extension == OsStr::new("sass") {
                 if for_import {
@@ -3062,12 +3069,19 @@ impl<'a> Visitor<'a> {
             }
             resolve_with_conflicts(&base.join("index"), for_import, context_dir, span)
         };
-        if let Some(found) = resolve_path(&path_buf, volume_root)? {
-            return Ok(Some(ImportSource::Path(found)));
+        if !load_paths_only {
+            if let Some(found) = resolve_path(&path_buf, volume_root)? {
+                return Ok(Some(ImportSource::Path(found)));
+            }
         }
         for load_path in &self.options.load_paths {
             let (base, volume_root) = self.options.resolve_import_path(load_path, path);
-            if let Some(found) = resolve_path(&base, volume_root)? {
+            let found = if load_paths_only && !volume_root && has_sass_extension(&base) {
+                resolve_explicit_extension(&base, for_import, context_dir, span)?
+            } else {
+                resolve_path(&base, volume_root)?
+            };
+            if let Some(found) = found {
                 return Ok(Some(ImportSource::Path(found)));
             }
         }

@@ -18,6 +18,10 @@ const linkType = process.platform === "win32" ? "junction" : "dir";
 const entry = join(root, "main.scss");
 const rule = ".item {\n  x: 1;\n}";
 
+function denyAccess() {
+  throw Object.assign(new Error("denied"), { code: "EACCES" });
+}
+
 try {
   mkdirSync(real);
   writeFileSync(join(real, "_Item.scss"), rule);
@@ -40,6 +44,13 @@ try {
     // file-link case. Native Grass currently folds both ASCII variants.
     writeFileSync(entry, '@use "alias/item"; @use "Alias/Item" as other;');
     assert.equal(wasm.compile(entry).css, rule + "\n\n" + rule);
+    const { native } = fs.realpathSync;
+    try {
+      fs.realpathSync.native = denyAccess;
+      assert.equal(wasm.compile(entry).css, rule + "\n\n" + rule);
+    } finally {
+      fs.realpathSync.native = native;
+    }
     if (process.platform !== "win32") {
       symlinkSync(join(real, "_Item.scss"), join(root, "_File.scss"));
       writeFileSync(entry, '@use "file"; @use "File" as other;');
@@ -60,21 +71,26 @@ try {
     for (const engine of engines) {
       assert.equal(engine.compileString('@use "Item";', { loadPaths: ["."] }).css, rule);
     }
-    if (process.platform !== "win32") {
-      assert.throws(() => wasm.compileString('@use "Item";'), /find stylesheet/);
-      mkdirSync("first");
-      writeFileSync("first/_Item.scss", rule);
-      writeFileSync("_Item.scss", '@error "wrong cwd";');
-      assert.equal(wasm.compileString('@use "Item";', { loadPaths: ["first", "."] }).css, rule);
-      writeFileSync("_Item.scss", rule);
-    }
-    if (process.platform === "win32") {
-      writeFileSync("_ambiguous.scss", rule);
-      writeFileSync("ambiguous.scss", rule);
-      for (const engine of engines) {
-        assert.throws(() => engine.compileString('@use "ambiguous";'),
-          /Found:\n  _ambiguous\.scss\n  ambiguous\.scss/);
-      }
+    assert.throws(() => wasm.compileString('@use "Item";'), /find stylesheet/);
+    mkdirSync("first");
+    writeFileSync("first/_Item.scss", rule);
+    writeFileSync("first/_nested.scss", '@use "Item";');
+    writeFileSync("_Item.scss", '@error "wrong cwd";');
+    const options = { loadPaths: ["first", "."] };
+    assert.equal(wasm.compileString('@use "Item";', options).css, rule);
+    assert.equal(wasm.compileString('@use "Item.scss";', options).css, rule);
+    assert.equal(wasm.compileString('@use "nested";', options).css, rule);
+    assert.throws(() => wasm.compileString('@use "first/Item";'), /find stylesheet/);
+    writeFileSync("_Item.scss", rule);
+    writeFileSync("first/_ambiguous.scss", rule);
+    writeFileSync("first/ambiguous.scss", rule);
+    assert.throws(() => wasm.compileString('@use "ambiguous";', options),
+      /Found:\n  first[/\\]_ambiguous\.scss\n  first[/\\]ambiguous\.scss/);
+    writeFileSync("_ambiguous.scss", rule);
+    writeFileSync("ambiguous.scss", rule);
+    for (const engine of engines) {
+      assert.throws(() => engine.compileString('@use "ambiguous";', { loadPaths: ["."] }),
+        /Found:\n  _ambiguous\.scss\n  ambiguous\.scss/);
     }
     writeFileSync("Bad.scss", '@error "relative";');
     writeFileSync("stdin", '@use "Item";');
@@ -154,7 +170,7 @@ try {
       [main, '@use "sibling"; @use "../../sibling" as other; @use "/sibling" as rooted;'],
       [share + "_sibling.scss", rule],
     ]);
-    const { readFileSync, readdirSync, statSync } = fs;
+    const { readFileSync, readdirSync, statSync, lstatSync } = fs;
     const { native } = fs.realpathSync;
     const listed = [];
     fs.realpathSync.native = resolve;
@@ -166,6 +182,7 @@ try {
     }
     fs.readFileSync = (path) => Buffer.from(lookup(path));
     fs.statSync = (path) => lookup(path) !== undefined ? { isFile: () => true } : undefined;
+    fs.lstatSync = () => ({ isSymbolicLink: () => false });
     fs.readdirSync = (dir, options) => {
       const names = [...files.keys()].filter((name) => dirname(name) === resolve(dir))
         .map((name) => basename(name));
@@ -184,9 +201,6 @@ try {
       // lexical entry must still own relative imports, even with a cwd match.
       files.set(main, '@use "sibling";');
       files.set(join(cwd, "_sibling.scss"), '@error "wrong sibling";');
-      function denyAccess() {
-        throw Object.assign(new Error("denied"), { code: "EACCES" });
-      }
       fs.realpathSync.native = denyAccess;
       assert.equal(wasm.compile(main).css, rule);
       assert.deepEqual(listed, [share, share, share]);
@@ -216,7 +230,7 @@ try {
       assert.deepEqual(result.sourceMap.sources, [relative]);
     } finally {
       process.chdir(cwd);
-      Object.assign(fs, { readFileSync, readdirSync, statSync });
+      Object.assign(fs, { readFileSync, readdirSync, statSync, lstatSync });
       fs.realpathSync.native = native;
       syncBuiltinESMExports();
     }
