@@ -97,6 +97,8 @@ pub mod sass_value {
 
 pub mod sass_ast {
     pub use crate::ast::*;
+
+    pub use crate::ast::interpolation::InterpolationBuilder;
 }
 
 pub use codemap;

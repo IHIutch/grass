@@ -219,11 +219,15 @@ impl Value {
     }
 
     pub fn is_blank(&self) -> bool {
+        self.is_blank_after_unquote(false)
+    }
+
+    pub(crate) fn is_blank_after_unquote(&self, unquote: bool) -> bool {
         match self {
             Value::Null => true,
-            Value::String(i, QuoteKind::None) if i.is_empty() => true,
+            Value::String(i, quote) => i.is_empty() && (unquote || *quote == QuoteKind::None),
             Value::List(_, _, Brackets::Bracketed) => false,
-            Value::List(v, ..) => v.iter().all(Value::is_blank),
+            Value::List(v, ..) => v.iter().all(|v| v.is_blank_after_unquote(unquote)),
             Value::ArgList(v, ..) => v.is_blank(),
             _ => false,
         }

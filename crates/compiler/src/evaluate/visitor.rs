@@ -47,7 +47,7 @@ use crate::{
         ComplexSelectorComponent, ExtendRule, ExtendedSelector, Extension, ExtensionStore,
         SelectorList, SelectorParser, SimpleSelector,
     },
-    serializer::{inspect_if_branch, serialize_number},
+    serializer::{inspect_if_branch, serialize_number, SassText},
     unit::Unit,
     utils::{to_sentence, trim_ascii},
     value::{
@@ -4844,17 +4844,19 @@ impl<'a> Visitor<'a> {
 
     fn resolve_interpolation(
         interpolation: &Interpolation<'static>,
-        mut evaluate: impl FnMut(&Spanned<AstExpr<'static>>) -> SassResult<String>,
+        mut evaluate: impl FnMut(&Spanned<AstExpr<'static>>, &mut SassText) -> SassResult<()>,
     ) -> SassResult<String> {
-        let mut resolve = |part: &InterpolationPart<'static>| match part {
-            InterpolationPart::String(s) => Ok((*s).to_owned()),
-            InterpolationPart::Expr(e) => evaluate(e),
-        };
-        match interpolation.contents {
-            [] => Ok(String::new()),
-            [part] => resolve(part),
-            parts => parts.iter().map(resolve).collect(),
+        if let Some(s) = interpolation.as_plain() {
+            return Ok(s.to_owned());
         }
+        let mut result = SassText::default();
+        for part in interpolation.iter() {
+            match part {
+                InterpolationPart::String(s) => result.push_str(s),
+                InterpolationPart::Expr(e) => evaluate(e, &mut result)?,
+            }
+        }
+        Ok(result.finish())
     }
 
     fn perform_interpolation_ref(
@@ -4862,12 +4864,12 @@ impl<'a> Visitor<'a> {
         interpolation: &Interpolation<'static>,
         warn_for_color: bool,
     ) -> SassResult<String> {
-        Self::resolve_interpolation(interpolation, |e| {
-            let value = self.visit_expr_ref(&e.node)?.unquote();
+        Self::resolve_interpolation(interpolation, |e, result| {
+            let value = self.visit_expr_ref(&e.node)?;
             if warn_for_color && !self.options.quiet {
                 self.warn_for_color_interpolation(&value, e)?;
             }
-            value.to_sass_text(e.span)
+            result.push_unquoted(&value, e.span)
         })
     }
 
@@ -6652,14 +6654,22 @@ impl<'a> Visitor<'a> {
         text: &Interpolation<'static>,
         quote: QuoteKind,
     ) -> SassResult<Value> {
+        if let Some(s) = text.as_plain() {
+            return Ok(Value::String(s.into(), quote));
+        }
+
         let old_in_supports_declaration = self.flags.in_supports_declaration();
         self.flags.set(ContextFlags::IN_SUPPORTS_DECLARATION, false);
 
         // Preserve raw string contents inside a Sass string.
-        let result = Self::resolve_interpolation(text, |e| match self.visit_expr_ref(&e.node)? {
-            Value::String(s, ..) => Ok(s.to_string()),
-            value => value.unquote().to_sass_text(e.span),
-        });
+        let result =
+            Self::resolve_interpolation(text, |e, result| match self.visit_expr_ref(&e.node)? {
+                Value::String(s, ..) => {
+                    result.push_str(&s);
+                    Ok(())
+                }
+                value => result.push_unquoted(&value, e.span),
+            });
 
         self.flags.set(
             ContextFlags::IN_SUPPORTS_DECLARATION,

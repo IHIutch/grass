@@ -1,7 +1,8 @@
 pub use args::*;
 pub(crate) use css::*;
 pub use expr::*;
-pub use interpolation::*;
+pub(crate) use interpolation::InlineBuilder as InterpolationBuilder;
+pub use interpolation::{Interpolation, InterpolationPart, InterpolationPartBuilder};
 pub(crate) use media::*;
 pub(crate) use mixin::*;
 pub use stmt::*;
@@ -13,7 +14,7 @@ pub use args::ArgumentResult;
 mod args;
 mod css;
 mod expr;
-mod interpolation;
+pub(crate) mod interpolation;
 mod media;
 mod mixin;
 mod stmt;

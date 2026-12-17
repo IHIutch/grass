@@ -1,5 +1,6 @@
 use bumpalo::Bump;
 use codemap::Spanned;
+use smallvec::SmallVec;
 
 use crate::arena::AstArena;
 
@@ -58,27 +59,34 @@ impl<'a> IntoIterator for Interpolation<'a> {
     }
 }
 
-/// The mutable, `std::Vec`-backed builder used incrementally by the parser.
-/// Its backing buffer (and every `String` inside an
-/// [`InterpolationPartBuilder::String`]) is a plain heap allocation freed
-/// normally when it goes out of scope; only the finished form
-/// ([`Interpolation`]) is arena-allocated via [`InterpolationBuilder::finish`],
-/// which also copies each string part into the arena via `alloc_str` so no
-/// `String` buffer ends up embedded by value inside the never-dropped arena.
+/// Public AST builder. Keep the Vec field for downstream struct literals.
 #[derive(Debug, Clone, Default)]
 pub struct InterpolationBuilder<'a> {
     pub contents: Vec<InterpolationPartBuilder<'a>>,
 }
 
-impl<'a> InterpolationBuilder<'a> {
+/// The parser keeps the common single part inline.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct InlineBuilder<'a> {
+    pub contents: SmallVec<[InterpolationPartBuilder<'a>; 1]>,
+}
+
+// Use concrete receivers so method references retain late-bound borrows
+// on both builders without exposing the parser's storage in the public API.
+macro_rules! builder_methods {
+    ($($method:item)*) => {
+        impl<'a> InterpolationBuilder<'a> { $($method)* }
+        impl<'a> InlineBuilder<'a> { $($method)* }
+    };
+}
+
+builder_methods! {
     pub fn new() -> Self {
-        Self {
-            contents: Vec::new(),
-        }
+        Self::default()
     }
 
     /// Reopens an already-finished [`Interpolation`] for further mutation,
-    /// cloning its parts into a fresh `Vec` (rare — only needed where a
+    /// cloning its parts into a new builder (rare — only needed where a
     /// finished interpolation must be extended, e.g. CSS-native `if()`'s
     /// adjacent-raw-item extension).
     pub fn from_interpolation(interp: Interpolation<'a>) -> Self {
@@ -102,13 +110,13 @@ impl<'a> InterpolationBuilder<'a> {
 
     pub fn new_with_expr(e: Spanned<AstExpr<'a>>) -> Self {
         Self {
-            contents: vec![InterpolationPartBuilder::Expr(e)],
+            contents: [InterpolationPartBuilder::Expr(e)].into_iter().collect(),
         }
     }
 
     pub fn new_plain(s: String) -> Self {
         Self {
-            contents: vec![InterpolationPartBuilder::String(s)],
+            contents: [InterpolationPartBuilder::String(s)].into_iter().collect(),
         }
     }
 
@@ -157,9 +165,11 @@ impl<'a> InterpolationBuilder<'a> {
     pub fn add_char(&mut self, c: char) {
         match self.contents.last_mut() {
             Some(InterpolationPartBuilder::String(existing)) => existing.push(c),
-            _ => self
-                .contents
-                .push(InterpolationPartBuilder::String(c.to_string())),
+            _ => {
+                let mut text = String::with_capacity(16);
+                text.push(c);
+                self.contents.push(InterpolationPartBuilder::String(text));
+            }
         }
     }
 
@@ -194,20 +204,19 @@ impl<'a> InterpolationBuilder<'a> {
         }
     }
 
-    /// Consumes the builder's `Vec` buffer into an arena-allocated slice.
-    /// Each `String` part is copied into the arena via `alloc_str` (so its
-    /// heap buffer is freed normally when the builder's `Vec` drops); the
-    /// `Vec`'s own backing buffer is freed normally by `alloc_slice_fill_iter`
-    /// draining it. Nothing leaks into the arena's never-dropped storage.
+    /// Copy text into the arena so the builder can drop its heap buffers.
     pub fn finish(self, arena: &'a Bump) -> Interpolation<'a> {
-        Interpolation {
-            contents: arena.alloc_nodes(self.contents.into_iter().map(|part| match part {
-                InterpolationPartBuilder::String(s) => {
-                    InterpolationPart::String(arena.alloc_str(&s))
-                }
-                InterpolationPartBuilder::Expr(e) => InterpolationPart::Expr(e),
-            })),
-        }
+        let finish_part = |part| match part {
+            InterpolationPartBuilder::String(s) => InterpolationPart::String(arena.alloc_str(&s)),
+            InterpolationPartBuilder::Expr(e) => InterpolationPart::Expr(e),
+        };
+        let mut parts = self.contents;
+        let contents = match parts.len() {
+            0 => &[][..],
+            1 => std::slice::from_ref(arena.alloc_node(finish_part(parts.pop().unwrap()))),
+            _ => arena.alloc_nodes(parts.into_iter().map(finish_part)),
+        };
+        Interpolation { contents }
     }
 }
 

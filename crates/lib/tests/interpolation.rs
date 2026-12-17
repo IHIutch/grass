@@ -81,3 +81,15 @@ test!(
     "a {\n  color: #{2px*5px};\n}\n",
     "a {\n  color: calc(10px * 1px);\n}\n"
 );
+
+test!(
+    shared_nested_lists_keep_quotes_outside_interpolation,
+    r#"$items: ("one" "two", ["three", "four"]);
+a { text: "before #{$items} after"; original: $items; joined: $items + "!"; }"#,
+    r#"a {
+  text: "before one two, [three, four] after";
+  original: "one" "two", ["three", "four"];
+  joined: '"one" "two", ["three", "four"]!';
+}
+"#
+);

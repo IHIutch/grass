@@ -101,3 +101,36 @@ fn configuration_first_uses_identifier_order() {
     let implicit = Configuration::implicit(values()).first().unwrap();
     assert_eq!(implicit.node, names[0]);
 }
+
+#[test]
+fn interpolation_builder_accepts_and_returns_vec() {
+    use grass_compiler::sass_ast::{InterpolationBuilder, InterpolationPartBuilder};
+    let mut builder = InterpolationBuilder {
+        contents: vec![InterpolationPartBuilder::String("a".into())],
+    };
+    builder.add_char('b');
+    assert_eq!(builder.as_plain(), Some("ab"));
+    let _: Vec<_> = builder.contents;
+}
+
+#[test]
+fn interpolation_accessors_accept_any_receiver_lifetime() {
+    use grass_compiler::sass_ast::InterpolationBuilder;
+    type Builder = InterpolationBuilder<'static>;
+    let _: for<'b> fn(&'b Builder) -> Option<&'b str> = Builder::as_plain;
+    let _: for<'b> fn(&'b Builder) -> &'b str = Builder::initial_plain;
+    let _: for<'b> fn(&'b Builder) -> &'b str = Builder::trailing_string;
+    let _: for<'b> fn(&'b mut Builder) -> &'b mut String = Builder::trailing_string_mut;
+}
+
+#[test]
+fn interpolation_storage_does_not_leak_into_glob_imports() {
+    mod downstream {
+        pub struct PartsBuilder;
+    }
+    use downstream::*;
+    use grass_compiler::sass_ast::*;
+
+    let _ = PartsBuilder;
+    let _ = InterpolationBuilder::new();
+}
