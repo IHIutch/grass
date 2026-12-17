@@ -5685,8 +5685,23 @@ impl<'a> Visitor<'a> {
         span: Span,
     ) -> SassResult<Value> {
         match func {
-            SassFunction::Builtin(func, _name) => {
-                let evaluated = self.eval_maybe_args(arguments, span, span)?;
+            SassFunction::Builtin(func, name) => {
+                // Only call() (including meta.call) forwards arguments to user
+                // functions. Preserve custom callbacks' argument metadata too.
+                let evaluated = match arguments {
+                    MaybeEvaledArguments::Invocation(args) => {
+                        if self.options.source_map
+                            && name.with_str(|s| {
+                                s == "call" || self.options.custom_fns.contains_key(s)
+                            })
+                        {
+                            self.eval_args_impl::<true>(args, span, span)?
+                        } else {
+                            self.eval_args_impl::<false>(args, span, span)?
+                        }
+                    }
+                    MaybeEvaledArguments::Evaled(args) => args,
+                };
                 // A safe callback receives &mut Visitor and can replace it
                 // with Visitor::new. Never resume evaluation of the driver's
                 // AST with a different arena and unowned scope pool.

@@ -179,8 +179,9 @@ pub(crate) enum MaybeEvaledArguments<'b, 'a> {
 /// Provenance spans for evaluated arguments — grass's equivalent of
 /// dart-sass's `_ArgumentResults.positionalNodes`/`namedNodes` plus the
 /// `nodeWithSpan` the callable was invoked with. Only constructed when
-/// source maps are enabled; builtins and maps-off compilation carry `None`
-/// in [`ArgumentResult::spans`] and never touch this.
+/// source maps are enabled. Ordinary builtin functions skip these spans
+/// for fresh invocations. User callables, custom callbacks, builtin mixins
+/// and arguments forwarded through `call()` retain provenance.
 #[derive(Debug, Clone)]
 pub(crate) struct ArgumentSpans {
     /// Parallel to `ArgumentResult::positional` (`None` entries mean "no
