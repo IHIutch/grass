@@ -14,24 +14,24 @@ let nativeBinding = null;
 // cannot load (for example on an older glibc, #49) is diagnosable.
 let nativeUnavailableReason = null;
 
-function isMusl() {
+function detectLinuxLibc() {
   // Inspect the libraries mapped into this Node process. An ldd installed
   // alongside a compatibility libc can describe a different runtime.
   try {
     const maps = readFileSync("/proc/self/maps", "utf8");
     const musl = /\/(?:ld-musl-|libc\.musl-)[^/\s]+\.so\.1$/m.test(maps);
     const glibc = /\/libc(?:\.so\.6|-\d+\.\d+\.so)$/m.test(maps);
-    if (musl !== glibc) return musl;
+    if (musl !== glibc) return musl ? "musl" : "gnu";
   } catch {}
 
   // Restricted procfs or an unfamiliar loader. Only pay for a diagnostic
   // report here, and tolerate runtimes where reports are disabled.
   try {
     const header = process.report?.getReport?.().header;
-    if (header) return !header.glibcVersionRuntime;
+    if (header) return header.glibcVersionRuntime ? "gnu" : "musl";
   } catch {}
   try {
-    return readFileSync("/usr/bin/ldd", "utf8").includes("musl");
+    return readFileSync("/usr/bin/ldd", "utf8").includes("musl") ? "musl" : "gnu";
   } catch {
     return null;
   }
@@ -50,16 +50,13 @@ function tryLoadNative() {
       suffix = arch === "arm64" ? "darwin-arm64" : "darwin-x64";
       break;
     case "linux": {
-      const musl = isMusl();
-      if (musl === null) {
+      const libc = detectLinuxLibc();
+      if (libc === null) {
         nativeUnavailableReason = "could not determine whether Linux uses glibc or musl";
         return null;
       }
-      if (arch === "arm64" || arch === "aarch64") {
-        suffix = musl ? "linux-arm64-musl" : "linux-arm64-gnu";
-      } else {
-        suffix = musl ? "linux-x64-musl" : "linux-x64-gnu";
-      }
+      const cpu = arch === "arm64" || arch === "aarch64" ? "arm64" : "x64";
+      suffix = `linux-${cpu}-${libc}`;
       break;
     }
     case "win32":
@@ -371,6 +368,11 @@ function wasmPath(path) {
     : absolute.replaceAll("\\", "/");
 }
 
+// Match native Grass's eq_ignore_ascii_case, leaving non-ASCII letters intact.
+function asciiLower(name) {
+  return name.replace(/[A-Z]/g, (letter) => letter.toLowerCase());
+}
+
 // Like native Grass, correct case without substituting a symlink target.
 // Only walk ancestors when realpath differs, and share their spelling
 // within one compile (e.g. every file under /var on macOS).
@@ -388,7 +390,8 @@ function realCase(path, parents) {
     try {
       const entries = readdirSync(parent);
       if (!entries.includes(given)) {
-        const matches = entries.filter((entry) => entry.toLowerCase() === given.toLowerCase());
+        const folded = asciiLower(given);
+        const matches = entries.filter((entry) => asciiLower(entry) === folded);
         if (matches.length === 1) name = matches[0];
       }
     } catch {} // A searchable directory need not be listable.
@@ -429,6 +432,9 @@ const fsCallbacks = {
   // directory read: each entry is a 1-char kind tag ("f"/"d"/other) followed
   // by the entry name.
   readdirSync(dir) {
+    // The wasm32 parent of C:/file is C:, which Node would otherwise
+    // interpret as the drive's working directory.
+    if (process.platform === "win32" && /^[A-Za-z]:$/.test(dir)) dir += "/";
     let entries;
     try {
       entries = readdirSync(dir, { withFileTypes: true });
@@ -509,7 +515,9 @@ export function compile(path, options = {}) {
   const wasm = loadWasm();
   try {
     const result = wasm.compile_file(
-      wasmPath(path),
+      // Keep the displayed entry relative. canonicalize supplies the
+      // absolute URL used to resolve imports separately.
+      path,
       opts.loadPaths.map(wasmPath),
       opts.style,
       opts.quiet,

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import fs, { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, parse } from "node:path";
 
 const installed = await import("../index.js");
 process.env.GRASS_FORCE_WASM = "1";
@@ -15,13 +15,14 @@ const engines = installed.implementation === "native" ? [installed, wasm] : [was
 const root = mkdtempSync(join(tmpdir(), "grass-paths-"));
 const real = join(root, "Real");
 const alias = join(root, "Alias");
+const linkType = process.platform === "win32" ? "junction" : "dir";
 const entry = join(root, "main.scss");
 const rule = ".item {\n  x: 1;\n}";
 
 try {
   mkdirSync(real);
   writeFileSync(join(real, "_Item.scss"), rule);
-  symlinkSync(real, alias, process.platform === "win32" ? "junction" : "dir");
+  symlinkSync(real, alias, linkType);
   writeFileSync(entry, '@use "Real/Item"; @use "Alias/Item" as other;');
   for (const engine of engines) {
     const result = engine.compile(entry, { sourceMap: true });
@@ -36,6 +37,37 @@ try {
       assert.equal(result.css, rule);
       assert.match(result.sourceMap.sources[0], /Real[/\\]_Item\.scss$/);
     }
+  }
+
+  // Only ASCII case variants are folded when recovering a link name.
+  symlinkSync(real, join(root, "Älias"), linkType);
+  if (existsSync(join(root, "älias", "_Item.scss"))) {
+    writeFileSync(entry, '@use "Älias/Item"; @use "älias/Item" as other;');
+    for (const engine of engines) assert.equal(engine.compile(entry).css, rule + "\n\n" + rule);
+  }
+
+  const cwd = process.cwd();
+  process.chdir(real);
+  try {
+    writeFileSync("bad.scss", '@error "relative";');
+    for (const engine of engines) {
+      const result = engine.compile("_Item.scss", { sourceMap: true });
+      assert.deepEqual(result.sourceMap.sources, ["_Item.scss"]);
+      assert.throws(() => engine.compile("bad.scss"), (err) =>
+        err.message.includes("bad.scss") && !err.message.includes("Real"));
+    }
+
+    // CI supplies a disposable subst drive. Its working directory is now
+    // Real, so listing S: instead of S:/ would miss the sibling.
+    if (process.platform === "win32" && process.argv.includes("--drive-root")) {
+      const drive = parse(root).root;
+      writeFileSync(join(drive, "_sibling.scss"), rule, { flag: "wx" });
+      const main = join(drive, "main.scss");
+      writeFileSync(main, '@use "sibling"; @use "../sibling" as other;', { flag: "wx" });
+      for (const engine of engines) assert.equal(engine.compile(main).css, rule);
+    }
+  } finally {
+    process.chdir(cwd);
   }
 
   // Explicit CSS imports probe the full name before the partial. A

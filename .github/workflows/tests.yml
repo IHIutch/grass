@@ -138,14 +138,16 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
         with:
-          fetch-depth: 2
+          fetch-depth: 0
           persist-credentials: false
 
       - name: Check whether the Node wrapper changed
         id: wrapper
         if: github.event_name == 'pull_request'
         run: |
-          if ! git diff --quiet HEAD^1 HEAD -- crates/lib/pkg-publish/index.js \
+          base=$(git merge-base HEAD^1 HEAD^2)
+          echo "base=$base" >> "$GITHUB_OUTPUT"
+          if ! git diff --quiet "$base" HEAD^2 -- crates/lib/pkg-publish/index.js \
               crates/lib/pkg-publish/test/wasm-paths.mjs ci/package-import.mjs; then
             echo "changed=true" >> "$GITHUB_OUTPUT"
           fi
@@ -209,11 +211,13 @@ jobs:
 
       - name: Verify Linux addon selection and measure fresh imports
         if: steps.wrapper.outputs.changed == 'true'
+        env:
+          BASE: ${{ steps.wrapper.outputs.base }}
         run: |
           work="$RUNNER_TEMP/package-import"
           mkdir -p "$work/base" "$work/candidate"
-          git rev-parse HEAD^1 HEAD^2
-          git archive HEAD^1:crates/lib/pkg-publish | tar -x -C "$work/base"
+          git rev-parse "$BASE" HEAD^2
+          git archive "$BASE:crates/lib/pkg-publish" | tar -x -C "$work/base"
           git archive HEAD^2:crates/lib/pkg-publish | tar -x -C "$work/candidate"
           cp ci/package-import.mjs "$work/"
           cd "$work"
@@ -242,11 +246,12 @@ jobs:
           path: crates/lib/pkg-publish
       - name: Check junctions, case and long paths on a substituted drive
         run: |
-          subst S: "$env:RUNNER_TEMP"
+          $drive = New-Item -ItemType Directory "$env:RUNNER_TEMP\wasm-drive"
+          subst S: $drive.FullName
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $env:TEMP = 'S:\'
           $env:TMP = $env:TEMP
-          node crates/lib/pkg-publish/test/wasm-paths.mjs
+          node crates/lib/pkg-publish/test/wasm-paths.mjs --drive-root
 
   sass-spec:
     runs-on: ubuntu-latest
