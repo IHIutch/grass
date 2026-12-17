@@ -1479,6 +1479,29 @@ fn call_function_args_map_to_call_expression() {
     );
 }
 
+#[test]
+fn meta_call_named_builtin_result_maps_to_call_expression() {
+    // The global assignment exposes the bound parameter's location in CSS.
+    // Verified against Dart Sass 1.101.0.
+    let map = compile_to_map(
+        &[(
+            "main.scss",
+            r#"@use "sass:meta";
+@use "sass:math";
+$g: null;
+@function save($arg) {
+  $g: $arg !global;
+  @return null;
+}
+$x: meta.call(meta.get-function("save"), $arg: math.div(6, 2));
+a { b: $g; }
+"#,
+        )],
+        &[],
+    );
+    assert!(map.contains(r#""mappings":"AAQA;EAAI,GADA""#), "got: {map}");
+}
+
 // Span-less AST literals still map exactly: a NUMBER default (`$arg: 10px`)
 // -> the `10px` in the declaration (0:15). This is why the parser records
 // `Argument::default_span` — `AstExpr::Number` carries no span of its own.
