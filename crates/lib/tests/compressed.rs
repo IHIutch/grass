@@ -163,3 +163,22 @@ test!(
     "a{/*! x */b:c;/*! y */}a d{e:f}a{/*! z */}",
     grass::Options::default().style(grass::OutputStyle::Compressed)
 );
+test!(
+    interpolation_preserves_color_spelling_in_selectors,
+    "$c: transparent; .a-#{$c} {b:c}",
+    ".a-transparent{b:c}",
+    grass::Options::default().style(grass::OutputStyle::Compressed)
+);
+test!(
+    interpolation_uses_expanded_text_inside_compressed_declarations,
+    "$c: transparent; .x {a: a-#{$c}; b: #{#ff0000}; c: $c; d: #{(.5, 2)}}",
+    ".x{a:a-transparent;b:#ff0000;c:rgba(0,0,0,0);d:0.5, 2}",
+    grass::Options::default().style(grass::OutputStyle::Compressed)
+);
+test!(
+    interpolation_preserves_concatenated_color_names,
+    r##"$key: transparent; $suffix: "-" + $key;
+        .bg-pattern#{$suffix} {x: $key; y: #ff0000 + "-suffix"; z: "prefix-" + .5}"##,
+    r##".bg-pattern-transparent{x:rgba(0,0,0,0);y:"#ff0000-suffix";z:"prefix-0.5"}"##,
+    grass::Options::default().style(grass::OutputStyle::Compressed)
+);

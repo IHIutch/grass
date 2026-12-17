@@ -307,6 +307,14 @@ Publishing workflows remain separate.
 
 ## Real-world parity corpus
 
+For a separate compressed CSS check, build the release CLI and run
+`node bench/real-world/compressed.mjs all` or replace `all` with a project
+name such as `tabler`. Set `GRASS_BINARY` to select another CLI. This
+compares raw CSS bytes with Dart Sass 1.101.0 and leaves the expanded results
+and timing baseline untouched. Exit code 1 reports byte differences, which
+currently occur across the corpus. Exit code 2 reports setup or compilation
+errors, even when other projects also differ.
+
 The manifest is [manifest.json](real-world/manifest.json), seeded from sasso’s
 Apache-2.0/MIT project list:
 <https://raw.githubusercontent.com/momiji-rs/sasso/master/bench/real-world/projects.json>.

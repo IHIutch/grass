@@ -4854,33 +4854,41 @@ impl<'a> Visitor<'a> {
     fn perform_interpolation_ref(
         &mut self,
         interpolation: &Interpolation<'static>,
-        _warn_for_color: bool,
+        warn_for_color: bool,
     ) -> SassResult<String> {
-        let result = match interpolation.contents.len() {
-            0 => String::new(),
-            1 => match &interpolation.contents[0] {
-                InterpolationPart::String(s) => (*s).to_owned(),
-                InterpolationPart::Expr(e) => {
-                    let span = e.span;
-                    let result = self.visit_expr_ref(&e.node)?;
-                    self.serialize(result, QuoteKind::None, span)?
-                }
-            },
-            _ => interpolation
-                .contents
-                .iter()
-                .map(|part| match part {
-                    InterpolationPart::String(s) => Ok((*s).to_owned()),
-                    InterpolationPart::Expr(e) => {
-                        let span = e.span;
-                        let result = self.visit_expr_ref(&e.node)?;
-                        self.serialize(result, QuoteKind::None, span)
+        let mut resolve = |part: &InterpolationPart<'static>| match part {
+            InterpolationPart::String(s) => Ok((*s).to_owned()),
+            InterpolationPart::Expr(e) => {
+                let value = self.visit_expr_ref(&e.node)?.unquote();
+                // Interpolation builds Sass text before the final CSS output style applies.
+                let text = value.to_css_string(e.span, false)?;
+                if warn_for_color && !self.options.quiet {
+                    if let Value::Color(color) = &value {
+                        self.warn_for_color_interpolation(color, &text, e.span);
                     }
-                })
-                .collect::<SassResult<String>>()?,
+                }
+                Ok(text)
+            }
         };
+        match interpolation.contents {
+            [] => Ok(String::new()),
+            [part] => resolve(part),
+            parts => parts.iter().map(resolve).collect(),
+        }
+    }
 
-        Ok(result)
+    fn warn_for_color_interpolation(&mut self, color: &Color, text: &str, span: Span) {
+        let Some(name) = color.name() else { return };
+        let expression = self.map.find_file(span.low()).source_slice(span).trim();
+        self.emit_warning(
+            &format!(
+                "You probably don't mean to use the color value {name} in interpolation here.\n\
+                 It may end up represented as {text}, which will likely produce invalid CSS.\n\
+                 Always quote color names when using them as strings or map keys (for example, \"{name}\").\n\
+                 If you really want to use the color value here, use '\"\" + {expression}'."
+            ),
+            span,
+        );
     }
 
     fn evaluate_to_css(
@@ -6590,7 +6598,7 @@ impl<'a> Visitor<'a> {
             }
             IfConditionAtom::Interp(expr, span) => {
                 let value = self.visit_expr_ref(expr)?;
-                let text = self.serialize(value, QuoteKind::None, *span)?;
+                let text = value.unquote().to_css_string(*span, false)?;
                 Ok(ConditionResult::Css(IfCondition::Atom(
                     IfConditionAtom::Css(
                         InterpolationBuilder::new_plain(text).finish(self.arena),
@@ -6659,7 +6667,7 @@ impl<'a> Visitor<'a> {
                 InterpolationPart::Expr(Spanned { node, span }) => {
                     match self.visit_expr_ref(node)? {
                         Value::String(s, ..) => s.to_string(),
-                        e => self.serialize(e, QuoteKind::None, *span)?,
+                        e => e.unquote().to_css_string(*span, false)?,
                     }
                 }
             },
@@ -6671,7 +6679,7 @@ impl<'a> Visitor<'a> {
                     InterpolationPart::Expr(Spanned { node, span }) => {
                         match self.visit_expr_ref(node)? {
                             Value::String(s, ..) => Ok(s.to_string()),
-                            e => self.serialize(e, QuoteKind::None, *span),
+                            e => e.unquote().to_css_string(*span, false),
                         }
                     }
                 })
@@ -6758,7 +6766,7 @@ impl<'a> Visitor<'a> {
             }
             BinaryOp::Plus => {
                 let right = self.visit_expr_ref(rhs)?;
-                add(left, right, self.options, span)?
+                add(left, right, span)?
             }
             BinaryOp::Minus => {
                 let right = self.visit_expr_ref(rhs)?;

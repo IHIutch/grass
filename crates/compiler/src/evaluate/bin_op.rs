@@ -145,7 +145,7 @@ pub(crate) fn apply_owned(
     span: Span,
 ) -> SassResult<Value> {
     match op {
-        OperandReadingOp::Plus => add(left, right, options, span),
+        OperandReadingOp::Plus => add(left, right, span),
         OperandReadingOp::Minus => sub(left, right, options, span),
         OperandReadingOp::Mul => mul(left, right, options, span),
         OperandReadingOp::Equal | OperandReadingOp::NotEqual | OperandReadingOp::Compare(..) => {
@@ -155,19 +155,16 @@ pub(crate) fn apply_owned(
     }
 }
 
-pub(crate) fn add(left: Value, right: Value, options: &Options, span: Span) -> SassResult<Value> {
+// Concatenation produces a Sass string, which may later be used in a selector.
+// The final CSS output style must not change the contents of that string.
+pub(crate) fn add(left: Value, right: Value, span: Span) -> SassResult<Value> {
     if let (Value::Dimension(n1), Value::Dimension(n2)) = (&left, &right) {
         return add_numbers(n1, n2, span);
     }
     Ok(match left {
         Value::Calculation(..) => match right {
             Value::String(s, quotes) => Value::String(
-                format!(
-                    "{}{}",
-                    left.to_css_string(span, options.is_compressed())?,
-                    s
-                )
-                .into(),
+                format!("{}{}", left.to_css_string(span, false)?, s).into(),
                 quotes,
             ),
             _ => {
@@ -191,19 +188,14 @@ pub(crate) fn add(left: Value, right: Value, options: &Options, span: Span) -> S
         }
         Value::True | Value::False => match right {
             Value::String(s, QuoteKind::Quoted) => Value::String(
-                format!(
-                    "{}{}",
-                    left.to_css_string(span, options.is_compressed())?,
-                    s
-                )
-                .into(),
+                format!("{}{}", left.to_css_string(span, false)?, s).into(),
                 QuoteKind::Quoted,
             ),
             _ => Value::String(
                 format!(
                     "{}{}",
-                    left.to_css_string(span, options.is_compressed())?,
-                    right.to_css_string(span, options.is_compressed())?
+                    left.to_css_string(span, false)?,
+                    right.to_css_string(span, false)?
                 )
                 .into(),
                 QuoteKind::None,
@@ -211,10 +203,7 @@ pub(crate) fn add(left: Value, right: Value, options: &Options, span: Span) -> S
         },
         Value::Null => match right {
             Value::Null => Value::Null,
-            _ => Value::String(
-                right.to_css_string(span, options.is_compressed())?.into(),
-                QuoteKind::None,
-            ),
+            _ => Value::String(right.to_css_string(span, false)?.into(), QuoteKind::None),
         },
         Value::Dimension(SassNumber {
             num,
@@ -222,20 +211,19 @@ pub(crate) fn add(left: Value, right: Value, options: &Options, span: Span) -> S
             as_slash: _,
         }) => match right {
             Value::Dimension(..) => unreachable!("number + number returns early"),
-            Value::String(s, q) => Value::String(
-                format!("{}{}{}", num.to_string(options.is_compressed()), unit, s).into(),
-                q,
-            ),
+            Value::String(s, q) => {
+                Value::String(format!("{}{}{}", num.to_string(false), unit, s).into(), q)
+            }
             Value::Null => Value::String(
-                format!("{}{}", num.to_string(options.is_compressed()), unit).into(),
+                format!("{}{}", num.to_string(false), unit).into(),
                 QuoteKind::None,
             ),
             Value::True | Value::False | Value::List(..) | Value::ArgList(..) => Value::String(
                 format!(
                     "{}{}{}",
-                    num.to_string(options.is_compressed()),
+                    num.to_string(false),
                     unit,
-                    right.to_css_string(span, options.is_compressed())?
+                    right.to_css_string(span, false)?
                 )
                 .into(),
                 QuoteKind::None,
@@ -261,12 +249,15 @@ pub(crate) fn add(left: Value, right: Value, options: &Options, span: Span) -> S
             }
         },
         c @ Value::Color(..) => match right {
-            // todo: we really can't add to any other types?
-            Value::String(..) | Value::Null | Value::List(..) => Value::String(
+            Value::String(s, quotes) => Value::String(
+                format!("{}{s}", c.to_css_string(span, false)?).into(),
+                quotes,
+            ),
+            Value::Null | Value::List(..) => Value::String(
                 format!(
                     "{}{}",
-                    c.to_css_string(span, options.is_compressed())?,
-                    right.to_css_string(span, options.is_compressed())?,
+                    c.to_css_string(span, false)?,
+                    right.to_css_string(span, false)?,
                 )
                 .into(),
                 QuoteKind::None,
@@ -285,26 +276,18 @@ pub(crate) fn add(left: Value, right: Value, options: &Options, span: Span) -> S
         },
         Value::String(text, quotes) => match right {
             Value::String(text2, ..) => Value::String(text + &text2, quotes),
-            _ => Value::String(
-                text + &right.to_css_string(span, options.is_compressed())?,
-                quotes,
-            ),
+            _ => Value::String(text + &right.to_css_string(span, false)?, quotes),
         },
         Value::List(..) | Value::ArgList(..) => match right {
             Value::String(s, q) => Value::String(
-                format!(
-                    "{}{}",
-                    left.to_css_string(span, options.is_compressed())?,
-                    s
-                )
-                .into(),
+                format!("{}{}", left.to_css_string(span, false)?, s).into(),
                 q,
             ),
             _ => Value::String(
                 format!(
                     "{}{}",
-                    left.to_css_string(span, options.is_compressed())?,
-                    right.to_css_string(span, options.is_compressed())?
+                    left.to_css_string(span, false)?,
+                    right.to_css_string(span, false)?
                 )
                 .into(),
                 QuoteKind::None,
