@@ -1,5 +1,5 @@
 import { readFileSync, statSync, lstatSync, realpathSync, existsSync, readdirSync } from "fs";
-import { resolve, dirname, basename, join, isAbsolute, relative, normalize } from "path";
+import { resolve, dirname, basename, join, isAbsolute, relative, normalize, parse, sep } from "path";
 import { pathToFileURL, fileURLToPath } from "url";
 import { createRequire } from "module";
 
@@ -376,13 +376,15 @@ function asciiLower(name) {
 // Like native Grass, correct case without substituting a symlink target.
 // Only walk ancestors when realpath differs, and share their spelling
 // within one compile (e.g. every file under /var on macOS).
-function realCase(path, parents) {
+function correctPathCase(path, directoryCases) {
   const parent = dirname(path);
   if (parent === path) return path;
   const real = realpathSync.native(path);
   if (real === path) return path;
 
-  if (!parents.has(parent)) parents.set(parent, realCase(parent, parents));
+  if (!directoryCases.has(parent)) {
+    directoryCases.set(parent, correctPathCase(parent, directoryCases));
+  }
   let name = basename(real);
   const given = basename(path);
   if (lstatSync(path).isSymbolicLink()) {
@@ -396,34 +398,65 @@ function realCase(path, parents) {
       }
     } catch {} // A searchable directory need not be listable.
   }
-  return join(parents.get(parent), name);
+  return join(directoryCases.get(parent), name);
 }
 
-function wasmFs() {
-  const parents = new Map();
+// The wasm32 parent of C:/file is C:, which Node would otherwise
+// interpret as the drive's working directory.
+function windowsDirectory(dir) {
+  return /^[A-Za-z]:$/.test(dir) ? dir + "/" : dir;
+}
+
+function resolveWindowsImport(directory, path) {
+  // Resolve before wasm32 can discard a drive or share, including for
+  // rooted imports such as /theme on a different drive from cwd.
+  return wasmPath(resolve(windowsDirectory(directory), path));
+}
+
+// Mirror entry_display_path in fs.rs. Preserve leading .. components and
+// take the surviving names from disk. Windows path.relative folds case,
+// even when two directories differing only in case are distinct.
+function entryDisplayPath(path, canonical) {
+  if (isAbsolute(path)) return normalize(canonical);
+  if (parse(path).root) return path; // Drive-relative, e.g. C:entry.scss.
+  const parts = normalize(path).split(sep);
+  const names = normalize(canonical).split(sep);
+  for (let i = parts.length - 1; i >= 0 && parts[i] !== ".."; i--) {
+    parts[i] = names.pop();
+  }
+  return parts.join(sep);
+}
+
+function wasmFs(entry) {
+  const directoryCases = new Map();
+  function canonicalizeFile(path) {
+    const absolute = resolve(path);
+    if (process.platform !== "darwin" && process.platform !== "win32") return absolute;
+    return wasmPath(correctPathCase(absolute, directoryCases));
+  }
+  let display, canonical;
+  if (entry !== undefined) {
+    try {
+      canonical = canonicalizeFile(entry);
+      display = entryDisplayPath(entry, canonical);
+    } catch {
+      // Leave missing or inaccessible files to the compiler's read diagnostic.
+      display = normalize(entry);
+    }
+  }
   return {
     ...fsCallbacks,
-    // Use Node's lexical normalization before wasm32 can strip the drive
-    // or share when a relative import climbs above a Windows volume root.
-    normalizeWindowsPath: process.platform === "win32" ? wasmPath : undefined,
+    display,
+    resolveWindowsImport: process.platform === "win32" ? resolveWindowsImport : undefined,
+    read(path) {
+      return readFileSync(resolve(path === display ? entry : path));
+    },
     canonicalize(path) {
-      if (path === "stdin") return path;
-      const absolute = resolve(path);
-      if (process.platform !== "darwin" && process.platform !== "win32") return absolute;
-      return wasmPath(realCase(absolute, parents));
+      if (path === display && canonical !== undefined) return canonical;
+      if (entry === undefined && path === "stdin") return path;
+      return canonicalizeFile(path);
     },
   };
-}
-
-function entryDisplayPath(path, fs) {
-  if (process.platform !== "darwin" && process.platform !== "win32") return normalize(path);
-  try {
-    const canonical = normalize(fs.canonicalize(path));
-    return isAbsolute(path) ? canonical : relative(process.cwd(), canonical);
-  } catch {
-    // Leave missing or inaccessible files to the compiler's read diagnostic.
-    return normalize(path);
-  }
 }
 
 const fsCallbacks = {
@@ -432,9 +465,6 @@ const fsCallbacks = {
   },
   is_dir(path) {
     return statCandidate(path)?.isDirectory() ?? false;
-  },
-  read(path) {
-    return readFileSync(resolve(path));
   },
   resolve_first_existing(candidates) {
     for (const p of candidates) {
@@ -446,9 +476,7 @@ const fsCallbacks = {
   // directory read: each entry is a 1-char kind tag ("f"/"d"/other) followed
   // by the entry name.
   readdirSync(dir) {
-    // The wasm32 parent of C:/file is C:, which Node would otherwise
-    // interpret as the drive's working directory.
-    if (process.platform === "win32" && /^[A-Za-z]:$/.test(dir)) dir += "/";
+    if (process.platform === "win32") dir = windowsDirectory(dir);
     let entries;
     try {
       entries = readdirSync(dir, { withFileTypes: true });
@@ -528,9 +556,9 @@ export function compile(path, options = {}) {
   assertWasmSupportsOptions(options);
   const wasm = loadWasm();
   try {
-    const fs = wasmFs();
+    const fs = wasmFs(path);
     const result = wasm.compile_file(
-      entryDisplayPath(path, fs),
+      fs.display,
       opts.loadPaths.map(wasmPath),
       opts.style,
       opts.quiet,

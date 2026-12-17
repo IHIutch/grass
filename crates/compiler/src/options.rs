@@ -22,7 +22,7 @@ use crate::{
 pub struct Options<'a> {
     pub(crate) fs: &'a dyn Fs,
     #[cfg(feature = "wasm-exports")]
-    pub(crate) normalize_windows_path: Option<js_sys::Function>,
+    pub(crate) resolve_windows_import: Option<js_sys::Function>,
     pub(crate) logger: &'a dyn Logger,
     pub(crate) style: OutputStyle,
     pub(crate) load_paths: Vec<PathBuf>,
@@ -47,7 +47,7 @@ impl Default for Options<'_> {
         Self {
             fs: &StdFs,
             #[cfg(feature = "wasm-exports")]
-            normalize_windows_path: None,
+            resolve_windows_import: None,
             logger: &StdLogger,
             style: OutputStyle::Expanded,
             load_paths: Vec::new(),
@@ -70,20 +70,25 @@ impl<'a> Options<'a> {
     /// Let Node on Windows normalize before wasm32's POSIX path operations
     /// can remove a drive or UNC share. Other hosts keep lexical normalization.
     #[inline]
-    pub(crate) fn normalize_import_path(&self, path: &Path) -> PathBuf {
+    pub(crate) fn resolve_import_path(&self, directory: &Path, path: &Path) -> PathBuf {
         #[cfg(feature = "wasm-exports")]
-        if let Some(normalize) = &self.normalize_windows_path {
+        if let Some(resolve) = &self.resolve_windows_import {
             use wasm_bindgen::JsValue;
+            let directory = JsValue::from_str(&directory.to_string_lossy());
             let input = JsValue::from_str(&path.to_string_lossy());
-            if let Some(path) = normalize
-                .call1(&JsValue::UNDEFINED, &input)
+            if let Some(path) = resolve
+                .call2(&JsValue::UNDEFINED, &directory, &input)
                 .ok()
                 .and_then(|value| value.as_string())
             {
                 return PathBuf::from(path);
             }
         }
-        crate::fs::normalize_path(path)
+        if path.is_absolute() {
+            crate::fs::normalize_path(path)
+        } else {
+            crate::fs::normalize_path(&directory.join(path))
+        }
     }
 
     /// This option allows you to control the file system that Sass will see.

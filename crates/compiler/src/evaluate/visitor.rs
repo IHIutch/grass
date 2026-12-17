@@ -2766,22 +2766,12 @@ impl<'a> Visitor<'a> {
         for_import: bool,
         span: Span,
     ) -> SassResult<Option<ImportSource>> {
-        let path_buf = if path.is_absolute() {
-            self.options.normalize_import_path(path)
-        } else {
-            self.options.normalize_import_path(
-                &self
-                    .current_import_path
-                    .parent()
-                    .unwrap_or_else(|| Path::new(""))
-                    .join(path),
-            )
-        };
-
         let context_dir = self
             .current_import_path
             .parent()
             .unwrap_or_else(|| Path::new(""));
+
+        let path_buf = self.options.resolve_import_path(context_dir, path);
 
         // Build candidate list for a single path (original + partial with _ prefix)
         fn path_candidates(path: PathBuf) -> Vec<PathBuf> {
@@ -3076,7 +3066,7 @@ impl<'a> Visitor<'a> {
 
         // Check load paths
         for load_path in &self.options.load_paths {
-            let lp_buf = self.options.normalize_import_path(&load_path.join(path));
+            let lp_buf = self.options.resolve_import_path(load_path, path);
 
             if let Some(found) = resolve_with_conflicts(&lp_buf, for_import, context_dir, span)? {
                 return Ok(Some(ImportSource::Path(found)));

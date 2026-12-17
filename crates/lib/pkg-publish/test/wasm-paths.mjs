@@ -10,8 +10,7 @@ const wasm = await import("../index.js?paths");
 assert.equal(wasm.implementation, "wasm");
 const engines = installed.implementation === "native" ? [installed, wasm] : [wasm];
 
-// Same fixtures and expectations as Dart Sass 1.101.0. Compare the native
-// wrapper too whenever the package has an addon for this host.
+// Compare the native wrapper too whenever the package has an addon for this host.
 const root = mkdtempSync(join(tmpdir(), "grass-paths-"));
 const real = join(root, "Real");
 const alias = join(root, "Alias");
@@ -31,11 +30,15 @@ try {
   }
 
   if (existsSync(join(root, "real", "_item.scss"))) {
-    writeFileSync(entry, '@use "real/item"; @use "Real/Item" as other;');
-    for (const engine of engines) {
-      const result = engine.compile(entry, { sourceMap: true });
-      assert.equal(result.css, rule);
-      assert.match(result.sourceMap.sources[0], /Real[/\\]_Item\.scss$/);
+    // Follow native Grass for ASCII case variants of a symlink. Dart Sass
+    // 1.101.0 on macOS kept alias and Alias separate in this fixture.
+    for (const name of ["Real", "Alias"]) {
+      writeFileSync(entry, `@use "${name.toLowerCase()}/item"; @use "${name}/Item" as other;`);
+      for (const engine of engines) {
+        const result = engine.compile(entry, { sourceMap: true });
+        assert.equal(result.css, rule);
+        assert.ok(result.sourceMap.sources[0].replaceAll("\\", "/").endsWith(name + "/_Item.scss"));
+      }
     }
   }
 
@@ -50,8 +53,11 @@ try {
   process.chdir(real);
   try {
     writeFileSync("Bad.scss", '@error "relative";');
+    writeFileSync("stdin", '@use "Item";');
     const insensitive = existsSync("_item.scss");
     for (const engine of engines) {
+      assert.equal(engine.compile("./stdin").css, rule);
+      assert.equal(engine.compile("stdin").css, rule);
       const result = engine.compile(insensitive ? "./_item.scss" : "./_Item.scss", { sourceMap: true });
       assert.deepEqual(result.sourceMap.sources, ["_Item.scss"]);
       assert.throws(() => engine.compile(insensitive ? "./bad.scss" : "./Bad.scss"), (err) =>
@@ -69,6 +75,12 @@ try {
     }
   } finally {
     process.chdir(cwd);
+  }
+
+  if (process.platform === "win32" && process.argv.includes("--drive-root")) {
+    assert.notEqual(parse(cwd).root, parse(root).root);
+    writeFileSync(entry, '@use "/sibling";');
+    for (const engine of engines) assert.equal(engine.compile(entry).css, rule);
   }
 
   // Explicit CSS imports probe the full name before the partial. A
@@ -104,7 +116,7 @@ try {
     const share = "\\\\server\\theme\\";
     const main = share + "entry.scss";
     const files = new Map([
-      [main, '@use "sibling"; @use "../../sibling" as other;'],
+      [main, '@use "sibling"; @use "../../sibling" as other; @use "/sibling" as rooted;'],
       [share + "_sibling.scss", rule],
     ]);
     const { readFileSync, readdirSync, statSync } = fs;
@@ -123,7 +135,17 @@ try {
     try {
       assert.equal(wasm.compile(main).css, rule);
       assert.deepEqual(listed, [share]);
+
+      // Simulate two distinct NTFS directories differing only in case.
+      process.chdir(real);
+      files.set(join(real, "entry.scss"), '@error "wrong directory";');
+      files.set(join(root, "real", "entry.scss"), rule);
+      const relative = join("..", "real", "entry.scss");
+      const result = wasm.compile(relative, { sourceMap: true });
+      assert.equal(result.css, rule);
+      assert.deepEqual(result.sourceMap.sources, [relative]);
     } finally {
+      process.chdir(cwd);
       Object.assign(fs, { readFileSync, readdirSync, statSync });
       fs.realpathSync.native = native;
       syncBuiltinESMExports();

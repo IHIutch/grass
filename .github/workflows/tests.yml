@@ -147,7 +147,8 @@ jobs:
         run: |
           base=$(git merge-base HEAD^1 HEAD^2)
           echo "base=$base" >> "$GITHUB_OUTPUT"
-          if ! git diff --quiet "$base" HEAD^2 -- crates/lib/pkg-publish/index.js \
+          if ! git diff --quiet "$base" HEAD^2 -- .github/workflows/tests.yml \
+              crates/lib/pkg-publish/index.js \
               crates/lib/pkg-publish/test/wasm-paths.mjs bench/scripts/package-import.mjs \
               crates/compiler/src/{fs,lib,options,evaluate/visitor}.rs; then
             echo "changed=true" >> "$GITHUB_OUTPUT"

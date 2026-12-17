@@ -646,8 +646,8 @@ mod wasm_fs {
 
         pub fn options(&self) -> crate::Options<'_> {
             let mut options = crate::Options::default().fs(self);
-            options.normalize_windows_path =
-                js_sys::Reflect::get(&self.callbacks, &JsValue::from_str("normalizeWindowsPath"))
+            options.resolve_windows_import =
+                js_sys::Reflect::get(&self.callbacks, &JsValue::from_str("resolveWindowsImport"))
                     .ok()
                     .and_then(|value| value.dyn_into().ok());
             options
