@@ -440,3 +440,94 @@ error!(
     "a {\n  color: if(true, 1, 2, $condition: false);\n}\n",
     "Error: Argument $condition was passed both by position and by name."
 );
+error!(
+    if_splat_missing_if_false,
+    "a {\n  color: if((true, 1)...);\n}\n", "Error: Missing argument $if-false."
+);
+test!(
+    if_splat_skips_unselected_positional_branch,
+    "a {\n  color: if(false, $undefined, (2,)...);\n}\n",
+    "a {\n  color: 2;\n}\n"
+);
+test!(
+    if_splat_skips_unselected_named_branch,
+    "a {\n  color: if(true, $if-false: $undefined, (if-true: 1)...);\n}\n",
+    "a {\n  color: 1;\n}\n"
+);
+error!(
+    if_splat_duplicate_condition,
+    "a {\n  color: if(true, 1, 2, (condition: false)...);\n}\n",
+    "Error: Argument $condition was passed both by position and by name."
+);
+test!(
+    if_splat_positional,
+    "a {\n  color: if((true, 1, 2)...);\n}\n",
+    "a {\n  color: 1;\n}\n"
+);
+test!(
+    if_splat_named,
+    "a {\n  color: if((condition: true, if-true: 1, if-false: 2)...);\n}\n",
+    "a {\n  color: 1;\n}\n"
+);
+error!(
+    if_splat_validates_before_evaluating_condition,
+    "a {\n  color: if($undefined, (1,)...);\n}\n", "Error: Missing argument $if-false."
+);
+error!(
+    if_splat_evaluates_list_before_selecting_branch,
+    "a {\n  color: if((true, 1, $undefined)...);\n}\n", "Error: Undefined variable."
+);
+test!(
+    if_splat_overrides_explicit_named_branch,
+    "a {\n  color: if(true, $if-true: $undefined, (if-true: 1, if-false: 2)...);\n}\n",
+    "a {\n  color: 1;\n}\n"
+);
+test!(
+    if_splat_evaluates_selected_explicit_branch,
+    "a {\n  color: if(false, $if-false: 5 + 3, (if-true: 1)...);\n}\n",
+    "a {\n  color: 8;\n}\n"
+);
+error!(
+    if_splat_preserves_underscores_in_map_keys,
+    "a {\n  color: if(true, 1, (if_false: 2)...);\n}\n", "Error: Missing argument $if-false."
+);
+error!(
+    if_splat_preserves_underscores_in_second_map,
+    "a {\n  color: if(false, (1,)..., (if_false: 2)...);\n}\n",
+    "Error: Missing argument $if-false."
+);
+error!(
+    if_splat_preserves_map_keys_in_forwarded_arguments,
+    "@function f($args...) { @return if($args...); }\na { color: f(false, 1, (if_false: 2)...); }",
+    "Error: Missing argument $if-false."
+);
+test!(
+    if_splat_accepts_hyphenated_map_key,
+    "a {\n  color: if(false, (1,)..., (if-false: 2)...);\n}\n",
+    "a {\n  color: 2;\n}\n"
+);
+test!(
+    if_splat_normalizes_explicit_keyword,
+    "a {\n  color: if(false, 1, $if_false: 2, ()...);\n}\n",
+    "a {\n  color: 2;\n}\n"
+);
+
+#[test]
+fn if_splat_reports_unknown_names_like_explicit_keywords() {
+    fn diagnostic(input: &str) -> String {
+        let error = grass::from_string(input.to_owned(), &grass::Options::default()).unwrap_err();
+        match error.kind() {
+            grass::ErrorKind::ParseError { message, .. } => message,
+            other => panic!("expected a Sass diagnostic, got {other:?}"),
+        }
+    }
+
+    assert_eq!(
+        diagnostic("a { color: if(true, 1, 2, (foo: 3)...); }"),
+        diagnostic("a { color: if(true, 1, 2, $foo: 3); }")
+    );
+    assert_eq!(
+        diagnostic("a { color: if(true, 1, (if-false: 2, foo: 3, bar: 4)...); }"),
+        diagnostic("a { color: if(true, 1, 2, $foo: 3, $bar: 4); }")
+    );
+}
