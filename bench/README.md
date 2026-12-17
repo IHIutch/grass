@@ -372,20 +372,25 @@ and `cargo test -p grass --test cli watch`) as the correctness gate.
 
 ```sh
 git submodule update --init sass-spec
-cargo build --release -p grass
-python3 bench/diagnostics/sass-spec-startup.py
+GRASS_BENCH_STARTUP=1 cargo build --locked --profile ci-spec -p grass --target-dir target/startup
+GRASS_BINARY=target/startup/ci-spec/grass python3 bench/diagnostics/sass-spec-startup.py
 ```
 
-Each repetition runs the real HRX and disk jobs in a process pool, using
-the existing CLI arguments, output checks and per-case timeouts. The timer
-in each worker spans the call to `subprocess.Popen` for each case. It includes
-pipe setup, process creation and scheduling delays until the parent returns
-from launch. It does not time the subsequent wait for output or isolate
-the child's dynamic loading and argument parsing.
+Each repetition uses the conformance runner's scheduler, HRX and disk jobs,
+CLI arguments, output checks and per-case timeouts. Each interval starts
+just before Python launches Grass and ends in the child immediately before
+the call to `from_path_with_source_map`. It includes pipe setup, process
+creation, scheduling delays, loading, argument parsing and CLI setup.
+
+The build-time flag adds a timestamp to stderr. The diagnostic removes it
+before checking results. Normal builds omit the marker. Python and Rust
+use Unix epoch nanoseconds across processes. The parent checks elapsed time
+against its own monotonic clock and rejects a discrepancy over 10 ms.
 
 The denominator is elapsed time from job discovery through pool shutdown,
-including transfer of the timing samples. JSON lines report seconds, case
-and worker counts, and two percentages with medians over three repetitions.
+including marker output and transfer of timing samples. JSON lines report
+seconds, case and worker counts, and two percentages with medians over
+three repetitions.
 
 - `launch_wall_percent` counts the time during which at least one worker
   is launching Grass. Overlapping intervals count once. Other workers may

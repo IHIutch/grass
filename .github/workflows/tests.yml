@@ -215,7 +215,7 @@ jobs:
           GRASS_BINARY: target/ci-spec/grass
         run: python3 ci/check-sass-spec.py
 
-      - name: Exercise changed diagnostics with the conformance binary
+      - name: Exercise changed watch and startup diagnostics
         if: github.event_name == 'pull_request'
         env:
           GRASS_BINARY: target/ci-spec/grass
@@ -224,6 +224,8 @@ jobs:
             node bench/diagnostics/watch.mjs
             node bench/diagnostics/watch.mjs --poll --runs 1
           fi
-          if ! git diff --quiet HEAD^ HEAD -- bench/diagnostics/sass-spec-startup.py; then
+          if ! git diff --quiet HEAD^ HEAD -- bench/diagnostics/sass-spec-startup.py run-sass-specs.py; then
+            # Instrument only after the ordinary CLI has passed conformance.
+            GRASS_BENCH_STARTUP=1 cargo build --locked --profile ci-spec -p grass
             python3 bench/diagnostics/sass-spec-startup.py
           fi

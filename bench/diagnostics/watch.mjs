@@ -15,7 +15,7 @@ const { values: { poll, runs } } = parseArgs({ options: {
 if (!Number.isSafeInteger(+runs) || +runs < 1) throw new Error("Expected a positive number of runs");
 const binary = resolve(process.env.GRASS_BINARY || "target/release/grass");
 
-const recoveryMs = 1250;
+const longSettleMs = 1250;
 const diagnostic = "broken leaf";
 const marker = phase => `probe-${phase}-`;
 function widthPhase(phase, width, settleMs = 300) {
@@ -28,7 +28,7 @@ const ready = widthPhase("ready", 1);
 const edits = [
   widthPhase("edit", 2),
   {
-    phase: "error", settleMs: recoveryMs, source: `@error "${diagnostic}";`,
+    phase: "error", settleMs: longSettleMs, source: `@error "${diagnostic}";`,
     matches(css) {
       // The opening comment already contains the error. Wait for the
       // diagnostic in the content declaration and the end of the rule.
@@ -36,7 +36,7 @@ const edits = [
       return css.includes(" */\n\nbody::before {\n") && content?.[2].includes(diagnostic);
     },
   },
-  widthPhase("repair", 3, recoveryMs),
+  widthPhase("repair", 3, longSettleMs),
   widthPhase("afterRepair", 4),
 ];
 
@@ -87,7 +87,7 @@ ${source}
     samples.push({ phase, ms: performance.now() - from });
     // Outside the timed interval. Let queued events drain and cross a
     // whole-second mtime boundary for notify's polling backend.
-    await delay(poll ? recoveryMs : settleMs);
+    await delay(poll ? longSettleMs : settleMs);
     check();
     if (!correct()) throw new Error("Unstable output during " + phase);
   }

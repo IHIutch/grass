@@ -117,7 +117,7 @@ def normalize_css(css):
     return re.sub(r'(\r?\n)+', '\n', css)
 
 
-def process_hrx(hrx_path, spec_dir, grass_binary):
+def process_hrx(hrx_path, spec_dir, grass_binary, popen=subprocess.Popen):
     """Process all tests in a single HRX file.
 
     Creates a temp directory, writes companions and inputs, runs grass
@@ -167,7 +167,7 @@ def process_hrx(hrx_path, spec_dir, grass_binary):
             input_full.write_text(test['input'])
 
             try:
-                proc = subprocess.Popen(
+                proc = popen(
                     [grass_binary, str(input_full),
                      '--load-path', tmpdir,
                      '--load-path', str(spec_dir),
@@ -217,7 +217,7 @@ def process_hrx(hrx_path, spec_dir, grass_binary):
     return results
 
 
-def process_disk_test(test_dir, spec_dir, grass_binary):
+def process_disk_test(test_dir, spec_dir, grass_binary, popen=subprocess.Popen):
     """Process an on-disk directory test (not HRX).
 
     Some tests under libsass-closed-issues exist as directories with
@@ -245,7 +245,7 @@ def process_disk_test(test_dir, spec_dir, grass_binary):
 
     results = []
     try:
-        proc = subprocess.Popen(
+        proc = popen(
             [grass_binary, str(input_file),
              '--load-path', str(spec_dir),
              '--style=expanded'],
@@ -342,34 +342,42 @@ def get_category(name):
     return parts[0] if parts else 'unknown'
 
 
-def run_all(spec_dir, category=None, skip_color=False, only_multi=False,
-            grass_binary=GRASS, max_workers=None):
-    """Run all tests in parallel, returning aggregated results."""
+def completed_jobs(spec_dir, category=None, skip_color=False, only_multi=False,
+                   grass_binary=GRASS, max_workers=None, *,
+                   archive_job=process_hrx, disk_job=process_disk_test):
+    """Share job discovery, ordering and scheduling with the startup diagnostic."""
     hrx_files, disk_tests = collect_work(spec_dir, category, skip_color, only_multi)
 
     if not hrx_files and not disk_tests:
-        return [], {}
+        return
 
-    all_results = []
     workers = max_workers or os.cpu_count() or 4
 
     with ProcessPoolExecutor(max_workers=workers) as executor:
         futures = {}
 
         for hrx in hrx_files:
-            f = executor.submit(process_hrx, str(hrx), spec_dir, grass_binary)
+            f = executor.submit(archive_job, str(hrx), spec_dir, grass_binary)
             futures[f] = str(hrx)
 
         for test_dir in disk_tests:
-            f = executor.submit(process_disk_test, str(test_dir), spec_dir, grass_binary)
+            f = executor.submit(disk_job, str(test_dir), spec_dir, grass_binary)
             futures[f] = str(test_dir)
 
         for future in as_completed(futures):
-            try:
-                results = future.result()
-                all_results.extend(results)
-            except Exception as e:
-                print(f"ERROR processing {futures[future]}: {e}", file=sys.stderr)
+            yield futures[future], future
+
+
+def run_all(spec_dir, category=None, skip_color=False, only_multi=False,
+            grass_binary=GRASS, max_workers=None):
+    """Run all tests in parallel, returning aggregated results."""
+    all_results = []
+    for path, future in completed_jobs(spec_dir, category, skip_color, only_multi,
+                                       grass_binary, max_workers):
+        try:
+            all_results.extend(future.result())
+        except Exception as e:
+            print(f"ERROR processing {path}: {e}", file=sys.stderr)
 
     # Aggregate by category
     category_stats = {}

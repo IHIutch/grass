@@ -812,6 +812,14 @@ fn main() -> std::io::Result<()> {
     }
 
     let compile_result = if let Some(name) = input_arg {
+        // Only the sass-spec startup diagnostic builds with this marker.
+        // Timestamp before printing so reporting is outside the interval.
+        if option_env!("GRASS_BENCH_STARTUP") == Some("1") {
+            let ready = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_err(std::io::Error::other)?;
+            eprintln!("grass-ready-ns {}", ready.as_nanos());
+        }
         from_path_with_source_map(name, options)
     } else if use_stdin {
         from_string_with_source_map(
