@@ -45,3 +45,16 @@ test!(
     }"#,
     "a {\n  color: (a: 1, b: 2, c: 3);\n}\n"
 );
+test!(
+    keyword_order_with_and_without_a_spread,
+    r#"
+    @use "sass:meta";
+    @function capture($args...) {
+        @return meta.inspect(meta.keywords($args));
+    }
+    a {
+        explicit: capture($z: 1, $a: 2, $m: 3);
+        spread: capture($z: 1, (a: 2, m: 3)...);
+    }"#,
+    "a {\n  explicit: (z: 1, a: 2, m: 3);\n  spread: (z: 1, a: 2, m: 3);\n}\n"
+);

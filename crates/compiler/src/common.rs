@@ -230,6 +230,12 @@ impl<K, V> Default for SmallOrderedMap<K, V> {
 }
 
 impl<K: PartialEq + Copy, V> SmallOrderedMap<K, V> {
+    pub(crate) fn with_capacity(capacity: usize) -> Self {
+        Self {
+            entries: Vec::with_capacity(capacity),
+        }
+    }
+
     pub fn len(&self) -> usize {
         self.entries.len()
     }
