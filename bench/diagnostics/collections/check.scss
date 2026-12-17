@@ -1,0 +1,33 @@
+@use "sass:list";
+@use "sass:map";
+
+$m: (1in: a, b: b, c: c, d: d, e: e, f: f, g: g, h: h);
+$old: $m;
+$m: map.set($m, 96px, changed);
+$m: map.merge($m, (i: map.get($m, 1in)));
+$l: [a, b];
+$before: $l;
+$l: list.append($l, list.length($l));
+
+a {
+  original: map.get($old, 1in);
+  keys: map.keys($m);
+  values: map.values($m);
+  before: $before;
+  after: $l;
+}
+
+@function local-update() {
+  $l: list.append($l, local);
+  @return $l;
+}
+
+$l: list.append($l, $l);
+$m: map.set($m, 96px, again);
+b {
+  local: local-update();
+  outer: $l;
+  keys: map.keys($m);
+  old: map.get($old, 96px);
+  current: map.get($m, 1in);
+}

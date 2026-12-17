@@ -1,0 +1,85 @@
+diff --git a/crates/compiler/src/evaluate/visitor.rs b/crates/compiler/src/evaluate/visitor.rs
+index 66baed63..975b8563 100644
+--- a/crates/compiler/src/evaluate/visitor.rs
++++ b/crates/compiler/src/evaluate/visitor.rs
+@@ -1403,7 +1403,18 @@ impl<'a> Visitor<'a> {
+
+         self.maybe_warn_new_global(decl.name, decl.namespace, decl.is_global, decl.span)?;
+
+-        let value = self.visit_expr_ref(&decl.value.node)?;
++        let value = match &decl.value.node {
++            AstExpr::FunctionCall(call)
++                if !self.options.source_map
++                    && !decl.is_global
++                    && decl.namespace.is_none()
++                    && matches!(call.arguments.positional.first(),
++                        Some(AstExpr::Variable { name, namespace: None }) if name.node == decl.name) =>
++            {
++                self.visit_function_call_expr(call, Some(decl.name))?
++            }
++            expr => self.visit_expr_ref(expr)?,
++        };
+         let value = self.without_slash(value, || decl.span)?;
+
+         if self.options.source_map {
+@@ -5855,6 +5866,7 @@ impl<'a> Visitor<'a> {
+     fn visit_function_call_expr(
+         &mut self,
+         func_call: &FunctionCallExpr<'static>,
++        destination: Option<Identifier>,
+     ) -> SassResult<Value> {
+         let name = func_call.name;
+
+@@ -5900,7 +5912,42 @@ impl<'a> Visitor<'a> {
+
+         let old_in_function = self.flags.in_function();
+         self.flags.set(ContextFlags::IN_FUNCTION, true);
+-        let value = self.run_function_callable(func, func_call.arguments, func_call.span)?;
++        // Experimental only. Release the slot after evaluating every argument.
++        // Any aliases (including other arguments) still force copy-on-write.
++        let update = destination.filter(|_| match &func {
++            SassFunction::Builtin(builtin, _) => match builtin.0 {
++                BuiltinFn::Static(f) => {
++                    use crate::builtin::{list, map};
++                    [
++                        list::append as fn(ArgumentResult, &mut Visitor) -> SassResult<Value>,
++                        map::map_set,
++                        map::map_merge,
++                    ]
++                    .into_iter()
++                    .any(|candidate| std::ptr::fn_addr_eq(f, candidate))
++                }
++                _ => false,
++            },
++            _ => false,
++        });
++        let value = if let Some(name) = update {
++            let span = func_call.span;
++            let args = self.eval_args_impl::<false>(func_call.arguments, span, span)?;
++            if let Some(index) = self.env.scopes.find_var(name) {
++                if index != 0 || self.env.at_root() || self.flags.in_semi_global_scope() {
++                    // A failing builtin aborts this compile. This experiment does
++                    // not support recovery that reuses the same environment.
++                    self.env.scopes.insert_var(index, name, Value::Null);
++                }
++            }
++            self.run_function_callable_with_maybe_evaled(
++                func,
++                MaybeEvaledArguments::Evaled(args),
++                span,
++            )?
++        } else {
++            self.run_function_callable(func, func_call.arguments, func_call.span)?
++        };
+         self.flags.set(ContextFlags::IN_FUNCTION, old_in_function);
+
+         Ok(value)
+@@ -6025,7 +6072,7 @@ impl<'a> Visitor<'a> {
+             }
+             AstExpr::CalculationWithFallback(node) => self.visit_calculation_with_fallback(node)?,
+             AstExpr::CssIf(css_if) => self.visit_css_if(css_if)?,
+-            AstExpr::FunctionCall(func_call) => self.visit_function_call_expr(func_call)?,
++            AstExpr::FunctionCall(func_call) => self.visit_function_call_expr(func_call, None)?,
+             AstExpr::If(if_expr) => self.visit_ternary(if_expr)?,
+             AstExpr::InterpolatedFunction(func) => self.visit_interpolated_func_expr(func)?,
+             AstExpr::Map(map) => self.visit_map(map)?,
