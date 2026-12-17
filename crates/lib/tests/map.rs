@@ -518,3 +518,66 @@ a { m: meta.inspect($m); aspect-ratio: 16/9; }"#,
     "a {\n  m: (ratio: 1 / 2, font: 12px/2 sans-serif, grid: 1/2);\n  aspect-ratio: 16/9;\n}\n",
     grass::Options::default().fatal_deprecation(grass::Deprecation::SlashDiv)
 );
+
+// Both expressions start at column 9, so the same ranges must be reported
+// for the map literal and the parenthesized declaration on the next line.
+fn assert_division_rewrite(expr: &str, result: &str, warnings: &[(std::ops::Range<usize>, &str)]) {
+    let input =
+        format!("@use \"sass:map\";\n$m: (q: {expr});\na {{ x: ({expr}); y: map.get($m, q); }}");
+    let logger = macros::TestLogger::default();
+    let options = grass::Options::default().logger(&logger);
+    let css = grass::from_string(input.clone(), &options).unwrap();
+    assert_eq!(css, format!("a {{\n  x: {result};\n  y: {result};\n}}\n"));
+    let expected: Vec<_> = (2..=3)
+        .flat_map(|line| {
+            warnings
+                .iter()
+                .map(move |(cols, text)| (line, cols.clone(), *text))
+        })
+        .collect();
+    assert_map_divisions(&logger, &expected);
+
+    // Recompile the actual outer calc() suggestion at both sites.
+    let messages = logger.warning_messages();
+    let (_, rewrite) = messages.last().unwrap().split_once(" or ").unwrap();
+    let rewritten = input.replace(expr, rewrite.lines().next().unwrap());
+    let options = grass::Options::default().fatal_deprecation(grass::Deprecation::SlashDiv);
+    assert_eq!(grass::from_string(rewritten, &options).unwrap(), css);
+}
+
+#[test]
+fn map_division_keeps_grouped_denominator_in_chain() {
+    assert_division_rewrite(
+        "8/(2/2)/2",
+        "4",
+        &[
+            (12..15, "math.div(2, 2) or calc(2 / 2)"),
+            (9..16, "math.div(8, 2 / 2) or calc(8 / (2 / 2))"),
+            (
+                9..18,
+                "math.div(math.div(8, 2 / 2), 2) or calc(8 / (2 / 2) / 2)",
+            ),
+        ],
+    );
+}
+
+#[test]
+fn map_division_keeps_calc_operand() {
+    assert_division_rewrite(
+        "8/calc(1 + 3)",
+        "2",
+        &[(9..22, "math.div(8, calc(1 + 3)) or calc(8 / calc(1 + 3))")],
+    );
+}
+
+#[test]
+fn map_division_includes_grouped_numerator_in_span() {
+    assert_division_rewrite(
+        "(8/2)/2",
+        "2",
+        &[
+            (10..13, "math.div(8, 2) or calc(8 / 2)"),
+            (9..16, "math.div(8 / 2, 2) or calc((8 / 2) / 2)"),
+        ],
+    );
+}

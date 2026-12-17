@@ -1040,7 +1040,10 @@ impl<'a, 'c, P: StylesheetParser<'a>> ValueParser<'a, 'c, P> {
             parser
                 .flags_mut()
                 .set(ContextFlags::IN_PARENS, was_in_parentheses);
-            return Ok(AstExpr::Paren(parser.arena().alloc_node(first.node)).span(first.span));
+            // An enclosing operation includes both parentheses in its span.
+            // The inner expression keeps its own span for nested warnings.
+            return Ok(AstExpr::Paren(parser.arena().alloc_node(first.node))
+                .span(parser.toks().span_from(start)));
         }
 
         parser.whitespace()?;
