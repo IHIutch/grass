@@ -136,18 +136,24 @@ function capture(binary, args, repo, output) {
   return { ...actual, check };
 }
 
-async function measureMode(session, record, options, output, mappedCss) {
-  const { builds, fixture: { entry, repo } } = session;
-  const args = [entry, ...options];
+async function measureMode(session, { record, mapped, output }) {
+  const { builds, fixture: { entry, repo, paths } } = session;
+  const loadPaths = paths.flatMap(p => ["-I", p]);
+  const options = ["--style=expanded", "--no-source-map", ...loadPaths];
+  const args = mapped ? [entry, "--style=expanded", ...loadPaths] : [entry, ...options];
   if (output) args.push(output);
   const base = capture(builds.base.cli.path, args, repo, output);
   const candidate = capture(builds.candidate.cli.path, args, repo, output);
   record.checks = { base: base.check, candidate: candidate.check };
-  const baseline = base.check.status === 0 ? base.css : null;
-  const css = mappedCss ?? (record.synthetic ? baseline :
-    run("npx", ["-y", "sass@" + DART_SASS, ...options, entry], repo).stdout);
+  // The Dart Sass bytes are independent of either Grass mode's success.
+  let css = base.check.status === 0 ? base.css : null;
+  if (!record.synthetic) {
+    session.dartCss ??= run("npx", ["-y", "sass@" + DART_SASS, ...options, entry], repo).stdout;
+    css = session.dartCss;
+  }
+  if (mapped) css = Buffer.concat([css, Buffer.from("\n/*# sourceMappingURL=out.css.map */\n")]);
   record.cssHash = css && sha256(css);
-  const reference = { css, output, synthetic: record.synthetic, mapped: !!mappedCss, map: base.map };
+  const reference = { css, output, synthetic: record.synthetic, mapped, map: base.map };
   const errors = [];
   for (const [role, actual] of Object.entries({ base, candidate })) {
     const { check } = actual;
@@ -163,30 +169,30 @@ async function measureMode(session, record, options, output, mappedCss) {
   }
   if (errors.length) throw new Error(errors.join(", "));
   if (!candidate.result.stderr.equals(base.result.stderr)) throw new Error("CLI diagnostics changed");
-  if (mappedCss && !JSON.parse(base.map).mappings) throw new Error("Empty source map");
+  if (mapped && !JSON.parse(base.map).mappings) throw new Error("Empty source map");
   record.diagnosticsHash = sha256(base.result.stderr);
   await measurePairs(session, record, args, reference);
-  return css;
 }
 
 export async function measure(record, fixture, work, builds, workers, config) {
   const session = { fixture, work, builds, workers, config };
-  const paths = fixture.paths.flatMap(p => ["-I", p]);
-  const output = config.sourceMaps && !record.synthetic ? join(work, "out.css") : undefined;
-  const options = ["--style=expanded", "--no-source-map", ...paths];
-  const css = await measureMode(session, record, options, output);
-  if (!output) return;
+  if (!config.sourceMaps || record.synthetic) return measureMode(session, { record, mapped: false });
 
-  // File output enables external maps by default. Keep both the output
-  // filename and the directory identical across revisions and modes.
-  const mapped = { name: record.name, samples: [] };
-  record.mapped = mapped;
-  const expected = Buffer.concat([css, Buffer.from("\n/*# sourceMappingURL=out.css.map */\n")]);
-  try {
-    await measureMode(session, mapped, ["--style=expanded", ...paths], output, expected);
-  } catch (error) {
-    // Preserve the completed maps-off measurement on this project.
-    mapped.error = error.message;
+  // Both modes write the same destination and retain their own failures.
+  const output = join(work, "out.css");
+  record.mapped = { name: record.name, samples: [] };
+  const modes = [{ record, mapped: false, output }, { record: record.mapped, mapped: true, output }];
+  for (const mode of modes) {
+    try {
+      // A nonzero timed exit can leave partial output before validation.
+      if (mode.mapped && record.error) {
+        rmSync(output, { recursive: true, force: true });
+        rmSync(output + ".map", { recursive: true, force: true });
+      }
+      await measureMode(session, mode);
+    } catch (error) {
+      mode.record.error = error.message;
+    }
   }
 }
 

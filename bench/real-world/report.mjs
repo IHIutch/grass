@@ -23,9 +23,10 @@ export function summarize(samples, warmups) {
 
 // JSON ranks percentage changes, while Markdown ranks changes in measured units.
 function projectChanges(records, change) {
-  const projects = records.filter(r => !r.synthetic);
   const summary = {};
-  for (const key of Object.keys(projects[0].metrics)) {
+  for (const { key } of columns) {
+    const projects = records.filter(r => !r.synthetic && r.metrics?.[key]);
+    if (!projects.length) continue;
     const rows = projects.map(r => r.metrics[key]);
     const total = role => rows.reduce((sum, row) => sum + row[role], 0);
     const changes = rows.map(change);
@@ -89,21 +90,25 @@ export function markdown({ builds, records, summary, counter }) {
   ];
   for (const r of records) {
     const name = r.synthetic ? r.name + " (synthetic)" : r.name;
-    lines.push(r.error ? `| ${name} | **ERROR** | | | |` : row(name, ({ key }) => pair(key, r.metrics[key])));
+    // Cachegrind runs last. Retain wall and RSS if just the counter failed.
+    lines.push(row(name, ({ key }) => r.error && key === "instructions" ? "**ERROR**" : pair(key, r.metrics?.[key])));
   }
+  const changes = projectChanges(records, m => m.candidate - m.base);
   if (summary) {
-    const changes = projectChanges(records, m => m.candidate - m.base);
     lines.push(row("Project totals", ({ key }) => pair(key, changes[key]?.totals)));
     lines.push(row("Median project change", ({ key }) => changes[key] ? signed(key, changes[key].median) : "n/a"));
-    lines.push("", "Largest increases or smallest gains by project", "");
+  } else {
+    lines.push("", "Incomplete comparison. See the artifact and logs for failures.");
+  }
+  if (Object.keys(changes).length) {
+    lines.push("", summary ? "Largest increases or smallest gains by project" :
+      "Largest observed increases or smallest gains among completed measurements", "");
     for (const { key, label, unit } of columns) {
       if (!changes[key]) continue;
       const { project, worst } = changes[key];
       const amount = signed(key, worst) + (unit ? " " + unit : "");
       lines.push(`- ${label} — ${project} (${amount})`);
     }
-  } else {
-    lines.push("", "Incomplete comparison. See the artifact and logs for failures.");
   }
   for (const r of regressions(records)) {
     lines.push("", `**Review required** — ${r.name} exceeded the 1% instruction threshold.`);

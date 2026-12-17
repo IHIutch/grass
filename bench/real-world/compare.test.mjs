@@ -258,7 +258,8 @@ fi
 `, { mode: 0o755 });
     return { revision: name === "base" ? "abc" : "def", cli: { path } };
   }
-  async function run(change, { baseChange, fileChange, cachegrind = false, record = { name: "project", samples: [] } } = {}) {
+  async function run(change, { baseChange, fileChange, cachegrind = false } = {}) {
+    const record = { name: "project", samples: [] };
     const builds = { base: cli("base", baseChange), candidate: cli("candidate", change, fileChange) };
     await measure(record, { repo: dir, entry: "entry", paths: [] }, dir, builds, null,
       { sourceMaps: true, warmups: 0, runs: 2, cachegrind });
@@ -269,20 +270,26 @@ fi
   for (const mode of [record, record.mapped]) {
     assert.deepEqual(mode.samples.map(s => s.order), [["base", "candidate"], ["candidate", "base"]]);
   }
-  const warning = { name: "warning", samples: [] };
   const fileChange = 'if [ "$5" != --quiet ]; then echo file-only >&2; fi';
-  await assert.rejects(run("", { record: warning, fileChange }), /diagnostics/);
+  const warning = await run("", { fileChange });
+  assert.match(warning.error, /diagnostics/);
   assert.equal(warning.checks.base.stderr, "");
   assert.equal(warning.checks.candidate.stderr, "file-only\n");
   assert.equal(warning.checks.candidate.cssHash, record.cssHash);
   assert.deepEqual(warning.samples, []);
+  assert.deepEqual(warning.mapped.checks, record.mapped.checks);
+  assert.equal(warning.mapped.samples.length, 2);
 
   for (const stage of ["=", "!="]) {
     const inject = command => run("", { fileChange: `if [ "$5" ${stage} --quiet ]; then ${command}; fi` });
-    await assert.rejects(inject("echo extra"), /Unexpected CLI stdout/);
-    await assert.rejects(inject('echo wrong > "$4"'), /CSS differs/);
-    await assert.rejects(inject('echo stray > "$4.map"'), /Unexpected map/);
+    assert.match((await inject("echo extra")).error, /Unexpected CLI stdout/);
+    assert.match((await inject('echo wrong > "$4"')).error, /CSS differs/);
+    assert.match((await inject('echo stray > "$4.map"')).error, /Unexpected map/);
   }
+
+  const aborted = await run("", { fileChange: 'if [ "$5" = --quiet ]; then mkdir "$4.map"; exit 7; fi' });
+  assert.match(aborted.error, /candidate def timed pair 1 failed: .*exit 7/);
+  assert.equal(aborted.mapped.samples.length, 2);
 
   assert.match((await run('echo changed > "$3"')).mapped.error, /candidate CSS differs/);
   assert.match((await run('echo warning >&2')).mapped.error, /diagnostics/);
@@ -292,7 +299,11 @@ fi
   const removed = await run("", { baseChange: 'if [ "$4" = --quiet ]; then rm "$3.map"; fi' });
   assert.match(removed.mapped.error, /base abc timed pair 1 failed: Missing source map/);
   writeFileSync(join(dir, "valgrind"), "#!/bin/sh\nexit 23\n", { mode: 0o755 });
-  await assert.rejects(run("", { cachegrind: true }), /base abc Cachegrind failed: valgrind exit 23/);
+  const counter = await run("", { cachegrind: true });
+  for (const mode of [counter, counter.mapped]) {
+    assert.match(mode.error, /base abc Cachegrind failed: valgrind exit 23/);
+    assert.equal(mode.samples.length, 2);
+  }
 
   const failed = await run("echo new >&2", { baseChange: 'echo old >&2; echo partial > "$3"; exit 42' });
   assert.match(failed.mapped.error, /base exit 42/);
@@ -346,9 +357,15 @@ fi
   assert.match(on, /\| project \| \*\*ERROR/);
   assert.match(on, /slow \| 100 → 102/);
   assert.match(on, /Review required.*slow exceeded/);
+  assert.match(off, /Largest observed.*[\s\S]*CLI time — project/);
+  assert.match(on, /Largest observed.*[\s\S]*Instructions — slow \(\+2\)/);
   assert.doesNotMatch(text, /Project totals/);
   assert.equal(report.summary, null);
   assert.equal(report.mappedSummary, null);
+  const reverse = finishReport({ ...report, records: [warning] }).text.split("## Source maps on");
+  assert.match(reverse[0], /project \| \*\*ERROR/);
+  assert.doesNotMatch(reverse[1], /ERROR/);
+  assert.match(reverse[1], /CLI time — project/);
   report.records.shift();
   assert.equal(finishReport(report).failed, true, "mapped regression alone must fail");
   report.records.push({ name: "unavailable", error: "fixture setup failed" });

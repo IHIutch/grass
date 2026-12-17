@@ -331,8 +331,10 @@ including whitespace and URL spelling. Each project's `mapped.checks` records
 both CLI outcomes and file hashes from the maps-on preflight, even if one
 compile fails. Missing or unreadable files have null hashes. Preflight
 collection errors appear in the affected CLI's `outputErrors`. Later
-measurement failures appear in `mapped.error`. A failure suppresses aggregates
-while both tables retain completed rows and regression warnings. This checks stability
+measurement failures appear in `mapped.error`. Both modes run independently
+once the fixture is prepared. An incomplete comparison omits totals and median
+changes. Each table still reports completed measurements, their largest
+observed changes and any instruction warnings. This checks stability
 across Grass revisions, not map equivalence with Dart Sass. The cost includes
 file I/O and the alternate argument handling from #75. With maps enabled,
 positional calls in projects such as Bulma and USWDS use the general binder.

@@ -34,7 +34,7 @@ export async function compare(report, work) {
           repo: process.cwd(), entry: resolve("bench/fixtures/extend-synth.scss"), paths: [resolve("bench/fixtures")],
         } : prepareProject(project, dir, !config.routine);
         await measure(record, fixture, dir, report.builds, workers, config);
-        console.error(project.name, record.metrics);
+        console.error(project.name, record.error ?? record.metrics);
         if (record.mapped) console.error(project.name, "maps on", record.mapped.error ?? record.mapped.metrics);
       } catch (error) {
         record.error = error.message;
