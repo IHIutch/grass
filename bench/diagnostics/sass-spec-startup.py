@@ -30,7 +30,9 @@ def timed_job(process, path, spec_dir, binary):
             stdout, stderr = super().communicate(*args, **kwargs)
             marker, _, diagnostics = stderr.partition("\n")
             if not marker.startswith("grass-ready-ns "):
-                raise RuntimeError("Build Grass with GRASS_BENCH_STARTUP=1")
+                if self.returncode:
+                    raise RuntimeError(f"Exit {self.returncode} before startup marker: {stderr.strip()}")
+                raise RuntimeError("Missing startup marker. Build with GRASS_BENCH_STARTUP=1")
             ready = int(marker.split()[1])
             if not self.started <= ready <= time_ns():
                 raise RuntimeError("Invalid compiler startup interval")
@@ -38,8 +40,13 @@ def timed_job(process, path, spec_dir, binary):
             return stdout, diagnostics
 
     results = process(path, spec_dir, binary, popen=TimedCompiler)
+    # The runner returns launch errors and timeouts as failed cases. Report
+    # those first since these processes may never reach the startup marker.
+    for name, passed, actual, _, _ in results:
+        if not passed:
+            raise RuntimeError(f"{name} failed: {actual[:500]}")
     if len(intervals) != len(results):
-        raise RuntimeError(f"Missing startup marker in {path}. Build with GRASS_BENCH_STARTUP=1")
+        raise RuntimeError(f"{path} produced {len(intervals)} markers for {len(results)} cases")
     return results, intervals
 
 
@@ -73,8 +80,8 @@ def measure(category, workers):
     suite = monotonic_ns() - start
     if abs(elapsed - suite) > 10_000_000:
         raise RuntimeError("System clock shifted during the benchmark")
-    if not results or any(not passed for _, passed, *_ in results):
-        raise RuntimeError("Require a passing suite before reporting startup")
+    if not results:
+        raise RuntimeError("No sass-spec cases found")
 
     wall = covered_ns(intervals)
     worker_ns = sum(stop - begin for begin, stop in intervals)

@@ -356,13 +356,10 @@ def completed_jobs(spec_dir, category=None, skip_color=False, only_multi=False,
     with ProcessPoolExecutor(max_workers=workers) as executor:
         futures = {}
 
-        for hrx in hrx_files:
-            f = executor.submit(archive_job, str(hrx), spec_dir, grass_binary)
-            futures[f] = str(hrx)
-
-        for test_dir in disk_tests:
-            f = executor.submit(disk_job, str(test_dir), spec_dir, grass_binary)
-            futures[f] = str(test_dir)
+        for job, paths in ((archive_job, hrx_files), (disk_job, disk_tests)):
+            for path in paths:
+                name = str(path)
+                futures[executor.submit(job, name, spec_dir, grass_binary)] = name
 
         for future in as_completed(futures):
             yield futures[future], future

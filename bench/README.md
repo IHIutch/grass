@@ -358,7 +358,8 @@ to observed output, including event delivery and debounce. It checks an
 ordinary edit, error CSS through the final content declaration and closing
 brace, the error diagnostic, repair, and a further edit. Times
 are in ms with a 2 ms output polling interval. Change the session count with
-`--runs N` or select a CLI with `GRASS_BINARY`.
+`--runs N` or select a CLI with `GRASS_BINARY`. The watch fixture needs
+the default `random` feature for `sass:string`'s `unique-id()` function.
 
 Each leaf evaluation emits a unique debug marker before any Sass error.
 Counts include follow-up compiles even when Grass suppresses duplicate

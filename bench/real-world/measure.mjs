@@ -101,7 +101,7 @@ function collectOutput(result, output) {
   return { result, css, map, output, outputErrors };
 }
 
-function validateOutput({ result, css, map, output, check, outputErrors }, reference) {
+function validateOutput({ result, css, map, output, check, outputErrors }, reference, { preflight }) {
   if (outputErrors.length) throw new Error(outputErrors.join(", "));
   if (reference.css) {
     const matches = css?.equals(reference.css) ?? false;
@@ -109,12 +109,12 @@ function validateOutput({ result, css, map, output, check, outputErrors }, refer
     if (!matches) throw new Error("CSS differs from " + (reference.synthetic ? "base" : "Dart Sass"));
   }
   if (output && result.stdout.length) throw new Error("Unexpected CLI stdout");
-  reference.mode.checkMap(map, reference.map, check);
+  reference.mode.checkMap(map, reference.map, preflight);
 }
 
 function validateQuiet(result, { output, reference }) {
   if (result.stderr.length) throw new Error("CLI diagnostics changed");
-  validateOutput(collectOutput(result, output), reference);
+  validateOutput(collectOutput(result, output), reference, { preflight: false });
 }
 
 function timed(command) {
@@ -189,7 +189,7 @@ async function measureMode(session, record, mode) {
       continue;
     }
     try {
-      validateOutput(actual, reference);
+      validateOutput(actual, reference, { preflight: true });
     } catch (error) {
       errors.push(role + " " + error.message);
     }
