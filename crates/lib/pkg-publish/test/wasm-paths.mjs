@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import fs, { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
-import { join, parse } from "node:path";
+import { join, parse, resolve } from "node:path";
 
 const installed = await import("../index.js");
 process.env.GRASS_FORCE_WASM = "1";
@@ -49,12 +49,13 @@ try {
   const cwd = process.cwd();
   process.chdir(real);
   try {
-    writeFileSync("bad.scss", '@error "relative";');
+    writeFileSync("Bad.scss", '@error "relative";');
+    const insensitive = existsSync("_item.scss");
     for (const engine of engines) {
-      const result = engine.compile("_Item.scss", { sourceMap: true });
+      const result = engine.compile(insensitive ? "./_item.scss" : "./_Item.scss", { sourceMap: true });
       assert.deepEqual(result.sourceMap.sources, ["_Item.scss"]);
-      assert.throws(() => engine.compile("bad.scss"), (err) =>
-        err.message.includes("bad.scss") && !err.message.includes("Real"));
+      assert.throws(() => engine.compile(insensitive ? "./bad.scss" : "./Bad.scss"), (err) =>
+        err.message.includes("Bad.scss") && !err.message.includes("Real"));
     }
 
     // CI supplies a disposable subst drive. Its working directory is now
@@ -98,6 +99,36 @@ try {
   }
 
   if (process.platform === "win32") {
+    // Use real Windows path operations and simulate an isolated UNC share.
+    // No network access or SMB server is needed.
+    const share = "\\\\server\\theme\\";
+    const main = share + "entry.scss";
+    const files = new Map([
+      [main, '@use "sibling"; @use "../../sibling" as other;'],
+      [share + "_sibling.scss", rule],
+    ]);
+    const { readFileSync, readdirSync, statSync } = fs;
+    const { native } = fs.realpathSync;
+    const listed = [];
+    fs.realpathSync.native = resolve;
+    fs.readFileSync = (path) => Buffer.from(files.get(resolve(path)));
+    fs.statSync = (path) => files.has(resolve(path)) ? { isFile: () => true } : undefined;
+    fs.readdirSync = (dir) => {
+      listed.push(resolve(dir));
+      return resolve(dir) === share
+        ? [{ name: "_sibling.scss", isFile: () => true }]
+        : [];
+    };
+    syncBuiltinESMExports();
+    try {
+      assert.equal(wasm.compile(main).css, rule);
+      assert.deepEqual(listed, [share]);
+    } finally {
+      Object.assign(fs, { readFileSync, readdirSync, statSync });
+      fs.realpathSync.native = native;
+      syncBuiltinESMExports();
+    }
+
     // Keep the drive spelling (including subst drives) for long names too.
     const deep = join(alias, "long".repeat(40), "path".repeat(40));
     mkdirSync(deep, { recursive: true });

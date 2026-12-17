@@ -2767,9 +2767,9 @@ impl<'a> Visitor<'a> {
         span: Span,
     ) -> SassResult<Option<ImportSource>> {
         let path_buf = if path.is_absolute() {
-            crate::fs::normalize_path(path)
+            self.options.normalize_import_path(path)
         } else {
-            crate::fs::normalize_path(
+            self.options.normalize_import_path(
                 &self
                     .current_import_path
                     .parent()
@@ -3076,7 +3076,7 @@ impl<'a> Visitor<'a> {
 
         // Check load paths
         for load_path in &self.options.load_paths {
-            let lp_buf = crate::fs::normalize_path(&load_path.join(path));
+            let lp_buf = self.options.normalize_import_path(&load_path.join(path));
 
             if let Some(found) = resolve_with_conflicts(&lp_buf, for_import, context_dir, span)? {
                 return Ok(Some(ImportSource::Path(found)));

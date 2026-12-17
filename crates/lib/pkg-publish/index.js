@@ -1,5 +1,5 @@
 import { readFileSync, statSync, lstatSync, realpathSync, existsSync, readdirSync } from "fs";
-import { resolve, dirname, basename, join, isAbsolute, relative } from "path";
+import { resolve, dirname, basename, join, isAbsolute, relative, normalize } from "path";
 import { pathToFileURL, fileURLToPath } from "url";
 import { createRequire } from "module";
 
@@ -403,6 +403,9 @@ function wasmFs() {
   const parents = new Map();
   return {
     ...fsCallbacks,
+    // Use Node's lexical normalization before wasm32 can strip the drive
+    // or share when a relative import climbs above a Windows volume root.
+    normalizeWindowsPath: process.platform === "win32" ? wasmPath : undefined,
     canonicalize(path) {
       if (path === "stdin") return path;
       const absolute = resolve(path);
@@ -410,6 +413,17 @@ function wasmFs() {
       return wasmPath(realCase(absolute, parents));
     },
   };
+}
+
+function entryDisplayPath(path, fs) {
+  if (process.platform !== "darwin" && process.platform !== "win32") return normalize(path);
+  try {
+    const canonical = normalize(fs.canonicalize(path));
+    return isAbsolute(path) ? canonical : relative(process.cwd(), canonical);
+  } catch {
+    // Leave missing or inaccessible files to the compiler's read diagnostic.
+    return normalize(path);
+  }
 }
 
 const fsCallbacks = {
@@ -514,16 +528,15 @@ export function compile(path, options = {}) {
   assertWasmSupportsOptions(options);
   const wasm = loadWasm();
   try {
+    const fs = wasmFs();
     const result = wasm.compile_file(
-      // Keep the displayed entry relative. canonicalize supplies the
-      // absolute URL used to resolve imports separately.
-      path,
+      entryDisplayPath(path, fs),
       opts.loadPaths.map(wasmPath),
       opts.style,
       opts.quiet,
       opts.sourceMap,
       opts.sourceMapIncludeSources,
-      wasmFs()
+      fs
     );
     return makeResult(result.css, path, result.sourceMap);
   } catch (e) {

@@ -141,14 +141,15 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Check whether the Node wrapper changed
+      - name: Check whether the Node wrapper or import resolution changed
         id: wrapper
         if: github.event_name == 'pull_request'
         run: |
           base=$(git merge-base HEAD^1 HEAD^2)
           echo "base=$base" >> "$GITHUB_OUTPUT"
           if ! git diff --quiet "$base" HEAD^2 -- crates/lib/pkg-publish/index.js \
-              crates/lib/pkg-publish/test/wasm-paths.mjs ci/package-import.mjs; then
+              crates/lib/pkg-publish/test/wasm-paths.mjs bench/scripts/package-import.mjs \
+              crates/compiler/src/{fs,lib,options,evaluate/visitor}.rs; then
             echo "changed=true" >> "$GITHUB_OUTPUT"
           fi
 
@@ -219,7 +220,7 @@ jobs:
           git rev-parse "$BASE" HEAD^2
           git archive "$BASE:crates/lib/pkg-publish" | tar -x -C "$work/base"
           git archive HEAD^2:crates/lib/pkg-publish | tar -x -C "$work/candidate"
-          cp ci/package-import.mjs "$work/"
+          cp bench/scripts/package-import.mjs "$work/"
           cd "$work"
           # Hold both native binaries constant across the two JS wrappers.
           curl -fsSL --retry 3 https://registry.npmjs.org/ihiutch-grass/-/ihiutch-grass-0.15.0.tgz -o grass.tgz

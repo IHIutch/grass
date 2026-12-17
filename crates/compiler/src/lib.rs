@@ -643,6 +643,15 @@ mod wasm_fs {
         pub fn new(callbacks: JsFsCallbacks) -> Self {
             Self { callbacks }
         }
+
+        pub fn options(&self) -> crate::Options<'_> {
+            let mut options = crate::Options::default().fs(self);
+            options.normalize_windows_path =
+                js_sys::Reflect::get(&self.callbacks, &JsValue::from_str("normalizeWindowsPath"))
+                    .ok()
+                    .and_then(|value| value.dyn_into().ok());
+            options
+        }
     }
 
     impl Fs for JsFs {
@@ -753,10 +762,7 @@ pub fn compile_js(
 ) -> std::result::Result<JsValue, String> {
     let js_fs = wasm_fs::JsFs::new(fs_callbacks);
 
-    let mut options = Options::default()
-        .fs(&js_fs)
-        .quiet(quiet)
-        .source_map(source_map);
+    let mut options = js_fs.options().quiet(quiet).source_map(source_map);
 
     if style == "compressed" {
         options = options.style(OutputStyle::Compressed);
@@ -784,10 +790,7 @@ pub fn compile_file_js(
 ) -> std::result::Result<JsValue, String> {
     let js_fs = wasm_fs::JsFs::new(fs_callbacks);
 
-    let mut options = Options::default()
-        .fs(&js_fs)
-        .quiet(quiet)
-        .source_map(source_map);
+    let mut options = js_fs.options().quiet(quiet).source_map(source_map);
 
     if style == "compressed" {
         options = options.style(OutputStyle::Compressed);

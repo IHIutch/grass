@@ -21,6 +21,8 @@ use crate::{
 #[derive(Debug)]
 pub struct Options<'a> {
     pub(crate) fs: &'a dyn Fs,
+    #[cfg(feature = "wasm-exports")]
+    pub(crate) normalize_windows_path: Option<js_sys::Function>,
     pub(crate) logger: &'a dyn Logger,
     pub(crate) style: OutputStyle,
     pub(crate) load_paths: Vec<PathBuf>,
@@ -44,6 +46,8 @@ impl Default for Options<'_> {
     fn default() -> Self {
         Self {
             fs: &StdFs,
+            #[cfg(feature = "wasm-exports")]
+            normalize_windows_path: None,
             logger: &StdLogger,
             style: OutputStyle::Expanded,
             load_paths: Vec::new(),
@@ -63,6 +67,25 @@ impl Default for Options<'_> {
 }
 
 impl<'a> Options<'a> {
+    /// Let Node on Windows normalize before wasm32's POSIX path operations
+    /// can remove a drive or UNC share. Other hosts keep lexical normalization.
+    #[inline]
+    pub(crate) fn normalize_import_path(&self, path: &Path) -> PathBuf {
+        #[cfg(feature = "wasm-exports")]
+        if let Some(normalize) = &self.normalize_windows_path {
+            use wasm_bindgen::JsValue;
+            let input = JsValue::from_str(&path.to_string_lossy());
+            if let Some(path) = normalize
+                .call1(&JsValue::UNDEFINED, &input)
+                .ok()
+                .and_then(|value| value.as_string())
+            {
+                return PathBuf::from(path);
+            }
+        }
+        crate::fs::normalize_path(path)
+    }
+
     /// This option allows you to control the file system that Sass will see.
     ///
     /// By default, it uses [`StdFs`], which is backed by [`std::fs`],

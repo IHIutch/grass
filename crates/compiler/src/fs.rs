@@ -510,16 +510,6 @@ pub(crate) fn normalize_path(path: &Path) -> PathBuf {
     for component in path.components() {
         match component {
             Component::ParentDir => {
-                // Node on Windows passes drive-absolute paths as C:/...
-                // to wasm32, whose Path sees C: as an ordinary component.
-                // Clamp .. at that root just as Windows Path would.
-                #[cfg(all(target_arch = "wasm32", feature = "wasm-exports"))]
-                if matches!(
-                    result.as_os_str().as_encoded_bytes(),
-                    [drive, b':'] if drive.is_ascii_alphabetic()
-                ) {
-                    continue;
-                }
                 match result.components().next_back() {
                     // There's a real segment to cancel against — pop it.
                     Some(Component::Normal(_)) => {
