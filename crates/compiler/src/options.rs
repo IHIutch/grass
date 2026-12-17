@@ -68,9 +68,10 @@ impl Default for Options<'_> {
 
 impl<'a> Options<'a> {
     /// Let Node on Windows normalize before wasm32's POSIX path operations
-    /// can remove a drive or UNC share. Other hosts keep lexical normalization.
+    /// can remove a drive or UNC share. The flag marks a Windows volume
+    /// root, which wasm32 would otherwise mistake for a filename.
     #[inline]
-    pub(crate) fn resolve_import_path(&self, directory: &Path, path: &Path) -> PathBuf {
+    pub(crate) fn resolve_import_path(&self, directory: &Path, path: &Path) -> (PathBuf, bool) {
         #[cfg(feature = "wasm-exports")]
         if let Some(resolve) = &self.resolve_windows_import {
             use wasm_bindgen::JsValue;
@@ -81,14 +82,17 @@ impl<'a> Options<'a> {
                 .ok()
                 .and_then(|value| value.as_string())
             {
-                return PathBuf::from(path);
+                // The Windows host retains a trailing slash only on roots.
+                let volume_root = path.ends_with('/');
+                return (PathBuf::from(path), volume_root);
             }
         }
-        if path.is_absolute() {
+        let resolved = if path.is_absolute() {
             crate::fs::normalize_path(path)
         } else {
             crate::fs::normalize_path(&directory.join(path))
-        }
+        };
+        (resolved, false)
     }
 
     /// This option allows you to control the file system that Sass will see.

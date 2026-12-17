@@ -30,15 +30,20 @@ try {
   }
 
   if (existsSync(join(root, "real", "_item.scss"))) {
-    // Follow native Grass for ASCII case variants of a symlink. Dart Sass
-    // 1.101.0 on macOS kept alias and Alias separate in this fixture.
-    for (const name of ["Real", "Alias"]) {
-      writeFileSync(entry, `@use "${name.toLowerCase()}/item"; @use "${name}/Item" as other;`);
-      for (const engine of engines) {
-        const result = engine.compile(entry, { sourceMap: true });
-        assert.equal(result.css, rule);
-        assert.ok(result.sourceMap.sources[0].replaceAll("\\", "/").endsWith(name + "/_Item.scss"));
-      }
+    writeFileSync(entry, '@use "real/item"; @use "Real/Item" as other;');
+    for (const engine of engines) {
+      const result = engine.compile(entry, { sourceMap: true });
+      assert.equal(result.css, rule);
+      assert.match(result.sourceMap.sources[0], /Real[/\\]_Item\.scss$/);
+    }
+    // Dart Sass 1.101.0 preserves directory-link spelling but corrects
+    // file-link case. Native Grass currently folds both ASCII variants.
+    writeFileSync(entry, '@use "alias/item"; @use "Alias/Item" as other;');
+    assert.equal(wasm.compile(entry).css, rule + "\n\n" + rule);
+    if (process.platform !== "win32") {
+      symlinkSync(join(real, "_Item.scss"), join(root, "_File.scss"));
+      writeFileSync(entry, '@use "file"; @use "File" as other;');
+      for (const engine of engines) assert.equal(engine.compile(entry).css, rule);
     }
   }
 
@@ -52,6 +57,17 @@ try {
   const cwd = process.cwd();
   process.chdir(real);
   try {
+    for (const engine of engines) {
+      assert.equal(engine.compileString('@use "Item";', { loadPaths: ["."] }).css, rule);
+    }
+    if (process.platform !== "win32") {
+      assert.throws(() => wasm.compileString('@use "Item";'), /find stylesheet/);
+      mkdirSync("first");
+      writeFileSync("first/_Item.scss", rule);
+      writeFileSync("_Item.scss", '@error "wrong cwd";');
+      assert.equal(wasm.compileString('@use "Item";', { loadPaths: ["first", "."] }).css, rule);
+      writeFileSync("_Item.scss", rule);
+    }
     if (process.platform === "win32") {
       writeFileSync("_ambiguous.scss", rule);
       writeFileSync("ambiguous.scss", rule);
@@ -80,6 +96,9 @@ try {
       const main = join(drive, "main.scss");
       writeFileSync(main, '@use "sibling"; @use "../sibling" as other;', { flag: "wx" });
       for (const engine of engines) assert.equal(engine.compile(main).css, rule);
+      writeFileSync(join(drive, "_index.scss"), rule, { flag: "wx" });
+      writeFileSync(entry, '@use ".." as root;');
+      for (const engine of engines) assert.equal(engine.compile(entry).css, rule);
 
       // Drive-relative paths use the drive's working directory, even when
       // the entry is on the same drive in a different directory.
@@ -182,6 +201,10 @@ try {
       fs.readdirSync = listFiles;
       syncBuiltinESMExports();
       fs.realpathSync.native = resolve;
+
+      files.set(share + "_index.scss", rule);
+      files.set(main, '@use "." as root;');
+      assert.equal(wasm.compile(main).css, rule);
 
       // Simulate two distinct NTFS directories differing only in case.
       process.chdir(real);

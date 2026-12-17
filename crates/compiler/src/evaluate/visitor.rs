@@ -2771,7 +2771,7 @@ impl<'a> Visitor<'a> {
             .parent()
             .unwrap_or_else(|| Path::new(""));
 
-        let path_buf = self.options.resolve_import_path(context_dir, path);
+        let (path_buf, volume_root) = self.options.resolve_import_path(context_dir, path);
 
         // Build candidate list for a single path (original + partial with _ prefix)
         fn path_candidates(path: PathBuf) -> Vec<PathBuf> {
@@ -3013,9 +3013,10 @@ impl<'a> Visitor<'a> {
             }
         }
 
-        if path_buf.extension() == Some(OsStr::new("scss"))
-            || path_buf.extension() == Some(OsStr::new("sass"))
-            || path_buf.extension() == Some(OsStr::new("css"))
+        if !volume_root
+            && (path_buf.extension() == Some(OsStr::new("scss"))
+                || path_buf.extension() == Some(OsStr::new("sass"))
+                || path_buf.extension() == Some(OsStr::new("css")))
         {
             let extension = path_buf.extension().unwrap();
             if extension == OsStr::new("scss") || extension == OsStr::new("sass") {
@@ -3050,34 +3051,24 @@ impl<'a> Visitor<'a> {
                 .map(ImportSource::Path));
         }
 
-        // Check base path with conflict detection
-        if let Some(found) = resolve_with_conflicts(&path_buf, for_import, context_dir, span)? {
+        // A volume root has no filename or parent to probe. Look for its
+        // index directly, even when the root came from a load path.
+        let resolve_path = |base: &Path, volume_root: bool| {
+            if !volume_root {
+                let found = resolve_with_conflicts(base, for_import, context_dir, span)?;
+                if found.is_some() || !self.is_dir_fast(base) {
+                    return Ok(found);
+                }
+            }
+            resolve_with_conflicts(&base.join("index"), for_import, context_dir, span)
+        };
+        if let Some(found) = resolve_path(&path_buf, volume_root)? {
             return Ok(Some(ImportSource::Path(found)));
         }
-
-        // Also check index files
-        if self.is_dir_fast(&path_buf) {
-            if let Some(found) =
-                resolve_with_conflicts(&path_buf.join("index"), for_import, context_dir, span)?
-            {
-                return Ok(Some(ImportSource::Path(found)));
-            }
-        }
-
-        // Check load paths
         for load_path in &self.options.load_paths {
-            let lp_buf = self.options.resolve_import_path(load_path, path);
-
-            if let Some(found) = resolve_with_conflicts(&lp_buf, for_import, context_dir, span)? {
+            let (base, volume_root) = self.options.resolve_import_path(load_path, path);
+            if let Some(found) = resolve_path(&base, volume_root)? {
                 return Ok(Some(ImportSource::Path(found)));
-            }
-
-            if self.is_dir_fast(&lp_buf) {
-                if let Some(found) =
-                    resolve_with_conflicts(&lp_buf.join("index"), for_import, context_dir, span)?
-                {
-                    return Ok(Some(ImportSource::Path(found)));
-                }
             }
         }
 

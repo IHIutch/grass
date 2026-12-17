@@ -368,11 +368,19 @@ function wasmPath(path) {
   if (process.platform !== "win32") return path;
   path = windowsVolumePath(path);
   // A drive-relative load path (S:dir) also needs its drive's cwd.
-  const local = parse(path).root ? resolve(path) : normalize(path);
+  // Only a volume root ends in a slash. The WASM resolver uses that
+  // distinction to look for an index without probing a nonexistent parent.
+  const local = parse(path).root ? resolve(path) : normalize(path).replace(/\\$/, "");
   const normalized = local.replace(/^[a-z]:/, (drive) => drive.toUpperCase());
   return normalized.startsWith("\\\\")
     ? "\\\\" + normalized.slice(2).replaceAll("\\", "/")
     : normalized.replaceAll("\\", "/");
+}
+
+function wasmLoadPath(path) {
+  // Keep an explicit "." distinct from the empty parent of a string
+  // compilation so the compiler tries load paths in the supplied order.
+  return process.platform === "win32" ? wasmPath(path) : resolve(path);
 }
 
 // Match native Grass's eq_ignore_ascii_case, leaving non-ASCII letters intact.
@@ -401,7 +409,13 @@ function correctPathCase(path, directoryCases) {
   try {
     const real = realpathSync.native(path);
     if (real === path) return path;
-    if (!lstatSync(path).isSymbolicLink()) name = basename(real);
+    if (!lstatSync(path).isSymbolicLink()) {
+      name = basename(real);
+    } else if (statCandidate(path)?.isDirectory()) {
+      // Dart Sass excludes directories when listing possible link names.
+      // A directory link retains its requested spelling.
+      name = basename(path);
+    }
   } catch {} // SMB may allow reads and listings but deny final-path lookup.
 
   if (!directoryCases.has(parent)) {
@@ -483,6 +497,7 @@ const fsCallbacks = {
   // by the entry name.
   readdirSync(dir) {
     if (process.platform === "win32") dir = windowsDirectory(dir);
+    if (dir === "") return [];
     let entries;
     try {
       entries = readdirSync(dir, { withFileTypes: true });
@@ -568,7 +583,7 @@ export function compile(path, options = {}) {
     const fs = wasmFs(path);
     const result = wasm.compile_file(
       fs.display,
-      opts.loadPaths.map(wasmPath),
+      opts.loadPaths.map(wasmLoadPath),
       opts.style,
       opts.quiet,
       opts.sourceMap,
@@ -609,7 +624,7 @@ export function compileString(source, options = {}) {
   try {
     const result = wasm.compile(
       source,
-      opts.loadPaths.map(wasmPath),
+      opts.loadPaths.map(wasmLoadPath),
       opts.style,
       opts.quiet,
       opts.sourceMap,

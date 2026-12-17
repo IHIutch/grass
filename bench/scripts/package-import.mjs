@@ -9,8 +9,8 @@ function run(cwd, source) {
   return execFileSync(process.execPath, ["-e", source], { cwd, encoding: "utf8" });
 }
 
-const samples = { base: [], candidate: [] };
-for (const cwd of Object.keys(samples)) {
+const revisions = ["base", "candidate"];
+for (const cwd of revisions) {
   // Profile separately so instrumentation stays out of the timed imports.
   const profile = run(cwd, `
     const report = process.report.getReport;
@@ -34,15 +34,20 @@ for (const cwd of Object.keys(samples)) {
 }
 
 // Two warmup pairs, then 20 pairs alternating order. Every sample includes
-// Node startup and shutdown. The timing is informational.
-for (let i = 0; i < 22; i++) {
-  for (const cwd of i % 2 ? ["candidate", "base"] : ["base", "candidate"]) {
-    const start = performance.now();
-    run(cwd, 'require("ihiutch-grass")');
-    if (i >= 2) samples[cwd].push(performance.now() - start);
+// Node startup and shutdown. Repeat on the candidate alone as a control.
+function measure(directories, labels) {
+  const samples = [[], []];
+  for (let i = 0; i < 22; i++) {
+    for (const index of i % 2 ? [1, 0] : [0, 1]) {
+      const start = performance.now();
+      run(directories[index], 'require("ihiutch-grass")');
+      if (i >= 2) samples[index].push(performance.now() - start);
+    }
+  }
+  for (const [index, times] of samples.entries()) {
+    const sorted = [...times].sort((a, b) => a - b);
+    console.log(libc, labels[index], "median ms", (sorted[9] + sorted[10]) / 2, JSON.stringify(times));
   }
 }
-for (const [label, times] of Object.entries(samples)) {
-  const sorted = [...times].sort((a, b) => a - b);
-  console.log(libc, label, "median ms", (sorted[9] + sorted[10]) / 2, JSON.stringify(times));
-}
+measure(revisions, revisions);
+measure(["candidate", "candidate"], ["control-a", "control-b"]);
