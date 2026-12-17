@@ -6836,7 +6836,7 @@ impl<'a> Visitor<'a> {
                         let (calc_right, math_right) = operand(rhs, &right)?;
                         let left_text = math_left.as_deref().unwrap_or(&calc_left);
                         let right_text = math_right.as_deref().unwrap_or(&calc_right);
-                        // Match Dart Sass even when escaped or mixed units make rewrites unsafe.
+                        // We match Dart Sass even when escaped or mixed units make rewrites unsafe.
                         Ok(format!(
                             "Using / for division outside of calc() is deprecated and will be \
                              removed in Dart Sass 2.0.0.\n\nRecommendation: math.div({left_text}, \
