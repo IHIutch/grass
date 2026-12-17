@@ -7,6 +7,7 @@ use codemap::Span;
 use crate::{
     common::{BinaryOp, QuoteKind},
     error::SassResult,
+    serializer::SassText,
     unit::Unit,
     value::{SassNumber, Value},
 };
@@ -155,15 +156,11 @@ pub(crate) fn apply_owned(
 
 /// Fallback for operators that form an unquoted string from both operands.
 fn join_as_string(left: &Value, separator: &str, right: &Value, span: Span) -> SassResult<Value> {
-    Ok(Value::String(
-        format!(
-            "{}{separator}{}",
-            left.to_sass_text(span)?,
-            right.to_sass_text(span)?
-        )
-        .into(),
-        QuoteKind::None,
-    ))
+    let mut text = SassText::default();
+    text.push_value(left, span)?;
+    text.push_str(separator);
+    text.push_value(right, span)?;
+    Ok(Value::String(text.finish().into(), QuoteKind::None))
 }
 
 pub(crate) fn add(left: Value, right: Value, span: Span) -> SassResult<Value> {
@@ -175,10 +172,9 @@ pub(crate) fn add(left: Value, right: Value, span: Span) -> SassResult<Value> {
         Value::String(s, quotes),
     ) = (&left, &right)
     {
-        return Ok(Value::String(
-            format!("{}{s}", left.to_sass_text(span)?).into(),
-            *quotes,
-        ));
+        let mut text = left.to_sass_text(span)?;
+        text.push_str(s);
+        return Ok(Value::String(text.into(), *quotes));
     }
     Ok(match left {
         Value::Calculation(..) => {
@@ -291,10 +287,7 @@ pub(crate) fn sub(left: Value, right: Value, span: Span) -> SassResult<Value> {
             )
                 .into())
         }
-        Value::Null => Value::String(
-            format!("-{}", right.to_sass_text(span)?).into(),
-            QuoteKind::None,
-        ),
+        Value::Null => join_as_string(&left, "-", &right, span)?,
         Value::Dimension(SassNumber {
             num,
             unit,

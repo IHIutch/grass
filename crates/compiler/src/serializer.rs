@@ -93,6 +93,42 @@ pub(crate) fn serialize_number(
     Ok(serializer.into_string())
 }
 
+/// Expanded Sass text assembled during evaluation. Keep bytes in one buffer
+/// and validate UTF-8 once, after the last literal or value has been appended.
+#[derive(Default)]
+pub(crate) struct SassText(Vec<u8>);
+
+impl SassText {
+    pub(crate) fn push_str(&mut self, text: &str) {
+        self.0.extend_from_slice(text.as_bytes());
+    }
+
+    pub(crate) fn push_value(&mut self, value: &Value, span: Span) -> SassResult<()> {
+        self.append(value, span, false)
+    }
+
+    pub(crate) fn push_unquoted(&mut self, value: &Value, span: Span) -> SassResult<()> {
+        self.append(value, span, true)
+    }
+
+    fn append(&mut self, value: &Value, span: Span, unquote: bool) -> SassResult<()> {
+        let options = Options::default();
+        let mut serializer = Serializer::new_expr(&options, false, span);
+        serializer.buffer = std::mem::take(&mut self.0);
+        if unquote {
+            serializer.visit_unquoted_value(value, span)?;
+        } else {
+            serializer.visit_value(value, span)?;
+        }
+        self.0 = serializer.buffer;
+        Ok(())
+    }
+
+    pub(crate) fn finish(self) -> String {
+        String::from_utf8(self.0).expect("serializer must produce valid UTF-8")
+    }
+}
+
 pub(crate) fn serialize_value(val: &Value, options: &Options, span: Span) -> SassResult<String> {
     let mut serializer = Serializer::new_expr(options, false, span);
 
@@ -1781,12 +1817,26 @@ impl<'a> Serializer<'a> {
         Ok(())
     }
 
+    // Match Value::unquote: recurse only through ordinary lists. In
+    // particular, argument lists retain their original string quotes.
+    fn visit_unquoted_value(&mut self, value: &Value, span: Span) -> SassResult<()> {
+        match value {
+            Value::String(s, _) => self.visit_unquoted_string(s),
+            Value::List(elems, sep, brackets) => {
+                return self.visit_list(elems, *sep, *brackets, span, true)
+            }
+            _ => return self.visit_value(value, span),
+        }
+        Ok(())
+    }
+
     fn visit_list(
         &mut self,
         list_elems: &[Value],
         sep: ListSeparator,
         brackets: Brackets,
         span: Span,
+        unquote: bool,
     ) -> SassResult<()> {
         if brackets == Brackets::Bracketed {
             self.buffer.push(b'[');
@@ -1812,14 +1862,20 @@ impl<'a> Serializer<'a> {
             x = list_elems.iter();
             &mut x
         } else {
-            y = list_elems.iter().filter(|elem| !elem.is_blank());
+            y = list_elems
+                .iter()
+                .filter(|elem| !elem.is_blank_after_unquote(unquote));
             &mut y
         };
 
         let mut elems = elems.peekable();
 
         while let Some(elem) = elems.next() {
-            self.visit_list_element(elem, sep, span)?;
+            if unquote {
+                self.visit_unquoted_value(elem, span)?;
+            } else {
+                self.visit_list_element(elem, sep, span)?;
+            }
 
             if elems.peek().is_some() {
                 self.write_list_separator(sep);
@@ -2029,7 +2085,13 @@ impl<'a> Serializer<'a> {
     }
 
     fn visit_arglist(&mut self, arglist: &ArgList, span: Span) -> SassResult<()> {
-        self.visit_list(&arglist.elems, arglist.separator, Brackets::None, span)
+        self.visit_list(
+            &arglist.elems,
+            arglist.separator,
+            Brackets::None,
+            span,
+            false,
+        )
     }
 
     fn visit_value(&mut self, value: &Value, span: Span) -> SassResult<()> {
@@ -2038,7 +2100,7 @@ impl<'a> Serializer<'a> {
             Value::Color(color) => self.visit_color(color),
             Value::Calculation(calc) => self.visit_calculation(calc)?,
             Value::List(elems, sep, brackets) => {
-                self.visit_list(elems.as_slice(), *sep, *brackets, span)?
+                self.visit_list(elems.as_slice(), *sep, *brackets, span, false)?
             }
             Value::True => self.buffer.extend_from_slice(b"true"),
             Value::False => self.buffer.extend_from_slice(b"false"),
@@ -2953,6 +3015,33 @@ mod tests {
 
     use super::*;
     use crate::ast::{KeyframesRuleSet, MediaRule, UnknownAtRule};
+
+    #[test]
+    fn unquoted_append_matches_owned_unquote() {
+        use std::rc::Rc;
+        let span = CodeMap::new().add_file("test".into(), "".into()).span;
+        let quoted = |s: &str| Value::String(s.into(), QuoteKind::Quoted);
+        let list = |items| Value::List(Rc::new(items), ListSeparator::Comma, Brackets::None);
+        let args = ArgList::new(
+            vec![quoted("arg")],
+            Default::default(),
+            Default::default(),
+            ListSeparator::Space,
+        );
+        let value = list(vec![
+            list(vec![quoted(""), Value::Null]),
+            list(vec![quoted("one"), quoted(""), quoted("two")]),
+            Value::ArgList(args),
+        ]);
+        let mut text = SassText::default();
+        text.push_str("prefix ");
+        text.push_unquoted(&value, span).unwrap();
+        text.push_str(" / ");
+        text.push_value(&value, span).unwrap();
+        let unquoted = value.clone().unquote().to_sass_text(span).unwrap();
+        let original = value.to_sass_text(span).unwrap();
+        assert_eq!(text.finish(), format!("prefix {unquoted} / {original}"));
+    }
 
     fn comments(text: &str, n: usize) -> Vec<CssStmt> {
         let mut map = CodeMap::new();
