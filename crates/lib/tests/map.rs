@@ -588,6 +588,24 @@ fn map_division_keeps_calculation_constants_and_formats_arguments() {
 }
 
 #[test]
+fn map_division_preserves_escaped_parenthesis_in_function_name() {
+    let expr = r"8/foo\(bar(1, 3)";
+    let input = format!(
+        r#"@use "sass:math"; @use "sass:map";
+@function foo\(bar($a, $b) {{ @return $a + $b; }}
+$m: (q: {expr});
+a {{ x: ({expr}); y: map.get($m, q); }}"#
+    );
+    let logger = macros::TestLogger::default();
+    let options = grass::Options::default().logger(&logger);
+    let css = grass::from_string(input.clone(), &options).unwrap();
+    assert_eq!(css, "a {\n  x: 2;\n  y: 2;\n}\n");
+    let text = r"math.div(8, foo\(bar(1, 3)) or calc(8 / foo\(bar(1, 3))";
+    assert_map_divisions(&logger, &[(3, 9..25, text), (4, 9..25, text)]);
+    assert_suggested_rewrites(&logger, &input, expr, &css);
+}
+
+#[test]
 fn map_division_preserves_nested_calls_across_iterations() {
     for call in ["min(1, 2)", "max(0, 1)", "clamp(0, 1, 2)", "math.div(2, 2)"] {
         let expr = format!("8/calc($n + {call})");

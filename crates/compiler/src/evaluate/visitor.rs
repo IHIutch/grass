@@ -5013,15 +5013,26 @@ impl<'a> Visitor<'a> {
         let source = file.source_slice(span);
         // Format positional arguments like Dart Sass. Preserve the source
         // for unsupported syntax so the rewrite still works across iterations.
-        if args.named.is_empty() && args.rest.is_none() && args.keyword_rest.is_none() {
-            let operands = args
-                .positional
-                .iter()
-                .map(|arg| Self::div_operand_plain_text(arg, file))
-                .collect::<Option<Vec<_>>>();
-            if let (Some((name, _)), Some(operands)) = (source.split_once('('), operands) {
-                return format!("{}({})", name, operands.join(", "));
-            }
+        if !args.named.is_empty()
+            || args.rest.is_some()
+            || args.keyword_rest.is_some()
+            || !span.contains(args.span)
+        {
+            return source.to_owned();
+        }
+        // A function name can contain an escaped '('. Only the parser's
+        // argument span identifies the opening parenthesis of the call.
+        let start = (args.span.low() - span.low()) as usize;
+        if start == 0 || source.as_bytes().get(start) != Some(&b'(') {
+            return source.to_owned();
+        }
+        let operands = args
+            .positional
+            .iter()
+            .map(|arg| Self::div_operand_plain_text(arg, file))
+            .collect::<Option<Vec<_>>>();
+        if let Some(operands) = operands {
+            return format!("{}({})", &source[..start], operands.join(", "));
         }
         source.to_owned()
     }
