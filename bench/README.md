@@ -274,11 +274,13 @@ node bench/real-world/compare.mjs --base "$base" --candidate HEAD --output /tmp/
   Bootstrap. Record the actual results rather than assuming a fixed speedup.
 
 Each real project must match Dart Sass 1.101.0. Both CLIs must exit successfully
-with identical diagnostics. The JSON report records each CLI's status,
-stderr and CSS hash even when the base fails. Timing starts only after both
-checks pass. Timed calls use quiet mode and check output every
-time. The native API omits the CLI's final newline. Each pair alternates order,
-with two warmups followed by eight measured pairs. CLI wall time includes process
+with identical diagnostics. The JSON report records each CLI's preflight
+status, stderr and CSS hash even when the base fails. Timing starts only after
+both checks pass. Timed and Cachegrind calls use quiet mode and check every
+output. A failed invocation identifies its revision and stage in the error
+message. The preflight results stay unchanged. The native API omits the CLI's
+final newline. Each pair alternates order, with two warmups followed by
+eight measured pairs. CLI wall time includes process
 startup and output capture. Warm Node time covers the synchronous compile call.
 
 macOS reports retired instructions and peak RSS. On Linux, install GNU time
@@ -326,10 +328,11 @@ with maps off. Add `--cachegrind` on Linux for instruction counts.
 Every file compile must reproduce the Dart Sass CSS, plus the exact map link
 when enabled. Each external map must match the base CLI's serialized bytes,
 including whitespace and URL spelling. Each project's `mapped.checks` records
-both CLI outcomes and file hashes, even on a failed compile. Missing or
-unreadable files have null hashes. Collection errors appear in the affected
-CLI's `outputErrors`. A failure suppresses aggregates while both tables retain
-completed rows and regression warnings. This checks stability
+both CLI outcomes and file hashes from the maps-on preflight, even if one
+compile fails. Missing or unreadable files have null hashes. Preflight
+collection errors appear in the affected CLI's `outputErrors`. Later
+measurement failures appear in `mapped.error`. A failure suppresses aggregates
+while both tables retain completed rows and regression warnings. This checks stability
 across Grass revisions, not map equivalence with Dart Sass. The cost includes
 file I/O and the alternate argument handling from #75. With maps enabled,
 positional calls in projects such as Bulma and USWDS use the general binder.

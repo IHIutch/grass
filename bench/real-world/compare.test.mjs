@@ -256,12 +256,12 @@ else
   ${change}
 fi
 `, { mode: 0o755 });
-    return { cli: { path } };
+    return { revision: name === "base" ? "abc" : "def", cli: { path } };
   }
-  async function run(change, { baseChange, fileChange, record = { name: "project", samples: [] } } = {}) {
+  async function run(change, { baseChange, fileChange, cachegrind = false, record = { name: "project", samples: [] } } = {}) {
     const builds = { base: cli("base", baseChange), candidate: cli("candidate", change, fileChange) };
     await measure(record, { repo: dir, entry: "entry", paths: [] }, dir, builds, null,
-      { sourceMaps: true, warmups: 0, runs: 2 });
+      { sourceMaps: true, warmups: 0, runs: 2, cachegrind });
     return record;
   }
   const record = await run("");
@@ -286,8 +286,13 @@ fi
 
   assert.match((await run('echo changed > "$3"')).mapped.error, /candidate CSS differs/);
   assert.match((await run('echo warning >&2')).mapped.error, /diagnostics/);
-  assert.match((await run('if [ "$4" = --quiet ]; then echo >> "$3.map"; fi')).mapped.error, /Serialized source map/);
-  assert.match((await run('if [ "$4" = --quiet ]; then rm "$3.map"; fi')).mapped.error, /Missing source map/);
+  const changed = await run('if [ "$4" = --quiet ]; then echo >> "$3.map"; fi');
+  assert.match(changed.mapped.error, /candidate def timed pair 1 failed: Serialized source map/);
+  assert.deepEqual(changed.mapped.checks, record.mapped.checks);
+  const removed = await run("", { baseChange: 'if [ "$4" = --quiet ]; then rm "$3.map"; fi' });
+  assert.match(removed.mapped.error, /base abc timed pair 1 failed: Missing source map/);
+  writeFileSync(join(dir, "valgrind"), "#!/bin/sh\nexit 23\n", { mode: 0o755 });
+  await assert.rejects(run("", { cachegrind: true }), /base abc Cachegrind failed: valgrind exit 23/);
 
   const failed = await run("echo new >&2", { baseChange: 'echo old >&2; echo partial > "$3"; exit 42' });
   assert.match(failed.mapped.error, /base exit 42/);

@@ -190,30 +190,46 @@ export async function measure(record, fixture, work, builds, workers, config) {
   }
 }
 
-async function measurePairs(session, record, options, reference) {
+async function measurePairs(session, record, args, reference) {
   const { fixture, work, builds, workers, config } = session;
   const { repo, entry, paths } = fixture;
   const roles = ["base", "candidate"];
   const { css } = reference;
   const nodeHash = sha256(css.at(-1) === 10 ? css.subarray(0, -1) : css);
-  const args = [...options, "--quiet"];
+  const quietArgs = [...args, "--quiet"];
+
+  async function measureRevision(role, stage, collect) {
+    const build = builds[role];
+    try {
+      return await collect(role);
+    } catch (error) {
+      throw new Error(`${role} ${build.revision} ${stage} failed: ${error.message}`, { cause: error });
+    }
+  }
+
+  async function sample(role) {
+    const metrics = timed(builds[role].cli.path, quietArgs, repo, work, reference);
+    if (workers) {
+      const native = await workers[role].compile(entry, paths);
+      if (native.hash !== nodeHash) throw new Error("Native CSS differs from Dart Sass");
+      metrics.nodeMs = native.nodeMs;
+    }
+    return metrics;
+  }
+
   for (let i = 0; i < config.warmups + config.runs; i++) {
     const order = i % 2 ? roles.toReversed() : roles;
     const pair = { order };
     for (const role of order) {
-      pair[role] = timed(builds[role].cli.path, args, repo, work, reference);
-      if (workers) {
-        const native = await workers[role].compile(entry, paths);
-        if (native.hash !== nodeHash) throw new Error(role + " native CSS differs from Dart Sass");
-        pair[role].nodeMs = native.nodeMs;
-      }
+      pair[role] = await measureRevision(role, `timed pair ${i + 1}`, sample);
     }
     record.samples.push(pair);
   }
   record.metrics = summarize(record.samples, config.warmups);
   if (config.cachegrind) {
-    const base = count(builds.base.cli.path, args, repo, work, reference);
-    const candidate = count(builds.candidate.cli.path, args, repo, work, reference);
+    const instructions = role => count(builds[role].cli.path, quietArgs, repo, work, reference);
+    const base = await measureRevision("base", "Cachegrind", instructions);
+    const candidate = await measureRevision("candidate", "Cachegrind", instructions);
     record.metrics.instructions = { base, candidate, percent: 100 * (candidate - base) / base };
   }
 }
