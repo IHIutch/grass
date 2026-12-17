@@ -883,6 +883,21 @@ error!(
     "Error: $foo: Color space hwb doesn't have a channel with this name."
 );
 error!(
+    adjust_color_hue_falls_back_to_hsl_with_alpha,
+    "a { b: adjust-color(hwb(30 10% 20%), $alpha: 0.1, $hue: 1deg, $foo: 2); }",
+    "Error: $foo: Color space hsl doesn't have a channel with this name."
+);
+error!(
+    change_color_hue_before_rgb_channel,
+    "a { b: change-color(red, $alpha: 0.5, $hue: 20deg, $green: 3); }",
+    "Error: $hue: Color space rgb doesn't have a channel with this name."
+);
+error!(
+    change_color_first_unambiguous_channel_after_hue,
+    "a { b: change-color(red, $hue: 30deg, $blackness: 20%, $green: 2); }",
+    "Error: $green: Color space hwb doesn't have a channel with this name."
+);
+error!(
     adjust_color_unknown_with_invalid_alpha_keeps_original_space,
     "a { b: adjust-color(hsl(20, 15%, 15%), $alpha: red, $foo: 1); }",
     "Error: $foo: Color space hsl doesn't have a channel with this name."

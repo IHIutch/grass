@@ -159,29 +159,24 @@ fn check_adjust_alpha(num: &SassNumber, span: Span, visitor: &mut Visitor) -> Sa
 /// leaves the color in its original space.
 fn legacy_channel_space(args: &ArgumentResult) -> Option<ColorSpace> {
     let mut fallback = None;
-    for name in args.named.keys() {
-        let space = name.with_str(|name| match name {
-            "red" | "green" | "blue" => Some(ColorSpace::Rgb),
-            "saturation" | "lightness" => Some(ColorSpace::Hsl),
-            "whiteness" | "blackness" => Some(ColorSpace::Hwb),
-            "hue" => {
+    let space = args.named.keys().find_map(|key| {
+        key.with_str(|name| {
+            if name == "hue" {
                 fallback = Some(ColorSpace::Hsl);
-                None
+                return None;
             }
-            _ => None,
-        });
-        if space.is_some() {
-            return space;
-        }
-    }
-    fallback
+            [ColorSpace::Rgb, ColorSpace::Hsl, ColorSpace::Hwb]
+                .into_iter()
+                .find(|space| space.has_channel(name))
+        })
+    });
+    space.or(fallback)
 }
 
 /// Check the original keyword order before consuming or parsing any values.
 fn check_channel_names(args: &ArgumentResult, space: ColorSpace) -> SassResult<()> {
-    let channels = space.channels();
     for name in args.named.keys() {
-        if !name.with_str(|key| key == "alpha" || channels.iter().any(|ch| ch.name == key)) {
+        if !name.with_str(|key| key == "alpha" || space.has_channel(key)) {
             return Err((unknown_channel(name, space), args.span()).into());
         }
     }

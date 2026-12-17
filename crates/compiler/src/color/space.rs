@@ -162,6 +162,11 @@ impl ColorSpace {
         }
     }
 
+    /// Alpha is independent of the three channels defined by the space.
+    pub(crate) fn has_channel(self, name: &str) -> bool {
+        self.channels().iter().any(|channel| channel.name == name)
+    }
+
     /// Get the name of this color space as used in CSS/Sass.
     pub fn name(self) -> &'static str {
         match self {
