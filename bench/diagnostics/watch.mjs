@@ -15,6 +15,26 @@ const { values: { poll, runs } } = parseArgs({ options: {
 if (!Number.isSafeInteger(+runs) || +runs < 1) throw new Error("Expected a positive number of runs");
 const binary = resolve(process.env.GRASS_BINARY || "target/release/grass");
 
+const recoveryMs = 1250;
+const diagnostic = "broken leaf";
+const marker = phase => `probe-${phase}-`;
+function widthPhase(phase, width, settleMs = 300) {
+  return {
+    phase, settleMs, source: `$size: ${width}px;`,
+    matches: css => css === `.probe {\n  width: ${width}px;\n}\n`,
+  };
+}
+const ready = widthPhase("ready", 1);
+const edits = [
+  widthPhase("edit", 2),
+  {
+    phase: "error", settleMs: recoveryMs, source: `@error "${diagnostic}";`,
+    matches: css => css.includes("body::before") && css.includes(diagnostic),
+  },
+  widthPhase("repair", 3, recoveryMs),
+  widthPhase("afterRepair", 4),
+];
+
 async function session(dir) {
   // Keep output polling outside the watch set. On Linux each read emits
   // IN_OPEN, which can keep the watcher's 50 ms debounce timer restarting.
@@ -24,15 +44,15 @@ async function session(dir) {
   const output = join(dir, "out.css");
   writeFileSync(join(src, "entry.scss"), '@use "component";\n');
   writeFileSync(join(src, "_component.scss"), '@use "leaf";\n.probe { width: leaf.$size; }\n');
-  function edit(id) {
+  function edit({ phase, source }) {
     // Unique messages survive watch's per-batch diagnostic deduplication,
     // including the otherwise silent second compile after a registration.
     writeFileSync(leaf, `@use "sass:string";
-@debug string.unquote("probe-${id}-#{string.unique-id()}");
-${id === "error" ? '@error "broken leaf";' : `$size: ${id}px;`}
+@debug string.unquote("${marker(phase)}#{string.unique-id()}");
+${source}
 `);
   }
-  edit(1);
+  edit(ready);
   const args = ["--watch", "--no-source-map", "src/entry.scss", "out.css"];
   if (poll) args.push("--poll");
   const start = performance.now();
@@ -50,36 +70,33 @@ ${id === "error" ? '@error "broken leaf";' : `$size: ${id}px;`}
     if (stopped) throw stopped;
   }
   const samples = [];
-  async function observe(phase, id, from) {
+  async function observe({ phase, matches, settleMs }, from) {
     function correct() {
-      if (!existsSync(output)) return false;
-      const css = readFileSync(output, "utf8");
-      return id === "error" ? css.includes("body::before") && css.includes("broken leaf") :
-        css === `.probe {\n  width: ${id}px;\n}\n`;
+      return existsSync(output) && matches(readFileSync(output, "utf8"));
     }
     while (!stdout.includes("Sass is watching for changes.") || !correct()) {
       check();
       if (performance.now() - from > 60_000) throw new Error(`${phase} timed out\n${stdout}\n${stderr}`);
       await delay(2);
     }
-    samples.push({ phase, id, ms: performance.now() - from });
+    samples.push({ phase, ms: performance.now() - from });
     // Outside the timed interval. Let queued events drain and cross a
     // whole-second mtime boundary for notify's polling backend.
-    await delay(poll || phase === "error" || phase === "repair" ? 1250 : 300);
+    await delay(poll ? recoveryMs : settleMs);
     check();
     if (!correct()) throw new Error("Unstable output during " + phase);
   }
 
   try {
-    await observe("ready", 1, start);
-    for (const [phase, id] of [["edit", 2], ["error", "error"], ["repair", 3], ["afterRepair", 4]]) {
+    await observe(ready, start);
+    for (const step of edits) {
       const from = performance.now();
-      edit(id);
-      await observe(phase, id, from);
+      edit(step);
+      await observe(step, from);
     }
-    if (!stderr.includes("broken leaf")) throw new Error("Missing error diagnostic");
+    if (!stderr.includes(diagnostic)) throw new Error("Missing error diagnostic");
     for (const sample of samples) {
-      sample.compiles = stderr.split("DEBUG: probe-" + sample.id + "-").length - 1;
+      sample.compiles = stderr.split("DEBUG: " + marker(sample.phase)).length - 1;
       if (!sample.compiles) throw new Error("Missing compile marker for " + sample.phase);
     }
     return samples;

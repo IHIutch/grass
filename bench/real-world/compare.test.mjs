@@ -251,7 +251,7 @@ if [ "$3" = --no-source-map ]; then
     ${fileChange || ":"}
   fi
 else
-  printf 'css\\n\\n/*# sourceMappingURL=out.css.map */\\n' > "$3"
+  printf 'css\\n\\n/*# sourceMappingURL=%s.map */\\n' "\${3##*/}" > "$3"
   echo '{"mappings":"AAAA"}' > "$3.map"
   ${change}
 fi
@@ -340,15 +340,20 @@ fi
     }
   }
 
-  const mismatch = await run('echo >> "$3.map"');
-  assert.match(mismatch.mapped.error, /Serialized source map/);
-  const report = {
-    config: { sourceMaps: true }, builds: { base: {}, candidate: {} },
-    records: [mismatch, {
-      name: "slow", metrics: summarize([pair(100, 100)], 0),
-      mapped: { name: "slow", metrics: summarize([pair(100, 102)], 0) },
-    }],
-  };
+  assert.match((await run('echo >> "$3.map"')).mapped.error, /Serialized source map/);
+});
+
+function mapsReport(records) {
+  return { config: { sourceMaps: true }, builds: { base: {}, candidate: {} }, records };
+}
+
+test("incomplete comparisons report each mode's completed rows, worst changes and warnings", () => {
+  const project = { name: "project", metrics: summarize([{ base: { cliMs: 1 }, candidate: { cliMs: 2 } }], 0) };
+  const failure = { name: "project", error: "CSS mismatch" };
+  const report = mapsReport([{ ...project, mapped: failure }, {
+    name: "slow", metrics: summarize([pair(100, 100)], 0),
+    mapped: { name: "slow", metrics: summarize([pair(100, 102)], 0) },
+  }]);
   const { text, failed: rejected } = finishReport(report);
   assert.equal(rejected, true);
   const [off, on] = text.split("## Source maps on");
@@ -362,12 +367,20 @@ fi
   assert.doesNotMatch(text, /Project totals/);
   assert.equal(report.summary, null);
   assert.equal(report.mappedSummary, null);
-  const reverse = finishReport({ ...report, records: [warning] }).text.split("## Source maps on");
+  const reverse = finishReport(mapsReport([{ ...failure, mapped: project }])).text.split("## Source maps on");
   assert.match(reverse[0], /project \| \*\*ERROR/);
   assert.doesNotMatch(reverse[1], /ERROR/);
   assert.match(reverse[1], /CLI time — project/);
-  report.records.shift();
-  assert.equal(finishReport(report).failed, true, "mapped regression alone must fail");
-  report.records.push({ name: "unavailable", error: "fixture setup failed" });
+});
+
+test("a mapped regression alone fails the comparison", () => {
+  const project = { name: "project", metrics: summarize([pair(100, 100)], 0) };
+  const mapped = { name: "project", metrics: summarize([pair(100, 102)], 0) };
+  const report = mapsReport([{ ...project, mapped }]);
+  assert.equal(finishReport(report).failed, true);
+});
+
+test("a fixture setup failure appears in both tables", () => {
+  const report = mapsReport([{ name: "unavailable", error: "fixture setup failed" }]);
   assert.equal(finishReport(report).text.match(/unavailable \| \*\*ERROR/g).length, 2);
 });

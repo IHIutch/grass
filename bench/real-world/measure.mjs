@@ -1,6 +1,6 @@
 import { fork, spawnSync } from "node:child_process";
 import { lstatSync, readFileSync, rmSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { sha256 } from "./build.mjs";
 import { summarize } from "./report.mjs";
 
@@ -68,8 +68,8 @@ function collectOutput(result, output) {
     }
     return bytes;
   }
-  const css = output ? readOutput(output) : result.stdout;
-  const map = output ? readOutput(output + ".map") : null;
+  const css = output ? readOutput(output.css) : result.stdout;
+  const map = output ? readOutput(output.map) : null;
   return { result, css, map, outputErrors };
 }
 
@@ -141,7 +141,7 @@ async function measureMode(session, { record, mapped, output }) {
   const loadPaths = paths.flatMap(p => ["-I", p]);
   const options = ["--style=expanded", "--no-source-map", ...loadPaths];
   const args = mapped ? [entry, "--style=expanded", ...loadPaths] : [entry, ...options];
-  if (output) args.push(output);
+  if (output) args.push(output.css);
   const base = capture(builds.base.cli.path, args, repo, output);
   const candidate = capture(builds.candidate.cli.path, args, repo, output);
   record.checks = { base: base.check, candidate: candidate.check };
@@ -151,7 +151,7 @@ async function measureMode(session, { record, mapped, output }) {
     session.dartCss ??= run("npx", ["-y", "sass@" + DART_SASS, ...options, entry], repo).stdout;
     css = session.dartCss;
   }
-  if (mapped) css = Buffer.concat([css, Buffer.from("\n/*# sourceMappingURL=out.css.map */\n")]);
+  if (mapped) css = Buffer.concat([css, Buffer.from(`\n/*# sourceMappingURL=${basename(output.map)} */\n`)]);
   record.cssHash = css && sha256(css);
   const reference = { css, output, synthetic: record.synthetic, mapped, map: base.map };
   const errors = [];
@@ -179,15 +179,15 @@ export async function measure(record, fixture, work, builds, workers, config) {
   if (!config.sourceMaps || record.synthetic) return measureMode(session, { record, mapped: false });
 
   // Both modes write the same destination and retain their own failures.
-  const output = join(work, "out.css");
+  const css = join(work, "out.css");
+  const output = { css, map: css + ".map" };
   record.mapped = { name: record.name, samples: [] };
   const modes = [{ record, mapped: false, output }, { record: record.mapped, mapped: true, output }];
   for (const mode of modes) {
     try {
       // A nonzero timed exit can leave partial output before validation.
       if (mode.mapped && record.error) {
-        rmSync(output, { recursive: true, force: true });
-        rmSync(output + ".map", { recursive: true, force: true });
+        for (const path of Object.values(output)) rmSync(path, { recursive: true, force: true });
       }
       await measureMode(session, mode);
     } catch (error) {
