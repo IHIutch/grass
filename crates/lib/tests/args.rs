@@ -315,8 +315,54 @@ error!(
     "Error: Variable keyword arguments must be a map (was a b)."
 );
 error!(
+    unknown_parameter_after_positional_argument,
+    "@function f($a) { @return $a; } a { b: f(1, $foo: 2); }", "Error: No parameter named $foo."
+);
+error!(
+    unknown_parameters_in_call_order,
+    "@function f($a) { @return $a; } a { b: f(1, $foo: 2, $bar: 3); }",
+    "Error: No parameters named $foo or $bar."
+);
+error!(
+    mixin_unknown_parameter,
+    "@mixin m($a) { b: $a; } a { @include m(1, $foo: 2); }", "Error: No parameter named $foo."
+);
+error!(
+    if_unknown_parameter,
+    "a { color: if(true, 1, 2, $foo: 3); }", "Error: No parameter named $foo."
+);
+error!(
+    indirect_if_unknown_parameter,
+    "a { b: call(get-function(if), true, 1, 2, $foo: 3); }", "Error: No parameter named $foo."
+);
+error!(
+    indirect_if_checks_unselected_parameter,
+    "a { b: call(get-function(if), true, 1, $foo: 3); }", "Error: Missing argument $if-false."
+);
+error!(
+    math_abs_unknown_parameter,
+    "@use 'sass:math'; a { b: math.abs(1, $foo: 2); }", "Error: No parameter named $foo."
+);
+error!(
+    global_abs_unknown_parameters,
+    "a { b: abs(1, $foo: 2, $bar: 3); }", "Error: No parameters named $foo or $bar."
+);
+error!(
+    math_abs_duplicate_parameter,
+    "@use 'sass:math'; a { b: math.abs(1, $number: 3); }",
+    "Error: Argument $number was passed both by position and by name."
+);
+error!(
+    join_unknown_parameters,
+    "a { b: join(a, b, $foo: c, $bar: d); }", "Error: No parameters named $foo or $bar."
+);
+error!(
+    zip_unknown_parameters,
+    "a { b: zip(a, b, $z: c, $a: d, $b: e); }", "Error: No parameters named $z, $a or $b."
+);
+error!(
     keyword_arg_to_function_expecting_varargs,
-    "a {\n  color: zip(a, b, $a: c);\n}\n", "Error: No argument named $a."
+    "a {\n  color: zip(a, b, $a: c);\n}\n", "Error: No parameter named $a."
 );
 error!(
     too_many_keyword_args_passed_one_extra_arg,
@@ -327,7 +373,7 @@ error!(
     a {
         color: foo($a: red, $b: green);
     }",
-    "Error: No argument named $b."
+    "Error: No parameter named $b."
 );
 error!(
     too_many_keyword_args_passed_two_extra_args,
@@ -338,7 +384,7 @@ error!(
     a {
         color: foo($a: red, $b: green, $c: blue);
     }",
-    "Error: No arguments named $b or $c."
+    "Error: No parameters named $b or $c."
 );
 error!(
     too_many_keyword_args_passed_three_extra_args,
@@ -349,7 +395,7 @@ error!(
     a {
         color: foo($a: red, $b: green, $c: blue, $d: brown);
     }",
-    "Error: No arguments named $b, $c or $d."
+    "Error: No parameters named $b, $c or $d."
 );
 // Calls with only positional arguments bind them straight into the callee's
 // scope. These cover the semantics that path has to preserve.

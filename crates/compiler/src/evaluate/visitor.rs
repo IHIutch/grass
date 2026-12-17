@@ -49,7 +49,7 @@ use crate::{
     },
     serializer::{inspect_if_branch, serialize_number, SassText},
     unit::Unit,
-    utils::{to_sentence, trim_ascii},
+    utils::trim_ascii,
     value::{
         ArgList, CalculationArg, CalculationName, Number, SassCalculation, SassFunction, SassMap,
         SassNumber, UserDefinedFunction, Value,
@@ -5536,22 +5536,8 @@ impl<'a> Visitor<'a> {
                     return Ok(val);
                 }
 
-                let argument_word = if num_named_args == 1 {
-                    "argument"
-                } else {
-                    "arguments"
-                };
-
-                let argument_names = to_sentence(
-                    evaluated
-                        .named
-                        .keys()
-                        .map(|key| format!("${key}"))
-                        .collect(),
-                    "or",
-                );
-
-                Err((format!("No {argument_word} named {argument_names}."), span).into())
+                check_unknown_parameters(evaluated.named.keys(), span)?;
+                Ok(val)
             })
         })
     }
@@ -5565,7 +5551,7 @@ impl<'a> Visitor<'a> {
     /// argument list. The only arity error this shape can raise is a missing
     /// argument, reported after every argument is evaluated and before any
     /// default is, like [`ArgumentDeclaration::verify`]. With no keyword
-    /// arguments, the "No argument named" check can never fire.
+    /// arguments, the "No parameter named" check can never fire.
     fn run_user_defined_callable_direct<
         F: UserDefinedCallable,
         V: fmt::Debug,

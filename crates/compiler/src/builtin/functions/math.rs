@@ -59,12 +59,18 @@ pub(crate) fn floor(mut args: ArgumentResult, visitor: &mut Visitor) -> SassResu
     Ok(Value::Dimension(number))
 }
 
-pub(crate) fn abs(mut args: ArgumentResult, visitor: &mut Visitor) -> SassResult<Value> {
-    args.max_args(1)?;
-    let mut num = args
-        .get_err(0, "number")?
-        .assert_number_with_name("number", args.span())?;
+fn abs_number(args: &mut ArgumentResult) -> SassResult<SassNumber> {
+    if args.named.is_empty() {
+        args.max_args(1)?;
+    } else {
+        args.verify(&[Argument::required("number")])?;
+    }
+    args.get_err(0, "number")?
+        .assert_number_with_name("number", args.span())
+}
 
+pub(crate) fn abs(mut args: ArgumentResult, visitor: &mut Visitor) -> SassResult<Value> {
+    let mut num = abs_number(&mut args)?;
     num.num = num.num.abs();
 
     Ok(Value::Dimension(num))
@@ -78,11 +84,8 @@ pub(crate) fn abs(mut args: ArgumentResult, visitor: &mut Visitor) -> SassResult
 /// `math.abs()` (the module form) always uses the plain `abs` above and
 /// never warns either way.
 fn global_abs(mut args: ArgumentResult, visitor: &mut Visitor) -> SassResult<Value> {
-    args.max_args(1)?;
     let span = args.span();
-    let number = args
-        .get_err(0, "number")?
-        .assert_number_with_name("number", span)?;
+    let number = abs_number(&mut args)?;
 
     if number.unit == Unit::Percent {
         let number_text = serialize_number(&number, visitor.options, span)?;
