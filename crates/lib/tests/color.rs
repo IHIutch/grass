@@ -708,6 +708,28 @@ test!(
     "a {\n  color: red;\n  color: 1;\n}\n"
 );
 error!(
+    rgb_unknown_parameter,
+    "a { b: rgb(1, 2, 3, $foo: 2); }", "Error: No parameter named $foo."
+);
+error!(
+    rgb_unknown_parameters,
+    "a { color: rgb(1, 2, 3, $foo: 2, $bar: 1); }", "Error: No parameters named $foo or $bar."
+);
+error!(
+    rgb_invalid_call_uses_positional_overload,
+    "a { b: rgb(1, 2, $blue: 3, $foo: 2); }", "Error: No parameters named $blue or $foo."
+);
+error!(
+    rgb_too_many_positional_with_keyword,
+    "a { b: rgb(1, 2, 3, 4, 5, $foo: 1); }",
+    "Error: Only 4 positional arguments allowed, but 5 were passed."
+);
+test!(
+    rgb_named_overloads,
+    "a { b: rgb($color: red, $alpha: 0.5); c: rgb($channels: 1 2 3); d: rgba($alpha: 0.5, $blue: 3, $red: 1, $green: 2); }",
+    "a {\n  b: rgba(255, 0, 0, 0.5);\n  c: rgb(1, 2, 3);\n  d: rgba(1, 2, 3, 0.5);\n}\n"
+);
+error!(
     rgb_more_than_4_args,
     "a {\n  color: rgb(59%, 169, 69%, 50%, 50%);\n}\n",
     "Error: Only 4 arguments allowed, but 5 were passed."
@@ -808,22 +830,87 @@ error!(
 error!(
     adjust_color_sl_and_wb,
     "a {\n  color: adjust-color(red, $saturation: 50%, $whiteness: 50%);\n}\n",
-    "Error: HSL parameters may not be passed along with HWB parameters."
+    "Error: $whiteness: Color space hsl doesn't have a channel with this name."
 );
 error!(
     adjust_color_rgb_and_sl,
     "a {\n  color: adjust-color(red, $red: 50%, $saturation: 50%);\n}\n",
-    "Error: RGB parameters may not be passed along with HSL parameters."
+    "Error: $saturation: Color space rgb doesn't have a channel with this name."
 );
 error!(
     adjust_color_rgb_and_wb,
     "a {\n  color: adjust-color(red, $red: 50%, $whiteness: 50%);\n}\n",
-    "Error: RGB parameters may not be passed along with HWB parameters."
+    "Error: $whiteness: Color space rgb doesn't have a channel with this name."
 );
 error!(
     adjust_color_two_unknown_named_args,
     "a {\n  color: adjust-color(red, $foo: 50%, $bar: 50%);\n}\n",
-    "Error: No arguments named $foo or $bar."
+    "Error: $foo: Color space rgb doesn't have a channel with this name."
+);
+error!(
+    adjust_color_unknown_channel_in_inferred_space,
+    "a { b: adjust-color(red, $lightness: 5%, $foo: 1); }",
+    "Error: $foo: Color space hsl doesn't have a channel with this name."
+);
+error!(
+    change_color_unknown_channel_in_inferred_space,
+    "a { b: change-color(red, $whiteness: 5%, $foo: 1); }",
+    "Error: $foo: Color space hwb doesn't have a channel with this name."
+);
+error!(
+    change_color_first_incompatible_channel_before_unknown,
+    "a { b: change-color(red, $red: 5, $lightness: 5%, $foo: 1); }",
+    "Error: $lightness: Color space rgb doesn't have a channel with this name."
+);
+error!(
+    adjust_color_first_channel_selects_space,
+    "a { b: adjust-color(red, $lightness: 5%, $foo: 1, $red: 5); }",
+    "Error: $foo: Color space hsl doesn't have a channel with this name."
+);
+error!(
+    adjust_color_unknown_before_invalid_value,
+    "a { b: adjust-color(red, $foo: 1, $red: red); }",
+    "Error: $foo: Color space rgb doesn't have a channel with this name."
+);
+error!(
+    change_color_invalid_value_before_unknown,
+    "a { b: change-color(red, $red: red, $foo: 1); }",
+    "Error: $foo: Color space rgb doesn't have a channel with this name."
+);
+error!(
+    change_color_hue_defers_to_hwb_channel,
+    "a { b: change-color(red, $hue: 20deg, $foo: 1, $whiteness: 2%); }",
+    "Error: $foo: Color space hwb doesn't have a channel with this name."
+);
+error!(
+    adjust_color_hue_falls_back_to_hsl_with_alpha,
+    "a { b: adjust-color(hwb(30 10% 20%), $alpha: 0.1, $hue: 1deg, $foo: 2); }",
+    "Error: $foo: Color space hsl doesn't have a channel with this name."
+);
+error!(
+    change_color_hue_before_rgb_channel,
+    "a { b: change-color(red, $alpha: 0.5, $hue: 20deg, $green: 3); }",
+    "Error: $hue: Color space rgb doesn't have a channel with this name."
+);
+error!(
+    change_color_first_unambiguous_channel_after_hue,
+    "a { b: change-color(red, $hue: 30deg, $blackness: 20%, $green: 2); }",
+    "Error: $green: Color space hwb doesn't have a channel with this name."
+);
+error!(
+    adjust_color_unknown_with_invalid_alpha_keeps_original_space,
+    "a { b: adjust-color(hsl(20, 15%, 15%), $alpha: red, $foo: 1); }",
+    "Error: $foo: Color space hsl doesn't have a channel with this name."
+);
+error!(
+    adjust_color_checks_explicit_space_before_values,
+    "a { b: adjust-color(red, $red: red, $foo: 1, $space: rgb); }",
+    "Error: $foo: Color space rgb doesn't have a channel with this name."
+);
+error!(
+    change_color_checks_modern_space_before_values,
+    "a { b: change-color(oklch(50% 0.3 30), $lightness: red, $foo: 1); }",
+    "Error: $foo: Color space oklch doesn't have a channel with this name."
 );
 error!(
     adjust_color_two_positional_args,

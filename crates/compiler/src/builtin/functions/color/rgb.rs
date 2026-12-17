@@ -360,12 +360,42 @@ pub(crate) fn parse_channels(
     }
 }
 
+fn verify_rgb_args(args: &ArgumentResult) -> SassResult<()> {
+    const SIGNATURES: [&[&str]; 4] = [
+        &["channels"],
+        &["color", "alpha"],
+        &["red", "green", "blue"],
+        &["red", "green", "blue", "alpha"],
+    ];
+    if args.named.is_empty() {
+        return args.max_args(4);
+    }
+
+    let positional = args.positional.len();
+    // Each overload has a different arity. A matching call supplies all
+    // parameters after the positional arguments by name.
+    if let Some(params) = SIGNATURES.get(args.len() - 1) {
+        if params[positional..]
+            .iter()
+            .all(|name| args.named.contains_key(&Identifier::from(*name)))
+        {
+            return Ok(());
+        }
+    }
+
+    // With no match, Dart Sass diagnoses against the overload closest to
+    // the positional count, even when more keywords were supplied.
+    let params = SIGNATURES[positional.clamp(1, 4) - 1];
+    let params: Vec<_> = params.iter().copied().map(Argument::required).collect();
+    args.verify(&params)
+}
+
 fn inner_rgb(
     name: &'static str,
     mut args: ArgumentResult,
     visitor: &mut Visitor,
 ) -> SassResult<Value> {
-    args.max_args(4)?;
+    verify_rgb_args(&args)?;
 
     match args.len() {
         0 | 1 => {

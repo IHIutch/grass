@@ -154,6 +154,49 @@ fn check_adjust_alpha(num: &SassNumber, span: Span, visitor: &mut Visitor) -> Sa
     Ok(())
 }
 
+/// The first unambiguous channel in call order selects the legacy space.
+/// Hue alone implies HSL, but it can also belong to HWB. Alpha alone
+/// leaves the color in its original space.
+fn legacy_channel_space(args: &ArgumentResult) -> Option<ColorSpace> {
+    let mut fallback = None;
+    let space = args.named.keys().find_map(|key| {
+        key.with_str(|name| {
+            if name == "hue" {
+                fallback = Some(ColorSpace::Hsl);
+                return None;
+            }
+            [ColorSpace::Rgb, ColorSpace::Hsl, ColorSpace::Hwb]
+                .into_iter()
+                .find(|space| space.has_channel(name))
+        })
+    });
+    space.or(fallback)
+}
+
+/// Check the original keyword order before consuming or parsing any values.
+fn check_channel_names(args: &ArgumentResult, space: ColorSpace) -> SassResult<()> {
+    for name in args.named.keys() {
+        if !name.with_str(|key| key == "alpha" || space.has_channel(key)) {
+            return Err((unknown_channel(name, space), args.span()).into());
+        }
+    }
+    Ok(())
+}
+
+fn unknown_channel(name: &Identifier, space: ColorSpace) -> String {
+    format!(
+        "${name}: Color space {} doesn't have a channel with this name.",
+        space.name()
+    )
+}
+
+fn missing_channel_message(name: &str, color: &Color, span: Span) -> SassResult<String> {
+    Ok(format!(
+        "${name}: Because the CSS working group is still deciding on the best behavior, Sass doesn't currently support modifying missing channels (color: {}).",
+        Value::Color(Rc::new(color.clone())).inspect(span)?
+    ))
+}
+
 /// Handle adjust/scale/change for a modern (non-legacy) working space.
 fn update_modern(
     color: &Rc<Color>,
@@ -164,6 +207,9 @@ fn update_modern(
     span: Span,
     visitor: &mut Visitor,
 ) -> SassResult<Value> {
+    if update != UpdateComponents::Scale {
+        check_channel_names(args, working_space)?;
+    }
     let channel_defs = working_space.channels();
 
     // Convert color to working space.
@@ -238,20 +284,8 @@ fn update_modern(
         None
     };
 
-    // Check for unknown named arguments
-    if !args.named.is_empty() {
-        let argument_names: Vec<String> = args.named.keys().map(|key| format!("${key}")).collect();
-
-        let first_name = &argument_names[0];
-        return Err((
-            format!(
-                "{}: Color space {} doesn't have a channel with this name.",
-                first_name,
-                working_space.name()
-            ),
-            span,
-        )
-            .into());
+    if let Some(name) = args.named.keys().next() {
+        return Err((unknown_channel(name, working_space), span).into());
     }
 
     // Check for missing/powerless channels being modified.
@@ -266,11 +300,7 @@ fn update_modern(
             && (color_in_space.has_missing_channel(i) || color_in_space.is_channel_powerless(i))
         {
             return Err((
-                format!(
-                    "${}: Because the CSS working group is still deciding on the best behavior, Sass doesn't currently support modifying missing channels (color: {}).",
-                    channel_defs[i].name,
-                    Value::Color(Rc::new(display_color)).inspect(span)?
-                ),
+                missing_channel_message(channel_defs[i].name, &display_color, span)?,
                 span,
             )
                 .into());
@@ -287,10 +317,7 @@ fn update_modern(
         && color_in_space.has_missing_alpha()
     {
         return Err((
-            format!(
-                "$alpha: Because the CSS working group is still deciding on the best behavior, Sass doesn't currently support modifying missing channels (color: {}).",
-                Value::Color(Rc::new(display_color)).inspect(span)?
-            ),
+            missing_channel_message("alpha", &display_color, span)?,
             span,
         )
             .into());
@@ -489,7 +516,10 @@ fn update_components(
         );
     }
 
-    // Legacy path: existing behavior for RGB/HSL/HWB colors
+    let channel_space = legacy_channel_space(&args);
+    if update != UpdateComponents::Scale {
+        check_channel_names(&args, channel_space.unwrap_or(color.color_space()))?;
+    }
 
     // For change, `none` sets a channel to missing. Use Option<Option<Number>>:
     // None = not provided, Some(None) = `none`, Some(Some(val)) = numeric value
@@ -620,40 +650,44 @@ fn update_components(
     let whiteness = get_arg(&mut args, "whiteness", true, true, visitor)?;
     let blackness = get_arg(&mut args, "blackness", true, true, visitor)?;
 
-    if !args.named.is_empty() {
-        let argument_word = if args.named.len() == 1 {
-            "argument"
-        } else {
-            "arguments"
-        };
+    // Scale leaves non-scalable channels (such as hue) unconsumed and
+    // has separate errors for mixed spaces.
+    if update == UpdateComponents::Scale {
+        if !args.named.is_empty() {
+            let argument_word = if args.named.len() == 1 {
+                "argument"
+            } else {
+                "arguments"
+            };
 
-        let argument_names = to_sentence(
-            args.named.keys().map(|key| format!("${key}")).collect(),
-            "or",
-        );
+            let argument_names = to_sentence(
+                args.named.keys().map(|key| format!("${key}")).collect(),
+                "or",
+            );
 
-        return Err((format!("No {argument_word} named {argument_names}."), span).into());
-    }
+            return Err((format!("No {argument_word} named {argument_names}."), span).into());
+        }
 
-    let has_rgb = red.is_some() || green.is_some() || blue.is_some();
-    let has_sl = saturation.is_some() || lightness.is_some();
-    let has_wb = whiteness.is_some() || blackness.is_some();
+        let has_rgb = red.is_some() || green.is_some() || blue.is_some();
+        let has_sl = saturation.is_some() || lightness.is_some();
+        let has_wb = whiteness.is_some() || blackness.is_some();
 
-    if has_rgb && (has_sl || has_wb || hue.is_some()) {
-        let param_type = if has_wb { "HWB" } else { "HSL" };
-        return Err((
-            format!("RGB parameters may not be passed along with {param_type} parameters."),
-            span,
-        )
-            .into());
-    }
+        if has_rgb && (has_sl || has_wb) {
+            let param_type = if has_wb { "HWB" } else { "HSL" };
+            return Err((
+                format!("RGB parameters may not be passed along with {param_type} parameters."),
+                span,
+            )
+                .into());
+        }
 
-    if has_sl && has_wb {
-        return Err((
-            "HSL parameters may not be passed along with HWB parameters.",
-            span,
-        )
-            .into());
+        if has_sl && has_wb {
+            return Err((
+                "HSL parameters may not be passed along with HWB parameters.",
+                span,
+            )
+                .into());
+        }
     }
 
     // Apply an update operation to a channel value.
@@ -686,78 +720,26 @@ fn update_components(
         }
     }
 
-    // Check for explicitly missing channels in legacy paths (powerless check only in $space/modern path).
-    // dart-sass's `_changeColor` never raises this for any channel or alpha — it
-    // replaces the value directly via `_channelForChange`/`_isNone` with no
-    // `_missingChannelError` guard. Only `adjust()`/`scale()` guard on a missing
-    // channel (via `_adjustChannel`/`_scaleChannel`), so Change is exempted here.
-    if update != UpdateComponents::Change {
-        let check_missing_channel = |color_in_space: &Color,
-                                     channel_idx: usize,
-                                     channel_name: &str,
-                                     span: Span|
-         -> SassResult<()> {
-            if color_in_space.has_missing_channel(channel_idx) {
-                return Err((
-                    format!(
-                        "${}: Because the CSS working group is still deciding on the best behavior, Sass doesn't currently support modifying missing channels (color: {}).",
-                        channel_name,
-                        Value::Color(Rc::new(color_in_space.clone())).inspect(span)?
-                    ),
-                    span,
-                )
-                    .into());
-            }
-            Ok(())
-        };
-
-        if has_rgb {
-            let in_rgb = color.to_space(ColorSpace::Rgb);
-            if red.is_some() && !matches!(red, Some(None)) {
-                check_missing_channel(&in_rgb, 0, "red", span)?;
-            }
-            if green.is_some() && !matches!(green, Some(None)) {
-                check_missing_channel(&in_rgb, 1, "green", span)?;
-            }
-            if blue.is_some() && !matches!(blue, Some(None)) {
-                check_missing_channel(&in_rgb, 2, "blue", span)?;
-            }
-        } else if has_wb {
-            let in_hwb = color.to_space(ColorSpace::Hwb);
-            if hue.is_some() && !matches!(hue, Some(None)) {
-                check_missing_channel(&in_hwb, 0, "hue", span)?;
-            }
-            if whiteness.is_some() && !matches!(whiteness, Some(None)) {
-                check_missing_channel(&in_hwb, 1, "whiteness", span)?;
-            }
-            if blackness.is_some() && !matches!(blackness, Some(None)) {
-                check_missing_channel(&in_hwb, 2, "blackness", span)?;
-            }
-        } else if hue.is_some() || has_sl {
-            let in_hsl = color.to_space(ColorSpace::Hsl);
-            if hue.is_some() && !matches!(hue, Some(None)) {
-                check_missing_channel(&in_hsl, 0, "hue", span)?;
-            }
-            if saturation.is_some() && !matches!(saturation, Some(None)) {
-                check_missing_channel(&in_hsl, 1, "saturation", span)?;
-            }
-            if lightness.is_some() && !matches!(lightness, Some(None)) {
-                check_missing_channel(&in_hsl, 2, "lightness", span)?;
+    // Change can replace missing channels. Adjust and scale require a
+    // value for each channel they modify, in the selected working space.
+    let check_missing = |in_space: &Color, changes: [ChannelArg; 3]| -> SassResult<()> {
+        if update != UpdateComponents::Change {
+            for (i, change) in changes.iter().enumerate() {
+                if change.is_some() && in_space.has_missing_channel(i) {
+                    return Err((
+                        missing_channel_message(
+                            in_space.color_space().channels()[i].name,
+                            in_space,
+                            span,
+                        )?,
+                        span,
+                    )
+                        .into());
+                }
             }
         }
-
-        // Check for missing alpha being modified
-        if alpha.is_some() && !matches!(alpha, Some(None)) && color.has_missing_alpha() {
-            return Err((
-                format!(
-                    "$alpha: Because the CSS working group is still deciding on the best behavior, Sass doesn't currently support modifying missing channels (color: {}).",
-                    Value::Color(color.clone()).inspect(span)?
-                ),
-                span,
-            )
-                .into());
-        }
-    }
+        Ok(())
+    };
 
     let original_space = color.color_space();
     // dart-sass's `_changeColor` reads the untouched alpha via `color.alpha`,
@@ -770,9 +752,10 @@ fn update_components(
     } else {
         color.raw_alpha()
     };
-    let color = if has_rgb {
+    let result = if channel_space == Some(ColorSpace::Rgb) {
         let clamp_rgb = update == UpdateComponents::Adjust;
         let in_rgb = color.to_space(ColorSpace::Rgb);
+        check_missing(&in_rgb, [red, green, blue])?;
         let rgb_ch = in_rgb.raw_channels();
         let new_r = apply_update(rgb_ch[0], &red, 255.0, update).map(|v| {
             if clamp_rgb {
@@ -802,7 +785,13 @@ fn update_components(
             new_a,
             ColorFormat::Infer,
         ))
-    } else if has_wb {
+    } else if channel_space == Some(ColorSpace::Hwb) {
+        if update != UpdateComponents::Change {
+            check_missing(
+                &color.to_space(ColorSpace::Hwb),
+                [hue, whiteness, blackness],
+            )?;
+        }
         // When the color is already in HWB space, use raw channel values to avoid
         // precision loss from HWB→RGB→whiteness/blackness roundtrip conversion.
         let (raw_hue, raw_w, raw_b) = if color.color_space() == ColorSpace::Hwb {
@@ -841,8 +830,9 @@ fn update_components(
             result = result.to_space(original_space);
         }
         Rc::new(result)
-    } else if hue.is_some() || has_sl {
+    } else if channel_space == Some(ColorSpace::Hsl) {
         let in_hsl = color.to_space(ColorSpace::Hsl);
+        check_missing(&in_hsl, [hue, saturation, lightness])?;
         let hsl_ch = in_hsl.raw_channels();
         let new_hue = match &hue {
             None => hsl_ch[0],
@@ -914,10 +904,14 @@ fn update_components(
             format,
         ))
     } else {
-        color
+        return Ok(Value::Color(color));
     };
 
-    Ok(Value::Color(color))
+    if update != UpdateComponents::Change && alpha.is_some() && color.has_missing_alpha() {
+        return Err((missing_channel_message("alpha", &color, span)?, span).into());
+    }
+
+    Ok(Value::Color(result))
 }
 
 pub(crate) fn scale_color(args: ArgumentResult, visitor: &mut Visitor) -> SassResult<Value> {

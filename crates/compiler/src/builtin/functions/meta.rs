@@ -7,15 +7,11 @@ use crate::builtin::builtin_imports::*;
 /// these only when its shape could be invalid: three positional arguments
 /// and no named ones always match.
 pub(crate) fn if_parameters() -> [Argument<'static>; 3] {
-    ["condition", "if-true", "if-false"].map(|name| Argument {
-        name: Identifier::from(name),
-        default: None,
-        default_span: None,
-    })
+    ["condition", "if-true", "if-false"].map(Argument::required)
 }
 
 fn if_(mut args: ArgumentResult, visitor: &mut Visitor) -> SassResult<Value> {
-    args.max_args(3)?;
+    args.verify(&if_parameters())?;
     if args.get_err(0, "condition")?.is_truthy() {
         Ok(args.get_err(1, "if-true")?)
     } else {

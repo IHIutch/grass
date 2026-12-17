@@ -21,6 +21,34 @@ pub struct Argument<'a> {
     pub default_span: Option<Span>,
 }
 
+impl Argument<'static> {
+    pub(crate) fn required(name: &str) -> Self {
+        Self {
+            name: Identifier::from(name),
+            default: None,
+            default_span: None,
+        }
+    }
+}
+
+/// Report every unknown keyword in call-site order, as in Dart Sass.
+pub(crate) fn check_unknown_parameters<'a>(
+    names: impl Iterator<Item = &'a Identifier>,
+    span: Span,
+) -> SassResult<()> {
+    let names: Vec<_> = names.map(|name| format!("${name}")).collect();
+    let noun = match names.len() {
+        0 => return Ok(()),
+        1 => "parameter",
+        _ => "parameters",
+    };
+    Err((
+        format!("No {noun} named {}.", to_sentence(names, "or")),
+        span,
+    )
+        .into())
+}
+
 #[derive(Debug, Clone)]
 pub struct ArgumentDeclaration<'a> {
     pub args: &'a [Argument<'a>],
@@ -96,32 +124,10 @@ impl<'a> ArgumentDeclaration<'a> {
         }
 
         if named_used < names.len() {
-            // Dart-sass's `namedArguments` is a `LinkedHashMap`, so unknown-name
-            // enumeration reports call-site (insertion) order, not sorted order.
-            let mut unknown_names = names.keys().copied().collect::<Vec<_>>();
-
-            unknown_names.retain(|name| !self.args.iter().any(|arg| &arg.name == name));
-
-            if unknown_names.len() == 1 {
-                return Err((format!("No argument named ${}.", unknown_names[0]), span).into());
-            }
-
-            if unknown_names.len() > 1 {
-                return Err((
-                    format!(
-                        "No arguments named {}.",
-                        to_sentence(
-                            unknown_names
-                                .into_iter()
-                                .map(|name| format!("${name}"))
-                                .collect(),
-                            "or"
-                        )
-                    ),
-                    span,
-                )
-                    .into());
-            }
+            let unknown = names
+                .keys()
+                .filter(|&name| !self.args.iter().any(|arg| &arg.name == name));
+            return check_unknown_parameters(unknown, span);
         }
 
         Ok(())
@@ -376,18 +382,25 @@ impl ArgumentResult {
         }
     }
 
+    /// Check a fixed builtin signature before consuming any arguments.
+    pub(crate) fn verify(&self, parameters: &[Argument]) -> SassResult<()> {
+        ArgumentDeclaration {
+            args: parameters,
+            rest: None,
+        }
+        .verify(self.positional.len(), &self.named, self.span)
+    }
+
     /// Error if any named arguments remain unconsumed.
     pub(crate) fn no_remaining_named(&self) -> SassResult<()> {
-        if let Some((name, _)) = self.named.iter().next() {
-            return Err((format!("No argument named ${name}."), self.span).into());
+        if self.named.is_empty() {
+            return Ok(());
         }
-        Ok(())
+        check_unknown_parameters(self.named.keys(), self.span)
     }
 
     pub(crate) fn get_variadic(self) -> SassResult<Vec<Spanned<Value>>> {
-        if let Some((name, _)) = self.named.iter().next() {
-            return Err((format!("No argument named ${name}."), self.span).into());
-        }
+        self.no_remaining_named()?;
 
         let Self {
             positional,
