@@ -58,19 +58,21 @@ the experiment. A local assignment that would shadow a global leaves it alone.
 
 Median compile time in microseconds with the system allocator. Each binary
 ran three times in alternating order. Each cell is the median of those
-three medians (two warmups and five measured compiles per invocation).
+three [invocation medians](scaling.csv). Each invocation uses two warmups
+and five measured compiles per case.
 Append and set grow from empty and emit only the length or last value.
-The overwrite control includes constructing a map of the indicated size,
-then merging a single key 1,000 times and emitting its final value.
+The driver generates a literal map of the indicated size before timing.
+Each timed compile parses that literal, merges a single key 1,000 times
+and emits its final value. Setup makes no calls to map.set.
 
 | Operation | Sizes | Base (µs) | Reuse (µs) |
 | --- | --- | --- | --- |
-| list.append | 500 / 1,000 / 2,000 / 4,000 | 984 / 3,499 / 13,005 / 58,315 | 163 / 260 / 452 / 855 |
-| map.set | 200 / 400 / 800 / 1,600 | 1,408 / 5,628 / 21,529 / 85,096 | 122 / 179 / 304 / 568 |
-| map.merge overwrite | 4 / 8 / 32 / 128 | 483 / 519 / 828 / 2,438 | 399 / 428 / 432 / 462 |
+| list.append | 500 / 1,000 / 2,000 / 4,000 | 959 / 3,401 / 12,668 / 59,637 | 156 / 248 / 439 / 821 |
+| map.set | 200 / 400 / 800 / 1,600 | 1,358 / 5,476 / 21,017 / 82,271 | 118 / 175 / 296 / 538 |
+| map.merge overwrite | 4 / 8 / 32 / 128 | 463 / 498 / 744 / 1,813 | 338 / 373 / 366 / 387 |
 
-At the last doubling, compile time grew 4.48× for append and 3.95× for set
-on the base, versus 1.89× and 1.87× with reuse. This applies to direct
+At the last doubling, compile time grew 4.71× for append and 3.91× for set
+on the base, versus 1.87× and 1.82× with reuse. This applies to direct
 rebinding loops without retained aliases. Keeping every previous version
 alive still requires a copy on every iteration.
 
@@ -81,11 +83,8 @@ The runner rebuilt both release CLIs with the same toolchain and manifest
 pins. It alternated order over two warmups and eight measured pairs with
 expanded CSS and source maps disabled.
 
-```bash
-node bench/real-world/compare.mjs --routine \
-  --base 73e901d0d6e69acb8dec560cdc234bd30fc39644 \
-  --candidate 1266124a9d7e6780f6877135ff23af66ff2b6d2a --output /tmp/g30gate
-```
+The measured local commit was `1266124a9d7e6780f6877135ff23af66ff2b6d2a`.
+[Reproduce](#reproduce) builds the same tree from the published patch.
 
 | Project | Retired instructions (millions) | Wall time (ms) | Peak RSS (MiB) |
 | --- | ---: | ---: | ---: |
@@ -127,47 +126,114 @@ expanding coverage.
 
 ## Reproduce
 
-Start at the repository root with the diagnostics available in a clean,
-disposable checkout of the base. Use the same Rust toolchain for both
-builds. The driver links the release library with the system allocator.
-It checks the entire CSS result on every run.
+Run these Bash blocks in order from the PR checkout with the base commit
+available locally. The temporary Git index creates a scratch commit without
+changing your branch, staged files or working tree. Its SHA can vary with
+author and date, so check the tree against the measured source.
 
 ```bash
 set -eu
-d=bench/diagnostics/collections
+d="$PWD/bench/diagnostics/collections"
 out=$(mktemp -d)
+base=73e901d0d6e69acb8dec560cdc234bd30fc39644
+candidate=$(
+  set -e
+  export GIT_INDEX_FILE="$out/index"
+  git read-tree "$base"
+  git apply --cached "$d/reuse.patch"
+  tree=$(git write-tree)
+  test "$tree" = 2efa3402f4144d7a746950afed2fe2c16967390d
+  git commit-tree "$tree" -p "$base" -m "Benchmark collection reuse"
+)
+echo "$out $candidate"
+```
+
+### Run the project comparison
+
+Use the scratch SHA in the routine runner. The output directory must be new.
+
+```bash
+node bench/real-world/compare.mjs --routine --base "$base" \
+  --candidate "$candidate" --output "$out/projects"
+```
+
+### Run the scaling driver
+
+Build both revisions from their archives with the same toolchain. The
+driver uses the system allocator and checks the full CSS on every compile.
+
+```bash
 for role in base reuse; do
-  if [ "$role" = reuse ]; then git apply "$d/reuse.patch"; fi
-  cargo build --locked --release -p grass
-  rustc --edition 2021 -C opt-level=3 -C panic=abort -C lto \
-    -L dependency=target/release/deps --extern grass=target/release/libgrass.rlib \
-    "$d/scaling.rs" -o "$out/$role"
-  "$out/$role"
-  target/release/grass --stdin < "$d/check.scss" > "$out/$role.css"
-  diff -u "$d/check.css" "$out/$role.css"
+  revision=$base
+  if [ "$role" = reuse ]; then revision=$candidate; fi
+  mkdir "$out/$role-src"
+  git archive "$revision" | tar -xf - -C "$out/$role-src"
+  (
+    cd "$out/$role-src"
+    cargo build --locked --release -p grass --target-dir target
+    rustc --edition 2021 -C opt-level=3 -C panic=abort -C lto \
+      -L dependency=target/release/deps --extern grass=target/release/libgrass.rlib \
+      "$d/scaling.rs" -o "$out/$role"
+    target/release/grass --stdin < "$d/check.scss" > "$out/$role.css"
+    diff -u "$d/check.css" "$out/$role.css"
+  )
 done
 npx --yes sass@1.101.0 --stdin < "$d/check.scss" | diff -u "$d/check.css" -
 ```
 
-For the project comparison, commit just the visitor change on a scratch
-branch based on the SHA above. Use that commit as the candidate in the
-routine command above. The original experiment used a local commit. Its
-tree can be reconstructed from the patch even without the commit object.
-
-For sharing counts, apply `trace.patch` independently to each revision.
-Use the USWDS and Bulma checkouts at the pins in
-[the manifest](../../real-world/manifest.json). The routine runner caches
-them in `bench/real-world/.cache` by default. Verify their HEADs before use.
-Keep tracing out of the timed builds.
+Alternate the starting binary across three pairs and take the median of
+each row's three invocation medians.
 
 ```bash
-git apply "$d/trace.patch"
-cargo build --profile ci-spec -p grass
-cache=bench/real-world/.cache
+python3 - "$out" <<'PY'
+import csv
+import statistics
+import subprocess
+import sys
+from collections import defaultdict
+from pathlib import Path
+
+out = Path(sys.argv[1])
+samples = defaultdict(list)
+for order in [("base", "reuse"), ("reuse", "base"), ("base", "reuse")]:
+    for role in order:
+        result = subprocess.check_output([out / role], text=True)
+        for row in csv.DictReader(result.splitlines()):
+            key = row["operation"], row["size"], role
+            samples[key].append(int(row["median_us"]))
+
+print("operation,size,role,median_us,run1,run2,run3")
+for key, values in samples.items():
+    assert len(values) == 3
+    print(*key, statistics.median(values), *values, sep=",")
+PY
+```
+
+### Sharing counts
+
+Use the manifest pins in the routine runner's cache. Verify the checkouts
+before tracing. Run this last so instrumentation stays out of timed builds.
+
+```bash
+cache=${CORPUS_CACHE:-"$PWD/bench/real-world/.cache"}
+for project in uswds bulma; do
+  pin=$(node -p "require('./bench/real-world/manifest.json').projects.find(p => p.name === '$project').commit")
+  test "$(git -C "$cache/$project" rev-parse HEAD)" = "$pin"
+done
 echo '@forward "uswds";' > "$out/entry.scss"
-target/ci-spec/grass "$out/entry.scss" -I "$cache/uswds/packages" \
-  > "$out/uswds.css" 2> "$out/uswds.trace"
-target/ci-spec/grass "$cache/bulma/bulma.scss" \
-  > "$out/bulma.css" 2> "$out/bulma.trace"
-for project in uswds bulma; do python3 "$d/trace.py" < "$out/$project.trace"; done
+for role in base reuse; do
+  (
+    cd "$out/$role-src"
+    git apply "$d/trace.patch"
+    cargo build --profile ci-spec -p grass --target-dir target
+    target/ci-spec/grass "$out/entry.scss" -I "$cache/uswds/packages" \
+      > "$out/$role-uswds.css" 2> "$out/$role-uswds.trace"
+    target/ci-spec/grass "$cache/bulma/bulma.scss" \
+      > "$out/$role-bulma.css" 2> "$out/$role-bulma.trace"
+    for project in uswds bulma; do
+      echo "$role $project"
+      python3 "$d/trace.py" < "$out/$role-$project.trace"
+    done
+  )
+done
 ```

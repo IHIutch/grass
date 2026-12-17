@@ -25,16 +25,17 @@ fn main() {
     ] {
         for size in sizes {
             let (init, n) = if op == "overwrite" {
-                (
-                    format!("@for $i from 1 through {size} {{ $x: map.set($x, $i, 0); }}"),
-                    1000,
-                )
+                let entries = (1..=size)
+                    .map(|key| format!("{key}: 0"))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                (format!("({entries})"), 1000)
             } else {
-                (String::new(), size)
+                ("()".to_owned(), size)
             };
             let source = format!(
                 r#"@use "sass:list"; @use "sass:map";
-                $x: (); $n: {n}; {init}
+                $x: {init}; $n: {n};
                 @for $i from 1 through $n {{ $x: {update}; }}
                 a {{ result: {read}; }}"#
             );
