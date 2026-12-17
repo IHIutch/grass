@@ -15,7 +15,7 @@ Usage:
     --only-multi          Only run tests that have companion files
 """
 
-import subprocess, os, sys, re, tempfile, shutil
+import subprocess, os, sys, re, tempfile, shutil, signal
 from pathlib import Path
 from concurrent.futures import ProcessPoolExecutor, as_completed
 
@@ -117,6 +117,24 @@ def normalize_css(css):
     return re.sub(r'(\r?\n)+', '\n', css)
 
 
+def read_compiler_output(proc):
+    """Bound each case and close both pipes even when communicate times out."""
+    with proc.stdout, proc.stderr:
+        try:
+            return proc.communicate(timeout=5)
+        except subprocess.TimeoutExpired:
+            # Each compiler starts a new session, so its PID is its group ID.
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            try:
+                proc.wait(timeout=1)
+            except subprocess.TimeoutExpired:
+                pass  # Keep cleanup bounded if the OS cannot reap the child.
+            raise
+
+
 def process_hrx(hrx_path, spec_dir, grass_binary, popen=subprocess.Popen):
     """Process all tests in a single HRX file.
 
@@ -177,17 +195,8 @@ def process_hrx(hrx_path, spec_dir, grass_binary, popen=subprocess.Popen):
                     start_new_session=True,
                 )
                 try:
-                    stdout, stderr = proc.communicate(timeout=5)
+                    stdout, stderr = read_compiler_output(proc)
                 except subprocess.TimeoutExpired:
-                    import os, signal
-                    try:
-                        os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
-                    except ProcessLookupError:
-                        pass
-                    try:
-                        proc.wait(timeout=1)
-                    except subprocess.TimeoutExpired:
-                        pass  # Zombie process — can't reap, but don't block
                     results.append((test_name, False, "TIMEOUT", "", test['type']))
                     continue
 
@@ -253,17 +262,8 @@ def process_disk_test(test_dir, spec_dir, grass_binary, popen=subprocess.Popen):
             start_new_session=True,
         )
         try:
-            stdout, stderr = proc.communicate(timeout=5)
+            stdout, stderr = read_compiler_output(proc)
         except subprocess.TimeoutExpired:
-            import os, signal
-            try:
-                os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
-            except ProcessLookupError:
-                pass
-            try:
-                proc.wait(timeout=1)
-            except subprocess.TimeoutExpired:
-                pass
             results.append((test_name, False, "TIMEOUT", "", 'success'))
             return results
 

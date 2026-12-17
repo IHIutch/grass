@@ -383,6 +383,10 @@ and `cargo test -p grass --test cli watch`) as the correctness gate.
 
 ### Measuring sass-spec subprocess launches
 
+Run `python3 -B bench/diagnostics/test_sass_spec_startup.py` to check
+overlapping launch intervals and failures before the startup marker.
+The tests use temporary HRX and disk cases with the real per-case timeout.
+
 ```sh
 git submodule update --init sass-spec
 GRASS_BENCH_STARTUP=1 cargo build --locked --profile ci-spec -p grass --target-dir target/startup

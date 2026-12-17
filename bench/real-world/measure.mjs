@@ -2,7 +2,7 @@ import { fork, spawnSync } from "node:child_process";
 import { lstatSync, mkdtempSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { sha256 } from "./build.mjs";
-import { summarize, validateMetric } from "./report.mjs";
+import { includesMappedRun, summarize, validateMetric } from "./report.mjs";
 
 export const DART_SASS = "1.101.0";
 
@@ -71,8 +71,11 @@ const MAPPED_FILE = {
   expectedCss: css => Buffer.concat([css, Buffer.from(`\n/*# sourceMappingURL=${MAP_NAME} */\n`)]),
   checkMap(map, expected, preflight) {
     if (!map) throw new Error("Missing source map");
+    if (preflight) {
+      const mappings = JSON.parse(map)?.mappings;
+      if (typeof mappings !== "string" || !mappings.length) throw new Error("Invalid source map mappings");
+    }
     if (expected && !expected.equals(map)) throw new Error("Serialized source map changed");
-    if (preflight && !JSON.parse(map).mappings) throw new Error("Empty source map");
   },
 };
 
@@ -194,7 +197,7 @@ async function measureMode(session, record, mode) {
     css = mode.expectedCss(session.dartCss);
   }
   record.cssHash = css && sha256(css);
-  const reference = { css, mode, synthetic: record.synthetic, map: base.map };
+  const reference = { css, mode, synthetic: record.synthetic };
   const errors = [];
   for (const [role, actual] of Object.entries({ base, candidate })) {
     const { check } = actual;
@@ -205,6 +208,8 @@ async function measureMode(session, record, mode) {
     }
     try {
       validateOutput(actual, reference, { preflight: true });
+      // Only compare bytes against a base that passed its own preflight.
+      if (role === "base") reference.map = actual.map;
     } catch (error) {
       errors.push(failure + error.message);
     }
@@ -220,7 +225,7 @@ async function measureMode(session, record, mode) {
 
 export async function measure(record, fixture, work, builds, workers, config) {
   const session = { fixture, work, builds, workers, config };
-  if (!config.sourceMaps || record.synthetic) return measureMode(session, record, STDOUT);
+  if (!includesMappedRun(config, record)) return measureMode(session, record, STDOUT);
 
   // Keep the routine JSON row intact and nest the independent maps-on run.
   record.mapped = { name: record.name, samples: [] };

@@ -392,6 +392,18 @@ fi`);
     assert.equal(missing.mapped.checks.candidate.mapHash, record.mapped.checks.candidate.mapHash);
   });
 
+  await t.test("only the revision with invalid map content fails preflight", async () => {
+    for (const command of ['echo broken > "$map"', 'echo \'{"mappings":[]}\' > "$map"']) {
+      const { mapped } = await run({ baseMapsOn: command });
+      assert.match(mapped.error, /^base abc preflight failed/);
+      assert.doesNotMatch(mapped.error, /candidate|Serialized source map changed/);
+      assert.equal(mapped.checks.candidate.mapHash, record.mapped.checks.candidate.mapHash);
+      const badCandidate = await run({ candidateMapsOn: command });
+      assert.match(badCandidate.mapped.error, /^candidate def preflight failed/);
+      assert.doesNotMatch(badCandidate.mapped.error, /Serialized source map changed/);
+    }
+  });
+
   await t.test("malformed CSS or map paths preserve the other file and both outcomes", async () => {
     for (const bad of ["base", "candidate"]) {
       for (const file of ["css", "map"]) {

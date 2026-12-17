@@ -75,16 +75,16 @@ ${source}
     resolve();
   }));
 
-  function check() {
+  function assertWatcherRunning() {
     if (stopped) throw stopped;
   }
   const samples = [];
   async function observe({ phase, matches, settleMs }, from) {
-    function correct() {
+    function outputMatchesPhase() {
       return existsSync(output) && matches(readFileSync(output, "utf8"));
     }
-    while (!stdout.includes("Sass is watching for changes.") || !correct()) {
-      check();
+    while (!stdout.includes("Sass is watching for changes.") || !outputMatchesPhase()) {
+      assertWatcherRunning();
       if (performance.now() - from > 60_000) throw new Error(`${phase} timed out\n${stdout}\n${stderr}`);
       await delay(2);
     }
@@ -92,8 +92,8 @@ ${source}
     // Outside the timed interval. Let queued events drain and cross a
     // whole-second mtime boundary for notify's polling backend.
     await delay(poll ? longSettleMs : settleMs);
-    check();
-    if (!correct()) throw new Error("Unstable output during " + phase);
+    assertWatcherRunning();
+    if (!outputMatchesPhase()) throw new Error("Unstable output during " + phase);
   }
 
   try {

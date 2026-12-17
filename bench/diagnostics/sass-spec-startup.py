@@ -65,8 +65,8 @@ def measure(category, workers):
     intervals = []
     # Python time_ns and Rust SystemTime share the Unix epoch. Only the
     # parent uses its monotonic clock, to detect clock steps during the run.
-    start = monotonic_ns()
-    epoch_start = time_ns()
+    monotonic_start_ns = monotonic_ns()
+    epoch_start_ns = time_ns()
     jobs = runner.completed_jobs(
         runner.SPEC_DIR, category, max_workers=workers,
         archive_job=partial(timed_job, runner.process_hrx),
@@ -76,18 +76,23 @@ def measure(category, workers):
         cases, launches = job.result()
         results.extend(cases)
         intervals.extend(launches)
-    elapsed = time_ns() - epoch_start
-    suite = monotonic_ns() - start
-    if abs(elapsed - suite) > 10_000_000:
+    epoch_elapsed_ns = time_ns() - epoch_start_ns
+    monotonic_elapsed_ns = monotonic_ns() - monotonic_start_ns
+    if abs(epoch_elapsed_ns - monotonic_elapsed_ns) > 10_000_000:
         raise RuntimeError("System clock shifted during the benchmark")
     if not results:
         raise RuntimeError("No sass-spec cases found")
 
-    wall = covered_ns(intervals)
+    launch_wall_ns = covered_ns(intervals)
     worker_ns = sum(stop - begin for begin, stop in intervals)
-    return dict(cases=len(results), suite_seconds=suite / 1e9, launch_wall_seconds=wall / 1e9,
-                launch_worker_seconds=worker_ns / 1e9, launch_wall_percent=100 * wall / suite,
-                launch_capacity_percent=100 * worker_ns / (workers * suite))
+    return dict(
+        cases=len(results),
+        suite_seconds=monotonic_elapsed_ns / 1e9,
+        launch_wall_seconds=launch_wall_ns / 1e9,
+        launch_worker_seconds=worker_ns / 1e9,
+        launch_wall_percent=100 * launch_wall_ns / monotonic_elapsed_ns,
+        launch_capacity_percent=100 * worker_ns / (workers * monotonic_elapsed_ns),
+    )
 
 
 def main():

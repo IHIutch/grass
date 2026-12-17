@@ -33,6 +33,8 @@ jobs:
         with:
           toolchain: "1.97.0"
       - uses: Swatinem/rust-cache@c19371144df3bb44fab255c43d04cbc2ab54d1c4
+      - name: Check launch overlap and failure diagnostics
+        run: python3 -B bench/diagnostics/test_sass_spec_startup.py
       - name: Watch readiness, edits and recovery
         run: |
           cargo build --locked --profile ci-spec -p grass
