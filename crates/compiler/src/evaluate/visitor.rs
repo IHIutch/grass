@@ -4846,15 +4846,17 @@ impl<'a> Visitor<'a> {
         interpolation: &Interpolation<'static>,
         mut evaluate: impl FnMut(&Spanned<AstExpr<'static>>) -> SassResult<String>,
     ) -> SassResult<String> {
-        let mut resolve = |part: &InterpolationPart<'static>| match part {
-            InterpolationPart::String(s) => Ok((*s).to_owned()),
-            InterpolationPart::Expr(e) => evaluate(e),
-        };
-        match interpolation.contents {
-            [] => Ok(String::new()),
-            [part] => resolve(part),
-            parts => parts.iter().map(resolve).collect(),
+        if let [InterpolationPart::Expr(e)] = interpolation.contents {
+            return evaluate(e);
         }
+        let mut result = String::new();
+        for part in interpolation.iter() {
+            match part {
+                InterpolationPart::String(s) => result.push_str(s),
+                InterpolationPart::Expr(e) => result.push_str(&evaluate(e)?),
+            }
+        }
+        Ok(result)
     }
 
     fn perform_interpolation_ref(
@@ -6652,6 +6654,10 @@ impl<'a> Visitor<'a> {
         text: &Interpolation<'static>,
         quote: QuoteKind,
     ) -> SassResult<Value> {
+        if let Some(s) = text.as_plain() {
+            return Ok(Value::String(s.into(), quote));
+        }
+
         let old_in_supports_declaration = self.flags.in_supports_declaration();
         self.flags.set(ContextFlags::IN_SUPPORTS_DECLARATION, false);
 
