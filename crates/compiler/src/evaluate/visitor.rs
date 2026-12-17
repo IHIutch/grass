@@ -47,7 +47,7 @@ use crate::{
         ComplexSelectorComponent, ExtendRule, ExtendedSelector, Extension, ExtensionStore,
         SelectorList, SelectorParser, SimpleSelector,
     },
-    serializer::serialize_number,
+    serializer::{inspect_if_branch, serialize_number},
     unit::Unit,
     utils::{to_sentence, trim_ascii},
     value::{
@@ -267,13 +267,9 @@ pub struct Visitor<'a> {
     // many times (e.g. once per @each iteration). This is the fast-path check in
     // `emit_deprecation` — first-time call sites stop here without ever building a message.
     pub(crate) deprecation_warnings_emitted: FxHashSet<(Deprecation, Span)>,
-    // Second-level dedup, matching dart-sass's `_warningsEmitted` key of (message, span):
-    // a call site already recorded above that's revisited with a DIFFERENT message (e.g.
-    // bogus-combinators' interpolated selector text, or the same source line evaluated with
-    // different operands across loop iterations) must still warn again. Only consulted once
-    // a (deprecation, span) pair has already fired once, so the common one-shot case above
-    // never pays for this.
-    pub(crate) deprecation_messages_emitted: FxHashSet<(Span, String)>,
+    // Color interpolation and deprecations whose message can vary across
+    // loop iterations warn once per distinct (span, message) pair.
+    pub(crate) warning_messages_emitted: FxHashSet<(Span, String)>,
     /// Shared so that each style rule and `@extend` inside `@media` records its
     /// media context with a reference-count bump instead of a deep copy.
     pub(crate) media_queries: Option<Rc<Vec<MediaQuery>>>,
@@ -479,7 +475,7 @@ impl<'a> Visitor<'a> {
             flags,
             warnings_emitted: FxHashSet::default(),
             deprecation_warnings_emitted: FxHashSet::default(),
-            deprecation_messages_emitted: FxHashSet::default(),
+            warning_messages_emitted: FxHashSet::default(),
             media_queries: None,
             media_query_sources: None,
             env,
@@ -1793,7 +1789,7 @@ impl<'a> Visitor<'a> {
                 self.parenthesize_supports_condition((*inner).clone(), None)?
             )),
             AstSupportsCondition::Interpolation(expr) => {
-                self.evaluate_to_css(expr, QuoteKind::None, self.empty_span)
+                self.evaluate_to_css_text(expr, QuoteKind::None, self.empty_span)
             }
             AstSupportsCondition::Declaration { name, value } => {
                 let old_in_supports_decl = self.flags.in_supports_declaration();
@@ -1808,9 +1804,9 @@ impl<'a> Visitor<'a> {
 
                 let result = format!(
                     "({}:{}{})",
-                    self.evaluate_to_css(name, QuoteKind::Quoted, self.empty_span)?,
+                    self.evaluate_to_css_text(name, QuoteKind::Quoted, self.empty_span)?,
                     if is_custom_property { "" } else { " " },
-                    self.evaluate_to_css(value, QuoteKind::Quoted, self.empty_span)?,
+                    self.evaluate_to_css_text(value, QuoteKind::Quoted, self.empty_span)?,
                 );
 
                 self.flags
@@ -4159,10 +4155,7 @@ impl<'a> Visitor<'a> {
             }
 
             let msg = (message.take().unwrap())()?;
-            if !self
-                .deprecation_messages_emitted
-                .insert((span, msg.clone()))
-            {
+            if !self.warning_messages_emitted.insert((span, msg.clone())) {
                 return Ok(());
             }
             prebuilt_message = Some(msg);
@@ -4200,7 +4193,7 @@ impl<'a> Visitor<'a> {
                 // message now so a later revisit with the SAME text dedupes
                 // against it (see the revisit branch above).
                 let m = (message.take().unwrap())()?;
-                self.deprecation_messages_emitted.insert((span, m.clone()));
+                self.warning_messages_emitted.insert((span, m.clone()));
                 m
             }
         };
@@ -4849,48 +4842,83 @@ impl<'a> Visitor<'a> {
         })
     }
 
-    /// Resolve interpolation by reference, cloning only string parts and
-    /// evaluating expressions via visit_expr_ref.
+    fn resolve_interpolation(
+        interpolation: &Interpolation<'static>,
+        mut evaluate: impl FnMut(&Spanned<AstExpr<'static>>) -> SassResult<String>,
+    ) -> SassResult<String> {
+        let mut resolve = |part: &InterpolationPart<'static>| match part {
+            InterpolationPart::String(s) => Ok((*s).to_owned()),
+            InterpolationPart::Expr(e) => evaluate(e),
+        };
+        match interpolation.contents {
+            [] => Ok(String::new()),
+            [part] => resolve(part),
+            parts => parts.iter().map(resolve).collect(),
+        }
+    }
+
     fn perform_interpolation_ref(
         &mut self,
         interpolation: &Interpolation<'static>,
-        _warn_for_color: bool,
+        warn_for_color: bool,
     ) -> SassResult<String> {
-        let result = match interpolation.contents.len() {
-            0 => String::new(),
-            1 => match &interpolation.contents[0] {
-                InterpolationPart::String(s) => (*s).to_owned(),
-                InterpolationPart::Expr(e) => {
-                    let span = e.span;
-                    let result = self.visit_expr_ref(&e.node)?;
-                    self.serialize(result, QuoteKind::None, span)?
-                }
-            },
-            _ => interpolation
-                .contents
-                .iter()
-                .map(|part| match part {
-                    InterpolationPart::String(s) => Ok((*s).to_owned()),
-                    InterpolationPart::Expr(e) => {
-                        let span = e.span;
-                        let result = self.visit_expr_ref(&e.node)?;
-                        self.serialize(result, QuoteKind::None, span)
-                    }
-                })
-                .collect::<SassResult<String>>()?,
-        };
-
-        Ok(result)
+        Self::resolve_interpolation(interpolation, |e| {
+            let value = self.visit_expr_ref(&e.node)?.unquote();
+            if warn_for_color && !self.options.quiet {
+                self.warn_for_color_interpolation(&value, e)?;
+            }
+            value.to_sass_text(e.span)
+        })
     }
 
-    fn evaluate_to_css(
+    fn warn_for_color_interpolation(
+        &mut self,
+        value: &Value,
+        expr: &Spanned<AstExpr<'static>>,
+    ) -> SassResult<()> {
+        let Value::Color(color) = value else {
+            return Ok(());
+        };
+        let Some(name) = color.name() else {
+            return Ok(());
+        };
+        let span = expr.span;
+        // Distinct Sass colors can serialize to identical CSS, e.g. red and hwb(0 0% 0%).
+        let text = value.inspect(span)?;
+        let expression = self.map.find_file(span.low()).source_slice(span).trim();
+        let (open, close) = if matches!(expr.node, AstExpr::BinaryOp(_)) {
+            ("(", ")")
+        } else {
+            ("", "")
+        };
+        let message = format!(
+            "You probably don't mean to use the color value {name} in interpolation here.\n\
+             It may end up represented as {text}, which will likely produce invalid CSS.\n\
+             Always quote color names when using them as strings or map keys (for example, \"{name}\").\n\
+             If you really want to use the color value here, use '\"\" + {open}{expression}{close}'."
+        );
+        if self
+            .warning_messages_emitted
+            .insert((span, message.clone()))
+        {
+            self.emit_warning(&message, span);
+        }
+        Ok(())
+    }
+
+    // @supports builds text during Sass evaluation. Applying
+    // compression here would change the string before Sass can compare it.
+    fn evaluate_to_css_text(
         &mut self,
         expr: &AstExpr<'static>,
         quote: QuoteKind,
         span: Span,
     ) -> SassResult<String> {
-        let result = self.visit_expr_ref(expr)?;
-        self.serialize(result, quote, span)
+        let mut value = self.visit_expr_ref(expr)?;
+        if quote == QuoteKind::None {
+            value = value.unquote();
+        }
+        value.to_sass_text(span)
     }
 
     /// The dart-sass `recommendation()` helper for a slash-separated
@@ -5726,7 +5754,8 @@ impl<'a> Visitor<'a> {
                                 Self::validate_calc_value(&value, span)?;
                             }
 
-                            result.push(self.serialize(value, QuoteKind::Quoted, span)?);
+                            // Plain CSS functions evaluate to Sass strings.
+                            result.push(value.to_sass_text(span)?);
                         }
                         result
                     }
@@ -5735,7 +5764,7 @@ impl<'a> Visitor<'a> {
 
                         args.positional
                             .into_iter()
-                            .map(|arg| arg.to_css_string(span, self.options.is_compressed()))
+                            .map(|arg| arg.to_sass_text(span))
                             .collect::<SassResult<Vec<_>>>()?
                     }
                 };
@@ -5764,7 +5793,7 @@ impl<'a> Visitor<'a> {
                     if !first {
                         buffer.push_str(", ");
                     }
-                    buffer.push_str(&self.serialize(rest, QuoteKind::Quoted, span)?);
+                    buffer.push_str(&rest.to_sass_text(span)?);
                 }
                 buffer.push(')');
 
@@ -5909,7 +5938,7 @@ impl<'a> Visitor<'a> {
             } else {
                 buffer.push_str(", ");
             }
-            let evaluated = self.evaluate_to_css(arg, QuoteKind::Quoted, span)?;
+            let evaluated = self.visit_expr_ref(arg)?.to_sass_text(span)?;
             buffer.push_str(&evaluated);
         }
 
@@ -5918,7 +5947,7 @@ impl<'a> Visitor<'a> {
             if !first {
                 buffer.push_str(", ");
             }
-            buffer.push_str(&self.serialize(rest, QuoteKind::None, span)?);
+            buffer.push_str(&rest.unquote().to_sass_text(span)?);
         }
 
         buffer.push(')');
@@ -6367,81 +6396,37 @@ impl<'a> Visitor<'a> {
             self.check_no_sass_with_raw(&clause.condition, css_if.span)?;
         }
 
-        // Evaluate each clause
+        let mut parts = Vec::new();
         for clause in css_if.clauses {
-            match self.eval_if_condition(&clause.condition)? {
-                ConditionResult::True => {
+            let condition = match self.eval_if_condition(&clause.condition)? {
+                ConditionResult::False => continue,
+                ConditionResult::True if parts.is_empty() => {
                     let value = self.visit_expr_ref(&clause.value)?;
                     return self
                         .without_slash(value, || Self::expr_span(&clause.value, css_if.span));
                 }
-                ConditionResult::False => continue,
-                ConditionResult::Css(remaining) => {
-                    // This clause has CSS parts that can't be evaluated.
-                    // Collect remaining clauses as CSS output.
-                    return self.build_css_if_output(&remaining, clause, css_if);
-                }
+                ConditionResult::True => None,
+                ConditionResult::Css(remaining) => Some(self.serialize_if_condition(&remaining)?),
+            };
+
+            // CSS if() retains the Sass representation of each branch, including
+            // quotes. Interpolation within the branch has already been evaluated.
+            let value = inspect_if_branch(&self.visit_expr_ref(&clause.value)?, css_if.span)?;
+            if let Some(condition) = condition {
+                parts.push(format!("{condition}: {value}"));
+            } else {
+                parts.push(format!("else: {value}"));
+                break;
             }
         }
 
-        // No clause matched, no else → null
-        Ok(Value::Null)
-    }
-
-    fn build_css_if_output(
-        &mut self,
-        first_remaining: &IfCondition<'_>,
-        first_clause: &IfClause<'static>,
-        css_if: &CssIfExpression<'static>,
-    ) -> SassResult<Value> {
-        let mut parts = Vec::new();
-
-        // Add the first remaining clause
-        let cond_str = self.serialize_if_condition(first_remaining)?;
-        let val_str = self.evaluate_to_css(&first_clause.value, QuoteKind::None, css_if.span)?;
-        parts.push(format!("{cond_str}: {val_str}"));
-
-        // Find remaining clauses after the first CSS one
-        let first_idx = css_if
-            .clauses
-            .iter()
-            .position(|c| std::ptr::eq(c, first_clause))
-            .unwrap_or(0);
-
-        for clause in &css_if.clauses[first_idx + 1..] {
-            match &clause.condition {
-                IfCondition::Else => {
-                    let val_str =
-                        self.evaluate_to_css(&clause.value, QuoteKind::None, css_if.span)?;
-                    parts.push(format!("else: {val_str}"));
-                }
-                other => {
-                    match self.eval_if_condition(other)? {
-                        ConditionResult::True => {
-                            // Sass condition that's true — this becomes the value
-                            let val_str =
-                                self.evaluate_to_css(&clause.value, QuoteKind::None, css_if.span)?;
-                            // Replace all remaining with just this value
-                            parts.push(format!("else: {val_str}"));
-                            break;
-                        }
-                        ConditionResult::False => {
-                            // Sass condition that's false — skip this clause
-                            continue;
-                        }
-                        ConditionResult::Css(remaining) => {
-                            let cond_str = self.serialize_if_condition(&remaining)?;
-                            let val_str =
-                                self.evaluate_to_css(&clause.value, QuoteKind::None, css_if.span)?;
-                            parts.push(format!("{cond_str}: {val_str}"));
-                        }
-                    }
-                }
-            }
+        if parts.is_empty() {
+            return Ok(Value::Null);
         }
-
-        let output = format!("if({})", parts.join("; "));
-        Ok(Value::String(output.into(), QuoteKind::None))
+        Ok(Value::String(
+            format!("if({})", parts.join("; ")).into(),
+            QuoteKind::None,
+        ))
     }
 
     fn eval_if_condition(
@@ -6595,7 +6580,7 @@ impl<'a> Visitor<'a> {
             }
             IfConditionAtom::Interp(expr, span) => {
                 let value = self.visit_expr_ref(expr)?;
-                let text = self.serialize(value, QuoteKind::None, *span)?;
+                let text = value.unquote().to_sass_text(*span)?;
                 Ok(ConditionResult::Css(IfCondition::Atom(
                     IfConditionAtom::Css(
                         InterpolationBuilder::new_plain(text).finish(self.arena),
@@ -6652,43 +6637,21 @@ impl<'a> Visitor<'a> {
         text: &Interpolation<'static>,
         quote: QuoteKind,
     ) -> SassResult<Value> {
-        // Don't use [performInterpolation] here because we need to get the raw text
-        // from strings, rather than the semantic value.
         let old_in_supports_declaration = self.flags.in_supports_declaration();
         self.flags.set(ContextFlags::IN_SUPPORTS_DECLARATION, false);
 
-        let result = match text.contents.len() {
-            0 => String::new(),
-            1 => match &text.contents[0] {
-                InterpolationPart::String(s) => (*s).to_owned(),
-                InterpolationPart::Expr(Spanned { node, span }) => {
-                    match self.visit_expr_ref(node)? {
-                        Value::String(s, ..) => s.to_string(),
-                        e => self.serialize(e, QuoteKind::None, *span)?,
-                    }
-                }
-            },
-            _ => text
-                .contents
-                .iter()
-                .map(|part| match part {
-                    InterpolationPart::String(s) => Ok((*s).to_owned()),
-                    InterpolationPart::Expr(Spanned { node, span }) => {
-                        match self.visit_expr_ref(node)? {
-                            Value::String(s, ..) => Ok(s.to_string()),
-                            e => self.serialize(e, QuoteKind::None, *span),
-                        }
-                    }
-                })
-                .collect::<SassResult<String>>()?,
-        };
+        // Preserve raw string contents inside a Sass string.
+        let result = Self::resolve_interpolation(text, |e| match self.visit_expr_ref(&e.node)? {
+            Value::String(s, ..) => Ok(s.to_string()),
+            value => value.unquote().to_sass_text(e.span),
+        });
 
         self.flags.set(
             ContextFlags::IN_SUPPORTS_DECLARATION,
             old_in_supports_declaration,
         );
 
-        Ok(Value::String(result.into(), quote))
+        Ok(Value::String(result?.into(), quote))
     }
 
     fn visit_map(&mut self, map: &AstSassMap<'static>) -> SassResult<Value> {
@@ -6730,7 +6693,7 @@ impl<'a> Visitor<'a> {
         Ok(match op {
             BinaryOp::SingleEq => {
                 let right = self.visit_expr_ref(rhs)?;
-                single_eq(&left, &right, self.options, span)?
+                single_eq(&left, &right, span)?
             }
             BinaryOp::Or => {
                 if left.is_truthy() {
@@ -6759,19 +6722,19 @@ impl<'a> Visitor<'a> {
             | BinaryOp::LessThan
             | BinaryOp::LessThanEqual => {
                 let right = self.visit_expr_ref(rhs)?;
-                cmp(&left, &right, self.options, span, op)?
+                cmp(&left, &right, span, op)?
             }
             BinaryOp::Plus => {
                 let right = self.visit_expr_ref(rhs)?;
-                add(left, right, self.options, span)?
+                add(left, right, span)?
             }
             BinaryOp::Minus => {
                 let right = self.visit_expr_ref(rhs)?;
-                sub(left, right, self.options, span)?
+                sub(left, right, span)?
             }
             BinaryOp::Mul => {
                 let right = self.visit_expr_ref(rhs)?;
-                mul(left, right, self.options, span)?
+                mul(left, right, span)?
             }
             BinaryOp::Div => {
                 let right = self.visit_expr_ref(rhs)?;
@@ -6780,7 +6743,7 @@ impl<'a> Visitor<'a> {
                 let right_is_number = matches!(right, Value::Dimension { .. });
 
                 if left_is_number && right_is_number && allows_slash {
-                    let result = div(left.clone(), right.clone(), self.options, span)?;
+                    let result = div(left.clone(), right.clone(), span)?;
                     return result.with_slash(
                         left.assert_number(span)?,
                         right.assert_number(span)?,
@@ -6815,11 +6778,11 @@ impl<'a> Visitor<'a> {
                     })?;
                 }
 
-                div(left, right, self.options, span)?
+                div(left, right, span)?
             }
             BinaryOp::Rem => {
                 let right = self.visit_expr_ref(rhs)?;
-                rem(left, right, self.options, span)?
+                rem(left, right, span)?
             }
         })
     }
@@ -6885,33 +6848,27 @@ impl<'a> Visitor<'a> {
             ) => {
                 let left = self.env.var_ref(*left_name, *left_namespace)?;
                 let right = self.env.var_ref(*right_name, *right_namespace)?;
-                if let Some(result) = apply_borrowed(&left, op, &right, self.options, span) {
+                if let Some(result) = apply_borrowed(&left, op, &right, span) {
                     return result;
                 }
-                apply_owned(
-                    left.into_owned(),
-                    op,
-                    right.into_owned(),
-                    self.options,
-                    span,
-                )
+                apply_owned(left.into_owned(), op, right.into_owned(), span)
             }
             (AstExpr::Variable { name, namespace }, rhs) => {
                 // `rhs` is inert, so evaluating it first is unobservable.
                 let right = self.visit_expr_ref(rhs)?;
                 let left = self.env.var_ref(*name, *namespace)?;
-                if let Some(result) = apply_borrowed(&left, op, &right, self.options, span) {
+                if let Some(result) = apply_borrowed(&left, op, &right, span) {
                     return result;
                 }
-                apply_owned(left.into_owned(), op, right, self.options, span)
+                apply_owned(left.into_owned(), op, right, span)
             }
             (lhs, AstExpr::Variable { name, namespace }) => {
                 let left = self.visit_expr_ref(lhs)?;
                 let right = self.env.var_ref(*name, *namespace)?;
-                if let Some(result) = apply_borrowed(&left, op, &right, self.options, span) {
+                if let Some(result) = apply_borrowed(&left, op, &right, span) {
                     return result;
                 }
-                apply_owned(left, op, right.into_owned(), self.options, span)
+                apply_owned(left, op, right.into_owned(), span)
             }
             _ => unreachable!("checked by can_borrow_bin_op_operands"),
         }
@@ -6961,15 +6918,6 @@ impl<'a> Visitor<'a> {
             return Ok(self.env.var_ref(*name, *namespace)?.is_truthy());
         }
         Ok(self.visit_expr_ref(expr)?.is_truthy())
-    }
-
-    // todo: superfluous taking `expr` by value
-    fn serialize(&mut self, mut expr: Value, quote: QuoteKind, span: Span) -> SassResult<String> {
-        if quote == QuoteKind::None {
-            expr = expr.unquote();
-        }
-
-        expr.to_css_string(span, self.options.is_compressed())
     }
 
     pub(crate) fn visit_ruleset(

@@ -1,3 +1,4 @@
+use super::function_string;
 use crate::builtin::builtin_imports::*;
 
 /// Check if `s` matches the regex `^[a-zA-Z]+\s*=`
@@ -145,11 +146,7 @@ pub(crate) fn opacity(mut args: ArgumentResult, visitor: &mut Visitor) -> SassRe
             QuoteKind::None,
         )),
         v if v.is_special_function() => Ok(Value::String(
-            format!(
-                "opacity({})",
-                v.to_css_string(span, visitor.options.is_compressed())?
-            )
-            .into(),
+            function_string("opacity", &[v], span)?.into(),
             QuoteKind::None,
         )),
         v => Err((

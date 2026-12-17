@@ -86,17 +86,21 @@ pub(super) fn parse_space_arg(
     }
 }
 
+// A CSS fallback is a Sass string. Its arguments retain expanded text
+// even when the final stylesheet will be compressed.
 pub(crate) fn function_string(
     name: &'static str,
     args: &[Value],
-    visitor: &mut Visitor,
     span: Span,
 ) -> SassResult<String> {
-    let args = args
-        .iter()
-        .map(|arg| arg.to_css_string(span, visitor.options.is_compressed()))
-        .collect::<SassResult<Vec<_>>>()?
-        .join(", ");
+    let args = match args {
+        [arg] => arg.to_sass_text(span)?,
+        _ => args
+            .iter()
+            .map(|arg| arg.to_sass_text(span))
+            .collect::<SassResult<Vec<_>>>()?
+            .join(", "),
+    };
 
     Ok(format!("{name}({args})"))
 }

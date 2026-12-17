@@ -43,7 +43,7 @@ fn hsl_3_args(
                     ListSeparator::Comma,
                     Brackets::None
                 )
-                .to_css_string(args.span(), false)?
+                .to_sass_text(args.span())?
             )
             .into(),
             QuoteKind::None,
@@ -107,7 +107,6 @@ fn inner_hsl(
             name,
             &["hue", "saturation", "lightness"],
             args.get_err(0, "channels")?,
-            visitor,
             args.span(),
         )? {
             ParsedChannels::String(s) => Ok(Value::String(s.into(), QuoteKind::None)),
@@ -138,7 +137,7 @@ fn inner_hsl(
 
         if hue.is_var() || saturation.is_var() {
             Ok(Value::String(
-                function_string(name, &[hue, saturation], visitor, span)?.into(),
+                function_string(name, &[hue, saturation], span)?.into(),
                 QuoteKind::None,
             ))
         } else {
@@ -415,7 +414,7 @@ fn saturate(mut args: ArgumentResult, visitor: &mut Visitor) -> SassResult<Value
         // Pass through special functions like var() and calc()
         if val.is_special_function() {
             return Ok(Value::String(
-                format!("saturate({})", val.to_css_string(args.span(), false)?).into(),
+                function_string("saturate", &[val], args.span())?.into(),
                 QuoteKind::None,
             ));
         }
@@ -539,7 +538,7 @@ fn global_grayscale(mut args: ArgumentResult, visitor: &mut Visitor) -> SassResu
     // Pass through special functions like var() and calc()
     if val.is_special_function() {
         return Ok(Value::String(
-            format!("grayscale({})", val.to_css_string(span, false)?).into(),
+            function_string("grayscale", &[val], span)?.into(),
             QuoteKind::None,
         ));
     }
@@ -825,7 +824,7 @@ pub(crate) fn invert(mut args: ArgumentResult, visitor: &mut Visitor) -> SassRes
                         .into());
                 }
                 return Ok(Value::String(
-                    format!("invert({})", v.to_css_string(span, false)?).into(),
+                    function_string("invert", &[v], span)?.into(),
                     QuoteKind::None,
                 ));
             }

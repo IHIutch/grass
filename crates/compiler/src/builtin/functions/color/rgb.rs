@@ -69,38 +69,13 @@ fn inner_rgb_2_arg(
     let color = args.get_err(0, "color")?;
     let alpha = args.get_err(1, "alpha")?;
 
-    let is_compressed = visitor.options.is_compressed();
-
-    if color.is_var() {
+    if color.is_var() || (alpha.is_var() && !matches!(color, Value::Color(_))) {
         return Ok(Value::String(
-            function_string(name, &[color, alpha], visitor, args.span())?.into(),
+            function_string(name, &[color, alpha], args.span())?.into(),
             QuoteKind::None,
         ));
-    } else if alpha.is_var() {
-        match &color {
-            Value::Color(color) => {
-                let rgb = color.to_rgb_channels_raw();
-                return Ok(Value::String(
-                    format!(
-                        "{}({}, {}, {}, {})",
-                        name,
-                        Number(rgb[0]).to_string(is_compressed),
-                        Number(rgb[1]).to_string(is_compressed),
-                        Number(rgb[2]).to_string(is_compressed),
-                        alpha.to_css_string(args.span(), is_compressed)?
-                    )
-                    .into(),
-                    QuoteKind::None,
-                ));
-            }
-            _ => {
-                return Ok(Value::String(
-                    function_string(name, &[color, alpha], visitor, args.span())?.into(),
-                    QuoteKind::None,
-                ))
-            }
-        }
-    } else if alpha.is_special_function() {
+    }
+    if alpha.is_special_function() {
         let color = color.assert_color_with_name("color", args.span())?;
         let rgb = color.to_rgb_channels_raw();
 
@@ -108,10 +83,10 @@ fn inner_rgb_2_arg(
             format!(
                 "{}({}, {}, {}, {})",
                 name,
-                Number(rgb[0]).to_string(is_compressed),
-                Number(rgb[1]).to_string(is_compressed),
-                Number(rgb[2]).to_string(is_compressed),
-                alpha.to_css_string(args.span(), is_compressed)?
+                Number(rgb[0]).to_string(false),
+                Number(rgb[1]).to_string(false),
+                Number(rgb[2]).to_string(false),
+                alpha.to_sass_text(args.span())?
             )
             .into(),
             QuoteKind::None,
@@ -149,9 +124,9 @@ fn inner_rgb_3_arg(
             .unwrap_or(false)
     {
         let fn_string = if let Some(alpha) = alpha {
-            function_string(name, &[red, green, blue, alpha.node], visitor, args.span())?
+            function_string(name, &[red, green, blue, alpha.node], args.span())?
         } else {
-            function_string(name, &[red, green, blue], visitor, args.span())?
+            function_string(name, &[red, green, blue], args.span())?
         };
 
         return Ok(Value::String(fn_string.into(), QuoteKind::None));
@@ -225,11 +200,10 @@ pub(crate) fn parse_channels(
     name: &'static str,
     arg_names: &[&'static str],
     mut channels: Value,
-    visitor: &mut Visitor,
     span: Span,
 ) -> SassResult<ParsedChannels> {
     if channels.is_var() {
-        let fn_string = function_string(name, &[channels], visitor, span)?;
+        let fn_string = function_string(name, &[channels], span)?;
         return Ok(ParsedChannels::String(fn_string));
     }
 
@@ -252,7 +226,7 @@ pub(crate) fn parse_channels(
 
         if let Some(Value::String(s, QuoteKind::None)) = check_list.first() {
             if s.eq_ignore_ascii_case("from") {
-                let fn_string = function_string(name, &[original_channels], visitor, span)?;
+                let fn_string = function_string(name, &[original_channels], span)?;
                 return Ok(ParsedChannels::String(fn_string));
             }
         }
@@ -287,7 +261,7 @@ pub(crate) fn parse_channels(
         alpha_from_slash_list = Some(inner_alpha_from_slash_list);
 
         if list[0].is_var() {
-            let fn_string = function_string(name, &[original_channels], visitor, span)?;
+            let fn_string = function_string(name, &[original_channels], span)?;
             return Ok(ParsedChannels::String(fn_string));
         }
     }
@@ -329,7 +303,7 @@ pub(crate) fn parse_channels(
         if list.iter().any(|v| v.is_var() || v.is_special_function())
             || (!list.is_empty() && is_var_slash(list.last().unwrap()))
         {
-            let fn_string = function_string(name, &[original_channels], visitor, span)?;
+            let fn_string = function_string(name, &[original_channels], span)?;
             return Ok(ParsedChannels::String(fn_string));
         } else {
             let argument = arg_names[list.len()];
@@ -375,7 +349,7 @@ pub(crate) fn parse_channels(
             if crate::utils::is_special_function(text)
                 || list.iter().any(|v| v.is_special_function())
             {
-                let fn_string = function_string(name, &[channels], visitor, span)?;
+                let fn_string = function_string(name, &[channels], span)?;
                 Ok(ParsedChannels::String(fn_string))
             } else {
                 // Return the list as-is so the caller can produce the proper error
@@ -400,7 +374,6 @@ fn inner_rgb(
                 name,
                 &["red", "green", "blue"],
                 args.get_err(0, "channels")?,
-                visitor,
                 span,
             )? {
                 ParsedChannels::String(s) => Ok(Value::String(s.into(), QuoteKind::None)),

@@ -64,16 +64,15 @@ fn hwb_inner(mut args: ArgumentResult, visitor: &mut Visitor) -> SassResult<Valu
         .copied()
         .any(Value::is_special_function)
     {
-        let is_compressed = visitor.options.is_compressed();
         let mut result = String::from("hwb(");
-        result.push_str(&hue_val.to_css_string(span, is_compressed)?);
+        result.push_str(&hue_val.to_sass_text(span)?);
         result.push(' ');
-        result.push_str(&whiteness_val.to_css_string(span, is_compressed)?);
+        result.push_str(&whiteness_val.to_sass_text(span)?);
         result.push(' ');
-        result.push_str(&blackness_val.to_css_string(span, is_compressed)?);
+        result.push_str(&blackness_val.to_sass_text(span)?);
         if args.len() == 4 {
             result.push_str(" / ");
-            result.push_str(&alpha_val.to_css_string(span, is_compressed)?);
+            result.push_str(&alpha_val.to_sass_text(span)?);
         }
         result.push(')');
         return Ok(Value::String(result.into(), QuoteKind::None));
@@ -107,7 +106,6 @@ pub(crate) fn hwb(mut args: ArgumentResult, visitor: &mut Visitor) -> SassResult
             "hwb",
             &["hue", "whiteness", "blackness"],
             args.get_err(0, "channels")?,
-            visitor,
             span,
         )? {
             ParsedChannels::String(s) => Ok(Value::String(s.into(), QuoteKind::None)),

@@ -109,6 +109,34 @@ impl PartialEq for Color {
 impl Eq for Color {}
 
 impl Color {
+    /// Match named colors by value, without rounding fractional channels to a name.
+    pub(crate) fn name(&self) -> Option<&'static str> {
+        // HSL and HWB resolve missing components during RGB conversion.
+        // A missing RGB component itself cannot match a named color.
+        if !self.space.is_legacy()
+            || (self.space == ColorSpace::Rgb && self.channels.contains(&None))
+        {
+            return None;
+        }
+        let rgb = self.to_rgb_channels_raw();
+        let bytes = rgb.map(|v| v.round() as u8);
+        if rgb
+            .iter()
+            .zip(bytes)
+            .any(|(&v, byte)| Number(v) != Number(f64::from(byte)))
+        {
+            return None;
+        }
+        let alpha = Number(self.alpha?);
+        if alpha == Number(1.0) {
+            NAMED_COLORS.get_by_rgba(bytes).copied()
+        } else if alpha == Number(0.0) && bytes == [0; 3] {
+            Some("transparent")
+        } else {
+            None
+        }
+    }
+
     /// Get the RGB channel values [red, green, blue] in 0-255 range.
     /// Converts from native space if necessary.
     pub(crate) fn to_rgb_channels(&self) -> [f64; 3] {
