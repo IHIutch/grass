@@ -240,7 +240,7 @@ test("file comparisons check CSS and raw map bytes on every invocation", async t
   process.env.PATH = dir + ":" + path;
   t.after(() => { process.env.PATH = path; });
   writeFileSync(join(dir, "npx"), "#!/bin/sh\necho css\n", { mode: 0o755 });
-  function cli(name, change = "", fileChange = "") {
+  function cli(name, { mapsOn = ":", mapsOff = ":" }) {
     const path = join(dir, name);
     writeFileSync(path, `#!/bin/bash
 if [ "$3" = --no-source-map ]; then
@@ -248,30 +248,32 @@ if [ "$3" = --no-source-map ]; then
     echo css
   else
     echo css > "$4"
-    ${fileChange || ":"}
+    ${mapsOff}
   fi
 else
   printf 'css\\n\\n/*# sourceMappingURL=%s.map */\\n' "\${3##*/}" > "$3"
   echo '{"mappings":"AAAA"}' > "$3.map"
-  ${change}
+  ${mapsOn}
 fi
 `, { mode: 0o755 });
     return { revision: name === "base" ? "abc" : "def", cli: { path } };
   }
-  async function run(change, { baseChange, fileChange, cachegrind = false } = {}) {
+  async function run({ baseMapsOn, candidateMapsOn, candidateMapsOff, cachegrind = false } = {}) {
     const record = { name: "project", samples: [] };
-    const builds = { base: cli("base", baseChange), candidate: cli("candidate", change, fileChange) };
+    const builds = {
+      base: cli("base", { mapsOn: baseMapsOn }),
+      candidate: cli("candidate", { mapsOn: candidateMapsOn, mapsOff: candidateMapsOff }),
+    };
     await measure(record, { repo: dir, entry: "entry", paths: [] }, dir, builds, null,
       { sourceMaps: true, warmups: 0, runs: 2, cachegrind });
     return record;
   }
-  const record = await run("");
+  const record = await run();
   assert.equal(record.mapped.checks.base.mapHash, record.mapped.checks.candidate.mapHash);
   for (const mode of [record, record.mapped]) {
     assert.deepEqual(mode.samples.map(s => s.order), [["base", "candidate"], ["candidate", "base"]]);
   }
-  const fileChange = 'if [ "$5" != --quiet ]; then echo file-only >&2; fi';
-  const warning = await run("", { fileChange });
+  const warning = await run({ candidateMapsOff: 'if [ "$5" != --quiet ]; then echo file-only >&2; fi' });
   assert.match(warning.error, /diagnostics/);
   assert.equal(warning.checks.base.stderr, "");
   assert.equal(warning.checks.candidate.stderr, "file-only\n");
@@ -280,32 +282,32 @@ fi
   assert.deepEqual(warning.mapped.checks, record.mapped.checks);
   assert.equal(warning.mapped.samples.length, 2);
 
-  for (const stage of ["=", "!="]) {
-    const inject = command => run("", { fileChange: `if [ "$5" ${stage} --quiet ]; then ${command}; fi` });
-    assert.match((await inject("echo extra")).error, /Unexpected CLI stdout/);
-    assert.match((await inject('echo wrong > "$4"')).error, /CSS differs/);
-    assert.match((await inject('echo stray > "$4.map"')).error, /Unexpected map/);
+  for (const [stage, operator] of Object.entries({ preflight: "!=", timed: "=" })) {
+    const inject = command => run({ candidateMapsOff: `if [ "$5" ${operator} --quiet ]; then ${command}; fi` });
+    assert.match((await inject("echo extra")).error, /Unexpected CLI stdout/, stage);
+    assert.match((await inject('echo wrong > "$4"')).error, /CSS differs/, stage);
+    assert.match((await inject('echo stray > "$4.map"')).error, /Unexpected map/, stage);
   }
 
-  const aborted = await run("", { fileChange: 'if [ "$5" = --quiet ]; then mkdir "$4.map"; exit 7; fi' });
+  const aborted = await run({ candidateMapsOff: 'if [ "$5" = --quiet ]; then mkdir "$4.map"; exit 7; fi' });
   assert.match(aborted.error, /candidate def timed pair 1 failed: .*exit 7/);
   assert.equal(aborted.mapped.samples.length, 2);
 
-  assert.match((await run('echo changed > "$3"')).mapped.error, /candidate CSS differs/);
-  assert.match((await run('echo warning >&2')).mapped.error, /diagnostics/);
-  const changed = await run('if [ "$4" = --quiet ]; then echo >> "$3.map"; fi');
+  assert.match((await run({ candidateMapsOn: 'echo changed > "$3"' })).mapped.error, /candidate CSS differs/);
+  assert.match((await run({ candidateMapsOn: 'echo warning >&2' })).mapped.error, /diagnostics/);
+  const changed = await run({ candidateMapsOn: 'if [ "$4" = --quiet ]; then echo >> "$3.map"; fi' });
   assert.match(changed.mapped.error, /candidate def timed pair 1 failed: Serialized source map/);
   assert.deepEqual(changed.mapped.checks, record.mapped.checks);
-  const removed = await run("", { baseChange: 'if [ "$4" = --quiet ]; then rm "$3.map"; fi' });
+  const removed = await run({ baseMapsOn: 'if [ "$4" = --quiet ]; then rm "$3.map"; fi' });
   assert.match(removed.mapped.error, /base abc timed pair 1 failed: Missing source map/);
   writeFileSync(join(dir, "valgrind"), "#!/bin/sh\nexit 23\n", { mode: 0o755 });
-  const counter = await run("", { cachegrind: true });
+  const counter = await run({ cachegrind: true });
   for (const mode of [counter, counter.mapped]) {
     assert.match(mode.error, /base abc Cachegrind failed: valgrind exit 23/);
     assert.equal(mode.samples.length, 2);
   }
 
-  const failed = await run("echo new >&2", { baseChange: 'echo old >&2; echo partial > "$3"; exit 42' });
+  const failed = await run({ baseMapsOn: 'echo old >&2; echo partial > "$3"; exit 42', candidateMapsOn: "echo new >&2" });
   assert.match(failed.mapped.error, /base exit 42/);
   const { base, candidate } = failed.mapped.checks;
   assert.equal(base.status, 42);
@@ -315,7 +317,7 @@ fi
   assert.notEqual(base.cssHash, candidate.cssHash);
   assert.equal(candidate.cssHash, record.mapped.cssHash);
   assert.deepEqual(failed.mapped.samples, []);
-  const missing = await run("", { baseChange: 'rm "$3.map"' });
+  const missing = await run({ baseMapsOn: 'rm "$3.map"' });
   assert.match(missing.mapped.error, /base Missing source map/);
   assert.equal(missing.mapped.checks.base.mapHash, null);
   assert.equal(missing.mapped.checks.candidate.mapHash, record.mapped.checks.candidate.mapHash);
@@ -325,8 +327,10 @@ fi
       const path = '"$3' + suffix + '"';
       const malformed = `rm ${path}; mkdir ${path}; echo malformed >&2`;
       const good = "echo valid >&2";
-      const { mapped } = bad === "base" ? await run(good, { baseChange: malformed }) :
-        await run(malformed, { baseChange: good });
+      const { mapped } = await run({
+        baseMapsOn: bad === "base" ? malformed : good,
+        candidateMapsOn: bad === "candidate" ? malformed : good,
+      });
       assert.match(mapped.error, /Expected a regular file/);
       assert.deepEqual(mapped.samples, []);
       for (const [role, check] of Object.entries(mapped.checks)) {
@@ -340,7 +344,7 @@ fi
     }
   }
 
-  assert.match((await run('echo >> "$3.map"')).mapped.error, /Serialized source map/);
+  assert.match((await run({ candidateMapsOn: 'echo >> "$3.map"' })).mapped.error, /Serialized source map/);
 });
 
 function mapsReport(records) {
