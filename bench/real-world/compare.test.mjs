@@ -240,11 +240,18 @@ test("file comparisons check CSS and raw map bytes on every invocation", async t
   process.env.PATH = dir + ":" + path;
   t.after(() => { process.env.PATH = path; });
   writeFileSync(join(dir, "npx"), "#!/bin/sh\necho css\n", { mode: 0o755 });
-  function cli(name, change = "") {
+  function cli(name, change = "", fileChange = "") {
     const path = join(dir, name);
     writeFileSync(path, `#!/bin/bash
 if [ "$3" = --no-source-map ]; then
-  if [ -z "$4" ]; then echo css; else echo css > "$4"; fi
+  if [ -z "$4" ]; then
+    echo css
+  else
+    echo css > "$4"
+    if [ "$5" != --quiet ]; then
+      ${fileChange || ":"}
+    fi
+  fi
 else
   printf 'css\\n\\n/*# sourceMappingURL=out.css.map */\\n' > "$3"
   echo '{"mappings":"AAAA"}' > "$3.map"
@@ -253,10 +260,9 @@ fi
 `, { mode: 0o755 });
     return { cli: { path } };
   }
-  async function run(change, baseChange = "") {
-    const record = { name: "project", samples: [] };
-    await measure(record, { repo: dir, entry: "entry", paths: [] }, dir,
-      { base: cli("base", baseChange), candidate: cli("candidate", change) }, null,
+  async function run(change, { baseChange, fileChange, record = { name: "project", samples: [] } } = {}) {
+    const builds = { base: cli("base", baseChange), candidate: cli("candidate", change, fileChange) };
+    await measure(record, { repo: dir, entry: "entry", paths: [] }, dir, builds, null,
       { sourceMaps: true, warmups: 0, runs: 2 });
     return record;
   }
@@ -265,12 +271,19 @@ fi
   for (const mode of [record, record.mapped]) {
     assert.deepEqual(mode.samples.map(s => s.order), [["base", "candidate"], ["candidate", "base"]]);
   }
-  assert.match((await run('echo changed > "$3"')).mapped.error, /Mapped CSS/);
+  const warning = { name: "warning", samples: [] };
+  await assert.rejects(run("", { record: warning, fileChange: "echo file-only >&2" }), /diagnostics/);
+  assert.equal(warning.checks.base.stderr, "");
+  assert.equal(warning.checks.candidate.stderr, "file-only\n");
+  assert.equal(warning.checks.candidate.cssHash, record.cssHash);
+  assert.deepEqual(warning.samples, []);
+
+  assert.match((await run('echo changed > "$3"')).mapped.error, /candidate CSS differs/);
   assert.match((await run('echo warning >&2')).mapped.error, /diagnostics/);
   assert.match((await run('if [ "$4" = --quiet ]; then echo >> "$3.map"; fi')).mapped.error, /Serialized source map/);
   assert.match((await run('if [ "$4" = --quiet ]; then rm "$3.map"; fi')).mapped.error, /ENOENT/);
 
-  const failed = await run('echo new >&2', 'echo old >&2; echo partial > "$3"; exit 42');
+  const failed = await run("echo new >&2", { baseChange: 'echo old >&2; echo partial > "$3"; exit 42' });
   assert.match(failed.mapped.error, /base exit 42/);
   const { base, candidate } = failed.mapped.checks;
   assert.equal(base.status, 42);
@@ -280,7 +293,7 @@ fi
   assert.notEqual(base.cssHash, candidate.cssHash);
   assert.equal(candidate.cssHash, record.mapped.cssHash);
   assert.deepEqual(failed.mapped.samples, []);
-  const missing = await run("", 'rm "$3.map"');
+  const missing = await run("", { baseChange: 'rm "$3.map"' });
   assert.match(missing.mapped.error, /Missing or empty source map for base/);
   assert.equal(missing.mapped.checks.base.mapHash, null);
   assert.equal(missing.mapped.checks.candidate.mapHash, record.mapped.checks.candidate.mapHash);

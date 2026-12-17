@@ -96,86 +96,74 @@ export function cachegrindInstructions(text) {
   return n;
 }
 
-function outcome(result, css = result.stdout) {
-  return {
+// Capture both revisions before checking either one. Use the timed CLI's
+// exact arguments without --quiet, including the file destination if any.
+function capture(binary, args, repo, output) {
+  const result = execute(binary, args, repo);
+  const file = path => existsSync(path) ? readOutput(path) : null;
+  const css = output ? file(output) : result.stdout;
+  const map = output ? file(output + ".map") : null;
+  const check = {
     status: result.status, signal: result.signal, error: result.error?.message,
     stderr: result.stderr?.toString() ?? "", cssHash: css && sha256(css),
   };
+  if (output) check.mapHash = map && sha256(map);
+  return { result, css, map, check };
 }
 
-function checkOutputs(record, builds, repo, entry, options) {
+async function measureMode(session, record, options, output, mappedCss) {
+  const { builds, fixture: { entry, repo } } = session;
   const args = [entry, ...options];
-  // Always check both revisions, even when the base fails or emits incorrect CSS.
-  const baseline = execute(builds.base.cli.path, args, repo);
-  const candidate = execute(builds.candidate.cli.path, args, repo);
-  record.checks = { base: outcome(baseline), candidate: outcome(candidate) };
-  const reference = record.synthetic ? baseline.stdout :
-    run("npx", ["-y", "sass@" + DART_SASS, ...options, entry], repo).stdout;
+  if (output) args.push(output);
+  const base = capture(builds.base.cli.path, args, repo, output);
+  const candidate = capture(builds.candidate.cli.path, args, repo, output);
+  record.checks = { base: base.check, candidate: candidate.check };
+  const css = mappedCss ?? (record.synthetic ? base.css :
+    run("npx", ["-y", "sass@" + DART_SASS, ...options, entry], repo).stdout);
+  record.cssHash = css && sha256(css);
   const errors = [];
-  record.cssHash = reference && sha256(reference);
-  for (const [role, check] of Object.entries(record.checks)) {
+  for (const [role, { result, check, map, css: actual }] of Object.entries({ base, candidate })) {
     if (check.error || check.status !== 0) {
       errors.push(role + " " + (check.error ?? "exit " + (check.status ?? check.signal)));
-    } else if (reference && (!record.synthetic || baseline.status === 0)) {
-      check.matchesReference = check.cssHash === record.cssHash;
-      if (!check.matchesReference) errors.push(role + " CSS differs from " + (record.synthetic ? "base" : "Dart Sass"));
+      continue;
     }
+    if (output && result.stdout.length) errors.push("Unexpected CLI stdout for " + role);
+    if (css && (!record.synthetic || base.check.status === 0)) {
+      check.matchesReference = actual?.equals(css) ?? false;
+      if (!check.matchesReference) {
+        errors.push(role + " CSS differs from " + (record.synthetic ? "base" : "Dart Sass"));
+      }
+    }
+    if (mappedCss && (!map || !JSON.parse(map).mappings)) errors.push("Missing or empty source map for " + role);
+    if (!mappedCss && map) errors.push("Unexpected map with --no-source-map for " + role);
   }
   if (errors.length) throw new Error(errors.join(", "));
-  if (!candidate.stderr.equals(baseline.stderr)) throw new Error("CLI diagnostics changed");
-  record.diagnosticsHash = sha256(baseline.stderr);
-  return reference;
+  if (!candidate.result.stderr.equals(base.result.stderr)) throw new Error("CLI diagnostics changed");
+  if (mappedCss && !candidate.map.equals(base.map)) throw new Error("Serialized source map changed");
+  record.diagnosticsHash = sha256(base.result.stderr);
+  await measurePairs(session, record, args, { css, output, map: base.map });
+  return css;
 }
 
 export async function measure(record, fixture, work, builds, workers, config) {
-  const { repo, entry, paths } = fixture;
-  const options = ["--style=expanded", "--no-source-map", ...paths.flatMap(p => ["-I", p])];
-  const css = checkOutputs(record, builds, repo, entry, options);
-  const args = [entry, ...options];
-  const files = config.sourceMaps && !record.synthetic;
-  const output = files ? join(work, "out.css") : undefined;
-  if (files) args.push(output);
   const session = { fixture, work, builds, workers, config };
-  await measurePairs(session, record, args, { css, output });
-  if (!files) return;
+  const paths = fixture.paths.flatMap(p => ["-I", p]);
+  const output = config.sourceMaps && !record.synthetic ? join(work, "out.css") : undefined;
+  const options = ["--style=expanded", "--no-source-map", ...paths];
+  const css = await measureMode(session, record, options, output);
+  if (!output) return;
 
   // File output enables external maps by default. Keep both the output
   // filename and the directory identical across revisions and modes.
-  const mapped = { name: record.name, samples: [], checks: {} };
+  const mapped = { name: record.name, samples: [] };
   record.mapped = mapped;
-  const mappedArgs = args.filter(arg => arg !== "--no-source-map");
   const expected = Buffer.concat([css, Buffer.from("\n/*# sourceMappingURL=out.css.map */\n")]);
-  mapped.cssHash = sha256(expected);
   try {
-    const map = checkMappedOutputs(session, mapped, mappedArgs, output, expected);
-    await measurePairs(session, mapped, mappedArgs, { css: expected, output, map });
+    await measureMode(session, mapped, ["--style=expanded", ...paths], output, expected);
   } catch (error) {
     // Preserve the completed maps-off measurement on this project.
     mapped.error = error.message;
   }
-}
-
-function checkMappedOutputs({ builds, fixture }, mapped, args, output, expected) {
-  // Capture both runs before checking either one, including partial output
-  // from a failed CLI. A missing file has a null hash, unlike an empty file.
-  function capture(role) {
-    const result = execute(builds[role].cli.path, args, fixture.repo);
-    const css = existsSync(output) ? readOutput(output) : null;
-    const map = existsSync(output + ".map") ? readOutput(output + ".map") : null;
-    mapped.checks[role] = { ...outcome(result, css), mapHash: map && sha256(map) };
-    return { result, css, map };
-  }
-  const base = capture("base");
-  const candidate = capture("candidate");
-  for (const [role, { result, css, map }] of Object.entries({ base, candidate })) {
-    if (result.error) throw result.error;
-    if (result.status !== 0) throw new Error(role + " exit " + (result.status ?? result.signal));
-    if (result.stdout.length || !css?.equals(expected)) throw new Error("Mapped CSS differs for " + role);
-    if (!map || !JSON.parse(map).mappings) throw new Error("Missing or empty source map for " + role);
-  }
-  if (!candidate.map.equals(base.map)) throw new Error("Serialized source map changed");
-  if (!candidate.result.stderr.equals(base.result.stderr)) throw new Error("CLI diagnostics changed");
-  return base.map;
 }
 
 async function measurePairs(session, record, options, reference) {
