@@ -45,7 +45,6 @@ dhat*
 # common Sass frameworks that may wish to live alongside grass for testing
 
 /bench/real-world/.cache
-/bench/real-world/results.local.md
 /bench/fixtures/fetched
 susy
 bulma*

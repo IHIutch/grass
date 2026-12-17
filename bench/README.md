@@ -100,7 +100,7 @@ JavaScript exceptions. Plain `--release` aborts the Node process on panic.
 Record the profile with the results and use `release-napi` for both training
 and measurement in [addon PGO experiments](https://github.com/IHIutch/grass/issues/28).
 The full revision comparison builds its own addons with this profile.
-See the [paired profile measurements](real-world/results.md#cost-of-matching-the-shipped-profile)
+See the [paired profile measurements](real-world/release-napi.md#cost-of-matching-the-shipped-profile)
 for the effect on Bootstrap and USWDS.
 
 ### Cross-engine benchmarks
@@ -368,8 +368,8 @@ and byte-compares the WASM output against the dart-sass CLI reference (modulo
 the single trailing newline the CLI adds and the JS API omits). `quietDeps` and
 silent logging keep diagnostics out of the timing loops.
 
-Each run writes `bench/real-world/results.local.md`, leaving the
-[published results](real-world/results.md) intact. The report identifies
+Each run replaces [results.md](real-world/results.md), leaving the
+[published native results](real-world/release-napi.md) intact. The report identifies
 the loaded addon by its SHA-256 prefix. `GRASS_NAPI_PROFILE` records the
 profile you built with and defaults to `unspecified`. It does not select
 or rebuild the addon.
