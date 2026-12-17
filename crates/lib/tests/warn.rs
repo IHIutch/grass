@@ -26,6 +26,20 @@ fn simple_warn_with_semicolon() {
 }
 
 #[test]
+fn warn_preserves_sass_text_in_both_output_styles() {
+    let input = r#"@warn transparent; @warn ("abc", transparent, .5, #ff0000);"#;
+    for style in [grass::OutputStyle::Expanded, grass::OutputStyle::Compressed] {
+        let logger = TestLogger::default();
+        let options = grass::Options::default().logger(&logger).style(style);
+        grass::from_string(input, &options).unwrap();
+        assert_eq!(
+            logger.warning_messages(),
+            ["transparent", r#""abc", transparent, 0.5, #ff0000"#]
+        );
+    }
+}
+
+#[test]
 fn warn_while_quiet() {
     let input = "@warn 2;";
     let logger = TestLogger::default();
