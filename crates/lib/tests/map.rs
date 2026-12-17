@@ -523,7 +523,7 @@ a { m: meta.inspect($m); aspect-ratio: 16/9; }"#,
 // for the map literal and the parenthesized declaration on the next line.
 fn assert_division_rewrite(expr: &str, result: &str, warnings: &[(std::ops::Range<usize>, &str)]) {
     let input =
-        format!("@use \"sass:map\";\n$m: (q: {expr});\na {{ x: ({expr}); y: map.get($m, q); }}");
+        format!("@use \"sass:math\"; @use \"sass:map\";\n$m: (q: {expr});\na {{ x: ({expr}); y: map.get($m, q); }}");
     let logger = macros::TestLogger::default();
     let options = grass::Options::default().logger(&logger);
     let css = grass::from_string(input.clone(), &options).unwrap();
@@ -537,12 +537,79 @@ fn assert_division_rewrite(expr: &str, result: &str, warnings: &[(std::ops::Rang
         .collect();
     assert_map_divisions(&logger, &expected);
 
-    // Recompile the actual outer calc() suggestion at both sites.
+    assert_suggested_rewrites(&logger, &input, expr, &css);
+}
+
+// The exact warning assertions ensure both sites share a recommendation.
+// Compile each alternative at both sites, including across loop iterations.
+fn assert_suggested_rewrites(logger: &macros::TestLogger, input: &str, expr: &str, css: &str) {
     let messages = logger.warning_messages();
-    let (_, rewrite) = messages.last().unwrap().split_once(" or ").unwrap();
-    let rewritten = input.replace(expr, rewrite.lines().next().unwrap());
+    let line = messages
+        .last()
+        .unwrap()
+        .lines()
+        .find_map(|line| line.strip_prefix("Recommendation: "))
+        .unwrap();
+    let (math, calc) = line.split_once(" or ").unwrap();
+    // Dart Sass may keep a parenthesized division inside a math.div argument.
+    let math_input = input.replace(expr, math);
+    let options = grass::Options::default().silence_deprecation(grass::Deprecation::SlashDiv);
+    assert_eq!(grass::from_string(math_input, &options).unwrap(), css);
     let options = grass::Options::default().fatal_deprecation(grass::Deprecation::SlashDiv);
-    assert_eq!(grass::from_string(rewritten, &options).unwrap(), css);
+    assert_eq!(
+        grass::from_string(input.replace(expr, calc), &options).unwrap(),
+        css
+    );
+}
+
+#[test]
+fn map_division_preserves_small_literals_in_rewrites() {
+    assert_division_rewrite(
+        "8/calc(0.000000000001 * 4000000000000)",
+        "2",
+        &[(
+            9..47,
+            "math.div(8, calc(0.000000000001 * 4000000000000)) or \
+             calc(8 / calc(0.000000000001 * 4000000000000))",
+        )],
+    );
+}
+
+#[test]
+fn map_division_keeps_calculation_constants_and_formats_arguments() {
+    assert_division_rewrite(
+        "8/calc(pi / pi + math.max(1,3))",
+        "2",
+        &[(
+            9..40,
+            "math.div(8, calc(pi / pi + math.max(1, 3))) or calc(8 / calc(pi / pi + math.max(1, 3)))",
+        )],
+    );
+}
+
+#[test]
+fn map_division_preserves_nested_calls_across_iterations() {
+    for call in ["min(1, 2)", "max(0, 1)", "clamp(0, 1, 2)", "math.div(2, 2)"] {
+        let expr = format!("8/calc($n + {call})");
+        let input = format!(
+            r#"@use "sass:math"; @use "sass:map";
+@each $n in 1, 3 {{
+  $m: (q: {expr});
+  a {{ x: ({expr}); y: map.get($m, q); }}
+}}"#
+        );
+        let logger = macros::TestLogger::default();
+        let options = grass::Options::default().logger(&logger);
+        let css = grass::from_string(input.clone(), &options).unwrap();
+        assert_eq!(
+            css,
+            "a {\n  x: 4;\n  y: 4;\n}\n\na {\n  x: 2;\n  y: 2;\n}\n"
+        );
+        let text = format!("math.div(8, calc($n + {call})) or calc(8 / calc($n + {call}))");
+        let end = 11 + expr.len();
+        assert_map_divisions(&logger, &[(3, 11..end, &text), (4, 11..end, &text)]);
+        assert_suggested_rewrites(&logger, &input, &expr, &css);
+    }
 }
 
 #[test]

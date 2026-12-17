@@ -4946,31 +4946,30 @@ impl<'a> Visitor<'a> {
     /// Dart Sass converts chained divisions to nested math.div() calls. A
     /// parenthesized operand instead loses just its outer pair of parentheses
     /// and keeps the inner expression in ordinary Sass syntax.
-    fn div_operand_math_text(expr: &AstExpr<'static>, span: Span) -> Option<String> {
+    fn div_operand_math_text(expr: &AstExpr<'static>, file: &codemap::File) -> Option<String> {
         match expr {
-            AstExpr::Paren(inner) => Self::div_operand_plain_text(inner, span),
+            AstExpr::Paren(inner) => Self::div_operand_plain_text(inner, file),
             AstExpr::BinaryOp(op) if op.op == BinaryOp::Div => Some(format!(
                 "math.div({}, {})",
-                Self::div_operand_math_text(&op.lhs, span)?,
-                Self::div_operand_math_text(&op.rhs, span)?
+                Self::div_operand_math_text(&op.lhs, file)?,
+                Self::div_operand_math_text(&op.rhs, file)?
             )),
-            _ => Self::div_operand_plain_text(expr, span),
+            _ => Self::div_operand_plain_text(expr, file),
         }
     }
 
     /// Reconstruct the original arithmetic for the calc() suggestion. In
     /// particular, a / (b / c) and a / b / c have different values.
-    fn div_operand_plain_text(expr: &AstExpr<'static>, span: Span) -> Option<String> {
+    fn div_operand_plain_text(expr: &AstExpr<'static>, file: &codemap::File) -> Option<String> {
         match expr {
-            AstExpr::Number { n, unit } => Some(
-                Value::Dimension(SassNumber {
-                    num: *n,
-                    unit: unit.unit().clone(),
-                    as_slash: None,
-                })
-                .to_css_string(span, false)
-                .unwrap_or_else(|_| format!("{}{}", n.0, unit.unit())),
-            ),
+            // A migration suggestion is Sass source. CSS serialization can
+            // round a small nonzero operand to zero and change the quotient.
+            AstExpr::Number { n, unit } if n.0.is_finite() => {
+                Some(format!("{}{}", n.0, unit.unit()))
+            }
+            AstExpr::String(StringExpr(text, QuoteKind::None), _) => {
+                text.as_plain().map(str::to_owned)
+            }
             AstExpr::Variable { name, namespace } => {
                 let ns = namespace
                     .map(|ns| format!("{}.", ns.node))
@@ -4978,7 +4977,7 @@ impl<'a> Visitor<'a> {
                 Some(format!("{ns}${}", name.node))
             }
             AstExpr::Paren(inner) => {
-                Some(format!("({})", Self::div_operand_plain_text(inner, span)?))
+                Some(format!("({})", Self::div_operand_plain_text(inner, file)?))
             }
             AstExpr::BinaryOp(op)
                 if matches!(
@@ -4988,23 +4987,43 @@ impl<'a> Visitor<'a> {
             {
                 Some(format!(
                     "{} {} {}",
-                    Self::div_operand_plain_text(&op.lhs, span)?,
+                    Self::div_operand_plain_text(&op.lhs, file)?,
                     op.op,
-                    Self::div_operand_plain_text(&op.rhs, span)?
+                    Self::div_operand_plain_text(&op.rhs, file)?
                 ))
             }
+            // The ordinary invocation retains source operands like pi and e
+            // that the calculation parser already replaced with numbers.
             AstExpr::CalculationWithFallback(call) => {
-                Self::div_operand_plain_text(&call.calculation, span)
+                Some(Self::div_call_text(call.invocation, call.span, file))
             }
-            AstExpr::Calculation(calc) if calc.name == CalculationName::Calc => {
-                let [arg] = calc.args else { return None };
-                Some(format!(
-                    "calc({})",
-                    Self::div_operand_plain_text(arg, span)?
-                ))
+            AstExpr::FunctionCall(call) => {
+                Some(Self::div_call_text(call.arguments, call.span, file))
             }
+            AstExpr::Calculation(calc) => Some(file.source_slice(calc.span).to_owned()),
             _ => None,
         }
+    }
+
+    fn div_call_text(
+        args: &ArgumentInvocation<'static>,
+        span: Span,
+        file: &codemap::File,
+    ) -> String {
+        let source = file.source_slice(span);
+        // Format positional arguments like Dart Sass. Preserve the source
+        // for unsupported syntax so the rewrite still works across iterations.
+        if args.named.is_empty() && args.rest.is_none() && args.keyword_rest.is_none() {
+            let operands = args
+                .positional
+                .iter()
+                .map(|arg| Self::div_operand_plain_text(arg, file))
+                .collect::<Option<Vec<_>>>();
+            if let (Some((name, _)), Some(operands)) = (source.split_once('('), operands) {
+                return format!("{}({})", name, operands.join(", "));
+            }
+        }
+        source.to_owned()
     }
 
     fn without_slash(&mut self, v: Value, span: impl FnOnce() -> Span) -> SassResult<Value> {
@@ -6785,17 +6804,18 @@ impl<'a> Visitor<'a> {
                         span,
                     );
                 } else if left_is_number && right_is_number {
+                    let file = Arc::clone(self.map.find_file(span.low()));
                     self.emit_deprecation(Deprecation::SlashDiv, span, || {
                         // Retain unevaluated operands (including variables and
                         // calc() calls). Fall back to the value for unsupported ASTs.
                         let operand = |expr: &AstExpr<'static>, value: &Value| -> SassResult<_> {
-                            let plain = match Self::div_operand_plain_text(expr, span) {
+                            let plain = match Self::div_operand_plain_text(expr, &file) {
                                 Some(text) => text,
                                 None => value.to_css_string(span, false)?,
                             };
                             let math = match expr {
                                 AstExpr::Paren(_) | AstExpr::BinaryOp(_) => {
-                                    Self::div_operand_math_text(expr, span)
+                                    Self::div_operand_math_text(expr, &file)
                                 }
                                 _ => None,
                             };
