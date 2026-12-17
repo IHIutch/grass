@@ -1,0 +1,133 @@
+name: Repeat the full comparison and check the platform loaders for issue 52
+on: pull_request
+permissions:
+  contents: read
+jobs:
+  full-addon-check:
+    if: github.head_ref == 'work/grass-52-5q9a'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+          ref: ff501b0a0952ab725dd4e1631cdd86e4706e6559
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24.14.0
+      - uses: dtolnay/rust-toolchain@fa04a1451ff1842e2626ccb99004d0195b455a88
+        with:
+          toolchain: "1.97.0"
+          targets: wasm32-unknown-unknown
+      - name: Full pinned revision comparison
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y valgrind time
+          node bench/real-world/compare.mjs --base ee8a237d76de1521b359c8eb16e850ae44f7b3e7 --output perf-results --cachegrind
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: full-comparison-52
+          path: perf-results/
+          retention-days: 30
+  platform-check:
+    if: github.head_ref == 'work/grass-52-5q9a'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+          ref: ff501b0a0952ab725dd4e1631cdd86e4706e6559
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24.14.0
+      - uses: dtolnay/rust-toolchain@fa04a1451ff1842e2626ccb99004d0195b455a88
+        with:
+          toolchain: "1.97.0"
+          targets: wasm32-unknown-unknown
+      - name: Build the local release-napi addon and exercise the linked loaders
+        run: |
+          (cd crates/napi && npm ci && npm run build && node test.mjs)
+          (cd bench && npm ci)
+          if [[ "$RUNNER_OS" == "Linux" ]]; then
+            ln -s grass.linux-x64-gnu.node crates/napi/grass.darwin-arm64.node
+          else
+            node -p 'process.arch' | grep -qx arm64
+            lipo -archs crates/napi/grass.darwin-arm64.node | grep -qx arm64
+          fi
+          shasum -a 256 crates/napi/grass.darwin-arm64.node
+          bash bench/fixtures/fetch.sh bootstrap
+          cat >"$RUNNER_TEMP/verify.cjs" <<'JS'
+          const fs = require('node:fs');
+          const assert = require('node:assert/strict');
+          const addon = fs.realpathSync('crates/napi/grass.darwin-arm64.node');
+          const load = process.dlopen;
+          let seen = false;
+          process.dlopen = function(mod, path, ...rest) {
+            const ret = load.call(this, mod, path, ...rest);
+            if (fs.realpathSync(path) === addon) {
+              assert.equal(typeof mod.exports.compile, 'function');
+              seen = true;
+              console.log(process.argv, addon, require('node:crypto').createHash('sha256').update(fs.readFileSync(addon)).digest('hex'), new Error().stack);
+              if (process.env.LOAD_ONLY) process.exit(0);
+            }
+            return ret;
+          };
+          if (require('node:worker_threads').isMainThread) process.on('exit', () => assert(seen, 'expected a local addon'));
+          JS
+          export LOAD_ONLY=1
+          node --require "$RUNNER_TEMP/verify.cjs" bench/scripts/cross-engine.mjs --engine breakdown --fixture bootstrap
+          node --require "$RUNNER_TEMP/verify.cjs" bench/scripts/cross-engine.mjs --engine napi --worker --fixture bootstrap
+          node --require "$RUNNER_TEMP/verify.cjs" bench/scripts/wasm-compare.mjs
+          node --require "$RUNNER_TEMP/verify.cjs" bench/scripts/napi-concurrent.mjs
+      - name: Install wasm-pack on macOS
+        if: runner.os == 'macOS'
+        run: brew install wasm-pack
+      - name: Install wasm-pack
+        if: runner.os == 'Linux'
+        run: |
+          version=0.15.0
+          archive="wasm-pack-v${version}-x86_64-unknown-linux-musl.tar.gz"
+          curl -fsSLo "$archive" "https://github.com/wasm-bindgen/wasm-pack/releases/download/v${version}/$archive"
+          # SHA-256 digest from the rustwasm/wasm-pack v0.15.0 GitHub release asset.
+          echo "c09f971ecaed9a2efc80fdcea7a00ef6b53c7fadc8c57d1f61b53a6aa66b668a  $archive" | sha256sum -c -
+          tar -xzf "$archive" --strip-components=1 -C "$RUNNER_TEMP"
+          mkdir -p "$HOME/.cargo/bin"
+          install -m 0755 "$RUNNER_TEMP/wasm-pack" "$HOME/.cargo/bin/wasm-pack"
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+
+      - name: Build WASM (dev profile)
+        run: |
+          cd crates/lib
+          wasm-pack build --dev --target web --out-name grass --no-default-features --features wasm-exports,random
+
+      - name: Copy WASM artifacts to pkg-publish
+        run: |
+          cp crates/lib/pkg/grass.js crates/lib/pkg-publish/
+          cp crates/lib/pkg/grass.d.ts crates/lib/pkg-publish/
+          cp crates/lib/pkg/grass_bg.wasm crates/lib/pkg-publish/
+          cp crates/lib/pkg/grass_bg.wasm.d.ts crates/lib/pkg-publish/
+
+      - name: Verify a single-project report leaves the published results intact
+        run: |
+          cargo build --release --locked -p grass
+          GRASS_NAPI_PROFILE=release-napi node --require "$RUNNER_TEMP/verify.cjs" bench/real-world/run.mjs --project font-awesome
+          git diff --exit-code -- bench/real-world/release-napi.md bench/real-world/BASELINE.json
+          report=bench/real-world/results.md
+          cat "$report"
+          grep -F 'Reported Cargo profile: release-napi' "$report"
+          grep -F "$(shasum -a 256 crates/napi/grass.darwin-arm64.node | cut -c1-16)" "$report"
+          grep -F 'All 1 projects compile byte-identical' "$report"
+
+      - name: Run all three standalone benchmark consumers to completion
+        run: |
+          node --require "$RUNNER_TEMP/verify.cjs" bench/scripts/cross-engine.mjs --engine breakdown --fixture bootstrap
+          node --require "$RUNNER_TEMP/verify.cjs" bench/scripts/wasm-compare.mjs
+          node --require "$RUNNER_TEMP/verify.cjs" bench/scripts/napi-concurrent.mjs
