@@ -44,7 +44,7 @@ const MANIFEST = JSON.parse(readFileSync(join(DIR, "manifest.json"), "utf8"));
 const GRASS = process.env.GRASS_BINARY || join(ROOT, "target/release/grass");
 const require = createRequire(import.meta.url);
 const addonPath = require.resolve(resolve(ROOT, "crates/napi/grass.darwin-arm64.node"));
-const addonHashPrefix = hash(readFileSync(addonPath));
+const addonHashPrefix = sha256Prefix(readFileSync(addonPath));
 const grassNapi = require(addonPath);
 const RUNS = 5;
 const WARMUPS = 2;
@@ -58,7 +58,9 @@ const SILENCED_DEPRECATIONS = [
   "with-private", "if-function", "function-name", "adjacent-compounds",
 ];
 
-function hash(s) { return createHash("sha256").update(s).digest("hex").slice(0, 16); }
+function sha256Prefix(bytes) {
+  return createHash("sha256").update(bytes).digest("hex").slice(0, 16);
+}
 
 function relativizePath(value) {
   const root = ROOT.replaceAll("\\", "/");

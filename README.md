@@ -21,9 +21,9 @@ a bug except for in the case of error messages and error spans.
 
 ## Performance
 
-On a Linux x64 CI runner, the native Node addon (`release-napi`) compiled 14 real-world projects with a median speedup of 6.74x over sass-embedded (range 3.77x–14.97x). All 14 addon outputs matched Dart Sass 1.101.0 after removing the final newline from the CLI reference. See the [native corpus results](bench/real-world/release-napi.md).
-
-The native run used Node 24.14.0 and Rust 1.97.0 on 2026-12-17. Timings cover module-level compile calls in a warm Node process. Each Sass Embedded call includes starting and disposing of its compiler subprocess.
+The [native Node benchmarks](bench/real-world/release-napi.md) compare the
+shipped addon profile with Sass Embedded across 14 projects. The report
+also measures how enabling panic unwinding affects Bootstrap and USWDS.
 
 The CLI memory, concurrency and WASM figures below come from a separate run on 2026-07-14 with its own sass-embedded reference times.
 
@@ -52,7 +52,7 @@ grass also ships as WASM (the `ihiutch-grass` npm package), which runs in browse
 
 WASM module initialization took about 99 ms once. The first Bootstrap compile took 171.3 ms.
 
-The July run used a 10-core machine with Node 24.14.0 (LTS). Both runs report medians of five calls after two warmups using the same module-level timing method. Peak memory is CLI max RSS from dart-sass's native sass-embedded binary, not the pure-JS npm `sass` CLI.
+The July run used a 10-core machine with Node 24.14.0 (LTS). The WASM table reports medians of five calls after two warmups. Sass Embedded timings include starting and disposing of its compiler subprocess on each call. Peak memory is CLI max RSS from dart-sass's native sass-embedded binary, not the pure-JS npm `sass` CLI.
 Concurrency uses `bench/scripts/napi-concurrent.mjs` for Grass-vs-Grass sequential/concurrent compiles. See [`bench/README.md`](bench/README.md); performance is vs sass-embedded 1.100.0, while byte-parity is vs dart-sass 1.101.0; WASM is measured through the shipped `pkg-publish` surface with `GRASS_FORCE_WASM=1`, warm in-process, using the same method as the other engine rows.
 
 ## Status

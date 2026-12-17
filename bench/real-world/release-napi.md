@@ -6,6 +6,9 @@ the Dart Sass CLI reference.
 
 ## Native addon and Sass Embedded
 
+The median project speedup over Sass Embedded was 6.74x, ranging from
+3.77x on Bulma to 14.97x on USWDS.
+
 The [2026-12-17 run](https://github.com/IHIutch/grass/actions/runs/50144454762/job/154625246259)
 used the shipped `release-napi` profile on Ubuntu 24.04 x64 with Rust 1.97.0
 and Node 24.14.0. The [verification script](https://github.com/IHIutch/grass/blob/ffc0c05e6b4e5395a5ee79ca8121f7835e3e9524/.github/workflows/measure-addon-52.yml)

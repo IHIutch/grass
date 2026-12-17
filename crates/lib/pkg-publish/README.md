@@ -241,15 +241,14 @@ those you would have to make if upgrading to `dart-sass`.
 
 ## Performance
 
-On a Linux x64 CI runner, the native Node addon (`release-napi`) compiled 14 real-world projects with a median speedup of 6.74x over sass-embedded (range 3.77x–14.97x). All 14 addon outputs matched Dart Sass 1.101.0 after removing the final newline from the CLI reference. See the [native corpus results](https://github.com/IHIutch/grass/blob/master/bench/real-world/release-napi.md).
+For Node.js, see the [native binding results](https://github.com/IHIutch/grass/blob/master/bench/real-world/release-napi.md)
+for per-project timings and CSS parity checks with the shipped addon.
 
-The native run used Node 24.14.0 and Rust 1.97.0 on 2026-12-17. Timings cover module-level compile calls in a warm Node process. Each Sass Embedded call includes starting and disposing of its compiler subprocess.
+The earlier July 2026 Bootstrap benchmarks measured 20.2 MB peak CLI
+memory for Grass versus 66.8 MB for Dart Sass. Eight distinct concurrent
+compiles took 92.4 ms with the local binding used at the time.
 
-The CLI memory, concurrency and WASM figures below come from a separate run on 2026-07-14 with its own sass-embedded reference times.
-
-- Peak memory (Bootstrap, CLI): 66.8 MB → 20.2 MB (3.3x less)
-- 8 concurrent Bootstrap compiles (distinct, N=8): 92.4 ms (3.76x vs sequential)
-- CLI parity: 14/14 byte-identical to dart-sass 1.101.0
+### WASM fallback
 
 This package's WASM build (the Node fallback and the browser/Workers entrypoints) runs in browsers, Cloudflare Workers, and other sandboxes where dart-sass's native build cannot run at all — dart-sass's fast path is a native subprocess, and its only option there is the pure-JS `sass` package (283.8 ms warm on Bootstrap). Across the same 14 projects, the WASM build compiles 1.53x–10.04x faster than sass-embedded (3.79x median), byte-identically to dart-sass 1.101.0 on all 14:
 
@@ -270,10 +269,9 @@ This package's WASM build (the Node fallback and the browser/Workers entrypoints
 | bulma | 526.1 ms | 291.3 ms | 1.81x |
 | tabler | 257.2 ms | 168.5 ms | 1.53x |
 
-WASM module initialization took about 99 ms once. The first Bootstrap compile took 171.3 ms.
-
-The July run used a 10-core machine with Node 24.14.0 (LTS). Both runs report medians of five calls after two warmups using the same module-level timing method. Peak memory is CLI max RSS from dart-sass's native sass-embedded binary, not the pure-JS npm `sass` CLI.
-Concurrency uses `bench/scripts/napi-concurrent.mjs` for Grass-vs-Grass sequential/concurrent compiles. See [`bench/README.md`](https://github.com/IHIutch/grass/blob/master/bench/README.md); performance is vs sass-embedded 1.100.0, while byte-parity is vs dart-sass 1.101.0; WASM is measured through the shipped `pkg-publish` surface with `GRASS_FORCE_WASM=1`, warm in-process, using the same method as the other engine rows.
+In the July 2026 run, WASM initialization took about 99 ms and the first
+Bootstrap compile took 171.3 ms. The [benchmark guide](https://github.com/IHIutch/grass/blob/master/bench/README.md#real-world-parity-corpus)
+explains the warm timings, including the subprocess cost of Sass Embedded.
 
 ### Concurrency
 
