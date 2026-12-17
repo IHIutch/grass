@@ -93,11 +93,14 @@ pub(crate) fn function_string(
     args: &[Value],
     span: Span,
 ) -> SassResult<String> {
-    let args = args
-        .iter()
-        .map(|arg| arg.to_sass_text(span))
-        .collect::<SassResult<Vec<_>>>()?
-        .join(", ");
+    let args = match args {
+        [arg] => arg.to_sass_text(span)?,
+        _ => args
+            .iter()
+            .map(|arg| arg.to_sass_text(span))
+            .collect::<SassResult<Vec<_>>>()?
+            .join(", "),
+    };
 
     Ok(format!("{name}({args})"))
 }

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
-import { checkTablerRule } from "./compressed.mjs";
+import { checkTablerRule } from "./compressed-rules.mjs";
 
 const script = fileURLToPath(new URL("./compressed.mjs", import.meta.url));
 

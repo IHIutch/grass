@@ -138,12 +138,6 @@ impl<'a, 'c, P: StylesheetParser<'a>> ValueParser<'a, 'c, P> {
         let start = parser.toks().cursor();
         let mut value_parser = Self::new(parser, parse_until, inside_bracketed_list, single_equals);
 
-        if let Some(parse_until) = value_parser.parse_until {
-            if parse_until(parser)? {
-                return Err(("Expected expression.", parser.toks().current_span()).into());
-            }
-        }
-
         if value_parser.inside_bracketed_list {
             let bracket_start = parser.toks().cursor();
 
@@ -167,8 +161,13 @@ impl<'a, 'c, P: StylesheetParser<'a>> ValueParser<'a, 'c, P> {
         Ok(value)
     }
 
-    pub fn parse_interpolation_expression(parser: &mut P) -> SassResult<Spanned<AstExpr<'a>>> {
-        let mut value_parser = Self::new(parser, None, false, false);
+    /// Parse an expression used as interpolation, including implicit
+    /// interpolation in @at-root and @media queries.
+    pub fn parse_interpolation_expression(
+        parser: &mut P,
+        parse_until: Option<Predicate<'c, P>>,
+    ) -> SassResult<Spanned<AstExpr<'a>>> {
+        let mut value_parser = Self::new(parser, parse_until, false, false);
         let mut value = value_parser.parse_expression_body(parser)?;
         // Parsing consumes trailing comments. Keep them out of the source
         // copied into warning suggestions, even after a binary expression.
@@ -178,6 +177,11 @@ impl<'a, 'c, P: StylesheetParser<'a>> ValueParser<'a, 'c, P> {
     }
 
     fn parse_expression_body(&mut self, parser: &mut P) -> SassResult<Spanned<AstExpr<'a>>> {
+        if let Some(parse_until) = self.parse_until {
+            if parse_until(parser)? {
+                return Err(("Expected expression.", parser.toks().current_span()).into());
+            }
+        }
         self.start = parser.toks().cursor();
         self.single_expression = Some(self.parse_single_expression(parser)?);
         self.single_expr_bounds = (self.start, parser.toks().cursor());

@@ -5,23 +5,13 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { checkTablerRule } from "./compressed-rules.mjs";
 import { prepareProject } from "./fixtures.mjs";
 import { DART_SASS } from "./measure.mjs";
 
 const grass = process.env.GRASS_BINARY
   ? resolve(process.env.GRASS_BINARY)
   : fileURLToPath(new URL("../../target/release/grass", import.meta.url));
-
-// The pinned Tabler entry has one flat rule for this selector. An earlier
-// whitespace difference already makes the whole stylesheet compare unequal.
-export function checkTablerRule(actual, expected) {
-  const rule = /(?:^|[{}])(\.bg-pattern-transparent\{[^{}]*\})/;
-  const reference = expected.toString().match(rule)?.[1];
-  if (!reference) throw new Error("Dart Sass did not emit Tabler's .bg-pattern-transparent rule");
-  if (actual.toString().match(rule)?.[1] !== reference) {
-    throw new Error("Tabler's .bg-pattern-transparent rule is missing or differs from Dart Sass");
-  }
-}
 
 function checkProject(project) {
   const work = mkdtempSync(join(tmpdir(), "grass-compressed-"));
@@ -61,11 +51,9 @@ function main() {
   }
 }
 
-if (import.meta.main) {
-  try {
-    main();
-  } catch (error) {
-    console.error("ERROR", error.message);
-    process.exitCode = 2;
-  }
+try {
+  main();
+} catch (error) {
+  console.error("ERROR", error.message);
+  process.exitCode = 2;
 }

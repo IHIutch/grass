@@ -414,7 +414,7 @@ fn saturate(mut args: ArgumentResult, visitor: &mut Visitor) -> SassResult<Value
         // Pass through special functions like var() and calc()
         if val.is_special_function() {
             return Ok(Value::String(
-                format!("saturate({})", val.to_sass_text(args.span())?).into(),
+                function_string("saturate", &[val], args.span())?.into(),
                 QuoteKind::None,
             ));
         }
@@ -538,7 +538,7 @@ fn global_grayscale(mut args: ArgumentResult, visitor: &mut Visitor) -> SassResu
     // Pass through special functions like var() and calc()
     if val.is_special_function() {
         return Ok(Value::String(
-            format!("grayscale({})", val.to_sass_text(span)?).into(),
+            function_string("grayscale", &[val], span)?.into(),
             QuoteKind::None,
         ));
     }
@@ -824,7 +824,7 @@ pub(crate) fn invert(mut args: ArgumentResult, visitor: &mut Visitor) -> SassRes
                         .into());
                 }
                 return Ok(Value::String(
-                    format!("invert({})", v.to_sass_text(span)?).into(),
+                    function_string("invert", &[v], span)?.into(),
                     QuoteKind::None,
                 ));
             }

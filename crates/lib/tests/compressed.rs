@@ -244,6 +244,18 @@ test!(
     grass::Options::default().style(grass::OutputStyle::Compressed)
 );
 test!(
+    operators_and_filter_fallbacks_preserve_sass_text,
+    "$c: transparent; a {
+        filters: saturate(var(--amount)) grayscale(var(--amount)) invert(var(--amount)) opacity(var(--amount));
+        bool: true + $c; list: (a b) + $c; color: $c + (x y);
+        minus: $c - x; string: x - $c; other: (a b) - $c;
+    }",
+    "a{filters:saturate(var(--amount)) grayscale(var(--amount)) invert(var(--amount)) opacity(var(--amount));\
+       bool:truetransparent;list:a btransparent;color:transparentx y;\
+       minus:transparent-x;string:x-transparent;other:a b-transparent}",
+    grass::Options::default().style(grass::OutputStyle::Compressed)
+);
+test!(
     css_if_and_color_fallbacks_preserve_expanded_arguments,
     "$c: transparent; a {
         conditional: if(style(--q): $c; style(--r): #ff0000; else: .5);

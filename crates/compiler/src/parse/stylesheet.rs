@@ -500,13 +500,19 @@ pub(crate) trait StylesheetParser<'a>: BaseParser + Sized {
         self.set_consume_newlines(true);
         self.whitespace()?;
 
-        add_query_expr(&mut buffer, self.parse_expression(None, None, None)?);
+        add_query_expr(
+            &mut buffer,
+            ValueParser::parse_interpolation_expression(self, None)?,
+        );
 
         if self.scan_char(':') {
             self.whitespace()?;
             buffer.add_char(':');
             buffer.add_char(' ');
-            add_query_expr(&mut buffer, self.parse_expression(None, None, None)?);
+            add_query_expr(
+                &mut buffer,
+                ValueParser::parse_interpolation_expression(self, None)?,
+            );
         }
 
         self.set_consume_newlines(was_consuming_newlines);
@@ -2404,7 +2410,7 @@ pub(crate) trait StylesheetParser<'a>: BaseParser + Sized {
         let was_consuming_newlines = self.is_consuming_newlines();
         self.set_consume_newlines(true);
         self.whitespace()?;
-        let contents = ValueParser::parse_interpolation_expression(self)?;
+        let contents = ValueParser::parse_interpolation_expression(self, None)?;
         self.set_consume_newlines(was_consuming_newlines);
         self.expect_char('}')?;
 
@@ -3562,7 +3568,8 @@ pub(crate) trait StylesheetParser<'a>: BaseParser + Sized {
     }
 
     fn expression_until_comparison(&mut self) -> SassResult<Spanned<AstExpr<'a>>> {
-        let value = self.parse_expression(
+        ValueParser::parse_interpolation_expression(
+            self,
             Some(&|parser| {
                 Ok(match parser.toks().peek() {
                     Some(Token { kind: '>', .. }) | Some(Token { kind: '<', .. }) => true,
@@ -3572,10 +3579,7 @@ pub(crate) trait StylesheetParser<'a>: BaseParser + Sized {
                     _ => false,
                 })
             }),
-            None,
-            None,
-        )?;
-        Ok(value)
+        )
     }
 
     fn parse_media_query_list(&mut self) -> SassResult<InterpolationBuilder<'a>> {
@@ -3625,7 +3629,7 @@ pub(crate) trait StylesheetParser<'a>: BaseParser + Sized {
                 self.whitespace()?;
                 buf.add_char(':');
                 buf.add_char(' ');
-                buf.add_expr(self.parse_expression(None, None, None)?);
+                buf.add_expr(ValueParser::parse_interpolation_expression(self, None)?);
             } else {
                 let next = self.toks().peek();
                 if matches!(

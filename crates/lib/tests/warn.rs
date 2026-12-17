@@ -116,6 +116,36 @@ fn color_warning_excludes_trailing_comments_from_suggestions() {
 }
 
 #[test]
+fn query_color_suggestions_exclude_comments_and_compile() {
+    for style in [grass::OutputStyle::Expanded, grass::OutputStyle::Compressed] {
+        for query in [
+            "@at-root (without: EXPR)",
+            "@media (color: EXPR)",
+            "@media (EXPR)",
+            "@media (width > EXPR)",
+        ] {
+            let logger = TestLogger::default();
+            let options = grass::Options::default().logger(&logger).style(style);
+            let source = format!("$c: red; {query} {{a {{x:y}}}}");
+            let input = source.replace("EXPR", "$c or blue // note\n");
+            let css = grass::from_string(input, &options).unwrap();
+            let warnings = logger.warning_messages();
+            assert_eq!(warnings.len(), 1, "{query}");
+            let suggestion = warnings[0]
+                .split_once("here, use '")
+                .unwrap()
+                .1
+                .strip_suffix("'.")
+                .unwrap();
+            assert_eq!(suggestion, r#""" + ($c or blue)"#, "{query}");
+            let fixed = source.replace("EXPR", suggestion);
+            assert_eq!(grass::from_string(fixed, &options).unwrap(), css);
+            assert_eq!(logger.warning_messages().len(), 1);
+        }
+    }
+}
+
+#[test]
 fn color_warning_distinguishes_values_with_identical_css() {
     let input = "@each $v in red, hwb(0 0% 0%), red { .a-#{$v} {x:y} }";
     let logger = TestLogger::default();
