@@ -82,6 +82,29 @@ workload always generates a temporary `input.scss` containing `@use "uswds";`
 and compiles it through the upstream package entry; no custom benchmark entry
 is committed.
 
+### Rebuild the local Node addon
+
+From the repository root, run this before measuring the native binding and
+again after changing compiler or binding code or running `build-debug`:
+
+```sh
+(cd crates/napi && npm ci && npm run build && node test.mjs)
+```
+
+On Apple Silicon, `real-world/run.mjs`, `scripts/cross-engine.mjs`,
+`scripts/wasm-compare.mjs` and `scripts/napi-concurrent.mjs` all load
+`crates/napi/grass.darwin-arm64.node` directly. These scripts expect that
+specific platform file and do not rebuild it. The npm build uses the shipped
+`release-napi` profile so Rust panics can unwind to the binding and become
+JavaScript exceptions. Plain `--release` aborts the Node process on panic.
+Record the profile with the results and use `release-napi` for both training
+and measurement in [addon PGO experiments](https://github.com/IHIutch/grass/issues/28).
+The full revision comparison builds its own addons with this profile.
+See the [paired profile measurements](real-world/release-napi.md#cost-of-matching-the-shipped-profile)
+for the effect on Bootstrap and USWDS.
+
+### Cross-engine benchmarks
+
 Run the consolidated engines. Use `--fixture bootstrap` or `--fixture uswds`;
 `breakdown` also accepts `--diagnose-fs` for its explicitly non-surface shim
 diagnostic.
@@ -329,22 +352,30 @@ Every active project is shallow-cloned at a commit re-pinned on 2026-07-13.
 The cache is gitignored.
 
 ```sh
-node bench/real-world/run.mjs all
-node bench/real-world/run.mjs --project uswds
+GRASS_NAPI_PROFILE=release-napi node bench/real-world/run.mjs all
+GRASS_NAPI_PROFILE=release-napi node bench/real-world/run.mjs --project uswds
 ```
 
 The runner has three separate legs. First, it compiles each entry once through
 the Grass and `npx -y sass@1.101.0` CLIs and byte-compares the raw outputs as a
-parity gate. Then it performs two warmups and five measured in-process reps of
-the same entry through the N-API binding and `sass-embedded` 1.100.0; neither
-timing includes CLI, npx, or compiler-process startup. Third, it repeats the
+parity gate. Then it times module-level compile calls in a warm Node process
+through the N-API binding and `sass-embedded` 1.100.0 (two warmups and five
+measured calls). Each Sass Embedded call includes starting and disposing
+of its compiler subprocess. Third, it repeats the
 same warm method through the shipped `crates/lib/pkg-publish` JS API with
 `GRASS_FORCE_WASM=1` — the runner aborts if the native binding loads instead —
 and byte-compares the WASM output against the dart-sass CLI reference (modulo
 the single trailing newline the CLI adds and the JS API omits). `quietDeps` and
-silent logging keep diagnostics out of the timing loops. The timing medians and
-speedups for both engines are in [results.md](real-world/results.md); the warm
-medians are ratcheted in [BASELINE.json](real-world/BASELINE.json).
+silent logging keep diagnostics out of the timing loops.
+
+Each run replaces [results.md](real-world/results.md), leaving the
+[published native results](real-world/release-napi.md) intact. The report identifies
+the loaded addon by its SHA-256 prefix. `GRASS_NAPI_PROFILE` records the
+profile you built with and defaults to `unspecified`. It does not select
+or rebuild the addon.
+The historical [timing baseline](real-world/BASELINE.json) predates the
+switch to `release-napi`. Treat timing warnings across profiles or machines
+as a reason to rerun a paired comparison.
 
 The WASM leg measures `crates/lib/pkg-publish/grass_bg.wasm`, which is
 gitignored and never rebuilds on checkout or merge — rebuild it first
@@ -361,7 +392,7 @@ parity failure. Dropped projects and their setup requirements are recorded in
 the manifest.
 
 To re-pin, update each project’s commit from its repository’s default HEAD,
-verify the detached checkout, rerun `node bench/real-world/run.mjs all` twice,
+verify the detached checkout, repeat the full corpus command above twice,
 inspect the raw diff signatures and errors, then update `BASELINE.json` only
 when the change is understood. Do not add this corpus to the per-PR pipeline;
 it is a local/manual gate.
