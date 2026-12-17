@@ -1,5 +1,5 @@
+import { sha256 } from "./build.mjs";
 import { prepareProject } from "./fixtures.mjs";
-import { createHash } from "crypto";
 import { createRequire } from "module";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync, openSync, closeSync, readdirSync, statSync } from "fs";
 import { join, resolve } from "path";
@@ -44,7 +44,7 @@ const MANIFEST = JSON.parse(readFileSync(join(DIR, "manifest.json"), "utf8"));
 const GRASS = process.env.GRASS_BINARY || join(ROOT, "target/release/grass");
 const require = createRequire(import.meta.url);
 const addonPath = require.resolve(resolve(ROOT, "crates/napi/grass.darwin-arm64.node"));
-const addonHashPrefix = sha256Prefix(readFileSync(addonPath));
+const addonHashPrefix = sha256(readFileSync(addonPath)).slice(0, 16);
 const grassNapi = require(addonPath);
 const RUNS = 5;
 const WARMUPS = 2;
@@ -57,10 +57,6 @@ const SILENCED_DEPRECATIONS = [
   "compile-string-relative-url", "misplaced-rest",
   "with-private", "if-function", "function-name", "adjacent-compounds",
 ];
-
-function sha256Prefix(bytes) {
-  return createHash("sha256").update(bytes).digest("hex").slice(0, 16);
-}
 
 function relativizePath(value) {
   const root = ROOT.replaceAll("\\", "/");

@@ -242,7 +242,8 @@ those you would have to make if upgrading to `dart-sass`.
 ## Performance
 
 For Node.js, see the [native binding results](https://github.com/IHIutch/grass/blob/master/bench/real-world/release-napi.md)
-for per-project timings and CSS parity checks with the shipped addon.
+for per-project timings and CSS parity checks with a local build using
+the shipped `release-napi` profile.
 
 The earlier July 2026 Bootstrap benchmarks measured 20.2 MB peak CLI
 memory for Grass versus 66.8 MB for Dart Sass. Eight distinct concurrent
