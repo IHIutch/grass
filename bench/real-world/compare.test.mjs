@@ -6,7 +6,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { cachegrindInstructions, measure } from "./measure.mjs";
-import { aggregate, finishReport, markdown, regressions, summarize } from "./report.mjs";
+import { sha256 } from "./build.mjs";
+import { aggregate, finishReport, markdown, regressions, summarize, validateMetric } from "./report.mjs";
 import { compare } from "./suite.mjs";
 
 function pair(base, candidate) {
@@ -25,6 +26,14 @@ test("discard warmups and average the middle two samples", () => {
   assert.deepEqual(result.instructions, { base: 100, candidate: 101, percent: 1 });
   assert.throws(() => summarize([pair(0, 1)], 0), /Invalid metric/);
   assert.deepEqual(summarize([pair(null, null)], 0), {});
+});
+
+test("reject invalid timing counters before recording the pair", () => {
+  for (const key of ["rssBytes", "instructions", "cliMs", "nodeMs"]) {
+    for (const value of [0, -1, NaN, Infinity, undefined]) {
+      assert.throws(() => validateMetric(key, value), { message: "Invalid metric " + key });
+    }
+  }
 });
 
 test("a large project gain cannot hide a small project's regression", () => {
@@ -108,6 +117,19 @@ function fakeCommands(t) {
   t.after(() => { process.env.PATH = path; });
   return { dir, script };
 }
+
+test("an invalid worker time identifies the revision and retains earlier valid pairs", async t => {
+  const { dir, script } = fakeCommands(t);
+  const builds = { base: script("abc", "echo css"), candidate: script("def", "echo css") };
+  const record = { samples: [] };
+  const worker = (...times) => ({ compile: () => ({ hash: sha256("css"), nodeMs: times.shift() }) });
+  const workers = { base: worker(1, 1), candidate: worker(2, NaN) };
+  await assert.rejects(measure(record, { repo: dir, paths: [], entry: "entry" }, dir,
+    builds, workers, { warmups: 0, runs: 3 }), /candidate def timed pair 2 failed: Invalid metric nodeMs/);
+  assert.equal(record.samples.length, 1);
+  assert.equal(record.partialPairs, 1);
+  assert.deepEqual(record.metrics.nodeMs, { base: 1, candidate: 2, percent: 100 });
+});
 
 test("check diagnostics, exit status and every timed output", async t => {
   const { dir, script } = fakeCommands(t);

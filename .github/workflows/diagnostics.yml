@@ -3,8 +3,12 @@ name: CLI diagnostics
 on:
   pull_request:
     paths:
-      - 'bench/diagnostics/watch.mjs'
-      - 'bench/diagnostics/sass-spec-startup.py'
+      - 'crates/compiler/**'
+      - 'crates/lib/**'
+      - 'Cargo.*'
+      - 'bench/diagnostics/**'
+      - 'bench/real-world/report.mjs'
+      - 'sass-spec'
       - 'run-sass-specs.py'
       - '.github/workflows/diagnostics.yml'
 

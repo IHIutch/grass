@@ -299,7 +299,8 @@ unrounded values and exclude the synthetic control, as do the totals.
 toolchains, binary hashes and errors. The report leaves
 the published parity baseline untouched. Failures suppress aggregate claims.
 If timing stops early, a row with completed measurements shows their
-medians and pair count. Warmups and unfinished pairs never contribute.
+medians and pair count. Each revision's metrics must be valid before the
+pair is recorded. Warmups and unfinished pairs never contribute.
 Instruction warnings still apply to the completed measurements.
 An instruction increase over 1% on any fixture fails the comparison. Check
 the raw results and reproduce any regression before merging. Confirm small
@@ -308,9 +309,10 @@ moves by a similar amount, report the result as inconclusive. Wall time and
 RSS are secondary signals on shared runners.
 
 [Project performance](../.github/workflows/performance.yml) runs the routine
-comparison on PRs touching compiler, package or benchmark code. Every Monday
-the full run compares the default branch to its first-parent history seven
-days earlier. **Before tagging a release**, run the same workflow manually on
+comparison with `--source-maps` on PRs touching compiler, package or benchmark
+code. Every Monday the full run compares the default branch to its
+first-parent history seven days earlier. **Before tagging a release**,
+run the same workflow manually on
 the candidate branch, supplying the previous release tag as `base`. Review
 the summary and download the `project-performance` artifact within 30 days.
 Publishing workflows remain separate.
@@ -350,7 +352,8 @@ Use the synthetic source-map scaling diagnostic to isolate line length.
 
 The [CLI diagnostics workflow](../.github/workflows/diagnostics.yml) runs
 the watch and startup experiments separately from the sass-spec conformance
-check when the diagnostics or the shared runner change.
+check on changes to the compiler, CLI, Cargo workspace, diagnostics,
+shared runner or sass-spec pin.
 
 ```sh
 cargo build --release -p grass
@@ -360,8 +363,10 @@ node bench/diagnostics/watch.mjs --poll
 
 Use the same three-file fixture for #25 and edit measurements. Each of five
 fresh sessions loads an entry, a component and a leaf partial. The script
-times spawn to the readiness banner and correct CSS, then each leaf write
-to observed output, including event delivery and debounce. It checks an
+times spawn to the readiness banner and correct CSS, then each leaf edit
+to observed output, including event delivery and debounce. Each timed edit
+writes a complete replacement outside the watched directory and atomically
+renames it over the leaf so no compile sees a truncated file. It checks an
 ordinary edit, error CSS through the final content declaration and closing
 brace, the error diagnostic, repair, and a further edit. Times
 are in ms with a 2 ms output polling interval. Change the session count with

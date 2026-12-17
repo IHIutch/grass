@@ -2,7 +2,7 @@ import { fork, spawnSync } from "node:child_process";
 import { lstatSync, mkdtempSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { sha256 } from "./build.mjs";
-import { beginMappedMeasurement, summarize } from "./report.mjs";
+import { summarize, validateMetric } from "./report.mjs";
 
 export const DART_SASS = "1.101.0";
 
@@ -220,11 +220,11 @@ async function measureMode(session, record, mode) {
 
 export async function measure(record, fixture, work, builds, workers, config) {
   const session = { fixture, work, builds, workers, config };
-  const mapped = beginMappedMeasurement(record, config);
-  if (!mapped) return measureMode(session, record, STDOUT);
+  if (!config.sourceMaps || record.synthetic) return measureMode(session, record, STDOUT);
 
-  // Each mode retains its own failures.
-  for (const [mode, result] of [[CSS_FILE, record], [MAPPED_FILE, mapped]]) {
+  // Keep the routine JSON row intact and nest the independent maps-on run.
+  record.mapped = { name: record.name, samples: [] };
+  for (const [mode, result] of [[CSS_FILE, record], [MAPPED_FILE, record.mapped]]) {
     try {
       await measureMode(session, result, mode);
     } catch (error) {
@@ -259,6 +259,11 @@ async function measurePairs(session, record, args, reference) {
       const native = await workers[command.role].compile(entry, paths);
       if (native.hash !== nodeHash) throw new Error("Native CSS differs from Dart Sass");
       metrics.nodeMs = native.nodeMs;
+    }
+    // Reject bad counters while the revision and pair are still known.
+    for (const [key, value] of Object.entries(metrics)) {
+      if (key === "instructions" && process.platform === "linux" && value === null) continue;
+      validateMetric(key, value);
     }
     return metrics;
   }

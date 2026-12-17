@@ -49,10 +49,7 @@ jobs:
           case "$GITHUB_EVENT_NAME" in
             pull_request)
               BASE=$(git merge-base HEAD "$TARGET")
-              flags+=(--routine)
-              if ! git diff --quiet "$BASE" HEAD -- bench/real-world/{compare,measure}.mjs; then
-                flags+=(--source-maps)
-              fi
+              flags+=(--routine --source-maps)
               ;;
             schedule)
               BASE=$(git rev-list --first-parent -1 --before="7 days ago" HEAD)

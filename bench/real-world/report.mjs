@@ -6,6 +6,10 @@ export function median(values) {
 
 const delta = (base, candidate) => 100 * (candidate - base) / base;
 
+export function validateMetric(key, value) {
+  if (!Number.isFinite(value) || value <= 0) throw new Error("Invalid metric " + key);
+}
+
 export function summarize(samples, warmups) {
   const kept = samples.slice(warmups);
   const result = {};
@@ -13,7 +17,7 @@ export function summarize(samples, warmups) {
     const column = role => kept.map(pair => pair[role][key]);
     const values = [...column("base"), ...column("candidate")];
     if (values.every(x => x === null)) continue;
-    if (!values.every(x => Number.isFinite(x) && x > 0)) throw new Error("Invalid metric " + key);
+    for (const value of values) validateMetric(key, value);
     const base = median(column("base"));
     const candidate = median(column("candidate"));
     result[key] = { base, candidate, percent: delta(base, candidate) };
@@ -119,13 +123,6 @@ export function markdown({ builds, records, summary, counter }) {
 
 export function regressions(records) {
   return records.filter(record => record.metrics?.instructions?.percent > 1);
-}
-
-// Keep the routine JSON row intact and nest the optional second measurement.
-export function beginMappedMeasurement(record, config) {
-  if (!config.sourceMaps || record.synthetic) return null;
-  record.mapped = { name: record.name, samples: [] };
-  return record.mapped;
 }
 
 export function logProject(record) {

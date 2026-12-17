@@ -1,7 +1,7 @@
 // Time the release CLI from spawn to readiness and from each leaf edit to
 // the first observation of the correct file. Leave the compiler unmodified.
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -46,16 +46,20 @@ async function session(dir) {
   const src = join(dir, "src");
   mkdirSync(src);
   const leaf = join(src, "_leaf.scss");
+  const stagedLeaf = join(dir, "next-leaf.scss");
   const output = join(dir, "out.css");
   writeFileSync(join(src, "entry.scss"), '@use "component";\n');
   writeFileSync(join(src, "_component.scss"), '@use "leaf";\n.probe { width: leaf.$size; }\n');
   function edit({ phase, source }) {
     // Unique messages survive watch's per-batch diagnostic deduplication,
     // including the otherwise silent second compile after a registration.
-    writeFileSync(leaf, `@use "sass:string";
+    // Publish a complete leaf atomically. A watcher reading mid-write
+    // could otherwise compile a truncated file with no debug marker.
+    writeFileSync(stagedLeaf, `@use "sass:string";
 @debug string.unquote("${marker(phase)}#{string.unique-id()}");
 ${source}
 `);
+    renameSync(stagedLeaf, leaf);
   }
   edit(ready);
   const args = ["--watch", "--no-source-map", "src/entry.scss", "out.css"];
