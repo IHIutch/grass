@@ -43,7 +43,7 @@ fn hsl_3_args(
                     ListSeparator::Comma,
                     Brackets::None
                 )
-                .to_css_string(args.span(), false)?
+                .to_sass_text(args.span())?
             )
             .into(),
             QuoteKind::None,
@@ -414,7 +414,7 @@ fn saturate(mut args: ArgumentResult, visitor: &mut Visitor) -> SassResult<Value
         // Pass through special functions like var() and calc()
         if val.is_special_function() {
             return Ok(Value::String(
-                format!("saturate({})", val.to_css_string(args.span(), false)?).into(),
+                format!("saturate({})", val.to_sass_text(args.span())?).into(),
                 QuoteKind::None,
             ));
         }
@@ -538,7 +538,7 @@ fn global_grayscale(mut args: ArgumentResult, visitor: &mut Visitor) -> SassResu
     // Pass through special functions like var() and calc()
     if val.is_special_function() {
         return Ok(Value::String(
-            format!("grayscale({})", val.to_css_string(span, false)?).into(),
+            format!("grayscale({})", val.to_sass_text(span)?).into(),
             QuoteKind::None,
         ));
     }
@@ -824,7 +824,7 @@ pub(crate) fn invert(mut args: ArgumentResult, visitor: &mut Visitor) -> SassRes
                         .into());
                 }
                 return Ok(Value::String(
-                    format!("invert({})", v.to_css_string(span, false)?).into(),
+                    format!("invert({})", v.to_sass_text(span)?).into(),
                     QuoteKind::None,
                 ));
             }

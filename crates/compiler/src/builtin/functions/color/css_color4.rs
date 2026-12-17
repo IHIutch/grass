@@ -143,7 +143,7 @@ fn construct_color_inner(
             } else if i > 0 {
                 result.push_str(sep);
             }
-            result.push_str(&ch.to_css_string(span, false)?);
+            result.push_str(&ch.to_sass_text(span)?);
         }
         result.push(')');
         return Ok(Value::String(result.into(), QuoteKind::None));
@@ -506,12 +506,12 @@ pub(crate) fn color_fn(mut args: ArgumentResult, visitor: &mut Visitor) -> SassR
         let mut result = format!("color({space_name}");
         for ch in &channel_items {
             result.push(' ');
-            result.push_str(&ch.to_css_string(span, false)?);
+            result.push_str(&ch.to_sass_text(span)?);
         }
         if let Some(alpha) = &alpha_val {
             // dart-sass uses no spaces around / for color() passthrough
             result.push('/');
-            result.push_str(&alpha.to_css_string(span, false)?);
+            result.push_str(&alpha.to_sass_text(span)?);
         }
         result.push(')');
         return Ok(Value::String(result.into(), QuoteKind::None));

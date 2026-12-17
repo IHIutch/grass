@@ -27,9 +27,9 @@ test!(
     "a {\n  color: rgba(18, 49, 35, 0.0705882353);\n}\n"
 );
 test!(
-    preserves_hex_8_val_ab234cff,
+    drops_explicit_opaque_alpha_from_eight_digit_hex,
     "a {\n  color: #ab234cff;\n}\n",
-    "a {\n  color: #ab234cff;\n}\n"
+    "a {\n  color: #ab234c;\n}\n"
 );
 test!(
     preserves_hex_6_val_000000,
@@ -57,9 +57,9 @@ test!(
     "a {\n  color: rgba(17, 34, 51, 0.6666666667);\n}\n"
 );
 test!(
-    preserves_hex_4_val_ab2f,
+    drops_explicit_opaque_alpha_from_four_digit_hex,
     "a {\n  color: #ab2f;\n}\n",
-    "a {\n  color: #ab2f;\n}\n"
+    "a {\n  color: #aabb22;\n}\n"
 );
 test!(
     preserves_hex_3_val_000,

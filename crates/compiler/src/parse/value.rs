@@ -1198,9 +1198,9 @@ impl<'a, 'c, P: StylesheetParser<'a>> ValueParser<'a, 'c, P> {
             blue = (digit3 << 4) + digit3;
         }
 
-        // Don't emit four- or eight-digit hex colors as hex, since that's not
-        // yet well-supported in browsers.
-        let literal = if alpha == 1.0 {
+        // Sass preserves the spelling only for hex colors without an alpha
+        // component, even when an explicit alpha is fully opaque.
+        let literal = if matches!(parser.toks().cursor() - start, 3 | 6) {
             Some(
                 &*parser
                     .arena()

@@ -86,7 +86,7 @@ fn inner_rgb_2_arg(
                 Number(rgb[0]).to_string(false),
                 Number(rgb[1]).to_string(false),
                 Number(rgb[2]).to_string(false),
-                alpha.to_css_string(args.span(), false)?
+                alpha.to_sass_text(args.span())?
             )
             .into(),
             QuoteKind::None,

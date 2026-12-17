@@ -82,6 +82,32 @@ fn color_interpolation_warns_once_per_message_and_span() {
 }
 
 #[test]
+fn color_warning_preserves_precedence_in_suggested_concatenation() {
+    let input = "$c: red; .a-#{$c or blue}-#{true and $c}-#{($c or blue)} {x:y}";
+    let logger = TestLogger::default();
+    let options = grass::Options::default().logger(&logger);
+    grass::from_string(input, &options).unwrap();
+    let warnings = logger.warning_messages();
+    assert_eq!(warnings.len(), 3);
+    assert!(warnings[0].contains(r#"use '"" + ($c or blue)'"#));
+    assert!(warnings[1].contains(r#"use '"" + (true and $c)'"#));
+    assert!(warnings[2].contains(r#"use '"" + ($c or blue)'"#));
+}
+
+#[test]
+fn color_warning_distinguishes_values_with_identical_css() {
+    let input = "@each $v in red, hwb(0 0% 0%), red { .a-#{$v} {x:y} }";
+    let logger = TestLogger::default();
+    let options = grass::Options::default().logger(&logger);
+    let css = grass::from_string(input, &options).unwrap();
+    assert_eq!(css.matches(".a-red").count(), 3);
+    let warnings = logger.warning_messages();
+    assert_eq!(warnings.len(), 2);
+    assert!(warnings[0].contains("represented as red,"));
+    assert!(warnings[1].contains("represented as hwb(0 0% 0%),"));
+}
+
+#[test]
 fn color_interpolation_checks_missing_channels_in_rgb() {
     let input =
         "a { b-#{hsl(none 100% 50%)}:ok; c-#{hwb(none 0% 100%)}:ok; d-#{rgb(none 0 0)}:ok }";

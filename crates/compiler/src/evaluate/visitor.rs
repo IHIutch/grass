@@ -4864,24 +4864,38 @@ impl<'a> Visitor<'a> {
     ) -> SassResult<String> {
         Self::resolve_interpolation(interpolation, |e| {
             let value = self.visit_expr_ref(&e.node)?.unquote();
-            let text = value.to_css_string(e.span, false)?;
             if warn_for_color && !self.options.quiet {
-                if let Value::Color(color) = &value {
-                    self.warn_for_color_interpolation(color, &text, e.span);
-                }
+                self.warn_for_color_interpolation(&value, e)?;
             }
-            Ok(text)
+            value.to_sass_text(e.span)
         })
     }
 
-    fn warn_for_color_interpolation(&mut self, color: &Color, text: &str, span: Span) {
-        let Some(name) = color.name() else { return };
+    fn warn_for_color_interpolation(
+        &mut self,
+        value: &Value,
+        expr: &Spanned<AstExpr<'static>>,
+    ) -> SassResult<()> {
+        let Value::Color(color) = value else {
+            return Ok(());
+        };
+        let Some(name) = color.name() else {
+            return Ok(());
+        };
+        let span = expr.span;
+        // Distinct Sass colors can serialize to identical CSS, e.g. red and hwb(0 0% 0%).
+        let text = value.inspect(span)?;
         let expression = self.map.find_file(span.low()).source_slice(span).trim();
+        let (open, close) = if matches!(expr.node, AstExpr::BinaryOp(_)) {
+            ("(", ")")
+        } else {
+            ("", "")
+        };
         let message = format!(
             "You probably don't mean to use the color value {name} in interpolation here.\n\
              It may end up represented as {text}, which will likely produce invalid CSS.\n\
              Always quote color names when using them as strings or map keys (for example, \"{name}\").\n\
-             If you really want to use the color value here, use '\"\" + {expression}'."
+             If you really want to use the color value here, use '\"\" + {open}{expression}{close}'."
         );
         if self
             .warning_messages_emitted
@@ -4889,6 +4903,7 @@ impl<'a> Visitor<'a> {
         {
             self.emit_warning(&message, span);
         }
+        Ok(())
     }
 
     // CSS if() and @supports build text during Sass evaluation. Applying
@@ -4903,7 +4918,7 @@ impl<'a> Visitor<'a> {
         if quote == QuoteKind::None {
             value = value.unquote();
         }
-        value.to_css_string(span, false)
+        value.to_sass_text(span)
     }
 
     /// The dart-sass `recommendation()` helper for a slash-separated
@@ -5740,7 +5755,7 @@ impl<'a> Visitor<'a> {
                             }
 
                             // Plain CSS functions evaluate to Sass strings.
-                            result.push(value.to_css_string(span, false)?);
+                            result.push(value.to_sass_text(span)?);
                         }
                         result
                     }
@@ -5749,7 +5764,7 @@ impl<'a> Visitor<'a> {
 
                         args.positional
                             .into_iter()
-                            .map(|arg| arg.to_css_string(span, false))
+                            .map(|arg| arg.to_sass_text(span))
                             .collect::<SassResult<Vec<_>>>()?
                     }
                 };
@@ -5778,7 +5793,7 @@ impl<'a> Visitor<'a> {
                     if !first {
                         buffer.push_str(", ");
                     }
-                    buffer.push_str(&rest.to_css_string(span, false)?);
+                    buffer.push_str(&rest.to_sass_text(span)?);
                 }
                 buffer.push(')');
 
@@ -5923,7 +5938,7 @@ impl<'a> Visitor<'a> {
             } else {
                 buffer.push_str(", ");
             }
-            let evaluated = self.visit_expr_ref(arg)?.to_css_string(span, false)?;
+            let evaluated = self.visit_expr_ref(arg)?.to_sass_text(span)?;
             buffer.push_str(&evaluated);
         }
 
@@ -5932,7 +5947,7 @@ impl<'a> Visitor<'a> {
             if !first {
                 buffer.push_str(", ");
             }
-            buffer.push_str(&rest.unquote().to_css_string(span, false)?);
+            buffer.push_str(&rest.unquote().to_sass_text(span)?);
         }
 
         buffer.push(')');
@@ -6616,7 +6631,7 @@ impl<'a> Visitor<'a> {
             }
             IfConditionAtom::Interp(expr, span) => {
                 let value = self.visit_expr_ref(expr)?;
-                let text = value.unquote().to_css_string(*span, false)?;
+                let text = value.unquote().to_sass_text(*span)?;
                 Ok(ConditionResult::Css(IfCondition::Atom(
                     IfConditionAtom::Css(
                         InterpolationBuilder::new_plain(text).finish(self.arena),
@@ -6679,7 +6694,7 @@ impl<'a> Visitor<'a> {
         // Preserve raw string contents inside a Sass string.
         let result = Self::resolve_interpolation(text, |e| match self.visit_expr_ref(&e.node)? {
             Value::String(s, ..) => Ok(s.to_string()),
-            value => value.unquote().to_css_string(e.span, false),
+            value => value.unquote().to_sass_text(e.span),
         });
 
         self.flags.set(

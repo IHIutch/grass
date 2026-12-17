@@ -159,10 +159,9 @@ pub(crate) fn add(left: Value, right: Value, span: Span) -> SassResult<Value> {
     }
     Ok(match left {
         Value::Calculation(..) => match right {
-            Value::String(s, quotes) => Value::String(
-                format!("{}{}", left.to_css_string(span, false)?, s).into(),
-                quotes,
-            ),
+            Value::String(s, quotes) => {
+                Value::String(format!("{}{}", left.to_sass_text(span)?, s).into(), quotes)
+            }
             _ => {
                 return Err((
                     format!(
@@ -184,22 +183,17 @@ pub(crate) fn add(left: Value, right: Value, span: Span) -> SassResult<Value> {
         }
         Value::True | Value::False => match right {
             Value::String(s, QuoteKind::Quoted) => Value::String(
-                format!("{}{}", left.to_css_string(span, false)?, s).into(),
+                format!("{}{}", left.to_sass_text(span)?, s).into(),
                 QuoteKind::Quoted,
             ),
             _ => Value::String(
-                format!(
-                    "{}{}",
-                    left.to_css_string(span, false)?,
-                    right.to_css_string(span, false)?
-                )
-                .into(),
+                format!("{}{}", left.to_sass_text(span)?, right.to_sass_text(span)?).into(),
                 QuoteKind::None,
             ),
         },
         Value::Null => match right {
             Value::Null => Value::Null,
-            _ => Value::String(right.to_css_string(span, false)?.into(), QuoteKind::None),
+            _ => Value::String(right.to_sass_text(span)?.into(), QuoteKind::None),
         },
         Value::Dimension(SassNumber {
             num,
@@ -219,7 +213,7 @@ pub(crate) fn add(left: Value, right: Value, span: Span) -> SassResult<Value> {
                     "{}{}{}",
                     num.to_string(false),
                     unit,
-                    right.to_css_string(span, false)?
+                    right.to_sass_text(span)?
                 )
                 .into(),
                 QuoteKind::None,
@@ -245,17 +239,11 @@ pub(crate) fn add(left: Value, right: Value, span: Span) -> SassResult<Value> {
             }
         },
         c @ Value::Color(..) => match right {
-            Value::String(s, quotes) => Value::String(
-                format!("{}{s}", c.to_css_string(span, false)?).into(),
-                quotes,
-            ),
+            Value::String(s, quotes) => {
+                Value::String(format!("{}{s}", c.to_sass_text(span)?).into(), quotes)
+            }
             Value::Null | Value::List(..) => Value::String(
-                format!(
-                    "{}{}",
-                    c.to_css_string(span, false)?,
-                    right.to_css_string(span, false)?,
-                )
-                .into(),
+                format!("{}{}", c.to_sass_text(span)?, right.to_sass_text(span)?,).into(),
                 QuoteKind::None,
             ),
             _ => {
@@ -272,20 +260,14 @@ pub(crate) fn add(left: Value, right: Value, span: Span) -> SassResult<Value> {
         },
         Value::String(text, quotes) => match right {
             Value::String(text2, ..) => Value::String(text + &text2, quotes),
-            _ => Value::String(text + &right.to_css_string(span, false)?, quotes),
+            _ => Value::String(text + &right.to_sass_text(span)?, quotes),
         },
         Value::List(..) | Value::ArgList(..) => match right {
-            Value::String(s, q) => Value::String(
-                format!("{}{}", left.to_css_string(span, false)?, s).into(),
-                q,
-            ),
+            Value::String(s, q) => {
+                Value::String(format!("{}{}", left.to_sass_text(span)?, s).into(), q)
+            }
             _ => Value::String(
-                format!(
-                    "{}{}",
-                    left.to_css_string(span, false)?,
-                    right.to_css_string(span, false)?
-                )
-                .into(),
+                format!("{}{}", left.to_sass_text(span)?, right.to_sass_text(span)?).into(),
                 QuoteKind::None,
             ),
         },
@@ -309,7 +291,7 @@ pub(crate) fn sub(left: Value, right: Value, span: Span) -> SassResult<Value> {
                 .into())
         }
         Value::Null => Value::String(
-            format!("-{}", right.to_css_string(span, false)?).into(),
+            format!("-{}", right.to_sass_text(span)?).into(),
             QuoteKind::None,
         ),
         Value::Dimension(SassNumber {
@@ -327,7 +309,7 @@ pub(crate) fn sub(left: Value, right: Value, span: Span) -> SassResult<Value> {
                     "{}{}-{}",
                     num.to_string(false),
                     unit,
-                    right.to_css_string(span, false)?
+                    right.to_sass_text(span)?
                 )
                 .into(),
                 QuoteKind::None,
@@ -369,41 +351,26 @@ pub(crate) fn sub(left: Value, right: Value, span: Span) -> SassResult<Value> {
                     .into())
             }
             _ => Value::String(
-                format!(
-                    "{}-{}",
-                    c.to_css_string(span, false)?,
-                    right.to_css_string(span, false)?
-                )
-                .into(),
+                format!("{}-{}", c.to_sass_text(span)?, right.to_sass_text(span)?).into(),
                 QuoteKind::None,
             ),
         },
         Value::String(..) => Value::String(
-            format!(
-                "{}-{}",
-                left.to_css_string(span, false)?,
-                right.to_css_string(span, false)?
-            )
-            .into(),
+            format!("{}-{}", left.to_sass_text(span)?, right.to_sass_text(span)?).into(),
             QuoteKind::None,
         ),
         // todo: can be greatly simplified
         _ => match right {
             Value::String(s, q) => Value::String(
-                format!("{}-{}{}{}", left.to_css_string(span, false)?, q, s, q).into(),
+                format!("{}-{}{}{}", left.to_sass_text(span)?, q, s, q).into(),
                 QuoteKind::None,
             ),
             Value::Null => Value::String(
-                format!("{}-", left.to_css_string(span, false)?).into(),
+                format!("{}-", left.to_sass_text(span)?).into(),
                 QuoteKind::None,
             ),
             _ => Value::String(
-                format!(
-                    "{}-{}",
-                    left.to_css_string(span, false)?,
-                    right.to_css_string(span, false)?
-                )
-                .into(),
+                format!("{}-{}", left.to_sass_text(span)?, right.to_sass_text(span)?).into(),
                 QuoteKind::None,
             ),
         },
@@ -457,12 +424,7 @@ pub(crate) fn cmp(left: &Value, right: &Value, span: Span, op: BinaryOp) -> Sass
 
 pub(crate) fn single_eq(left: &Value, right: &Value, span: Span) -> SassResult<Value> {
     Ok(Value::String(
-        format!(
-            "{}={}",
-            left.to_css_string(span, false)?,
-            right.to_css_string(span, false)?
-        )
-        .into(),
+        format!("{}={}", left.to_sass_text(span)?, right.to_sass_text(span)?).into(),
         QuoteKind::None,
     ))
 }
@@ -505,12 +467,7 @@ pub(crate) fn div(left: Value, right: Value, span: Span) -> SassResult<Value> {
                 .into())
         }
         (left, right) => Value::String(
-            format!(
-                "{}/{}",
-                left.to_css_string(span, false)?,
-                right.to_css_string(span, false)?
-            )
-            .into(),
+            format!("{}/{}", left.to_sass_text(span)?, right.to_sass_text(span)?).into(),
             QuoteKind::None,
         ),
     })

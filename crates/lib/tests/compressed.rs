@@ -170,6 +170,13 @@ test!(
     grass::Options::default().style(grass::OutputStyle::Compressed)
 );
 test!(
+    interpolation_normalizes_only_hex_colors_with_explicit_alpha,
+    r##"@each $c in #f00f, #ff0000ff { .a-#{$c} {same: #{$c} == "red"} }
+        a {x: #{#abcF}; y: #{#abc}; z: #{#AAbBcc}}"##,
+    ".a-red{same:true}.a-red{same:true}a{x:#aabbcc;y:#abc;z:#AAbBcc}",
+    grass::Options::default().style(grass::OutputStyle::Compressed)
+);
+test!(
     interpolation_uses_expanded_text_inside_compressed_declarations,
     "$c: transparent; .x {a: a-#{$c}; b: #{#ff0000}; c: $c; d: #{(.5, 2)}}",
     ".x{a:a-transparent;b:#ff0000;c:rgba(0,0,0,0);d:0.5, 2}",

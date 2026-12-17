@@ -65,14 +65,14 @@ fn hwb_inner(mut args: ArgumentResult, visitor: &mut Visitor) -> SassResult<Valu
         .any(Value::is_special_function)
     {
         let mut result = String::from("hwb(");
-        result.push_str(&hue_val.to_css_string(span, false)?);
+        result.push_str(&hue_val.to_sass_text(span)?);
         result.push(' ');
-        result.push_str(&whiteness_val.to_css_string(span, false)?);
+        result.push_str(&whiteness_val.to_sass_text(span)?);
         result.push(' ');
-        result.push_str(&blackness_val.to_css_string(span, false)?);
+        result.push_str(&blackness_val.to_sass_text(span)?);
         if args.len() == 4 {
             result.push_str(" / ");
-            result.push_str(&alpha_val.to_css_string(span, false)?);
+            result.push_str(&alpha_val.to_sass_text(span)?);
         }
         result.push(')');
         return Ok(Value::String(result.into(), QuoteKind::None));

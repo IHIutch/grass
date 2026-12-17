@@ -145,7 +145,7 @@ pub(crate) fn opacity(mut args: ArgumentResult, visitor: &mut Visitor) -> SassRe
             QuoteKind::None,
         )),
         v if v.is_special_function() => Ok(Value::String(
-            format!("opacity({})", v.to_css_string(span, false)?).into(),
+            format!("opacity({})", v.to_sass_text(span)?).into(),
             QuoteKind::None,
         )),
         v => Err((

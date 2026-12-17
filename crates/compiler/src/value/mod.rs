@@ -238,6 +238,12 @@ impl Value {
         }
     }
 
+    /// Text for building Sass strings during evaluation. Its spelling can
+    /// affect equality and selectors, so it is independent of CSS output style.
+    pub(crate) fn to_sass_text(&self, span: Span) -> SassResult<String> {
+        self.to_css_string(span, false)
+    }
+
     pub fn to_css_string(&self, span: Span, is_compressed: bool) -> SassResult<String> {
         serialize_value(
             self,
@@ -587,7 +593,7 @@ impl Value {
                     .into())
             }
             _ => Self::String(
-                format!("+{}", self.to_css_string(span, false)?).into(),
+                format!("+{}", self.to_sass_text(span)?).into(),
                 QuoteKind::None,
             ),
         })
@@ -612,7 +618,7 @@ impl Value {
                 as_slash,
             }),
             _ => Self::String(
-                format!("-{}", self.to_css_string(span, false)?).into(),
+                format!("-{}", self.to_sass_text(span)?).into(),
                 QuoteKind::None,
             ),
         })
@@ -620,7 +626,7 @@ impl Value {
 
     pub fn unary_div(self, _: &mut Visitor, span: Span) -> SassResult<Self> {
         Ok(Self::String(
-            format!("/{}", self.to_css_string(span, false)?).into(),
+            format!("/{}", self.to_sass_text(span)?).into(),
             QuoteKind::None,
         ))
     }

@@ -95,7 +95,7 @@ pub(crate) fn function_string(
 ) -> SassResult<String> {
     let args = args
         .iter()
-        .map(|arg| arg.to_css_string(span, false))
+        .map(|arg| arg.to_sass_text(span))
         .collect::<SassResult<Vec<_>>>()?
         .join(", ");
 
