@@ -310,6 +310,74 @@ the candidate branch, supplying the previous release tag as `base`. Review
 the summary and download the `project-performance` artifact within 30 days.
 Publishing workflows remain separate.
 
+### Source maps on pinned projects
+
+```sh
+node bench/real-world/compare.mjs --routine --source-maps \
+  --base "$(git merge-base HEAD origin/master)" --output /tmp/grass-maps
+```
+
+This CLI comparison gives the four real projects separate maps-off and
+maps-on tables and instruction gates. Both modes write the same output path.
+The ordinary routine run captures stdout, so use the maps-off measurements
+from **this invocation** as the control. Synthetic extensions stay on stdout
+with maps off. Add `--cachegrind` on Linux for instruction counts.
+
+Every file compile must reproduce the Dart Sass CSS, plus the exact map link
+when enabled. Each external map must match the base CLI's serialized bytes,
+including whitespace and URL spelling. JSON records include the mapped
+hashes and pairs under each project's `mapped` field. This checks stability
+across Grass revisions, not map equivalence with Dart Sass. The cost includes
+file I/O and the alternate argument handling from #75. With maps enabled,
+positional calls in projects such as Bulma and USWDS use the general binder.
+Use the synthetic source-map scaling diagnostic to isolate line length.
+
+### Watch startup and leaf edits
+
+```sh
+cargo build --release -p grass
+node bench/diagnostics/watch.mjs
+node bench/diagnostics/watch.mjs --poll
+```
+
+Use the same three-file fixture for #25 and edit measurements. Each of five
+fresh sessions loads an entry, a component and a leaf partial. The script
+times spawn to the readiness banner and correct CSS, then each leaf write
+to observed output, including event delivery and debounce. It checks an
+ordinary edit, error CSS and diagnostic, repair, and a further edit. Times
+are in ms with a 2 ms output polling interval. Change the session count with
+`--runs N` or select a CLI with `GRASS_BINARY`.
+
+Each leaf evaluation emits a unique debug marker before any Sass error.
+Counts include follow-up compiles even when Grass suppresses duplicate
+writes. They are grouped by the leaf value read, within the observation
+window. Settling waits are outside the latency samples. Report native and
+poll results separately. This small fixture measures watcher behavior.
+Keep the registration-race and retry tests (`cargo test -p grass --bin grass`
+and `cargo test -p grass --test cli watch`) as the correctness gate.
+
+### Estimating sass-spec startup cost
+
+```sh
+git submodule update --init sass-spec
+cargo build --release -p grass
+python3 bench/diagnostics/sass-spec-startup.py
+```
+
+Each repetition times the normal parallel suite, then replays the same
+number of launches grouped by archive or disk job using `grass --version`.
+It subtracts an empty pool run with identical job sizes and divides by the
+suite wall time. The two controls alternate order. JSON lines report seconds,
+worker and case counts, and the median percentage across three repetitions.
+Use `--category callable --runs 1` for a smoke test. `GRASS_BINARY` selects
+the same executable for both the suite and control.
+
+This proxy includes process creation, loading, CLI initialization, printing
+the version and teardown. Scheduling and output costs can differ from real
+compiles. Use it to decide whether to investigate a persistent worker.
+It doesn't predict the speedup. The CLI conformance gate and its per-case
+timeout isolation still run independently.
+
 ## Real-world parity corpus
 
 For a separate compressed CSS check, build the release CLI and run

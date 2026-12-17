@@ -1,5 +1,5 @@
 import { fork, spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { sha256 } from "./build.mjs";
 import { summarize } from "./report.mjs";
@@ -45,9 +45,25 @@ export function startNative(path) {
   };
 }
 
-function validate(result, expected, diagnostics) {
-  if (!result.stdout.equals(expected)) throw new Error("CSS differs from Dart Sass");
-  if (!result.stderr.equals(diagnostics)) throw new Error("CLI diagnostics changed");
+// Consume every output before the next invocation. A missing write must
+// fail even when both revisions reuse the same path for stable map URLs.
+function readOutput(path) {
+  const bytes = readFileSync(path);
+  unlinkSync(path);
+  return bytes;
+}
+
+function validate(result, reference) {
+  if (result.stderr.length) throw new Error("CLI diagnostics changed");
+  if (reference.output && result.stdout.length) throw new Error("Unexpected CLI stdout");
+  const css = reference.output ? readOutput(reference.output) : result.stdout;
+  if (!css.equals(reference.css)) throw new Error("CSS differs from Dart Sass");
+  if (reference.output && !reference.map && existsSync(reference.output + ".map")) {
+    throw new Error("Unexpected map with --no-source-map");
+  }
+  if (reference.map && !readOutput(reference.output + ".map").equals(reference.map)) {
+    throw new Error("Serialized source map changed");
+  }
 }
 
 function timed(binary, args, repo, work, reference) {
@@ -55,7 +71,7 @@ function timed(binary, args, repo, work, reference) {
   const mac = process.platform === "darwin";
   const flags = mac ? ["-l"] : ["-f", "%M"];
   const result = run("/usr/bin/time", [...flags, "-o", stats, binary, ...args], repo);
-  validate(result, reference, Buffer.alloc(0));
+  validate(result, reference);
   const text = readFileSync(stats, "utf8");
   const rssBytes = mac ? Number(text.match(/(\d+)\s+maximum resident set size/)?.[1]) : Number(text) * 1024;
   const instructions = mac ? Number(text.match(/(\d+)\s+instructions retired/)?.[1]) : null;
@@ -68,7 +84,7 @@ function count(binary, args, repo, work, reference) {
   const file = join(work, "cachegrind.out");
   const result = run("valgrind", ["--tool=cachegrind", "--cache-sim=no", "--quiet",
     "--log-file=" + join(work, "valgrind.log"), "--cachegrind-out-file=" + file, binary, ...args], repo);
-  validate(result, reference, Buffer.alloc(0));
+  validate(result, reference);
   return cachegrindInstructions(readFileSync(file, "utf8"));
 }
 
@@ -114,11 +130,44 @@ function checkOutputs(record, builds, repo, entry, options) {
 export async function measure(record, fixture, work, builds, workers, config) {
   const { repo, entry, paths } = fixture;
   const options = ["--style=expanded", "--no-source-map", ...paths.flatMap(p => ["-I", p])];
+  const css = checkOutputs(record, builds, repo, entry, options);
   const args = [entry, ...options];
+  const files = config.sourceMaps && !record.synthetic;
+  const output = files ? join(work, "out.css") : undefined;
+  if (files) args.push(output);
+  const session = { fixture, work, builds, workers, config };
+  await measurePairs(session, record, args, { css, output });
+  if (!files) return;
+
+  // File output enables external maps by default. Keep both the output
+  // filename and the directory identical across revisions and modes.
+  const mapped = { name: record.name, samples: [] };
+  record.mapped = mapped;
+  const mappedArgs = args.filter(arg => arg !== "--no-source-map");
+  const expected = Buffer.concat([css, Buffer.from("\n/*# sourceMappingURL=out.css.map */\n")]);
+  let map, diagnostics;
+  for (const role of ["base", "candidate"]) {
+    const result = run(builds[role].cli.path, mappedArgs, repo);
+    const bytes = readOutput(output + ".map");
+    if (!JSON.parse(bytes).mappings) throw new Error("Empty source map");
+    map ??= bytes;
+    diagnostics ??= result.stderr;
+    mapped[role] = { mapHash: sha256(bytes), diagnosticsHash: sha256(result.stderr) };
+    if (!bytes.equals(map)) throw new Error("Serialized source map changed");
+    if (!result.stderr.equals(diagnostics)) throw new Error("CLI diagnostics changed");
+    if (result.stdout.length || !readOutput(output).equals(expected)) throw new Error("Mapped CSS differs");
+  }
+  mapped.cssHash = sha256(expected);
+  await measurePairs(session, mapped, mappedArgs, { css: expected, output, map });
+}
+
+async function measurePairs(session, record, options, reference) {
+  const { fixture, work, builds, workers, config } = session;
+  const { repo, entry, paths } = fixture;
   const roles = ["base", "candidate"];
-  const reference = checkOutputs(record, builds, repo, entry, options);
-  const nodeHash = sha256(reference.at(-1) === 10 ? reference.subarray(0, -1) : reference);
-  args.push("--quiet");
+  const { css } = reference;
+  const nodeHash = sha256(css.at(-1) === 10 ? css.subarray(0, -1) : css);
+  const args = [...options, "--quiet"];
   for (let i = 0; i < config.warmups + config.runs; i++) {
     const order = i % 2 ? roles.toReversed() : roles;
     const pair = { order };

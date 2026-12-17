@@ -232,3 +232,40 @@ test("retrying a failed initial fetch completes checkout and preserves later edi
   assert.equal(readFileSync(prepare("again").entry, "utf8"), "pinned");
   assert.equal(readFileSync(cached, "utf8"), "local edit");
 });
+
+test("file comparisons check CSS and raw map bytes on every invocation", async t => {
+  const dir = mkdtempSync(join(tmpdir(), "grass-maps-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const path = process.env.PATH;
+  process.env.PATH = dir + ":" + path;
+  t.after(() => { process.env.PATH = path; });
+  writeFileSync(join(dir, "npx"), "#!/bin/sh\necho css\n", { mode: 0o755 });
+  function cli(name, change = "") {
+    const path = join(dir, name);
+    writeFileSync(path, `#!/bin/bash
+if [ "$3" = --no-source-map ]; then
+  if [ -z "$4" ]; then echo css; else echo css > "$4"; fi
+else
+  printf 'css\\n\\n/*# sourceMappingURL=out.css.map */\\n' > "$3"
+  echo '{"mappings":"AAAA"}' > "$3.map"
+  ${change}
+fi
+`, { mode: 0o755 });
+    return { cli: { path } };
+  }
+  const base = cli("base");
+  const run = (change, record = { samples: [] }) =>
+    measure(record, { repo: dir, entry: "entry", paths: [] }, dir,
+      { base, candidate: cli("candidate", change) }, null, { sourceMaps: true, warmups: 0, runs: 2 });
+  const record = { samples: [] };
+  await run("", record);
+  assert.equal(record.mapped.base.mapHash, record.mapped.candidate.mapHash);
+  for (const mode of [record, record.mapped]) {
+    assert.deepEqual(mode.samples.map(s => s.order), [["base", "candidate"], ["candidate", "base"]]);
+  }
+  await assert.rejects(run('echo changed > "$3"'), /Mapped CSS/);
+  await assert.rejects(run('echo warning >&2'), /diagnostics/);
+  await assert.rejects(run('echo >> "$3.map"'), /Serialized source map/);
+  await assert.rejects(run('if [ "$4" = --quiet ]; then echo >> "$3.map"; fi'), /Serialized source map/);
+  await assert.rejects(run('if [ "$4" = --quiet ]; then rm "$3.map"; fi'), /ENOENT/);
+});
