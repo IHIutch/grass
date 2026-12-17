@@ -1296,8 +1296,12 @@ impl<'a> Visitor<'a> {
             AstStmt::LoudComment(comment) => self.visit_loud_comment_ref(comment),
             AstStmt::Warn(warn) => {
                 if self.warnings_emitted.insert(warn.span) {
-                    let message = self.visit_expr_ref(&warn.value)?.to_sass_text(warn.span)?;
-                    self.emit_warning(&message, warn.span);
+                    let value = self.visit_expr_ref(&warn.value)?;
+                    let message = match &value {
+                        Value::String(text, ..) => text.as_str(),
+                        _ => &value.to_sass_text(warn.span)?,
+                    };
+                    self.emit_warning(message, warn.span);
                 }
                 Ok(None)
             }
