@@ -1,0 +1,15 @@
+a {
+  original: a;
+  keys: 1in, b, c, d, e, f, g, h, i;
+  values: changed, b, c, d, e, f, g, h, changed;
+  before: [a, b];
+  after: [a, b, 2];
+}
+
+b {
+  local: [a, b, 2, [a, b, 2], local];
+  outer: [a, b, 2, [a, b, 2]];
+  keys: 1in, b, c, d, e, f, g, h, i;
+  old: a;
+  current: again;
+}
