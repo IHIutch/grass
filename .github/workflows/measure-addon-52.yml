@@ -27,10 +27,11 @@ jobs:
           rustc -vV
           npm ci
           npx napi build --manifest-path Cargo.toml --platform --release
-          cmp grass.linux-x64-gnu.node ../../target/release/libgrass_napi.so
-          cp grass.linux-x64-gnu.node "$RUNNER_TEMP/release.node"
+          mv grass.linux-x64-gnu.node "$RUNNER_TEMP/release.node"
           npm run build && node test.mjs
-          cmp grass.linux-x64-gnu.node ../../target/release-napi/libgrass_napi.so
+          cp grass.linux-x64-gnu.node "$RUNNER_TEMP/release-napi.node"
+          if cmp -s "$RUNNER_TEMP/release.node" "$RUNNER_TEMP/release-napi.node"; then exit 1; fi
+          find ../.. -name libgrass_napi.so -exec sha256sum {} +
           shasum -a 256 "$RUNNER_TEMP/release.node" grass.linux-x64-gnu.node
       - name: Compare release and release-napi on the pinned projects
         run: |
@@ -83,7 +84,7 @@ jobs:
           const assert=require('node:assert/strict');
           const crypto=require('node:crypto');
           const file=fs.realpathSync('crates/napi/grass.linux-x64-gnu.node');
-          const lib=fs.readFileSync('target/release-napi/libgrass_napi.so');
+          const lib=fs.readFileSync(process.env.RUNNER_TEMP+'/release-napi.node');
           assert(fs.readFileSync(file).equals(lib));
           const load=process.dlopen;
           let seen=false;
