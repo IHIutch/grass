@@ -131,8 +131,8 @@ function validateQuiet(result, { output, reference }) {
 }
 
 function timed(command) {
-  const { binary, args, repo, work } = command;
-  const stats = join(work, "time.txt");
+  const { binary, args, repo, counters } = command;
+  const stats = join(counters, "time.txt");
   const mac = process.platform === "darwin";
   const flags = mac ? ["-l"] : ["-f", "%M"];
   const result = run("/usr/bin/time", [...flags, "-o", stats, binary, ...args], repo);
@@ -146,10 +146,10 @@ function timed(command) {
 // Hosted Linux runners lack hardware counters. Collect Cachegrind's dynamic
 // instruction count separately so instrumentation never enters wall or RSS samples.
 function count(command) {
-  const { binary, args, repo, work } = command;
-  const file = join(work, "cachegrind.out");
+  const { binary, args, repo, counters } = command;
+  const file = join(counters, "cachegrind.out");
   const result = run("valgrind", ["--tool=cachegrind", "--cache-sim=no", "--quiet",
-    "--log-file=" + join(work, "valgrind.log"), "--cachegrind-out-file=" + file, binary, ...args], repo);
+    "--log-file=" + join(counters, "valgrind.log"), "--cachegrind-out-file=" + file, binary, ...args], repo);
   validateQuiet(result, command);
   return cachegrindInstructions(readFileSync(file, "utf8"));
 }
@@ -259,9 +259,12 @@ async function measurePairs(session, record, args, reference) {
     const build = builds[role];
     try {
       const call = invocation(work, reference.mode, args);
+      // A successful tool exit does not guarantee a fresh time or
+      // Cachegrind report. Never read another invocation's counters.
+      const counters = mkdtempSync(join(work, "counters-"));
       return await collect({
         binary: build.cli.path, args: [...call.args, "--quiet"], output: call.output,
-        repo, work, reference, role,
+        repo, counters, reference, role,
       });
     } catch (error) {
       throw new Error(`${revisionLabel(builds, role)} ${stage} failed: ${error.message}`, { cause: error });

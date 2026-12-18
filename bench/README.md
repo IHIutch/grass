@@ -286,7 +286,9 @@ startup and output capture. Warm Node time covers the synchronous compile call.
 macOS reports retired instructions and peak RSS. On Linux, install GNU time
 and add `--cachegrind` with Valgrind installed to count executed instructions
 once per revision and fixture, outside the wall-time and RSS samples. Without
-this flag Linux omits instructions. Compare counts only within the same mode.
+this flag Linux omits instructions. Each measurement uses a fresh directory
+for its counters. A missing report fails that invocation. Compare counts
+only within the same mode.
 
 Read `summary.md` for each project's base → candidate medians. The report
 shows instruction counts, CLI and warm Node times in ms, and peak RSS in
@@ -357,6 +359,11 @@ the watch and startup experiments separately from the sass-spec conformance
 check on changes to the compiler, CLI, Cargo workspace, diagnostics,
 shared runner or sass-spec pin.
 
+The local recipe uses `release` with LTO and one codegen unit. CI uses
+`ci-spec` without LTO and with 16 codegen units. To reproduce CI, use the
+`ci-spec` build below and set `GRASS_BINARY=target/startup/ci-spec/grass`.
+Compare latency only within the same profile.
+
 ```sh
 GRASS_BENCH_STARTUP=1 cargo build --locked --release -p grass --target-dir target/startup
 node bench/diagnostics/watch.mjs
@@ -374,12 +381,15 @@ brace, the error diagnostic, repair, and a further edit. Times
 are in ms with a 2 ms output polling interval. Change the session count with
 `--runs N` or select an instrumented CLI with `GRASS_BINARY`.
 
-The diagnostic build writes one stdout marker on entry to each watch
-compile, including silent rescans and failures before the leaf is read.
-The readiness count stops at the banner on that same stream. Each session
-reports any further invocations before the first edit as `afterBanner`.
-Edit counts include follow-ups during the settling window. Settling waits
-are outside the latency samples. Normal builds omit the markers.
+The diagnostic build writes one stderr marker per compiler invocation
+and one at the end of each batch, after registration rescans. The leaf's
+`@debug` message identifies its version on that same stream. The first
+batch completes before the readiness banner. Later batches reading the
+initial leaf count toward `afterBanner`. Edit counts include silent rescans.
+The fixture waits for batch completion outside the timed interval and
+rejects completed batches with missing or mixed leaf versions. The counts
+cover batches observed through the final settling window. Normal builds
+omit the markers.
 Report native and poll results separately. This small fixture measures
 watcher behavior.
 Keep the registration-race and retry tests (`cargo test -p grass --bin grass`
@@ -402,10 +412,11 @@ CLI arguments, output checks, failure baseline and per-case timeouts.
 The diagnostic counts known failures with valid timing intervals in
 `baseline_failures`. It rejects missing markers, timeouts, signals and
 exit statuses other than 0 or 1 even on expected-error cases. A failed
-measurement stops the current fixture and cancels jobs that have not yet
-started. Each interval starts just before Python launches Grass and ends
-in the child immediately before
-the call to `from_path_with_source_map`. It includes pipe setup, process
+measurement stops the current fixture and requests cancellation of
+pending futures. Jobs already dispatched to the process pool can still
+run during shutdown. Each interval starts just before Python launches
+Grass and ends in the child immediately before the call to
+`from_path_with_source_map`. It includes pipe setup, process
 creation, scheduling delays, loading, argument parsing and CLI setup.
 
 The build-time flag adds a timestamp to stderr. The diagnostic removes it

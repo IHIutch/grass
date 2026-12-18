@@ -7,6 +7,7 @@ import { join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { parseArgs } from "node:util";
 import { median } from "../real-world/report.mjs";
+import { watchCounts } from "./watch-counts.mjs";
 
 const { values: { poll, runs } } = parseArgs({ options: {
   poll: { type: "boolean", default: false },
@@ -18,7 +19,6 @@ const binary = resolve(process.env.GRASS_BINARY || "target/startup/release/grass
 const longSettleMs = 1250;
 const diagnostic = "broken leaf";
 const banner = "Sass is watching for changes.";
-const countInvocations = text => text.split("grass-watch-compile\n").length - 1;
 function widthPhase(phase, width, settleMs = 300) {
   return {
     phase, settleMs, source: `$size: ${width}px;`,
@@ -51,9 +51,9 @@ async function session(dir) {
   const output = join(dir, "out.css");
   writeFileSync(join(src, "entry.scss"), '@use "component";\n');
   writeFileSync(join(src, "_component.scss"), '@use "leaf";\n.probe { width: leaf.$size; }\n');
-  function publishLeaf({ source }) {
+  function publishLeaf({ phase, source }) {
     // Stage outside the watch set so only the atomic edit is timed.
-    writeFileSync(stagedLeaf, source + "\n");
+    writeFileSync(stagedLeaf, `@debug grass-phase-${phase};\n${source}\n`);
     const editStart = performance.now();
     renameSync(stagedLeaf, leaf);
     return editStart;
@@ -89,26 +89,32 @@ async function session(dir) {
     // Outside the timed interval. Let queued events drain and cross a
     // whole-second mtime boundary for notify's polling backend.
     await delay(poll ? longSettleMs : settleMs);
+    // Output may precede a slow registration rescan or its pipe delivery.
+    // Wait for the complete batch outside the latency measurement.
+    for (;;) {
+      const { completed, inProgress } = watchCounts(stderr);
+      if (completed.has(phase) && !inProgress) break;
+      assertWatcherRunning();
+      if (performance.now() - startedAt > 60_000) {
+        throw new Error(`Missing completed ${phase} batch. Build with GRASS_BENCH_STARTUP=1\n${stderr}`);
+      }
+      await delay(2);
+    }
     assertWatcherRunning();
     if (!outputMatchesPhase()) throw new Error("Unstable output during " + phase);
     return { phase, ms };
   }
 
   try {
-    const startup = await observe(ready, start);
-    startup.compiles = countInvocations(stdout.slice(0, stdout.indexOf(banner)));
-    if (!startup.compiles) throw new Error("Missing watch markers. Build with GRASS_BENCH_STARTUP=1");
-    startup.afterBanner = countInvocations(stdout) - startup.compiles;
-    samples.push(startup);
+    samples.push(await observe(ready, start));
     for (const step of edits) {
-      const before = countInvocations(stdout);
       const editStart = publishLeaf(step);
-      const sample = await observe(step, editStart);
-      sample.compiles = countInvocations(stdout) - before;
-      if (!sample.compiles) throw new Error("Missing compile marker for " + sample.phase);
-      samples.push(sample);
+      samples.push(await observe(step, editStart));
     }
     if (!stderr.includes(diagnostic)) throw new Error("Missing error diagnostic");
+    const { completed, afterBanner } = watchCounts(stderr);
+    for (const sample of samples) sample.compiles = completed.get(sample.phase);
+    samples[0].afterBanner = afterBanner;
     return samples;
   } finally {
     child.kill("SIGKILL");

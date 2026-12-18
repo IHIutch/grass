@@ -371,6 +371,27 @@ fi`);
     }
   });
 
+  await t.test("missing Cachegrind reports cannot reuse a count across revisions or modes", async () => {
+    // Only the first invocation writes a report. All three CLIs still
+    // produce correct output and exit successfully.
+    script("valgrind", `
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --cachegrind-out-file=*) report="\${1#*=}" ;;
+    --*) ;;
+    *) break ;;
+  esac
+  shift
+done
+if mkdir first-counter 2>/dev/null; then
+  printf 'events: Ir\\nsummary: 100\\n' > "$report"
+fi
+exec "$@"`);
+    const counter = await run({ cachegrind: true });
+    assert.match(counter.error, /candidate def Cachegrind failed: ENOENT.*cachegrind.out/);
+    assert.match(counter.mapped.error, /base abc Cachegrind failed: ENOENT.*cachegrind.out/);
+  });
+
   await t.test("a late timed failure retains the first complete measured pair", async () => {
     const { mapped } = await run({ candidateMapsOn: 'if [ "$stage" = timed ]; then mkdir once || exit 7; fi' });
     assert.match(mapped.error, /candidate def timed pair 2 failed: .*exit 7/);

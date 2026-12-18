@@ -52,10 +52,9 @@ def timed_job(run_fixture, path, spec_dir, binary, *, baseline=frozenset()):
         nonlocal baseline_failures
         before = len(intervals)
         result = runner.run_case(name, test, command, popen=TimedCompiler)
-        _, passed, actual, _, _ = result
-        if len(intervals) == before or (not passed and name not in baseline):
-            raise RuntimeError(f"{name} failed: {actual[:500]}")
-        if not passed:
+        if len(intervals) == before or (not result.passed and name not in baseline):
+            raise RuntimeError(f"{name} failed: {result.actual[:500]}")
+        if not result.passed:
             baseline_failures += 1
         return result
 

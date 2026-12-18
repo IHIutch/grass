@@ -18,6 +18,7 @@ Usage:
 import subprocess, os, sys, re, tempfile, shutil, signal
 from pathlib import Path
 from concurrent.futures import ProcessPoolExecutor, as_completed
+from typing import NamedTuple
 
 PROJECT_ROOT = str(Path(__file__).resolve().parent)
 GRASS = os.environ.get("GRASS_BINARY", os.path.join(PROJECT_ROOT, "target/release/grass"))
@@ -135,6 +136,14 @@ def read_compiler_output(proc):
             raise
 
 
+class CaseResult(NamedTuple):
+    name: str
+    passed: bool
+    actual: str
+    expected: str
+    kind: str
+
+
 def run_case(test_name, test, command, popen=subprocess.Popen):
     """Run one disk or HRX case with identical CLI isolation and result checks."""
     kind = test['type']
@@ -143,24 +152,24 @@ def run_case(test_name, test, command, popen=subprocess.Popen):
                      text=True, start_new_session=True)
         stdout, stderr = read_compiler_output(proc)
     except subprocess.TimeoutExpired:
-        return test_name, False, "TIMEOUT", "", kind
+        return CaseResult(test_name, False, "TIMEOUT", "", kind)
     except Exception as error:
-        return test_name, False, str(error), "", kind
+        return CaseResult(test_name, False, str(error), "", kind)
 
     if kind == 'error':
         passed = proc.returncode != 0
         actual = stderr.rstrip() if passed else f"Expected error, got: {stdout[:100]}"
-        return test_name, passed, actual, test['expected_error'].rstrip(), kind
+        return CaseResult(test_name, passed, actual, test['expected_error'].rstrip(), kind)
 
     def css_output(text):
         return text.rstrip('\n') + '\n' if text.strip() else ''
 
     expected = css_output(test['expected'])
     if proc.returncode != 0:
-        return test_name, False, f"ERROR: {stderr[:200]}", expected.rstrip(), kind
+        return CaseResult(test_name, False, f"ERROR: {stderr[:200]}", expected.rstrip(), kind)
     actual = css_output(stdout)
     passed = normalize_css(actual) == normalize_css(expected)
-    return test_name, passed, actual.rstrip(), expected.rstrip(), kind
+    return CaseResult(test_name, passed, actual.rstrip(), expected.rstrip(), kind)
 
 
 def process_hrx(hrx_path, spec_dir, grass_binary, execute_case=run_case):
@@ -169,7 +178,7 @@ def process_hrx(hrx_path, spec_dir, grass_binary, execute_case=run_case):
     Creates a temp directory, writes companions and inputs, runs grass
     on each test with --load-path pointing to both temp and spec dirs.
 
-    Returns list of (test_name, passed, actual, expected, test_type).
+    Returns one CaseResult per executed case.
     """
     hrx_path = Path(hrx_path)
     spec_dir = Path(spec_dir)
@@ -259,7 +268,7 @@ def process_disk_test(test_dir, spec_dir, grass_binary, execute_case=run_case):
         else:
             return []
     except (OSError, UnicodeError) as error:
-        return [(test_name, False, str(error), "", 'success')]
+        return [CaseResult(test_name, False, str(error), "", 'success')]
 
     command = [grass_binary, str(input_file), '--load-path', str(spec_dir), '--style=expanded']
     return [execute_case(test_name, test, command)]
@@ -361,12 +370,12 @@ def run_all(spec_dir, category=None, skip_color=False, only_multi=False,
 
     # Aggregate by category
     category_stats = {}
-    for test_name, passed, _actual, _expected, _ttype in all_results:
-        cat = get_category(test_name)
+    for result in all_results:
+        cat = get_category(result.name)
         if cat not in category_stats:
             category_stats[cat] = [0, 0]
         category_stats[cat][1] += 1
-        if passed:
+        if result.passed:
             category_stats[cat][0] += 1
 
     return all_results, category_stats
@@ -377,8 +386,8 @@ def run_all(spec_dir, category=None, skip_color=False, only_multi=False,
 def print_report(all_results, category_stats, show_failures=False, limit=100):
     """Print test results summary and optional failure details."""
     total = len(all_results)
-    passed = sum(1 for _, p, _, _, _ in all_results if p)
-    failed_tests = [(n, a, e, t) for n, p, a, e, t in all_results if not p]
+    failed_tests = [result for result in all_results if not result.passed]
+    passed = total - len(failed_tests)
 
     if total == 0:
         print("No tests found!")
@@ -398,11 +407,11 @@ def print_report(all_results, category_stats, show_failures=False, limit=100):
     if show_failures and failed_tests:
         shown = failed_tests[:limit]
         print(f"\n--- Failures (showing {len(shown)}/{len(failed_tests)}) ---")
-        for name, actual, expected, ttype in shown:
-            print(f"\n[FAIL] {name} ({ttype})")
-            if len(actual) < 300 and len(expected) < 300:
-                print(f"  Expected: {expected[:300]}")
-                print(f"  Actual:   {actual[:300]}")
+        for result in shown:
+            print(f"\n[FAIL] {result.name} ({result.kind})")
+            if len(result.actual) < 300 and len(result.expected) < 300:
+                print(f"  Expected: {result.expected}")
+                print(f"  Actual:   {result.actual}")
 
 
 # ── CLI ─────────────────────────────────────────────────────────────────────
