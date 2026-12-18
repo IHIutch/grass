@@ -1,0 +1,7 @@
+// A late extension must reveal both rules, but leave %unused hidden.
+.outer {
+  :is(%target) { nested: 2; }
+}
+:is(%target) { top: 4; }
+:is(%unused) { hidden: 5; }
+.real { @extend %target; }

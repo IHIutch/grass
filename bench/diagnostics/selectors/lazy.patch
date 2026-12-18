@@ -1,0 +1,111 @@
+--- a/crates/compiler/src/selector/complex.rs
++++ b/crates/compiler/src/selector/complex.rs
+@@ -1,4 +1,5 @@
+ use std::{
++    cell::Cell,
+     fmt::{self, Display, Write},
+     hash::{BuildHasher, Hash, Hasher},
+     rc::Rc,
+@@ -29,11 +30,10 @@
+     /// Whether a line break should be emitted *before* this selector.
+     pub line_break: bool,
+
+-    /// Pre-computed hash of components (computed at construction time), unless
+-    /// this is a transient selector (see `new_transient`), in which case it's
+-    /// meaningless and must never be read.
+-    /// Since components are never mutated after construction, this is always valid.
+-    cached_hash: u64,
++    /// Immutable components make the first computed hash valid for all later uses.
++    /// Store the validity bit separately so zero is a valid hash too.
++    cached_hash: Cell<u64>,
++    hash_ready: Cell<bool>,
+
+     /// Pre-computed specificity (computed at construction time).
+     /// Since components are never mutated after construction, this is always valid.
+@@ -69,7 +69,11 @@
+             "attempted to hash a transient ComplexSelector (built via new_transient); \
+              transient selectors must never be inserted into a hash map/set"
+         );
+-        state.write_u64(self.cached_hash);
++        if !self.hash_ready.get() {
++            self.cached_hash.set(FxBuildHasher.hash_one(&self.components));
++            self.hash_ready.set(true);
++        }
++        state.write_u64(self.cached_hash.get());
+     }
+ }
+
+@@ -143,32 +147,23 @@
+
+ impl ComplexSelector {
+     pub fn new(components: Vec<ComplexSelectorComponent>, line_break: bool) -> Self {
+-        let cached_hash = FxBuildHasher.hash_one(&components);
+         let cached_specificity = Self::compute_specificity(&components);
+         Self {
+             components,
+             line_break,
+-            cached_hash,
++            cached_hash: Cell::new(0),
++            hash_ready: Cell::new(false),
+             cached_specificity,
+             original: false,
+             is_transient: false,
+         }
+     }
+
+-    /// Like `new`, but skips computing the hash. Only use this for
+-    /// comparison-only selectors (e.g. built solely to call
+-    /// `is_super_selector` on) that are discarded immediately and never
+-    /// inserted into a hash map/set or used as a hash map/set key
+-    /// — doing so trips the debug assertion in `Hash::hash`.
++    /// Comparison-only selectors may never be used as keys.
+     pub fn new_transient(components: Vec<ComplexSelectorComponent>, line_break: bool) -> Self {
+-        let cached_specificity = Self::compute_specificity(&components);
+         Self {
+-            components,
+-            line_break,
+-            cached_hash: 0,
+-            cached_specificity,
+-            original: false,
+             is_transient: true,
++            ..Self::new(components, line_break)
+         }
+     }
+
+@@ -552,6 +547,36 @@
+             .collect()
+     }
+
++    #[test]
++    fn first_hash_and_clones_preserve_component_identity() {
++        use super::{BuildHasher, ComplexSelector, FxBuildHasher};
++
++        let a = ComplexSelector::new(dummy_components(3), false);
++        let mut b = a.clone();
++        b.line_break = true;
++        b.mark_original();
++        assert_eq!(a, b);
++        assert!(!a.hash_ready.get());
++        let hash = FxBuildHasher.hash_one(&a);
++        assert!(a.hash_ready.get());
++        assert_eq!(a.cached_hash.get(), FxBuildHasher.hash_one(&a.components));
++        assert!(!b.hash_ready.get());
++        assert_eq!(a, b);
++        assert_eq!(FxBuildHasher.hash_one(&b), hash);
++        assert_eq!(FxBuildHasher.hash_one(&a), hash);
++        assert!(a.clone().hash_ready.get());
++    }
++
++    #[cfg(debug_assertions)]
++    #[test]
++    #[should_panic(expected = "attempted to hash a transient")]
++    fn transient_cannot_be_a_key() {
++        use super::{BuildHasher, ComplexSelector, FxBuildHasher};
++
++        let transient = ComplexSelector::new_transient(dummy_components(1), false);
++        let _ = FxBuildHasher.hash_one(transient);
++    }
++
+     /// Range-equivalence check for the slice conversion in `is_super_selector`:
+     /// `take(n - 1).skip(m + 1)` must always agree with `[m + 1..n - 1]`.
+     #[test]

@@ -1,0 +1,130 @@
+--- a/crates/compiler/src/selector/complex.rs
++++ b/crates/compiler/src/selector/complex.rs
+@@ -7,6 +7,26 @@
+ use rustc_hash::FxBuildHasher;
+
+ use super::{CompoundSelector, Pseudo, SimpleSelector, Specificity};
++
++// Diagnostic only. Run one expanded compile per CLI process.
++use std::cell::{Cell, RefCell};
++
++#[derive(Default, Debug)]
++pub(crate) struct Trace {
++    ordinary: usize,
++    transient: usize,
++    ever_hashed: usize,
++    key_hashed: usize,
++    // Other evaluation, CSS tree query, final serialization.
++    walks: [usize; 3],
++    components: [usize; 3],
++}
++
++thread_local! {
++    pub(crate) static TRACE: RefCell<Trace> = RefCell::default();
++    pub(crate) static PHASE: Cell<usize> = const { Cell::new(0) };
++    static CONSTRUCTING: Cell<bool> = const { Cell::new(false) };
++}
+
+ /// A complex selector.
+ ///
+@@ -52,6 +72,8 @@
+     /// debug assertion in `Hash::hash` — transient selectors must never be
+     /// inserted into a hash map/set or used as a hash map/set key.
+     is_transient: bool,
++    // Derived clones share the two markers with the original construction.
++    seen: Rc<Cell<(bool, bool)>>,
+ }
+
+ impl PartialEq for ComplexSelector {
+@@ -69,6 +91,13 @@
+             "attempted to hash a transient ComplexSelector (built via new_transient); \
+              transient selectors must never be inserted into a hash map/set"
+         );
++        let (ever, key) = self.seen.get();
++        let key_use = !CONSTRUCTING.get();
++        TRACE.with_borrow_mut(|t| {
++            t.ever_hashed += usize::from(!ever);
++            t.key_hashed += usize::from(key_use && !key);
++        });
++        self.seen.set((true, key || key_use));
+         state.write_u64(self.cached_hash);
+     }
+ }
+@@ -143,7 +172,10 @@
+
+ impl ComplexSelector {
+     pub fn new(components: Vec<ComplexSelectorComponent>, line_break: bool) -> Self {
++        TRACE.with_borrow_mut(|t| t.ordinary += 1);
++        CONSTRUCTING.set(true);
+         let cached_hash = FxBuildHasher.hash_one(&components);
++        CONSTRUCTING.set(false);
+         let cached_specificity = Self::compute_specificity(&components);
+         Self {
+             components,
+@@ -152,6 +184,7 @@
+             cached_specificity,
+             original: false,
+             is_transient: false,
++            seen: Rc::default(),
+         }
+     }
+
+@@ -166,6 +199,10 @@
+             components,
+             line_break,
+             cached_hash: 0,
++            seen: {
++                TRACE.with_borrow_mut(|t| t.transient += 1);
++                Rc::default()
++            },
+             cached_specificity,
+             original: false,
+             is_transient: true,
+@@ -225,9 +262,12 @@
+     }
+
+     pub fn is_invisible(&self) -> bool {
+-        self.components
+-            .iter()
+-            .any(ComplexSelectorComponent::is_invisible)
++        let phase = PHASE.get();
++        TRACE.with_borrow_mut(|t| t.walks[phase] += 1);
++        self.components.iter().any(|component| {
++            TRACE.with_borrow_mut(|t| t.components[phase] += 1);
++            component.is_invisible()
++        })
+     }
+
+     /// Whether this selector is "bogus" — contains invalid combinator patterns
+--- a/crates/compiler/src/evaluate/css_tree.rs
++++ b/crates/compiler/src/evaluate/css_tree.rs
+@@ -310,7 +310,10 @@
+                 // selector. Count it while deciding whether an intervening
+                 // nested at-rule needs a parent copy; final serialization
+                 // still applies the normal invisibility check.
+-                (!selector.is_invisible() || selector.contains_placeholder())
++                let previous = crate::selector::PHASE.replace(1);
++                let invisible = selector.is_invisible();
++                crate::selector::PHASE.set(previous);
++                (!invisible || selector.contains_placeholder())
+                     && self.has_visible_child(idx)
+             }
+             // Styles, comments, imports, unknown at-rules, keyframes are always visible
+--- a/crates/compiler/src/lib.rs
++++ b/crates/compiler/src/lib.rs
+@@ -435,6 +435,7 @@
+         Err(e) => return Err(raw_to_parse_error(&map, *e, options.unicode_error_messages)),
+     };
+
++    crate::selector::PHASE.set(2);
+     let capacity = Serializer::output_capacity(&stmts, options.is_compressed());
+     let mut serializer = Serializer::with_capacity(options, &map, false, empty_span, capacity);
+
+@@ -517,6 +518,7 @@
+
+     let (mut mappings, sources, sources_content) = serializer.take_mappings();
+     let css = serializer.finish(prev_requires_semicolon);
++    crate::selector::TRACE.with_borrow(|t| eprintln!("{t:?}"));
+
+     // `finish` may have prepended a `@charset "UTF-8";` line (or, in
+     // compressed mode, a BOM) for non-ASCII output — but that happens after
