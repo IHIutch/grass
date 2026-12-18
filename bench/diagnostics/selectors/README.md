@@ -17,12 +17,14 @@ measuring the operations directly. They cannot resolve a speedup.
 The [trace](trace.patch) gives each ordinary construction a pair of markers
 shared by its clones. The first records any call to `ComplexSelector::hash`.
 The second excludes calls inside another constructor's eager component
-hash, which can visit nested pseudo arguments. Key use includes being
-part of a larger hashed key. Both markers counted the same constructions
-on these inputs. Transients are comparison-only and excluded from the
-denominator. Equal values constructed separately count separately.
+hash, which can visit nested pseudo arguments. Here “key use” counts
+only observed hash calls outside construction. Reading an outer selector's
+cached hash does not call `hash` on its nested selectors or mark them
+as used. Both markers counted the same constructions on these inputs.
+Transients are comparison-only and excluded from the denominator.
+Equal values constructed separately count separately.
 
-| Input | Ordinary | Transient | Key use | Never used as a key |
+| Input | Ordinary | Transient | Observed key use | No observed key use |
 | --- | ---: | ---: | ---: | ---: |
 | USWDS | 13,402 | 0 | 123 | 13,279 (99.08%) |
 | Bootstrap | 4,647 | 0 | 179 | 4,468 (96.15%) |
@@ -220,8 +222,8 @@ Bulma (three warmups and ten measured project compiles).
 
 ## Recommendations
 
-* **Keep eager hashing for now.** Most constructed selectors never become
-  keys, yet the median project instruction saving was below 0.25% in all
+* **Keep eager hashing for now.** Most constructions saw no key hash,
+  yet the median project instruction saving was below 0.25% in all
   three runs. The added mutable state and potential rehashing of clones
   have no clear wall-time payoff here. Revisit if a selector-heavy user
   project spends more CPU in construction.

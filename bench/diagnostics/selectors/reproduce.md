@@ -112,12 +112,12 @@ inputs() {
 mkdir "$out/trace"
 git archive "$base" | tar -x -C "$out/trace"
 git -C "$out/trace" apply "$d/trace.patch"
-(cd "$out/trace" && cargo build --locked --profile ci-spec -p grass)
+(cd "$out/trace" && cargo build --locked --target-dir target --profile ci-spec -p grass)
 inputs "$out/trace/target/ci-spec/grass" --quiet --no-source-map >/dev/null
 
 (
   cd "$out/base"
-  CARGO_PROFILE_RELEASE_STRIP=none cargo build --locked --release -p grass
+  CARGO_PROFILE_RELEASE_STRIP=none cargo build --locked --target-dir target --release -p grass
   sample_project() {
     local label=$1
     shift
@@ -131,7 +131,7 @@ heap() {
   (cd "$out/$v" && target/release/grass "$@" --quiet --no-source-map >/dev/null)
 }
 for v in base lazy flag; do
-  (cd "$out/$v" && CARGO_PROFILE_RELEASE_STRIP=none cargo build --locked --release --features dhat-heap -p grass)
+  (cd "$out/$v" && CARGO_PROFILE_RELEASE_STRIP=none cargo build --locked --target-dir target --release --features dhat-heap -p grass)
 done
 # With all three binaries ready, keep the input directories unchanged.
 for v in base lazy flag; do
@@ -144,6 +144,51 @@ Each DHAT call prints its summary and overwrites that export's
 `dhat-heap.json`. Move it after each call to retain stack data.
 Absolute paths and allocator behavior can affect small byte counts.
 
+Count nonempty stacks across all iterations. Only the leaf frame gets a
+self sample. Resolve addresses against the Grass image in samply's
+sidecar, keeping other libraries in the denominator.
+
+```bash
+python3 - "$out" <<'PY'
+import gzip
+import json
+import sys
+from collections import Counter
+from pathlib import Path
+
+root = Path(sys.argv[1])
+for name in ("uswds", "bulma"):
+    with gzip.open(root / (name + ".json.gz")) as stream:
+        profile = json.load(stream)
+    symbols = json.loads((root / (name + ".json.syms.json")).read_text())
+    image = next(lib for lib in symbols["data"] if lib["debug_name"] == "grass")
+    by_address = {
+        address: symbols["string_table"][image["symbol_table"][index]["symbol"]]
+        for address, index in image["known_addresses"] if index is not None
+    }
+    counts = Counter()
+    total = 0
+    for thread in profile["threads"]:
+        for stack in thread["samples"]["stack"]:
+            if stack is None:
+                continue
+            total += 1
+            leaf = thread["stackTable"]["frame"][stack]
+            function = thread["frameTable"]["func"][leaf]
+            resource = thread["funcTable"]["resource"][function]
+            if resource < 0:
+                continue
+            lib = thread["resourceTable"]["lib"][resource]
+            if lib is not None and profile["libs"][lib]["name"] == "grass":
+                address = thread["frameTable"]["address"][leaf]
+                counts[by_address.get(address, "")] += 1
+    print(name, total, "nonempty stacks")
+    for symbol, count in counts.items():
+        if "SimpleSelector as core::hash" in symbol or "CompoundSelector::is_invisible" in symbol:
+            print(count, symbol)
+PY
+```
+
 ## Correctness, layout and retention
 
 Use the gate binaries for sass-spec and the two shared-selector cases.
@@ -153,7 +198,7 @@ difference from Dart Sass, so inspect that diff separately.
 ```bash
 mkdir "$out/test-tmp"
 for v in lazy flag; do
-  (cd "$out/$v" && TMPDIR="$out/test-tmp" RUST_TEST_THREADS=1 cargo test --locked --features=macro)
+  (cd "$out/$v" && TMPDIR="$out/test-tmp" RUST_TEST_THREADS=1 cargo test --locked --target-dir target --features=macro)
   report="$out/$v-gate/results.json"
   cli=$(node -p "require('$report').builds.candidate.cli.path")
   ref=$(node -p "require('$report').builds.base.cli.path")
@@ -188,14 +233,14 @@ fn report_size() {
     println!("ComplexSelector {} B", std::mem::size_of::<ComplexSelector>());
 }
 RS
-    cargo test --locked -p grass_compiler --lib report_size -- --nocapture
+    cargo test --locked --target-dir target -p grass_compiler --lib report_size -- --nocapture
   )
 done
 
 for v in lazy flag; do
   (
     cd "$out/$v"
-    cargo build --locked --profile ci-spec -p grass --lib
+    cargo build --locked --target-dir target --profile ci-spec -p grass --lib
     rustc --edition=2021 -C opt-level=2 -C panic=abort \
       -L dependency=target/ci-spec/deps --extern grass=target/ci-spec/libgrass.rlib \
       fuzz/src/bin/leak_probe.rs -o target/ci-spec/leak_probe
