@@ -351,6 +351,34 @@ if (!hasNative) {
   assert.equal((await pending).css, precedingResult.css);
   assert.equal(lateCalls, 1);
 
+  // Building the context can itself install the override for this request.
+  for (const compile of [grass.compileString, grass.compileStringAsync]) {
+    const instance = new grass.NodePackageImporter(root);
+    const calls = [];
+    assert.equal(Object.getOwnPropertyDescriptor(Object.prototype, "fromImport"), undefined);
+    try {
+      Object.defineProperty(Object.prototype, "fromImport", {
+        configurable: true,
+        set(value) {
+          const context = this;
+          Object.defineProperty(context, "fromImport", { value });
+          instance.findFileUrl = function (url, received) {
+            assert.strictEqual(this, instance);
+            assert.strictEqual(received, context);
+            assert.equal(arguments.length, 2);
+            calls.push(url);
+            return pathToFileURL(virtualFile).href;
+          };
+        },
+      });
+      const result = await compile('@use "during-context";', { importers: [instance] });
+      assert.equal(result.css, precedingResult.css);
+      assert.deepStrictEqual(calls, ["during-context"]);
+    } finally {
+      delete Object.prototype.fromImport;
+    }
+  }
+
   // Concurrent Promise.all compiles sharing ONE importer instance must resolve
   // each compile's own base directory independently: no cross-compile cache
   // may leak between compiles in flight together, even for the SAME package

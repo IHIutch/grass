@@ -370,13 +370,6 @@ impl Importer for FileImporterRef {
         containing_url: Option<&str>,
         span: Span,
     ) -> SassResult<ImportResolution> {
-        if self
-            .package_filter
-            .as_ref()
-            .is_some_and(|f| f.declines(url))
-        {
-            return Ok(ImportResolution::NotFound);
-        }
         let env = self.env;
 
         let func = self
@@ -390,6 +383,16 @@ impl Importer for FileImporterRef {
             .to_unknown();
         let ctx = build_context(env, from_import, containing_url)
             .map_err(|e| napi_err_to_sass(&e, span))?;
+
+        // Context property writes can invoke inherited setters that install
+        // an override for this very request. Check only after those writes.
+        if self
+            .package_filter
+            .as_ref()
+            .is_some_and(|f| f.declines(url))
+        {
+            return Ok(ImportResolution::NotFound);
+        }
 
         match func.call(FnArgs::from((url_js, ctx))) {
             Ok(js_return) => match interpret_find_file_url_return(&env, js_return) {
@@ -682,14 +685,6 @@ impl FileImporterRef {
         let tsfn = Callback::new(outer_env, move |env, args: FileImporterCallArgs| {
             let (url, from_import, containing_url, tx) = args;
 
-            // The caller can still install an override while the worker is
-            // waiting for this turn. Decide here, immediately before the
-            // original JS lookup, even though that retains the thread hop.
-            if package_filter.as_ref().is_some_and(|f| f.declines(&url)) {
-                let _ = tx.send(Ok(None));
-                return;
-            }
-
             let outcome: std::result::Result<Option<String>, String> = (|| {
                 let func = find_file_url_ref
                     .borrow_back(&env)
@@ -700,6 +695,12 @@ impl FileImporterRef {
                     .to_unknown();
                 let ctx_obj = build_context(env, from_import, containing_url.as_deref())
                     .map_err(|e| e.reason.clone())?;
+
+                // An override can arrive while waiting for the JS turn or
+                // during context construction, just as in the sync path.
+                if package_filter.as_ref().is_some_and(|f| f.declines(&url)) {
+                    return Ok(None);
+                }
 
                 let js_return = func
                     .call(FnArgs::from((url_js, ctx_obj)))
