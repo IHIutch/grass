@@ -92,26 +92,61 @@ largest percentage increase was Bootstrap's early exit (+27.6%,
 faster each time. Treat these small or inconsistent differences as
 inconclusive. The times describe the experiment only.
 
+## Cold CLI with the patch applied
+
+Ran the routine comparison with source maps against the same base.
+The local experimental commit was `59c4af1db26f10e62a44b9de90050eca216ecfae`
+(tree `4e7c01e45988c42bf40f6c9e7f18351c0223ccd2`). See the recipe below
+to recreate it. Both release CLIs used the same toolchain. Each timed
+process starts with an empty session. All project CSS matched Dart Sass
+1.101.0. Diagnostics and serialized maps matched the base CLI. Values
+are base → prototype medians over eight alternating pairs after two
+warmups.
+
+| Maps off | Retired instructions | Time (ms) | Peak RSS (MiB) |
+|---|---:|---:|---:|
+| uswds | 1,410,461,414.5 → 1,414,330,841.5 | 127.204 → 127.420 | 45.352 → 46.242 |
+| bootstrap | 503,548,270 → 504,493,315 | 41.130 → 40.956 | 16.953 → 16.836 |
+| bulma | 1,372,063,989.5 → 1,371,946,114 | 109.943 → 111.277 | 21.438 → 23.031 |
+| tabler | 661,864,297 → 663,461,888 | 56.443 → 56.525 | 26.945 → 28.945 |
+| extend (synthetic) | 32,457,546.5 → 32,400,976.5 | 5.639 → 5.623 | 5.266 → 5.188 |
+
+| Maps on | Retired instructions | Time (ms) | Peak RSS (MiB) |
+|---|---:|---:|---:|
+| uswds | 1,698,984,991 → 1,702,696,763.5 | 147.465 → 148.020 | 46.039 → 46.555 |
+| bootstrap | 562,911,043.5 → 563,828,286.5 | 45.000 → 44.925 | 17.305 → 17.914 |
+| bulma | 1,636,384,992.5 → 1,639,762,123 | 126.843 → 128.699 | 22.531 → 24.023 |
+| tabler | 800,726,034.5 → 750,401,320 | 66.465 → 62.396 | 29.594 → 30.320 |
+
+The largest instruction increase was 0.27% on USWDS without maps.
+Bulma with maps had the largest time increase (+1.857 ms). Tabler without
+maps had the largest RSS increase (+2 MiB). These are costs to weigh
+against potential reuse. Tabler with maps used about 6.3% fewer
+instructions across the measured pairs. The cause is unclear. A new
+CLI process has no previous build to reuse, so that difference cannot
+be credited to warm caching.
+
 ## Watch
 
 Ran [#29's three-file diagnostic](../../README.md#watch-startup-and-leaf-edits)
 with Node 24.22.0 and instrumented release CLIs. Each cell gives fresh →
-session median ms across five new processes. Repeated native in reverse
-binary order. Readiness includes spawn. Edits include event delivery,
+session median ms across five new processes. Each backend ran both
+binaries consecutively. Native also has a separate reverse-order pair.
+Readiness includes spawn. Edits include event delivery,
 debounce and waiting for correct output.
 
 | Backend | Ready | Leaf edit | Error | Repair | Next edit |
 |---|---:|---:|---:|---:|---:|
-| Native | 19.24 → 15.90 | 73.75 → 68.90 | 72.21 → 73.65 | 74.04 → 74.15 | 67.10 → 76.62 |
-| Native repeat | 18.35 → 19.26 | 76.16 → 75.26 | 74.90 → 76.11 | 74.57 → 78.55 | 76.14 → 72.55 |
-| Poll | 10.19 → 13.65 | 819.65 → 814.98 | 761.26 → 765.53 | 756.37 → 758.73 | 763.68 → 757.79 |
+| Native | 16.46 → 18.42 | 67.78 → 74.84 | 71.30 → 68.01 | 71.58 → 69.73 | 70.82 → 73.65 |
+| Native, reverse order | 18.35 → 19.26 | 76.16 → 75.26 | 74.90 → 76.11 | 74.57 → 78.55 | 76.14 → 72.55 |
+| Poll | 13.64 → 13.98 | 821.37 → 817.08 | 756.48 → 766.10 | 763.06 → 760.54 | 758.88 → 763.22 |
 
 Every startup compiled once before readiness (#25), so there is no
-mandatory second compile to accelerate. One of ten native fresh sessions
-(the last repeat) also compiled the initial version once after readiness.
-All other post-readiness counts were zero. Edit, error, repair and next
+mandatory second compile to accelerate. Two of ten native fresh sessions and one
+of ten native prototype sessions also compiled the initial version once
+after readiness. No poll session did. Edit, error, repair and next
 edit took 1 / 2 / 2 / 1 compiles in every run. Recovery still reconciles
-registrations. The native post-repair difference reversed on repeat.
+registrations. Native edit differences changed sign with run order.
 This fixture shows no clear end-to-end benefit and cannot predict watch
 latency on either project.
 
@@ -152,10 +187,22 @@ doesn't solve it.
 (including embedded sources), moving a warning, changing syntax, making
 a replayed deprecation fatal and varying module configuration, extensions
 and importer results. They check a weak reference to an imported arena
-after successful and failed evaluation on cache hits. After clearing,
-a saved function or mixin keeps the arena alive, remains inspectable and
-cannot run in a new compile. The arena is released after the last
-reference drops. Recovery compiles call both declarations successfully.
+on cache hits in both successful and failing evaluations. After saving
+a callable, a late import admits the 1,025th path and flushes the active
+sheets. The test seeds unused slots with shared fixture data to keep
+the real admission threshold practical under Miri. Both declarations
+still work within the compile. A saved function or mixin keeps the
+evicted arena alive, remains inspectable and cannot run in a new compile.
+The arena is released after the last reference drops. Recovery compiles
+call both declarations successfully.
+
+Miri (1.96.0-nightly, 3b1b0ef4d) passed all three session tests and the
+six existing callback tests in the export. The [ownership guide](../../../docs/design/arena-lifetimes.md)
+also calls out the general release leak probe. With bumpalo 3.20.4 in
+the fuzz workspace it reported zero net live bytes in all 30 cases,
+including saved callables after success and failure. That control uses
+the patched compiler with the session unset. The measurements above
+exercise an active session. Neither check proves safety for all inputs.
 
 ## What the session owns
 
@@ -163,6 +210,12 @@ Apply [session.patch](session.patch) only to an export. The diagnostic
 CLI opts into a [session](session.rs) for its lifetime. The Rust driver
 can select fresh or cached compilation in the same executable. The
 shipped compiler and bindings are unchanged.
+
+The project and watch measurements use filesystem inputs. The diagnostic
+entry check accepts immutable text supplied with a local filesystem too.
+That lets the #39 control vary source strings at a fixed URL and lets
+sass-spec exercise the same parser on stdin. One-shot CLI calls start
+with an empty session. Neither control measures reuse from a binding.
 
 - Each compile builds its own code map and visitor. The ordinary resolution,
   directory, canonicalization and parsed-import caches still operate first.
@@ -214,6 +267,11 @@ git archive "$base" | tar -xf - -C "$w/proto"
   cp "$p/rebuild.rs" crates/lib/examples/
   cargo test --locked -p grass_compiler --lib session::tests
   cargo test --locked -p grass_compiler --test arena_callbacks
+  for target in "--test arena_callbacks" "--lib session::tests"; do
+    MIRIFLAGS=-Zmiri-disable-isolation cargo +nightly miri test -p grass_compiler \
+      --no-default-features --features custom-builtin-fns $target
+  done
+  cargo run --release --manifest-path fuzz/Cargo.toml --bin leak_probe
   cargo build --locked --release -p grass --example rebuild
   cp target/release/examples/rebuild "$w/timer"
   COUNT_LIVE=1 cargo build --locked --release -p grass --example rebuild
@@ -234,6 +292,8 @@ for mode in fresh cached; do
 done
 for mode in fresh session; do
   GRASS_BINARY="$w/$mode-watch" node bench/diagnostics/watch.mjs
+done
+for mode in fresh session; do
   GRASS_BINARY="$w/$mode-watch" node bench/diagnostics/watch.mjs --poll
 done
 for mode in session fresh; do
@@ -246,3 +306,26 @@ echo "$w"
 trees. Run [rebuild.rs](rebuild.rs) through that script because it edits
 the leaf and creates and removes a shadow file. The script keeps CSV
 samples and stderr in the supplied new output directory.
+
+To measure the applied prototype with the revision runner, continue in
+the same Bash shell from the repository root. The temporary index below
+creates an unreferenced local commit and leaves the checkout and branch
+unchanged. The commit ID depends on author and date. Compare tree IDs
+to check the inputs.
+
+```bash
+prototype=$(
+  set -e
+  export GIT_INDEX_FILE="$w/prototype.index"
+  git read-tree "$base"
+  git apply --cached "$p/session.patch"
+  for f in session.rs session_tests.rs; do
+    git update-index --add --cacheinfo "100644,$(git hash-object -w "$p/$f"),crates/compiler/src/$f"
+  done
+  git update-index --add --cacheinfo "100644,$(git hash-object -w "$p/rebuild.rs"),crates/lib/examples/rebuild.rs"
+  git commit-tree "$(git write-tree)" -p "$base" -m 'Local-only session gate for #31'
+)
+git rev-parse "$prototype^{tree}"
+node bench/real-world/compare.mjs --routine --source-maps \
+  --base "$base" --candidate "$prototype" --output "$w/protogate"
+```

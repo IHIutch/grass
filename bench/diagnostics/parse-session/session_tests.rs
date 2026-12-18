@@ -136,8 +136,9 @@ thread_local! {
 }
 
 #[test]
-fn eviction_after_success_and_error_keeps_callables_until_last_drop() {
+fn eviction_during_evaluation_keeps_callables_until_last_drop() {
     let f = Fixture::new("callables");
+    let late = f.write("_late.scss", "b { y: 1; }");
     let leaf = f.write(
         "_leaf.scss",
         "@function answer() { @return 42; } @mixin paint { color: red; }",
@@ -155,7 +156,10 @@ fn eviction_after_success_and_error_keeps_callables_until_last_drop() {
         for tail in ["@error 'stop';", ""] {
             let path = f.write(
                 "entry.scss",
-                &format!("@use 'sass:meta'; @use 'leaf'; $x: save({lookup}); {tail}"),
+                &format!(
+                    "@use 'sass:meta'; @use 'leaf'; $x: save({lookup});
+                     @import 'late'; a {{ x: leaf.answer(); @include leaf.paint; }} {tail}"
+                ),
             );
             let cache = Session::default();
             let capture = Options::default()
@@ -168,22 +172,43 @@ fn eviction_after_success_and_error_keeps_callables_until_last_drop() {
             let save = || {
                 let result = from_path(&path, &capture);
                 if tail.is_empty() {
-                    result.unwrap();
+                    let css = result.unwrap();
+                    assert!(css.contains("x: 42") && css.contains("color: red"));
                 } else {
                     assert!(result.unwrap_err().to_string().contains("stop"));
                 }
                 SAVED.take().unwrap()
             };
             let first = save();
+            let owner = Rc::downgrade(&cache.files.borrow()[&leaf].owner);
+            // Leave entry and leaf hot. Fill unused slots without doing
+            // a thousand filesystem compiles under Miri. The late import
+            // must miss after save() and evict both active sheets.
+            {
+                let mut files = cache.files.borrow_mut();
+                let filler = files.remove(&late).unwrap();
+                for i in files.len()..1024 {
+                    files.insert(
+                        f.0.join(format!("unused-{i}")),
+                        Parsed {
+                            file: filler.file.clone(),
+                            sheet: filler.sheet.clone(),
+                            owner: filler.owner.clone(),
+                            syntax: filler.syntax,
+                            maps: filler.maps,
+                        },
+                    );
+                }
+            }
             let second = save();
+            assert_eq!(cache.take_counts(), (2, 4));
+            assert_eq!(cache.files.borrow().len(), 1);
+            assert!(cache.files.borrow().contains_key(&late));
             if lookup.contains("mixin") {
                 assert_ne!(first, second);
             }
             drop(first);
             SAVED.set(Some(second));
-            assert_eq!(cache.take_counts(), (2, 2));
-            let owner = Rc::downgrade(&cache.files.borrow()[&leaf].owner);
-            cache.clear();
             assert!(owner.upgrade().is_some());
             SAVED.with(|s| assert!(!format!("{:?}", s.borrow().as_ref().unwrap()).is_empty()));
             let replay = Options::default()
