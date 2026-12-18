@@ -1,0 +1,229 @@
+--- a/crates/compiler/src/options.rs
++++ b/crates/compiler/src/options.rs
+@@ -20,6 +20,7 @@
+ /// is also exposed to offer more control.
+ #[derive(Debug)]
+ pub struct Options<'a> {
++    pub(crate) session: Option<&'a crate::Session>,
+     pub(crate) fs: &'a dyn Fs,
+     #[cfg(feature = "wasm-exports")]
+     pub(crate) resolve_windows_import: Option<js_sys::Function>,
+@@ -47,6 +48,7 @@
+     #[inline]
+     fn default() -> Self {
+         Self {
++            session: None,
+             fs: &StdFs,
+             #[cfg(feature = "wasm-exports")]
+             resolve_windows_import: None,
+@@ -71,6 +73,11 @@
+ }
+
+ impl<'a> Options<'a> {
++    pub fn session(mut self, session: &'a crate::Session) -> Self {
++        self.session = Some(session);
++        self
++    }
++
+     /// Let Node on Windows normalize before wasm32's POSIX path operations
+     /// can remove a drive or UNC share. The flag marks a Windows volume
+     /// root, which wasm32 would otherwise mistake for a filename.
+--- a/crates/compiler/src/evaluate/scope.rs
++++ b/crates/compiler/src/evaluate/scope.rs
+@@ -96,7 +96,7 @@
+     // A custom builtin may keep a Value (including a nested callable) after
+     // teardown. Every user callable captures this pool through its environment.
+     // Keep the arena until the last capture drops, even on errors or unwinding.
+-    arena: Option<Rc<bumpalo::Bump>>,
++    arena: Option<Rc<crate::session::CompileArena>>,
+ }
+
+ impl ScopePool {
+@@ -161,12 +161,12 @@
+         }
+     }
+
+-    pub(super) fn retain_arena(&mut self, arena: &Rc<bumpalo::Bump>) {
++    pub(super) fn retain_arena(&mut self, arena: &Rc<crate::session::CompileArena>) {
+         let pool = Rc::get_mut(&mut self.pool).expect("fresh root scope pool");
+         pool.get_mut().arena = Some(Rc::clone(arena));
+     }
+
+-    pub(super) fn same_compilation(&self, other: &Self) -> bool {
++    pub(crate) fn same_compilation(&self, other: &Self) -> bool {
+         Rc::ptr_eq(&self.pool, &other.pool)
+     }
+
+--- a/crates/compiler/src/ast/mixin.rs
++++ b/crates/compiler/src/ast/mixin.rs
+@@ -53,7 +53,10 @@
+ impl PartialEq for SassMixin {
+     fn eq(&self, other: &Self) -> bool {
+         match (&self.mixin, &other.mixin) {
+-            (Mixin::UserDefined(a, _, _), Mixin::UserDefined(b, _, _)) => a.id == b.id,
++            // A session can now reuse a declaration ID across compiles.
++            (Mixin::UserDefined(a, left, _), Mixin::UserDefined(b, right, _)) => {
++                a.id == b.id && left.scopes.same_compilation(&right.scopes)
++            }
+             (
+                 Mixin::Builtin(a) | Mixin::BuiltinWithContent(a),
+                 Mixin::Builtin(b) | Mixin::BuiltinWithContent(b),
+--- a/crates/compiler/src/evaluate/visitor.rs
++++ b/crates/compiler/src/evaluate/visitor.rs
+@@ -336,6 +336,7 @@
+     pub options: &'a Options<'a>,
+     pub(crate) map: &'a mut CodeMap,
+     pub(crate) arena: &'a bumpalo::Bump,
++    compile: Option<&'a crate::session::CompileArena>,
+     // todo: remove
+     empty_span: Span,
+     import_cache: FxHashMap<ImportKey, Rc<StyleSheet<'static>>>,
+@@ -439,11 +440,13 @@
+         path: &Path,
+         options: &'a Options<'a>,
+         map: &'a mut CodeMap,
+-        arena: &'a Rc<bumpalo::Bump>,
++        arena: &'a Rc<crate::session::CompileArena>,
+         empty_span: Span,
+         fs_cache: FsCache,
+     ) -> Self {
+-        let mut visitor = Self::with_fs_cache(path, options, map, arena, empty_span, fs_cache);
++        let mut visitor =
++            Self::with_fs_cache(path, options, map, &arena.scratch, empty_span, fs_cache);
++        visitor.compile = Some(arena);
+         visitor.env.scopes.retain_arena(arena);
+         visitor
+     }
+@@ -510,6 +513,7 @@
+             empty_span,
+             map,
+             arena,
++            compile: None,
+             import_cache: FxHashMap::default(),
+             builtin_module_cache: FxHashMap::default(),
+             import_path_cache: FxHashMap::default(),
+@@ -3318,12 +3322,24 @@
+                 let old_is_use_allowed = self.flags.is_use_allowed();
+                 self.flags.set(ContextFlags::IS_USE_ALLOWED, true);
+
+-                let style_sheet = Rc::new(self.parse_file(
+-                    Lexer::new_from_file(&file),
+-                    &name,
+-                    name.clone(),
+-                    file.span.subspan(0, 0),
+-                )?);
++                let style_sheet = match (self.options.session, self.compile) {
++                    (Some(session), Some(compile)) if self.options.fs.is_local_filesystem() => {
++                        session.parse(
++                            compile,
++                            &file,
++                            &name,
++                            &name,
++                            InputSyntax::for_path(&name),
++                            self.options,
++                        )?
++                    }
++                    _ => Rc::new(self.parse_file(
++                        Lexer::new_from_file(&file),
++                        &name,
++                        name.clone(),
++                        file.span.subspan(0, 0),
++                    )?),
++                };
+
+                 self.flags
+                     .set(ContextFlags::IS_USE_ALLOWED, old_is_use_allowed);
+--- a/crates/compiler/src/lib.rs
++++ b/crates/compiler/src/lib.rs
+@@ -103,6 +103,8 @@
+
+ pub use codemap;
+
++mod session;
++pub use session::Session;
+ mod arena;
+ mod ast;
+ mod builtin;
+@@ -355,7 +357,7 @@
+     Vec<Arc<codemap::File>>,
+     Vec<std::path::PathBuf>,
+ )> {
+-    let arena = std::rc::Rc::new(bumpalo::Bump::new());
++    let arena = std::rc::Rc::new(session::CompileArena::default());
+     let mut map = CodeMap::new();
+     let path = file_name.as_ref();
+
+@@ -373,8 +375,6 @@
+     };
+     let file = map.add_file(display_name.to_string_lossy().into_owned(), input);
+     let empty_span = file.span.subspan(0, 0);
+-    let lexer = Lexer::new_from_file(&file);
+-
+     let input_syntax = options.input_syntax.unwrap_or_else(|| {
+         // The Windows display name can contain backslashes. wasm32 only
+         // sees separators in the canonical URL, so use it to distinguish
+@@ -386,25 +386,27 @@
+         InputSyntax::for_path(path)
+     });
+
+-    let stylesheet = match input_syntax {
+-        InputSyntax::Scss => {
+-            ScssParser::new(lexer, options, empty_span, path, &arena).__parse(Some(entry_url))
+-        }
+-        InputSyntax::Sass => {
+-            SassParser::new(lexer, options, empty_span, path, &arena).__parse(Some(entry_url))
+-        }
+-        InputSyntax::Css => {
+-            CssParser::new(lexer, options, empty_span, path, &arena).__parse(Some(entry_url))
+-        }
+-    };
+-
+-    // SAFETY: the driver owns the arena through serialization. The visitor's
+-    // scope pool retains a second owner for any callable a callback saves.
+-    // The parser copies borrowed AST text and nodes into this same arena.
+-    let stylesheet = match stylesheet {
+-        Ok(v) => unsafe { crate::ast::erase_stylesheet_lifetime(v) },
+-        Err(e) => return Err(raw_to_parse_error(&map, *e, options.unicode_error_messages)),
+-    };
++    let stylesheet = if let Some(session) =
++        options.session.filter(|_| options.fs.is_local_filesystem())
++    {
++        session.parse(&arena, &file, path, &entry_url, input_syntax, options)
++    } else {
++        let lexer = Lexer::new_from_file(&file);
++        let stylesheet = match input_syntax {
++            InputSyntax::Scss => ScssParser::new(lexer, options, empty_span, path, &arena.scratch)
++                .__parse(Some(entry_url)),
++            InputSyntax::Sass => SassParser::new(lexer, options, empty_span, path, &arena.scratch)
++                .__parse(Some(entry_url)),
++            InputSyntax::Css => CssParser::new(lexer, options, empty_span, path, &arena.scratch)
++                .__parse(Some(entry_url)),
++        };
++
++        // SAFETY: the driver owns the arena through serialization. The visitor's
++        // scope pool retains a second owner for any callable a callback saves.
++        // The parser copies borrowed AST text and nodes into this same arena.
++        stylesheet.map(|v| std::rc::Rc::new(unsafe { crate::ast::erase_stylesheet_lifetime(v) }))
++    }
++    .map_err(|e| raw_to_parse_error(&map, *e, options.unicode_error_messages))?;
+
+     let mut visitor = Visitor::for_compile(path, options, &mut map, &arena, empty_span, fs_cache);
+     if let Err(e) = visitor.visit_stylesheet(&stylesheet) {
+--- a/crates/lib/src/main.rs
++++ b/crates/lib/src/main.rs
+@@ -759,6 +759,7 @@
+     // present, preserving explicit `--source-map --watch` output byte-for-byte.
+     // Watch compiles collect their diagnostics so a follow-up compile can
+     // drop repeats (see `watch::compile_and_watch`).
++    let session = grass_compiler::Session::default();
+     let watch_fs = watch::StartupFs::default();
+     let watch_logger = watch::BufferingLogger::default();
+     let mut options = Options::default()
+@@ -768,6 +769,7 @@
+         .unicode_error_messages(unicode_error_messages)
+         .allows_charset(!matches.get_flag("NO_CHARSET"))
+         .source_map(generate_source_map)
++        .session(&session)
+         .dependency_tracking(watch);
+     if watch {
+         options = options.fs(&watch_fs).logger(&watch_logger);
