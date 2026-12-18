@@ -682,6 +682,25 @@ await probeConcurrency(16);
 
 // --- `importers` option (todo #221 slice 4, FileImporter only) --------
 
+// Count calls across the native boundary. Only the adapter marked by the
+// package wrapper may decline ordinary URLs without calling JavaScript.
+for (const api of ["compileString", "compileStringAsync"]) {
+  const calls = [];
+  const adapter = { findFileUrl(url) { calls.push(url); return null; } };
+  const fallback = {
+    canonicalize: (url) => "virtual:" + url,
+    load: () => ({ contents: "", syntax: "scss" }),
+  };
+  const source = '@use "ordinary"; @use "pkg:theme" as theme;';
+  binding.markPackageImporter(adapter);
+  await binding[api](source, { importers: [adapter, fallback] });
+  assert.deepStrictEqual(calls, ["pkg:theme"]);
+  calls.length = 0;
+  binding.invalidatePackageImporters();
+  await binding[api](source, { importers: [adapter, fallback] });
+  assert.deepStrictEqual(calls, ["ordinary", "pkg:theme"]);
+}
+
 // A FileImporter redirects a virtual URL to a real file on disk, returned
 // as a `file:` URL — mirrors the real Sass JS API's FileImporter contract
 // (findFileUrl(url, context) returns a file: URL, or null to decline).

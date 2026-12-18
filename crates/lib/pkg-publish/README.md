@@ -215,6 +215,10 @@ all native bindings before publishing.
 - `NodePackageImporter` enables Node package `pkg:` URLs. Add
   `new NodePackageImporter()` to `importers` to resolve a package's Sass entrypoint:
   `compileString('@use "pkg:theme" as theme;', {importers: [new NodePackageImporter()]})`.
+  The native binding skips JavaScript for ordinary URLs on an unmodified
+  importer. It uses proxies to detect overrides during compilation, so
+  `structuredClone()` cannot copy these instances. Pass the entrypoint
+  directory to a worker and construct the importer there.
 - `SassNumber`, `SassString`, and `SassList` are exported by the Node entrypoint
   for custom-function return values. They are `undefined` when the Node
   entrypoint is using the WASM fallback, where custom functions and importers
