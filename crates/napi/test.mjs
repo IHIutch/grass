@@ -696,8 +696,10 @@ for (const api of ["compileString", "compileStringAsync"]) {
   await binding[api](source, { importers: [adapter, fallback] });
   assert.deepStrictEqual(calls, ["pkg:theme"]);
   calls.length = 0;
+  const pending = api === "compileStringAsync" && binding[api](source, { importers: [adapter, fallback] });
+  if (pending) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
   binding.invalidatePackageImporters();
-  await binding[api](source, { importers: [adapter, fallback] });
+  await (pending || binding[api](source, { importers: [adapter, fallback] }));
   assert.deepStrictEqual(calls, ["ordinary", "pkg:theme"]);
 }
 

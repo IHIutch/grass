@@ -334,6 +334,23 @@ if (!hasNative) {
     }
   }
 
+  // Hold the JS turn long enough for the worker to reach the import. The
+  // pending callback must see the override installed before we yield.
+  const late = new grass.NodePackageImporter(root);
+  const pending = grass.compileStringAsync('@use "late";', { importers: [late] });
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
+  let lateCalls = 0;
+  late.findFileUrl = function (url, context) {
+    lateCalls++;
+    assert.strictEqual(this, late);
+    assert.equal(arguments.length, 2);
+    assert.equal(url, "late");
+    assert.equal(context.fromImport, false);
+    return pathToFileURL(virtualFile).href;
+  };
+  assert.equal((await pending).css, precedingResult.css);
+  assert.equal(lateCalls, 1);
+
   // Concurrent Promise.all compiles sharing ONE importer instance must resolve
   // each compile's own base directory independently: no cross-compile cache
   // may leak between compiles in flight together, even for the SAME package
