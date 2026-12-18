@@ -176,6 +176,70 @@ fn compile_with_callables(source: &str, expect_ok: bool) {
     assert_eq!(result.is_ok(), expect_ok, "{source}: {result:?}");
 }
 
+// Run one case per process so previous cases cannot pre-fill the thread's
+// interner. Only the first compile of a recovery pair can introduce a name.
+fn run_identifiers(case: &str) {
+    let (unique, recovery) = match case {
+        "stable" => (false, false),
+        "unique" => (true, false),
+        "stable-recovery" => (false, true),
+        "unique-recovery" => (true, true),
+        _ => panic!("expected stable, unique, stable-recovery or unique-recovery"),
+    };
+    let fs = callable_fs();
+    let options = grass::Options::default()
+        .fs(&fs)
+        .load_path("/virtual")
+        .quiet(true);
+    let compile = |id: usize, fail: bool| {
+        let tail = if fail { "@error probe-failure;" } else { "" };
+        let source =
+            format!("@use 'fns'; $probe-{id:05}: fns.f(); a {{ b: $probe-{id:05}; }} {tail}");
+        grass::from_string_with_url_and_source_map(source, "/virtual/entry.scss", &options)
+    };
+    let expected = compile(0, false).unwrap();
+    assert!(expected.0.contains("b: 1;"));
+    let iteration = |id| {
+        let result = if recovery {
+            let error = compile(id, true).unwrap_err();
+            assert!(
+                matches!(error.kind(), grass::ErrorKind::ParseError {message, ..} if message == "probe-failure")
+            );
+            compile(0, false)
+        } else {
+            compile(id, false)
+        };
+        assert_eq!(result.unwrap().0, expected.0);
+    };
+    for _ in 0..100 {
+        iteration(0);
+    }
+
+    const N: usize = 10_000;
+    let batch = |start| {
+        for id in start..start + N {
+            iteration(if unique { id } else { 0 });
+        }
+        LIVE_BYTES.load(Ordering::Relaxed)
+    };
+    // Defer all printing until after sampling to exclude stdout initialization.
+    let warm = LIVE_BYTES.load(Ordering::Relaxed);
+    let first = batch(1);
+    let replay = batch(1);
+    let second = batch(N + 1);
+    for (phase, before, after) in [
+        ("first", warm, first),
+        ("replay", first, replay),
+        ("second", replay, second),
+    ] {
+        let delta = after - before;
+        println!(
+            "{case} {phase}: iterations={N} before={before} after={after} delta={delta} bytes, per_iteration={:.3}",
+            delta as f64 / N as f64
+        );
+    }
+}
+
 fn compile_arena_payloads() {
     compile_with_callables(ARENA_PAYLOAD_SOURCE, true);
 }
@@ -270,6 +334,11 @@ fn run_entry(entry: &str) -> isize {
 }
 
 fn main() {
+    if std::env::args().nth(1).as_deref() == Some("--identifiers") {
+        assert_eq!(std::env::args().len(), 3, "expected one identifier case");
+        run_identifiers(&std::env::args().nth(2).unwrap());
+        return;
+    }
     let check = std::env::args().any(|arg| arg == "--check");
     if let Ok(entry) = std::env::var("LEAK_PROBE_ENTRY") {
         let delta = run_entry(&entry);
