@@ -1,0 +1,133 @@
+--- a/crates/compiler/src/evaluate/css_tree.rs
++++ b/crates/compiler/src/evaluate/css_tree.rs
+@@ -1,4 +1,5 @@
+ use std::cell::{Ref, RefCell, RefMut};
++use std::num::NonZeroUsize;
+
+ use rustc_hash::{FxHashMap, FxHashSet};
+
+@@ -54,7 +55,7 @@
+ ///   cannot self-invalidate. The `crates/compiler/src/evaluate/visitor.rs`
+ ///   call sites that invoke these call `invalidate_suffix_cache()`
+ ///   explicitly immediately after.
+-/// - The `pub` `parent_to_child`/`child_to_parent` maps are read directly
++/// - The `pub` `parent_to_child` and `child_to_parent` fields are read directly
+ ///   from visitor.rs in several places (audited: every current access is a
+ ///   `.get(...)` read, never a write). A future direct write there would
+ ///   silently bypass this invalidation and is not caught by any test; this
+@@ -64,7 +65,7 @@
+ pub(super) struct CssTree {
+     // None is tombstone
+     stmts: Vec<RefCell<Option<CssStmt>>>,
+-    pub parent_to_child: FxHashMap<CssTreeIdx, Vec<CssTreeIdx>>,
++    pub parent_to_child: ChildLists,
+     pub child_to_parent: FxHashMap<CssTreeIdx, CssTreeIdx>,
+     /// Maps each child to its index within its parent's children list.
+     /// Enables O(1) lookup in has_following_sibling instead of O(n) scan.
+@@ -87,13 +88,38 @@
+ #[repr(transparent)]
+ pub(super) struct CssTreeIdx(usize);
+
++/// Each node has a one-word handle. Only parents get a vector header.
++#[derive(Debug, Clone, Default)]
++pub(super) struct ChildLists {
++    slots: Vec<Option<NonZeroUsize>>,
++    lists: Vec<Vec<CssTreeIdx>>,
++}
++
++impl ChildLists {
++    pub fn get(&self, parent: &CssTreeIdx) -> Option<&Vec<CssTreeIdx>> {
++        let slot = self.slots[parent.0]?;
++        Some(&self.lists[slot.get() - 1])
++    }
++
++    fn append(&mut self, parent: CssTreeIdx, child: CssTreeIdx) -> usize {
++        let slot = self.slots[parent.0].get_or_insert_with(|| {
++            self.lists.push(Vec::new());
++            NonZeroUsize::new(self.lists.len()).unwrap()
++        });
++        let children = &mut self.lists[slot.get() - 1];
++        let position = children.len();
++        children.push(child);
++        position
++    }
++}
++
+ impl CssTree {
+     pub const ROOT: CssTreeIdx = CssTreeIdx(0);
+
+     pub fn new() -> Self {
+         let mut tree = Self {
+             stmts: Vec::new(),
+-            parent_to_child: FxHashMap::default(),
++            parent_to_child: ChildLists::default(),
+             child_to_parent: FxHashMap::default(),
+             child_position: FxHashMap::default(),
+             hidden: FxHashSet::default(),
+@@ -103,6 +129,7 @@
+         };
+
+         tree.stmts.push(RefCell::new(None));
++        tree.parent_to_child.slots.push(None);
+
+         tree
+     }
+@@ -163,7 +190,7 @@
+     }
+
+     fn apply_children(&self, parent: CssTreeIdx) {
+-        for &child in &self.parent_to_child[&parent] {
++        for &child in self.parent_to_child.get(&parent).unwrap() {
+             if self.has_children(child) {
+                 self.apply_children(child);
+             }
+@@ -176,7 +203,7 @@
+     }
+
+     fn has_children(&self, parent: CssTreeIdx) -> bool {
+-        self.parent_to_child.contains_key(&parent)
++        self.parent_to_child.slots[parent.0].is_some()
+     }
+
+     fn add_child_to_parent(&self, child: CssStmt, parent_idx: CssTreeIdx) {
+@@ -205,9 +232,7 @@
+
+     pub fn add_child(&mut self, child: CssStmt, parent_idx: CssTreeIdx) -> CssTreeIdx {
+         let child_idx = self.add_stmt_inner(child);
+-        let children = self.parent_to_child.entry(parent_idx).or_default();
+-        let pos = children.len();
+-        children.push(child_idx);
++        let pos = self.parent_to_child.append(parent_idx, child_idx);
+         self.child_to_parent.insert(child_idx, parent_idx);
+         self.child_position.insert(child_idx, pos);
+         self.invalidate_suffix_cache_unless(parent_idx);
+@@ -215,9 +240,7 @@
+     }
+
+     pub fn link_child_to_parent(&mut self, child_idx: CssTreeIdx, parent_idx: CssTreeIdx) {
+-        let children = self.parent_to_child.entry(parent_idx).or_default();
+-        let pos = children.len();
+-        children.push(child_idx);
++        let pos = self.parent_to_child.append(parent_idx, child_idx);
+         self.child_to_parent.insert(child_idx, parent_idx);
+         self.child_position.insert(child_idx, pos);
+         self.invalidate_suffix_cache_unless(parent_idx);
+@@ -490,9 +513,7 @@
+
+         for child_idx in children {
+             let cloned_child = self.clone_subtree_hidden(child_idx, selector_map);
+-            let children_list = self.parent_to_child.entry(new_idx).or_default();
+-            let pos = children_list.len();
+-            children_list.push(cloned_child);
++            let pos = self.parent_to_child.append(new_idx, cloned_child);
+             self.child_to_parent.insert(cloned_child, new_idx);
+             self.child_position.insert(cloned_child, pos);
+         }
+@@ -503,6 +524,7 @@
+     fn add_stmt_inner(&mut self, stmt: CssStmt) -> CssTreeIdx {
+         let idx = CssTreeIdx(self.stmts.len());
+         self.stmts.push(RefCell::new(Some(stmt)));
++        self.parent_to_child.slots.push(None);
+
+         idx
+     }

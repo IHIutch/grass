@@ -1,0 +1,140 @@
+--- a/crates/compiler/src/evaluate/css_tree.rs
++++ b/crates/compiler/src/evaluate/css_tree.rs
+@@ -62,6 +62,9 @@
+ ///   accepted here as out of scope for this perf fix.
+ #[derive(Debug, Clone)]
+ pub(super) struct CssTree {
++    reads: std::cell::Cell<usize>,
++    misses: usize,
++    writes: usize,
+     // None is tombstone
+     stmts: Vec<RefCell<Option<CssStmt>>>,
+     pub parent_to_child: FxHashMap<CssTreeIdx, Vec<CssTreeIdx>>,
+@@ -92,6 +95,9 @@
+
+     pub fn new() -> Self {
+         let mut tree = Self {
++            reads: Default::default(),
++            misses: 0,
++            writes: 0,
+             stmts: Vec::new(),
+             parent_to_child: FxHashMap::default(),
+             child_to_parent: FxHashMap::default(),
+@@ -122,7 +128,16 @@
+         self.stmts[idx.0].borrow_mut()
+     }
+
++    pub fn parent(&self, child: CssTreeIdx) -> Option<CssTreeIdx> {
++        self.reads.set(self.reads.get() + 1);
++        self.child_to_parent.get(&child).copied()
++    }
++
+     pub fn finish(self) -> Vec<CssStmt> {
++        let declarations = self.stmts.iter().filter(|s| matches!(*s.borrow(), Some(CssStmt::Style(..)))).count();
++        eprintln!("tree={} slot={} nodes={} lists={} declarations={} writes={} parent_reads={} position_reads={}",
++            size_of::<Self>(), size_of::<RefCell<Option<CssStmt>>>(), self.stmts.len(),
++            self.parent_to_child.len(), declarations, self.writes, self.reads.get(), self.misses);
+         // Collect all hidden nodes and their descendants.
+         let mut all_hidden = self.hidden.clone();
+         if !all_hidden.is_empty() {
+@@ -208,6 +223,7 @@
+         let children = self.parent_to_child.entry(parent_idx).or_default();
+         let pos = children.len();
+         children.push(child_idx);
++        self.writes += 1;
+         self.child_to_parent.insert(child_idx, parent_idx);
+         self.child_position.insert(child_idx, pos);
+         self.invalidate_suffix_cache_unless(parent_idx);
+@@ -218,6 +234,7 @@
+         let children = self.parent_to_child.entry(parent_idx).or_default();
+         let pos = children.len();
+         children.push(child_idx);
++        self.writes += 1;
+         self.child_to_parent.insert(child_idx, parent_idx);
+         self.child_position.insert(child_idx, pos);
+         self.invalidate_suffix_cache_unless(parent_idx);
+@@ -265,8 +282,9 @@
+             self.recompute_count += 1;
+         }
+
+-        let parent_idx = self.child_to_parent.get(&child).unwrap();
+-        let parent_children = self.parent_to_child.get(parent_idx).unwrap();
++        self.misses += 1;
++        let parent_idx = self.parent(child).unwrap();
++        let parent_children = self.parent_to_child.get(&parent_idx).unwrap();
+
+         // Use stored position index for O(1) lookup instead of O(n) scan.
+         let child_pos = self.child_position[&child];
+@@ -493,6 +511,7 @@
+             let children_list = self.parent_to_child.entry(new_idx).or_default();
+             let pos = children_list.len();
+             children_list.push(cloned_child);
++            self.writes += 1;
+             self.child_to_parent.insert(cloned_child, new_idx);
+             self.child_position.insert(cloned_child, pos);
+         }
+--- a/crates/compiler/src/evaluate/visitor.rs
++++ b/crates/compiler/src/evaluate/visitor.rs
+@@ -3535,7 +3535,7 @@
+             while parent != nodes.get(i).copied() {
+                 innermost_contiguous = None;
+
+-                let grandparent = self.css_tree.child_to_parent.get(&parent.unwrap()).copied();
++                let grandparent = self.css_tree.parent(parent.unwrap());
+                 if grandparent.is_none() {
+                     unreachable!(
+                         "Expected {:?} to be an ancestor of {:?}.",
+@@ -3546,7 +3546,7 @@
+             }
+             innermost_contiguous = innermost_contiguous.or(Some(i));
+
+-            let grandparent = self.css_tree.child_to_parent.get(&parent.unwrap()).copied();
++            let grandparent = self.css_tree.parent(parent.unwrap());
+             if grandparent.is_none() {
+                 unreachable!(
+                     "Expected {:?} to be an ancestor of {:?}.",
+@@ -3592,7 +3592,7 @@
+                     if !query.excludes(parent) {
+                         included.push(parent_idx);
+                     }
+-                    self.css_tree.child_to_parent.get(&parent_idx).copied()
++                    self.css_tree.parent(parent_idx)
+                 }
+                 None => break,
+             };
+@@ -3688,7 +3688,7 @@
+                 };
+                 if should_hide {
+                     self.css_tree.hide(idx);
+-                    cleanup_idx = self.css_tree.child_to_parent.get(&idx).copied();
++                    cleanup_idx = self.css_tree.parent(idx);
+                 } else {
+                     break;
+                 }
+@@ -4408,7 +4408,7 @@
+
+         if let Some(through) = through {
+             while parent != CssTree::ROOT && through(self.css_tree.get(parent).as_ref().unwrap()) {
+-                let grandparent = self.css_tree.child_to_parent.get(&parent).copied();
++                let grandparent = self.css_tree.parent(parent);
+                 debug_assert!(
+                     grandparent.is_some(),
+                     "through() must return false for at least one parent of $node."
+@@ -4420,7 +4420,7 @@
+             // the parent. Instead, we should create a copy and add it after the
+             // interstitial sibling.
+             if self.css_tree.has_following_sibling(parent) {
+-                let grandparent = self.css_tree.child_to_parent.get(&parent).copied().unwrap();
++                let grandparent = self.css_tree.parent(parent).unwrap();
+
+                 // Check if the last child of the grandparent already has matching
+                 // media queries — if so, reuse it instead of creating a new copy.
+@@ -4466,7 +4466,7 @@
+             && parent != CssTree::ROOT
+             && self.css_tree.has_following_sibling(parent)
+         {
+-            let grandparent = self.css_tree.child_to_parent.get(&parent).copied().unwrap();
++            let grandparent = self.css_tree.parent(parent).unwrap();
+             let parent_copy = self
+                 .css_tree
+                 .get(parent)
