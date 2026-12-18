@@ -112,7 +112,7 @@ try {
     for (const engine of engines) {
       const expected = engine.compile("theme.css").css;
       for (const path of ["./theme.css", "theme.css", cssPath]) {
-        for (const loadPaths of [[], ["missing"], ["."]]) {
+        for (const loadPaths of [[], ["missing"], ["."], [process.cwd()], ["missing", process.cwd()]]) {
           assert.equal(engine.compileString(`@use "${path}" as theme;`, { loadPaths }).css, expected);
         }
       }
@@ -120,6 +120,10 @@ try {
     }
     assert.equal(wasm.compileString('@use "./theme.css";', options).css,
       ".preferred {\n  x: 3;\n}");
+    // A different directory with both files still has a genuine conflict.
+    writeFileSync("first/_theme.css", ".partial { x: 2; }");
+    assert.throws(() => wasm.compileString('@use "./theme.css";', { loadPaths: [resolve("first")] }),
+      /not clear which file to import/);
     writeFileSync("_Item.scss", rule);
     writeFileSync("first/_ambiguous.scss", rule);
     writeFileSync("first/ambiguous.scss", rule);

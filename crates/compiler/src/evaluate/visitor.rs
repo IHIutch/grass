@@ -3038,13 +3038,31 @@ impl<'a> Visitor<'a> {
         #[cfg(not(feature = "wasm-exports"))]
         let load_paths_first = false;
 
+        // An absolute load path (notably the cwd) may produce the same
+        // candidate as a relative request. Compare Sass file identities
+        // only when both spellings exist, so misses stay non-throwing and
+        // links retain their own names.
+        let is_direct_css = |base: &Path| {
+            if base == path_buf {
+                return true;
+            }
+            if !self.is_file_fast(base) || !self.is_file_fast(&path_buf) {
+                return false;
+            }
+            let fs = self.options.fs;
+            matches!(
+                (fs.canonicalize(base), fs.canonicalize(&path_buf)),
+                (Ok(candidate), Ok(direct)) if candidate == direct
+            )
+        };
+
         let search_load_paths = || -> SassResult<Option<ImportSource>> {
             for load_path in &self.options.load_paths {
                 let (base, volume_root) = self.options.resolve_import_path(load_path, path);
                 let found = if let Some(extension) =
                     sass_extension(&base).filter(|_| load_paths_first && !volume_root)
                 {
-                    if extension == "css" && base == path_buf {
+                    if extension == "css" && is_direct_css(&base) {
                         resolve_direct_css(base)
                     } else {
                         resolve_explicit_extension(&base, extension, for_import, context_dir, span)?
