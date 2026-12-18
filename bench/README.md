@@ -36,6 +36,7 @@ are fetched at pinned commits; the extend synthetic is tracked.
 | How did a revision change real project performance? | [real-world/compare.mjs](#compare-two-grass-revisions) |
 | Do real projects still compile and match bytes? | `real-world/run.mjs` |
 | Where is compiler time or memory spent? | `profile.sh` and `diagnostics/` |
+| What does a cold native import graph cost on macOS? | [Filesystem calls, cache reuse and candidate construction](diagnostics/native-fs/) |
 
 ## Commands
 
