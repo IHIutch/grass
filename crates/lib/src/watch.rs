@@ -193,9 +193,21 @@ impl DepWatcher {
     }
 
     fn covers_directory(&self, dir: &Path) -> bool {
-        std::fs::canonicalize(dir).is_ok_and(|physical| {
-            self.covered_by_root(&physical) || self.precise_dirs.contains(&physical)
-        })
+        let (Ok(absolute), Ok(physical)) = (std::path::absolute(dir), std::fs::canonicalize(dir))
+        else {
+            return false;
+        };
+        // A watch on a link's target cannot see the link being replaced.
+        // Canonicalization can also just change spelling (e.g. Windows
+        // verbatim prefixes). In that case verify every component directly.
+        if absolute != physical
+            && !absolute
+                .ancestors()
+                .all(|part| std::fs::symlink_metadata(part).is_ok_and(|metadata| metadata.is_dir()))
+        {
+            return false;
+        }
+        self.covered_by_root(&physical) || self.precise_dirs.contains(&physical)
     }
 
     // A required registration must succeed before we count it as coverage.
@@ -938,6 +950,57 @@ mod test {
         let files = Some(std::slice::from_ref(&entry));
         session.dep_watcher.update(files).unwrap();
         assert!(!fs.unchanged_after_registration(files, &session.dep_watcher));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn covered_target_does_not_prove_coverage_of_a_directory_alias() {
+        let mut session = Session::new(Backend::Poll, true);
+        let lib = session.lib.as_ref().unwrap();
+        let empty = lib.join("empty");
+        let fallback = lib.join("nested/alias");
+        let nested = session.app.join("nested");
+        std::fs::create_dir(&empty).unwrap();
+        std::fs::create_dir_all(&fallback).unwrap();
+        std::fs::create_dir(&nested).unwrap();
+        std::os::unix::fs::symlink(&empty, nested.join("alias")).unwrap();
+        std::fs::write(fallback.join("_theme.scss"), "$x: 1;").unwrap();
+        std::fs::write(
+            session.input(),
+            "@use 'nested/alias/theme'; a { b: theme.$x }",
+        )
+        .unwrap();
+
+        // The local miss is answered by the listing. Retargeting alias
+        // need not produce any event in either app or the load path.
+        let (css, report) = session.compile_with_report(true);
+        assert!(css.contains("b: 1"));
+        assert!(session.dep_watcher.covers_directory(&empty));
+        assert!(!session.dep_watcher.covers_directory(&nested));
+        assert_eq!(report.compiles, 2);
+        assert_eq!(report.writes, 1);
+
+        // The alias can also be an ancestor of the queried directory.
+        std::fs::create_dir(empty.join("child")).unwrap();
+        assert!(session.dep_watcher.covers_directory(&empty.join("child")));
+        assert!(!session
+            .dep_watcher
+            .covers_directory(&nested.join("alias/child")));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn entry_link_chain_with_an_unwatched_hop_requires_a_rescan() {
+        let mut session = Session::new(Backend::Poll, true);
+        let hop = session.shared.join("hop.scss");
+        std::fs::write(session.partial(), "a { b: c }").unwrap();
+        std::os::unix::fs::symlink(session.partial(), &hop).unwrap();
+        std::os::unix::fs::symlink(hop, session.input()).unwrap();
+        let (css, report) = session.compile_with_report(true);
+        assert!(css.contains("b: c"));
+        assert!(!session.dep_watcher.covers_directory(&session.shared));
+        assert_eq!(report.compiles, 2);
+        assert_eq!(report.writes, 1);
     }
 
     #[test]

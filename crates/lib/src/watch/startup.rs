@@ -81,10 +81,10 @@ impl Snapshot {
                     }
             })
             && self.reads.into_iter().all(|(path, target, bytes)| {
-                // A symlink may briefly disappear or point elsewhere when
-                // update() chooses directories, then return before this check.
-                target.parent().is_some_and(covered)
-                    && (path == target || path.parent().is_some_and(covered))
+                // A chain of links may have an unwatched intermediate
+                // hop even if both endpoint directories are registered.
+                path.parent().is_some_and(covered)
+                    && (path == target || path.symlink_metadata().is_ok_and(|meta| meta.is_file()))
                     && fs::canonicalize(&path).is_ok_and(|now| now == target)
                     && fs::read(path).is_ok_and(|now| now == bytes)
             })
