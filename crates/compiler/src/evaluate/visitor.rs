@@ -2766,22 +2766,12 @@ impl<'a> Visitor<'a> {
         for_import: bool,
         span: Span,
     ) -> SassResult<Option<ImportSource>> {
-        let path_buf = if path.is_absolute() {
-            crate::fs::normalize_path(path)
-        } else {
-            crate::fs::normalize_path(
-                &self
-                    .current_import_path
-                    .parent()
-                    .unwrap_or_else(|| Path::new(""))
-                    .join(path),
-            )
-        };
-
         let context_dir = self
             .current_import_path
             .parent()
             .unwrap_or_else(|| Path::new(""));
+
+        let (path_buf, volume_root) = self.options.resolve_import_path(context_dir, path);
 
         // Build candidate list for a single path (original + partial with _ prefix)
         fn path_candidates(path: PathBuf) -> Vec<PathBuf> {
@@ -2878,30 +2868,24 @@ impl<'a> Visitor<'a> {
             Ok(existing.into_iter().next().cloned())
         };
 
+        fn sass_extension(path: &Path) -> Option<&str> {
+            path.extension()?
+                .to_str()
+                .filter(|ext| matches!(*ext, "scss" | "sass" | "css"))
+        }
+
         // A path returned by a FileImporter is already resolved when it has a
         // recognized Sass extension. Dart Sass only treats .sass, .scss, and
         // .css as extensions; every other suffix remains part of the basename
         // and goes through the normal append-extension logic below.
         let resolve_explicit_extension = |path: &Path,
+                                          extension: &str,
                                           for_import: bool,
                                           context_dir: &Path,
                                           span: Span|
          -> SassResult<Option<PathBuf>> {
-            let Some(extension) = path.extension() else {
-                return Ok(None);
-            };
-            if extension != OsStr::new("sass")
-                && extension != OsStr::new("scss")
-                && extension != OsStr::new("css")
-            {
-                return Ok(None);
-            }
-
             if for_import {
-                let import_path = path.with_extension(format!(
-                    "import.{}",
-                    extension.to_str().expect("Sass extensions are UTF-8")
-                ));
+                let import_path = path.with_extension(format!("import.{extension}"));
                 if let Some(found) = check_conflicts(
                     &explicit_extension_candidates(import_path),
                     context_dir,
@@ -2971,12 +2955,10 @@ impl<'a> Visitor<'a> {
                         // partial/extension/index-file resolution on top,
                         // exactly like a load path".
                         let delegate_path = crate::fs::normalize_path(&delegate_path);
-                        let found = if delegate_path.extension() == Some(OsStr::new("sass"))
-                            || delegate_path.extension() == Some(OsStr::new("scss"))
-                            || delegate_path.extension() == Some(OsStr::new("css"))
-                        {
+                        let found = if let Some(extension) = sass_extension(&delegate_path) {
                             resolve_explicit_extension(
                                 &delegate_path,
+                                extension,
                                 for_import,
                                 context_dir,
                                 span,
@@ -3023,74 +3005,115 @@ impl<'a> Visitor<'a> {
             }
         }
 
-        if path_buf.extension() == Some(OsStr::new("scss"))
-            || path_buf.extension() == Some(OsStr::new("sass"))
-            || path_buf.extension() == Some(OsStr::new("css"))
-        {
-            let extension = path_buf.extension().unwrap();
-            if extension == OsStr::new("scss") || extension == OsStr::new("sass") {
-                if for_import {
-                    let import_candidates = explicit_extension_candidates(
-                        path_buf.with_extension(format!("import.{}", extension.to_str().unwrap())),
-                    );
-                    if let Some(found) = check_conflicts(&import_candidates, context_dir, span)? {
-                        return Ok(Some(ImportSource::Path(found)));
-                    }
-                }
-
-                let regular_candidates = explicit_extension_candidates(path_buf.clone());
-                if let Some(found) = check_conflicts(&regular_candidates, context_dir, span)? {
-                    return Ok(Some(ImportSource::Path(found)));
-                }
-
-                return Ok(None);
-            }
-
+        // Grass resolves an explicit CSS file directly, trying the full
+        // filename before the partial. Keep that order when a load path
+        // resolves to the very same file (including absolute imports).
+        let resolve_direct_css = |base: PathBuf| {
             let mut candidates = Vec::new();
             if for_import {
-                candidates.extend(path_candidates(
-                    path_buf.with_extension(format!("import.{}", extension.to_str().unwrap())),
-                ));
+                candidates.extend(path_candidates(base.with_extension("import.css")));
             }
-            candidates.extend(path_candidates(path_buf));
-            return Ok(self
-                .options
-                .fs
-                .resolve_first_existing(&candidates)
-                .map(ImportSource::Path));
-        }
+            candidates.extend(path_candidates(base));
+            self.options.fs.resolve_first_existing(&candidates)
+        };
 
-        // Check base path with conflict detection
-        if let Some(found) = resolve_with_conflicts(&path_buf, for_import, context_dir, span)? {
-            return Ok(Some(ImportSource::Path(found)));
-        }
-
-        // Also check index files
-        if self.is_dir_fast(&path_buf) {
-            if let Some(found) =
-                resolve_with_conflicts(&path_buf.join("index"), for_import, context_dir, span)?
-            {
-                return Ok(Some(ImportSource::Path(found)));
+        // A volume root has no filename or parent to probe. Look for its
+        // index directly, even when the root came from a load path.
+        let resolve_path = |base: &Path, volume_root: bool| {
+            if !volume_root {
+                let found = resolve_with_conflicts(base, for_import, context_dir, span)?;
+                if found.is_some() || !self.is_dir_fast(base) {
+                    return Ok(found);
+                }
             }
-        }
+            resolve_with_conflicts(&base.join("index"), for_import, context_dir, span)
+        };
 
-        // Check load paths
-        for load_path in &self.options.load_paths {
-            let lp_buf = crate::fs::normalize_path(&load_path.join(path));
+        // Node strings have no containing file. Try explicit load paths in
+        // order before Grass's legacy direct filesystem lookup. A dependency
+        // loaded from a file still starts in that file's own directory.
+        #[cfg(feature = "wasm-exports")]
+        let load_paths_first =
+            self.options.string_without_url && self.current_import_path == Path::new("stdin");
+        #[cfg(not(feature = "wasm-exports"))]
+        let load_paths_first = false;
 
-            if let Some(found) = resolve_with_conflicts(&lp_buf, for_import, context_dir, span)? {
-                return Ok(Some(ImportSource::Path(found)));
+        // An absolute load path (notably the cwd) may produce the same
+        // candidate as a relative request. Compare Sass file identities
+        // only when both spellings exist, so misses stay non-throwing and
+        // links retain their own names.
+        let is_direct_css = |base: &Path| {
+            if base == path_buf {
+                return true;
             }
+            if !self.is_file_fast(base) || !self.is_file_fast(&path_buf) {
+                return false;
+            }
+            let fs = self.options.fs;
+            matches!(
+                (fs.canonicalize(base), fs.canonicalize(&path_buf)),
+                (Ok(candidate), Ok(direct)) if candidate == direct
+            )
+        };
 
-            if self.is_dir_fast(&lp_buf) {
-                if let Some(found) =
-                    resolve_with_conflicts(&lp_buf.join("index"), for_import, context_dir, span)?
+        let search_load_paths = || -> SassResult<Option<ImportSource>> {
+            for load_path in &self.options.load_paths {
+                let (base, volume_root) = self.options.resolve_import_path(load_path, path);
+                let found = if let Some(extension) =
+                    sass_extension(&base).filter(|_| load_paths_first && !volume_root)
                 {
+                    if extension == "css" && is_direct_css(&base) {
+                        resolve_direct_css(base)
+                    } else {
+                        resolve_explicit_extension(&base, extension, for_import, context_dir, span)?
+                    }
+                } else {
+                    resolve_path(&base, volume_root)?
+                };
+                if let Some(found) = found {
                     return Ok(Some(ImportSource::Path(found)));
                 }
             }
+            Ok(None)
+        };
+        if load_paths_first {
+            if let Some(found) = search_load_paths()? {
+                return Ok(Some(found));
+            }
+            // Preserve the original empty parent of stdin for direct
+            // lookups. As with an empty DirListing, non-ASCII candidates
+            // still require a filesystem check. Explicit CSS bypasses the
+            // listing and uses resolve_first_existing below.
+            if !volume_root
+                && path_buf.parent() == Some(Path::new(""))
+                && path_buf.as_os_str().as_encoded_bytes().is_ascii()
+                && sass_extension(&path_buf) != Some("css")
+            {
+                return Ok(None);
+            }
         }
 
+        if let Some(extension) = sass_extension(&path_buf).filter(|_| !volume_root) {
+            if extension != "css" {
+                return Ok(resolve_explicit_extension(
+                    &path_buf,
+                    extension,
+                    for_import,
+                    context_dir,
+                    span,
+                )?
+                .map(ImportSource::Path));
+            }
+
+            return Ok(resolve_direct_css(path_buf).map(ImportSource::Path));
+        }
+
+        if let Some(found) = resolve_path(&path_buf, volume_root)? {
+            return Ok(Some(ImportSource::Path(found)));
+        }
+        if !load_paths_first {
+            return search_load_paths();
+        }
         Ok(None)
     }
 

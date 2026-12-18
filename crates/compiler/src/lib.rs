@@ -375,9 +375,16 @@ fn compile_impl<P: AsRef<Path>>(
     let empty_span = file.span.subspan(0, 0);
     let lexer = Lexer::new_from_file(&file);
 
-    let input_syntax = options
-        .input_syntax
-        .unwrap_or_else(|| InputSyntax::for_path(path));
+    let input_syntax = options.input_syntax.unwrap_or_else(|| {
+        // The Windows display name can contain backslashes. wasm32 only
+        // sees separators in the canonical URL, so use it to distinguish
+        // dotfiles like dir\.sass from a file with a .sass extension.
+        #[cfg(feature = "wasm-exports")]
+        if options.resolve_windows_import.is_some() {
+            return InputSyntax::for_path(&entry_url);
+        }
+        InputSyntax::for_path(path)
+    });
 
     let stylesheet = match input_syntax {
         InputSyntax::Scss => {
@@ -643,6 +650,18 @@ mod wasm_fs {
         pub fn new(callbacks: JsFsCallbacks) -> Self {
             Self { callbacks }
         }
+
+        pub fn options(&self) -> crate::Options<'_> {
+            let mut options = crate::Options::default().fs(self);
+            options.resolve_windows_import =
+                js_sys::Reflect::get(&self.callbacks, &JsValue::from_str("resolveWindowsImport"))
+                    .ok()
+                    .and_then(|value| value.dyn_into().ok());
+            options.string_without_url =
+                js_sys::Reflect::get(&self.callbacks, &JsValue::from_str("stringWithoutUrl"))
+                    .is_ok_and(|value| value.is_truthy());
+            options
+        }
     }
 
     impl Fs for JsFs {
@@ -753,10 +772,7 @@ pub fn compile_js(
 ) -> std::result::Result<JsValue, String> {
     let js_fs = wasm_fs::JsFs::new(fs_callbacks);
 
-    let mut options = Options::default()
-        .fs(&js_fs)
-        .quiet(quiet)
-        .source_map(source_map);
+    let mut options = js_fs.options().quiet(quiet).source_map(source_map);
 
     if style == "compressed" {
         options = options.style(OutputStyle::Compressed);
@@ -784,10 +800,7 @@ pub fn compile_file_js(
 ) -> std::result::Result<JsValue, String> {
     let js_fs = wasm_fs::JsFs::new(fs_callbacks);
 
-    let mut options = Options::default()
-        .fs(&js_fs)
-        .quiet(quiet)
-        .source_map(source_map);
+    let mut options = js_fs.options().quiet(quiet).source_map(source_map);
 
     if style == "compressed" {
         options = options.style(OutputStyle::Compressed);

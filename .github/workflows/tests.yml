@@ -132,9 +132,27 @@ jobs:
   # "Smoke test package before publish" step, right before publish.
   package-wasm:
     runs-on: ubuntu-latest
+    outputs:
+      platform-tests: ${{ steps.wrapper.outputs.changed }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check whether the Node wrapper or import resolution changed
+        id: wrapper
+        if: github.event_name == 'pull_request'
+        run: |
+          base=$(git merge-base HEAD^1 HEAD^2)
+          echo "base=$base" >> "$GITHUB_OUTPUT"
+          if ! git diff --quiet "$base" HEAD^2 -- .github/workflows/tests.yml \
+              crates/lib/pkg-publish/index.js \
+              crates/lib/pkg-publish/test/wasm-paths.mjs bench/scripts/package-import.mjs \
+              crates/compiler/src/{fs,lib,options,evaluate/visitor}.rs; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Setup Node.js
         uses: actions/setup-node@v6
@@ -182,6 +200,60 @@ jobs:
         run: |
           cd crates/lib/pkg-publish
           npm run perf
+
+      - name: Share the tested WASM build with Windows
+        if: steps.wrapper.outputs.changed == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: package-wasm
+          path: |
+            crates/lib/pkg-publish/grass.js
+            crates/lib/pkg-publish/grass_bg.wasm
+          retention-days: 1
+
+      - name: Verify Linux addon selection and measure fresh imports
+        if: steps.wrapper.outputs.changed == 'true'
+        env:
+          BASE: ${{ steps.wrapper.outputs.base }}
+        run: |
+          work="$RUNNER_TEMP/package-import"
+          mkdir -p "$work/base" "$work/candidate"
+          git rev-parse "$BASE" HEAD^2
+          git archive "$BASE:crates/lib/pkg-publish" | tar -x -C "$work/base"
+          git archive HEAD^2:crates/lib/pkg-publish | tar -x -C "$work/candidate"
+          cp bench/scripts/package-import.mjs "$work/"
+          cd "$work"
+          # Hold both native binaries constant across the two JS wrappers.
+          curl -fsSL --retry 3 https://registry.npmjs.org/ihiutch-grass/-/ihiutch-grass-0.15.0.tgz -o grass.tgz
+          echo "27cc716757b9420583c5c7042090b814ac54328e8af3064181b732a084cb7519  grass.tgz" | sha256sum -c -
+          tar -xzf grass.tgz --strip-components=1 -C base package/grass.linux-x64-{gnu,musl}.node
+          cp base/*.node candidate/
+          node package-import.mjs gnu
+          docker run --rm -v "$work:/work:ro" -w /work \
+            node:24-alpine@sha256:a0b9bf06e4e6193cf7a0f58816cc935ff8c2a908f81e6f1a95432d679c54fbfd \
+            node package-import.mjs musl
+
+  windows-wasm-paths:
+    needs: package-wasm
+    if: needs.package-wasm.outputs.platform-tests == 'true'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v8
+        with:
+          name: package-wasm
+          path: crates/lib/pkg-publish
+      - name: Check junctions, case and long paths on a substituted drive
+        run: |
+          $drive = New-Item -ItemType Directory "$env:RUNNER_TEMP\wasm-drive"
+          subst S: $drive.FullName
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $env:TEMP = 'S:\'
+          $env:TMP = $env:TEMP
+          node crates/lib/pkg-publish/test/wasm-paths.mjs --drive-root
 
   sass-spec:
     runs-on: ubuntu-latest

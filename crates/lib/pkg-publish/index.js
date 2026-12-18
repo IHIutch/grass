@@ -1,5 +1,5 @@
-import { readFileSync, statSync, realpathSync, existsSync, readdirSync } from "fs";
-import { resolve, dirname, isAbsolute, relative } from "path";
+import { readFileSync, statSync, lstatSync, realpathSync, existsSync, readdirSync } from "fs";
+import { resolve, dirname, basename, join, isAbsolute, relative, normalize, parse, sep } from "path";
 import { pathToFileURL, fileURLToPath } from "url";
 import { createRequire } from "module";
 
@@ -14,6 +14,25 @@ let nativeBinding = null;
 // cannot load (for example on an older glibc, #49) is diagnosable.
 let nativeUnavailableReason = null;
 
+function detectLinuxLibc() {
+  // Inspect the libraries mapped into this Node process. An ldd installed
+  // alongside a compatibility libc can describe a different runtime.
+  try {
+    const maps = readFileSync("/proc/self/maps", "utf8");
+    const musl = /\/(?:ld-musl-|libc\.musl-)[^/\s]+\.so\.1$/m.test(maps);
+    const glibc = /\/libc(?:\.so\.6|-\d+\.\d+\.so)$/m.test(maps);
+    if (musl !== glibc) return musl ? "musl" : "gnu";
+  } catch {}
+
+  // Restricted procfs or an unfamiliar loader. Only pay for a diagnostic
+  // report here, and tolerate runtimes where reports are disabled.
+  try {
+    const header = process.report?.getReport?.().header;
+    if (header) return header.glibcVersionRuntime ? "gnu" : "musl";
+  } catch {}
+  return null;
+}
+
 function tryLoadNative() {
   if (!(Number(process.versions.napi) >= 8)) {
     nativeUnavailableReason = "the native addon requires Node-API 8 for Sass value type tags";
@@ -21,32 +40,19 @@ function tryLoadNative() {
   }
   const { platform, arch } = process;
 
-  function isMusl() {
-    if (!process.report || typeof process.report.getReport !== "function") {
-      try {
-        const lddPath = require("child_process").execSync("which ldd").toString().trim();
-        return readFileSync(lddPath, "utf8").includes("musl");
-      } catch {
-        return true;
-      }
-    } else {
-      const { glibcVersionRuntime } = process.report.getReport().header;
-      return !glibcVersionRuntime;
-    }
-  }
-
   let suffix;
   switch (platform) {
     case "darwin":
       suffix = arch === "arm64" ? "darwin-arm64" : "darwin-x64";
       break;
     case "linux": {
-      const musl = isMusl();
-      if (arch === "arm64" || arch === "aarch64") {
-        suffix = musl ? "linux-arm64-musl" : "linux-arm64-gnu";
-      } else {
-        suffix = musl ? "linux-x64-musl" : "linux-x64-gnu";
+      const libc = detectLinuxLibc();
+      if (libc === null) {
+        nativeUnavailableReason = "could not determine whether Linux uses glibc or musl";
+        return null;
       }
+      const cpu = arch === "arm64" || arch === "aarch64" ? "arm64" : "x64";
+      suffix = `linux-${cpu}-${libc}`;
       break;
     }
     case "win32":
@@ -344,22 +350,150 @@ function loadWasm() {
 
 // --- Filesystem callbacks for WASM ---
 
+function statCandidate(path) {
+  try { return statSync(path, { throwIfNoEntry: false }); } catch { return undefined; }
+}
+
+// Node's path operations treat the '?' in extended-length paths as the
+// server name. Expose the underlying volume before resolving rooted imports.
+function windowsVolumePath(path) {
+  return path.replace(/\//g, "\\")
+    .replace(/^\\\\\?\\UNC\\/i, "\\\\")
+    .replace(/^\\\\\?\\(?=[A-Za-z]:\\)/, "");
+}
+
+// Rust's wasm32 Path splits on '/' only. Keep the leading backslashes
+// of a UNC root so Path normalization doesn't collapse them to one slash.
+function wasmPath(path) {
+  if (process.platform !== "win32") return path;
+  path = windowsVolumePath(path);
+  // A drive-relative load path (S:dir) also needs its drive's cwd.
+  const local = parse(path).root ? resolve(path) : normalize(path).replace(/\\$/, "");
+  const normalized = local.replace(/^[a-z]:/, (drive) => drive.toUpperCase());
+  return normalized.startsWith("\\\\")
+    ? "\\\\" + normalized.slice(2).replace(/\\/g, "/")
+    : normalized.replace(/\\/g, "/");
+}
+
+// Match native Grass's eq_ignore_ascii_case, leaving non-ASCII letters intact.
+function asciiLower(name) {
+  return name.replace(/[A-Z]/g, (letter) => letter.toLowerCase());
+}
+
+function listedName(parent, given) {
+  try {
+    const entries = readdirSync(parent);
+    if (entries.includes(given)) return given;
+    const folded = asciiLower(given);
+    const matches = entries.filter((entry) => asciiLower(entry) === folded);
+    if (matches.length === 1) return matches[0];
+  } catch {} // A searchable directory need not be listable.
+  return given;
+}
+
+// Like native Grass, correct case without substituting a symlink target.
+// Only walk ancestors when realpath differs or fails, and share their spelling
+// within one compile (e.g. every file under /var on macOS).
+function correctPathCase(path, directoryCases) {
+  const parent = dirname(path);
+  if (parent === path) return path;
+  let real;
+  try {
+    real = realpathSync.native(path);
+    if (real === path) return path;
+  } catch {} // SMB may allow reads and listings but deny final-path lookup.
+
+  let name;
+  try {
+    if (lstatSync(path).isSymbolicLink()) {
+      // Dart Sass excludes directories when listing possible link names.
+      // Preserve directory links even when final-path lookup was denied.
+      if (statCandidate(path)?.isDirectory()) name = basename(path);
+    } else if (real !== undefined) {
+      name = basename(real);
+    }
+  } catch {} // Try a directory listing when metadata is inaccessible.
+
+  if (!directoryCases.has(parent)) {
+    directoryCases.set(parent, correctPathCase(parent, directoryCases));
+  }
+  return join(directoryCases.get(parent), name ?? listedName(parent, basename(path)));
+}
+
+// The wasm32 parent of C:/file is C:, which Node would otherwise
+// interpret as the drive's working directory.
+function windowsDirectory(dir) {
+  return /^[A-Za-z]:$/.test(dir) ? dir + "/" : dir || ".";
+}
+
+function resolveWindowsImport(directory, path) {
+  path = windowsVolumePath(path);
+  // A drive prefix replaces the base even in S:theme, which uses the
+  // drive's working directory. A lone slash retains the containing volume.
+  if (!/^[A-Za-z]:/.test(path)) {
+    const base = windowsDirectory(directory);
+    // Keep relative candidates relative in compileString conflict diagnostics.
+    path = isAbsolute(path) ? resolve(base, path) : join(base, path);
+  }
+  const candidate = wasmPath(path);
+  // Only the host understands Windows volume roots. Tell WASM directly
+  // when to look for an index without probing a nonexistent parent.
+  return [candidate, parse(candidate).root === candidate];
+}
+
+// Mirror entry_display_path in fs.rs. Preserve leading .. components and
+// take the surviving names from disk. Windows path.relative folds case,
+// even when two directories differing only in case are distinct.
+function entryDisplayPath(path, canonical) {
+  // A rooted path without a volume is relative to the current drive.
+  // Native Windows Grass retains the original spelling for this case.
+  if (process.platform === "win32" && /^[\\/](?![\\/])/.test(path)) return path;
+  if (isAbsolute(path)) return normalize(canonical);
+  if (parse(path).root) return path; // Drive-relative, e.g. C:entry.scss.
+  const parts = normalize(path).split(sep);
+  const names = normalize(canonical).split(sep);
+  for (let i = parts.length - 1; i >= 0 && parts[i] !== ".."; i--) {
+    parts[i] = names.pop();
+  }
+  return parts.join(sep);
+}
+
+function wasmFs(entry) {
+  const directoryCases = new Map();
+  function canonicalizeFile(path) {
+    if (process.platform === "win32") path = windowsVolumePath(path);
+    const absolute = resolve(path);
+    if (process.platform !== "darwin" && process.platform !== "win32") return absolute;
+    return wasmPath(correctPathCase(absolute, directoryCases));
+  }
+  const canonical = entry === undefined ? undefined : canonicalizeFile(entry);
+  const display = entry === undefined ? undefined : entryDisplayPath(entry, canonical);
+  return {
+    ...fsCallbacks,
+    display,
+    stringWithoutUrl: entry === undefined,
+    resolveWindowsImport: process.platform === "win32" ? resolveWindowsImport : undefined,
+    read(path) {
+      return readFileSync(resolve(path === display ? entry : path));
+    },
+    canonicalize(path) {
+      if (path === display) return canonical;
+      if (entry === undefined && path === "stdin") return path;
+      return canonicalizeFile(path);
+    },
+  };
+}
+
 const fsCallbacks = {
   is_file(path) {
-    try { return statSync(path).isFile(); } catch { return false; }
+    return statCandidate(path)?.isFile() ?? false;
   },
   is_dir(path) {
-    try { return statSync(path).isDirectory(); } catch { return false; }
-  },
-  read(path) {
-    return readFileSync(path);
-  },
-  canonicalize(path) {
-    return realpathSync(path);
+    return statCandidate(path)?.isDirectory() ?? false;
   },
   resolve_first_existing(candidates) {
     for (const p of candidates) {
-      try { if (statSync(p).isFile()) return p; } catch {}
+      if (statCandidate(p)?.isFile()) return p;
     }
     return null;
   },
@@ -367,11 +501,15 @@ const fsCallbacks = {
   // directory read: each entry is a 1-char kind tag ("f"/"d"/other) followed
   // by the entry name.
   readdirSync(dir) {
+    if (process.platform === "win32") dir = windowsDirectory(dir);
     let entries;
     try {
-      entries = readdirSync(dir, { withFileTypes: true });
-    } catch {
-      return [];
+      entries = readdirSync(dir || ".", { withFileTypes: true });
+    } catch (error) {
+      if (error.code === "ENOENT" || error.code === "ENOTDIR") return [];
+      // An unreadable directory can still contain readable files. The
+      // WASM bridge catches this and falls back to individual stat probes.
+      throw error;
     }
     return entries.map((e) => {
       let kind = "o";
@@ -446,14 +584,15 @@ export function compile(path, options = {}) {
   assertWasmSupportsOptions(options);
   const wasm = loadWasm();
   try {
+    const fs = wasmFs(path);
     const result = wasm.compile_file(
-      path,
-      opts.loadPaths,
+      fs.display,
+      opts.loadPaths.map(wasmPath),
       opts.style,
       opts.quiet,
       opts.sourceMap,
       opts.sourceMapIncludeSources,
-      fsCallbacks
+      fs
     );
     return makeResult(result.css, path, result.sourceMap);
   } catch (e) {
@@ -489,12 +628,12 @@ export function compileString(source, options = {}) {
   try {
     const result = wasm.compile(
       source,
-      opts.loadPaths,
+      opts.loadPaths.map(wasmPath),
       opts.style,
       opts.quiet,
       opts.sourceMap,
       opts.sourceMapIncludeSources,
-      fsCallbacks
+      wasmFs()
     );
     return makeResult(result.css, null, result.sourceMap);
   } catch (e) {

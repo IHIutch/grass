@@ -21,6 +21,10 @@ use crate::{
 #[derive(Debug)]
 pub struct Options<'a> {
     pub(crate) fs: &'a dyn Fs,
+    #[cfg(feature = "wasm-exports")]
+    pub(crate) resolve_windows_import: Option<js_sys::Function>,
+    #[cfg(feature = "wasm-exports")]
+    pub(crate) string_without_url: bool,
     pub(crate) logger: &'a dyn Logger,
     pub(crate) style: OutputStyle,
     pub(crate) load_paths: Vec<PathBuf>,
@@ -44,6 +48,10 @@ impl Default for Options<'_> {
     fn default() -> Self {
         Self {
             fs: &StdFs,
+            #[cfg(feature = "wasm-exports")]
+            resolve_windows_import: None,
+            #[cfg(feature = "wasm-exports")]
+            string_without_url: false,
             logger: &StdLogger,
             style: OutputStyle::Expanded,
             load_paths: Vec::new(),
@@ -63,6 +71,36 @@ impl Default for Options<'_> {
 }
 
 impl<'a> Options<'a> {
+    /// Let Node on Windows normalize before wasm32's POSIX path operations
+    /// can remove a drive or UNC share. The flag marks a Windows volume
+    /// root, which wasm32 would otherwise mistake for a filename.
+    #[inline]
+    pub(crate) fn resolve_import_path(&self, directory: &Path, path: &Path) -> (PathBuf, bool) {
+        #[cfg(feature = "wasm-exports")]
+        if let Some(resolve) = &self.resolve_windows_import {
+            use wasm_bindgen::{JsCast, JsValue};
+            let directory = JsValue::from_str(&directory.to_string_lossy());
+            let input = JsValue::from_str(&path.to_string_lossy());
+            if let Some(result) = resolve
+                .call2(&JsValue::UNDEFINED, &directory, &input)
+                .ok()
+                .and_then(|value| value.dyn_into::<js_sys::Array>().ok())
+            {
+                if let (Some(path), Some(root)) =
+                    (result.get(0).as_string(), result.get(1).as_bool())
+                {
+                    return (PathBuf::from(path), root);
+                }
+            }
+        }
+        let resolved = if path.is_absolute() {
+            crate::fs::normalize_path(path)
+        } else {
+            crate::fs::normalize_path(&directory.join(path))
+        };
+        (resolved, false)
+    }
+
     /// This option allows you to control the file system that Sass will see.
     ///
     /// By default, it uses [`StdFs`], which is backed by [`std::fs`],

@@ -38,4 +38,17 @@ assert.equal(ar.css, "a {\n  b: c;\n}");
 // browser/bundler environments unless the caller supplies one).
 assert.throws(() => browser.compile("a.scss"), /requires options\.fs/);
 
+// A virtual POSIX filesystem may have a directory named X:. It is not a
+// drive root, so both components in the load path must be cancelled.
+const virtual = browser.compileString('@use "../../sibling";', {
+  loadPaths: ["X:/dir"],
+  fs: {
+    is_file: (path) => path === "_sibling.scss",
+    is_dir: () => false,
+    canonicalize: (path) => path,
+    read: () => new TextEncoder().encode("a { b: c; }"),
+  },
+});
+assert.equal(virtual.css, res.css);
+
 console.log("browser smoke ok");
