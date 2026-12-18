@@ -1,8 +1,8 @@
 import { fork, spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { lstatSync, mkdtempSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { sha256 } from "./build.mjs";
-import { summarize } from "./report.mjs";
+import { compareMetric, summarize, validateMetric } from "./report.mjs";
 
 export const DART_SASS = "1.101.0";
 
@@ -45,17 +45,98 @@ export function startNative(path) {
   };
 }
 
-function validate(result, expected, diagnostics) {
-  if (!result.stdout.equals(expected)) throw new Error("CSS differs from Dart Sass");
-  if (!result.stderr.equals(diagnostics)) throw new Error("CLI diagnostics changed");
+const CSS_NAME = "out.css";
+const MAP_NAME = CSS_NAME + ".map";
+
+// Use sibling directories at the same depth so relative source URLs stay
+// identical. No invocation can inherit a previous write. The suite removes
+// the whole fixture after both modes finish, outside the timed intervals.
+function fileDestination(work) {
+  const dir = mkdtempSync(join(work, "output-"));
+  return { css: join(dir, CSS_NAME), map: join(dir, MAP_NAME) };
 }
 
-function timed(binary, args, repo, work, reference) {
-  const stats = join(work, "time.txt");
+const STDOUT = {
+  flags: ["--no-source-map"],
+  destination: () => null,
+  expectedCss: css => css,
+  checkMap(map) {
+    if (map) throw new Error("Unexpected map with --no-source-map");
+  },
+};
+const CSS_FILE = { ...STDOUT, destination: fileDestination };
+
+// Check the structure emitted by Grass for these nonempty projects.
+// The comparison below uses the original bytes, never reserialized JSON.
+function validateMapStructure(bytes) {
+  const map = JSON.parse(bytes);
+  if (map?.version !== 3) throw new Error("Expected a version 3 source map");
+  const strings = values => Array.isArray(values) && values.every(v => typeof v === "string");
+  if (!strings(map.sources) || !map.sources.length) throw new Error("Invalid source map sources");
+  if (!strings(map.names)) throw new Error("Invalid source map names");
+  if (typeof map.mappings !== "string" || !/^[A-Za-z0-9+/,;]+$/.test(map.mappings) ||
+      !/[A-Za-z0-9+/]/.test(map.mappings)) throw new Error("Invalid source map mappings");
+}
+
+const MAPPED_FILE = {
+  flags: [],
+  destination: fileDestination,
+  expectedCss: css => Buffer.concat([css, Buffer.from(`\n/*# sourceMappingURL=${MAP_NAME} */\n`)]),
+  checkMap(map, expected, preflight) {
+    if (!map) throw new Error("Missing source map");
+    if (preflight) validateMapStructure(map);
+    if (expected && !expected.equals(map)) throw new Error("Serialized source map changed");
+  },
+};
+
+function invocation(work, mode, args) {
+  const output = mode.destination(work);
+  return { args: output ? [...args, output.css] : args, output };
+}
+
+function collectOutput(result, output) {
+  // A malformed file must not prevent collection of its sibling or the
+  // other CLI's outcome. Only these two paths in the scratch tree are ours.
+  const outputErrors = [];
+  function readOutput(path) {
+    try {
+      const stat = lstatSync(path, { throwIfNoEntry: false });
+      if (!stat) return null;
+      if (!stat.isFile()) throw new Error("Expected a regular file at " + path);
+      return readFileSync(path);
+    } catch (error) {
+      outputErrors.push(error.message);
+      return null;
+    }
+  }
+  const css = output ? readOutput(output.css) : result.stdout;
+  const map = output ? readOutput(output.map) : null;
+  return { result, css, map, output, outputErrors };
+}
+
+function validateOutput({ result, css, map, output, check, outputErrors }, reference, { preflight }) {
+  if (outputErrors.length) throw new Error(outputErrors.join(", "));
+  if (reference.css) {
+    const matches = css?.equals(reference.css) ?? false;
+    if (check) check.matchesReference = matches;
+    if (!matches) throw new Error("CSS differs from " + (reference.synthetic ? "base" : "Dart Sass"));
+  } else if (!css) throw new Error("Missing CSS output");
+  if (output && result.stdout.length) throw new Error("Unexpected CLI stdout");
+  reference.mode.checkMap(map, reference.map, preflight);
+}
+
+function validateQuiet(result, { output, reference }) {
+  if (result.stderr.length) throw new Error("CLI diagnostics changed");
+  validateOutput(collectOutput(result, output), reference, { preflight: false });
+}
+
+function timed(command) {
+  const { binary, args, repo, counters } = command;
+  const stats = join(counters, "time.txt");
   const mac = process.platform === "darwin";
   const flags = mac ? ["-l"] : ["-f", "%M"];
   const result = run("/usr/bin/time", [...flags, "-o", stats, binary, ...args], repo);
-  validate(result, reference, Buffer.alloc(0));
+  validateQuiet(result, command);
   const text = readFileSync(stats, "utf8");
   const rssBytes = mac ? Number(text.match(/(\d+)\s+maximum resident set size/)?.[1]) : Number(text) * 1024;
   const instructions = mac ? Number(text.match(/(\d+)\s+instructions retired/)?.[1]) : null;
@@ -64,11 +145,12 @@ function timed(binary, args, repo, work, reference) {
 
 // Hosted Linux runners lack hardware counters. Collect Cachegrind's dynamic
 // instruction count separately so instrumentation never enters wall or RSS samples.
-function count(binary, args, repo, work, reference) {
-  const file = join(work, "cachegrind.out");
+function count(command) {
+  const { binary, args, repo, counters } = command;
+  const file = join(counters, "cachegrind.out");
   const result = run("valgrind", ["--tool=cachegrind", "--cache-sim=no", "--quiet",
-    "--log-file=" + join(work, "valgrind.log"), "--cachegrind-out-file=" + file, binary, ...args], repo);
-  validate(result, reference, Buffer.alloc(0));
+    "--log-file=" + join(counters, "valgrind.log"), "--cachegrind-out-file=" + file, binary, ...args], repo);
+  validateQuiet(result, command);
   return cachegrindInstructions(readFileSync(file, "utf8"));
 }
 
@@ -80,62 +162,154 @@ export function cachegrindInstructions(text) {
   return n;
 }
 
-function outcome(result) {
-  return {
+// Capture both revisions before checking either one. Use the timed CLI's
+// options without --quiet, including file output when requested.
+function capture(binary, { args, output }, repo) {
+  const result = execute(binary, args, repo);
+  const actual = collectOutput(result, output);
+  const { css, map, outputErrors } = actual;
+  const check = {
     status: result.status, signal: result.signal, error: result.error?.message,
-    stderr: result.stderr?.toString() ?? "", cssHash: result.stdout && sha256(result.stdout),
+    stderr: result.stderr?.toString() ?? "", cssHash: css && sha256(css),
   };
+  if (output) check.mapHash = map && sha256(map);
+  if (outputErrors.length) check.outputErrors = outputErrors;
+  return { ...actual, check };
 }
 
-function checkOutputs(record, builds, repo, entry, options) {
-  const args = [entry, ...options];
-  // Always check both revisions, even when the base fails or emits incorrect CSS.
-  const baseline = execute(builds.base.cli.path, args, repo);
-  const candidate = execute(builds.candidate.cli.path, args, repo);
-  record.checks = { base: outcome(baseline), candidate: outcome(candidate) };
-  const reference = record.synthetic ? baseline.stdout :
-    run("npx", ["-y", "sass@" + DART_SASS, ...options, entry], repo).stdout;
-  const errors = [];
-  record.cssHash = reference && sha256(reference);
-  for (const [role, check] of Object.entries(record.checks)) {
-    if (check.error || check.status !== 0) {
-      errors.push(role + " " + (check.error ?? "exit " + (check.status ?? check.signal)));
-    } else if (reference && (!record.synthetic || baseline.status === 0)) {
-      check.matchesReference = check.cssHash === record.cssHash;
-      if (!check.matchesReference) errors.push(role + " CSS differs from " + (record.synthetic ? "base" : "Dart Sass"));
+function revisionLabel(builds, role) {
+  return `${role} ${builds[role].revision}`;
+}
+
+async function measureMode(session, record, mode) {
+  const { builds, fixture: { entry, repo, paths } } = session;
+  const loadPaths = paths.flatMap(p => ["-I", p]);
+  const options = outputMode => ["--style=expanded", ...outputMode.flags, ...loadPaths];
+  const args = [entry, ...options(mode)];
+  function preflight(build) {
+    try {
+      return capture(build.cli.path, invocation(session.work, mode, args), repo);
+    } catch (error) {
+      return { check: { error: error.message } };
     }
   }
+  const base = preflight(builds.base);
+  const candidate = preflight(builds.candidate);
+  record.checks = { base: base.check, candidate: candidate.check };
+  // The Dart Sass bytes are independent of either Grass mode's success.
+  let dartFailure;
+  let css = record.synthetic && base.check.status === 0 ? base.css : null;
+  if (!record.synthetic) {
+    try {
+      session.dartCss ??= run("npx", ["-y", "sass@" + DART_SASS, ...options(STDOUT), entry], repo).stdout;
+      css = mode.expectedCss(session.dartCss);
+    } catch (error) {
+      dartFailure = `Dart Sass ${DART_SASS} preflight failed: ${error.message}`;
+    }
+  }
+  record.cssHash = css && sha256(css);
+  const reference = { css, mode, synthetic: record.synthetic };
+  const errors = [];
+  for (const [role, actual] of Object.entries({ base, candidate })) {
+    const { check } = actual;
+    const failure = revisionLabel(builds, role) + " preflight failed: ";
+    if (check.error || check.status !== 0) {
+      errors.push(failure + (check.error ?? "exit " + (check.status ?? check.signal)));
+      continue;
+    }
+    try {
+      validateOutput(actual, reference, { preflight: true });
+    } catch (error) {
+      errors.push(failure + error.message);
+    }
+  }
+  // Only compare valid outputs. These checks need no Dart Sass reference.
+  if (!errors.length) {
+    const revisions = ["base", "candidate"].map(role => revisionLabel(builds, role)).join(" and ");
+    if (!candidate.result.stderr.equals(base.result.stderr)) {
+      errors.push("CLI preflight diagnostics differ between " + revisions);
+    }
+    if (base.map && !base.map.equals(candidate.map)) {
+      errors.push("Serialized source map bytes differ in preflight between " + revisions);
+    }
+  }
+  if (dartFailure) errors.push(dartFailure);
   if (errors.length) throw new Error(errors.join(", "));
-  if (!candidate.stderr.equals(baseline.stderr)) throw new Error("CLI diagnostics changed");
-  record.diagnosticsHash = sha256(baseline.stderr);
-  return reference;
+  reference.map = base.map;
+  record.diagnosticsHash = sha256(base.result.stderr);
+  await measurePairs(session, record, args, reference);
 }
 
 export async function measure(record, fixture, work, builds, workers, config) {
-  const { repo, entry, paths } = fixture;
-  const options = ["--style=expanded", "--no-source-map", ...paths.flatMap(p => ["-I", p])];
-  const args = [entry, ...options];
-  const roles = ["base", "candidate"];
-  const reference = checkOutputs(record, builds, repo, entry, options);
-  const nodeHash = sha256(reference.at(-1) === 10 ? reference.subarray(0, -1) : reference);
-  args.push("--quiet");
-  for (let i = 0; i < config.warmups + config.runs; i++) {
-    const order = i % 2 ? roles.toReversed() : roles;
-    const pair = { order };
-    for (const role of order) {
-      pair[role] = timed(builds[role].cli.path, args, repo, work, reference);
-      if (workers) {
-        const native = await workers[role].compile(entry, paths);
-        if (native.hash !== nodeHash) throw new Error(role + " native CSS differs from Dart Sass");
-        pair[role].nodeMs = native.nodeMs;
-      }
+  const session = { fixture, work, builds, workers, config };
+  if (!record.mapped) return measureMode(session, record, STDOUT);
+
+  for (const [mode, result] of [[CSS_FILE, record], [MAPPED_FILE, record.mapped]]) {
+    try {
+      await measureMode(session, result, mode);
+    } catch (error) {
+      result.error = error.message;
     }
-    record.samples.push(pair);
   }
-  record.metrics = summarize(record.samples, config.warmups);
+}
+
+async function measurePairs(session, record, args, reference) {
+  const { fixture, work, builds, workers, config } = session;
+  const { repo, entry, paths } = fixture;
+  const roles = ["base", "candidate"];
+  const { css } = reference;
+  const nodeHash = sha256(css.at(-1) === 10 ? css.subarray(0, -1) : css);
+
+  async function measureRevision(role, stage, collect) {
+    const build = builds[role];
+    try {
+      const call = invocation(work, reference.mode, args);
+      // A successful tool exit does not guarantee a fresh time or
+      // Cachegrind report. Never read another invocation's counters.
+      const counters = mkdtempSync(join(work, "counters-"));
+      return await collect({
+        binary: build.cli.path, args: [...call.args, "--quiet"], output: call.output,
+        repo, counters, reference, role,
+      });
+    } catch (error) {
+      throw new Error(`${revisionLabel(builds, role)} ${stage} failed: ${error.message}`, { cause: error });
+    }
+  }
+
+  async function sample(command) {
+    const metrics = timed(command);
+    if (workers) {
+      const native = await workers[command.role].compile(entry, paths);
+      if (native.hash !== nodeHash) throw new Error("Native CSS differs from Dart Sass");
+      metrics.nodeMs = native.nodeMs;
+    }
+    // Reject bad counters while the revision and pair are still known.
+    for (const [key, value] of Object.entries(metrics)) {
+      if (key === "instructions" && process.platform === "linux" && value === null) continue;
+      validateMetric(key, value);
+    }
+    return metrics;
+  }
+
+  try {
+    for (let i = 0; i < config.warmups + config.runs; i++) {
+      const order = i % 2 ? roles.toReversed() : roles;
+      const pair = { order };
+      for (const role of order) {
+        pair[role] = await measureRevision(role, `timed pair ${i + 1}`, sample);
+      }
+      record.samples.push(pair);
+    }
+  } finally {
+    const completed = record.samples.length - config.warmups;
+    if (completed > 0) {
+      record.metrics = summarize(record.samples, config.warmups);
+      if (completed < config.runs) record.partialPairs = completed;
+    }
+  }
   if (config.cachegrind) {
-    const base = count(builds.base.cli.path, args, repo, work, reference);
-    const candidate = count(builds.candidate.cli.path, args, repo, work, reference);
-    record.metrics.instructions = { base, candidate, percent: 100 * (candidate - base) / base };
+    const base = await measureRevision("base", "Cachegrind", count);
+    const candidate = await measureRevision("candidate", "Cachegrind", count);
+    record.metrics.instructions = compareMetric(base, candidate);
   }
 }

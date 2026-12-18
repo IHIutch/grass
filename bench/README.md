@@ -297,17 +297,21 @@ node bench/real-world/compare.mjs --base "$base" --candidate HEAD --output /tmp/
   Bootstrap. Record the actual results rather than assuming a fixed speedup.
 
 Each real project must match Dart Sass 1.101.0. Both CLIs must exit successfully
-with identical diagnostics. The JSON report records each CLI's status,
-stderr and CSS hash even when the base fails. Timing starts only after both
-checks pass. Timed calls use quiet mode and check output every
-time. The native API omits the CLI's final newline. Each pair alternates order,
-with two warmups followed by eight measured pairs. CLI wall time includes process
+with identical diagnostics. The JSON report records each CLI's preflight
+status, stderr and CSS hash even when the base fails. Timing starts only after
+both checks pass. Timed and Cachegrind calls use quiet mode and check every
+output. A failed invocation identifies its revision and stage in the error
+message. The preflight results stay unchanged. The native API omits the CLI's
+final newline. Each pair alternates order, with two warmups followed by
+eight measured pairs. CLI wall time includes process
 startup and output capture. Warm Node time covers the synchronous compile call.
 
 macOS reports retired instructions and peak RSS. On Linux, install GNU time
 and add `--cachegrind` with Valgrind installed to count executed instructions
 once per revision and fixture, outside the wall-time and RSS samples. Without
-this flag Linux omits instructions. Compare counts only within the same mode.
+this flag Linux omits instructions. Each measurement uses a fresh directory
+for its counters. A missing report fails that invocation. Compare counts
+only within the same mode.
 
 Read `summary.md` for each project's base → candidate medians. The report
 shows instruction counts, CLI and warm Node times in ms, and peak RSS in
@@ -319,6 +323,10 @@ unrounded values and exclude the synthetic control, as do the totals.
 `results.json` retains raw pairs, percentage comparisons, revisions,
 toolchains, binary hashes and errors. The report leaves
 the published parity baseline untouched. Failures suppress aggregate claims.
+If timing stops early, a row with completed measurements shows their
+medians and pair count. Each revision's metrics must be valid before the
+pair is recorded. Warmups and unfinished pairs never contribute.
+Instruction warnings still apply to the completed measurements.
 An instruction increase over 1% on any fixture fails the comparison. Check
 the raw results and reproduce any regression before merging. Confirm small
 gains on an idle machine alongside a same-revision control. If a control
@@ -326,12 +334,135 @@ moves by a similar amount, report the result as inconclusive. Wall time and
 RSS are secondary signals on shared runners.
 
 [Project performance](../.github/workflows/performance.yml) runs the routine
-comparison on PRs touching compiler, package or benchmark code. Every Monday
-the full run compares the default branch to its first-parent history seven
-days earlier. **Before tagging a release**, run the same workflow manually on
+comparison with `--source-maps` on PRs touching compiler, package or benchmark
+code. Every Monday the full run compares the default branch to its
+first-parent history seven days earlier. **Before tagging a release**,
+run the same workflow manually on
 the candidate branch, supplying the previous release tag as `base`. Review
 the summary and download the `project-performance` artifact within 30 days.
 Publishing workflows remain separate.
+
+### Source maps on pinned projects
+
+```sh
+node bench/real-world/compare.mjs --routine --source-maps \
+  --base "$(git merge-base HEAD origin/master)" --output /tmp/grass-maps
+```
+
+This CLI comparison gives the four real projects separate maps-off and
+maps-on tables and instruction gates. Each invocation writes the same file
+names in a fresh sibling directory, keeping relative URLs stable without
+reusing another invocation's files. The fixture is removed after both modes.
+The ordinary routine run captures stdout, so use the maps-off measurements
+from **this invocation** as the control. Synthetic extensions stay on stdout
+with maps off. Add `--cachegrind` on Linux for instruction counts.
+
+Every file compile must reproduce the Dart Sass CSS, plus the exact map link
+when enabled. Preflight checks each map's version, source and name arrays,
+and nonempty mappings with the expected character set. It does not decode
+individual segments. Each external map must match the base CLI's serialized
+bytes, including whitespace and URL spelling. Each project's `mapped.checks` records
+both CLI outcomes and file hashes from the maps-on preflight, even if one
+compile fails. Missing or unreadable files have null hashes. Preflight
+collection errors appear in the affected CLI's `outputErrors`. Later
+measurement failures appear in `mapped.error`. Both modes run independently
+once the fixture is prepared. An incomplete comparison omits totals and median
+changes. The project name carries the error label and missing metrics read
+`n/a`. Each table still reports completed measurements, their largest
+observed changes and any instruction warnings. This checks stability
+across Grass revisions, not map equivalence with Dart Sass. The cost includes
+file I/O and the alternate argument handling from #75. With maps enabled,
+positional calls in projects such as Bulma and USWDS use the general binder.
+Use the synthetic source-map scaling diagnostic to isolate line length.
+
+### Watch startup and leaf edits
+
+The [CLI diagnostics workflow](../.github/workflows/diagnostics.yml) runs
+the watch and startup experiments separately from the sass-spec conformance
+check on changes to the compiler, CLI, Cargo workspace, diagnostics,
+shared runner or sass-spec pin.
+
+The local recipe uses `release` with LTO and one codegen unit. CI uses
+`ci-spec` without LTO and with 16 codegen units. To reproduce CI, use the
+`ci-spec` build below and set `GRASS_BINARY=target/startup/ci-spec/grass`.
+Compare latency only within the same profile.
+
+```sh
+GRASS_BENCH_STARTUP=1 cargo build --locked --release -p grass --target-dir target/startup
+node bench/diagnostics/watch.mjs
+node bench/diagnostics/watch.mjs --poll
+```
+
+Use the same three-file fixture for #25 and edit measurements. Each of five
+fresh sessions loads an entry, a component and a leaf partial. The script
+times spawn to the readiness banner and correct CSS. It stages each complete
+replacement outside the watched directory. Edit timing starts immediately
+before the atomic rename over the leaf and ends at the first correct output,
+including event delivery and debounce. The script checks an
+ordinary edit, error CSS through the final content declaration and closing
+brace, the error diagnostic, repair, and a further edit. Times
+are in ms with a 2 ms output polling interval. Change the session count with
+`--runs N` or select an instrumented CLI with `GRASS_BINARY`.
+
+The diagnostic build writes one stderr marker per compiler invocation
+and one at the end of each batch, after registration rescans. The leaf's
+`@debug` message identifies its version on that same stream. The first
+batch completes before the readiness banner. Later batches reading the
+initial leaf count toward `postReadinessCompiles`. Edit counts include silent rescans.
+The fixture waits for batch completion outside the timed interval and
+rejects completed batches with missing or mixed leaf versions. The counts
+include completed batches drained from stderr during shutdown. An incomplete
+final batch invalidates the session. Normal builds omit the markers.
+Report native and poll results separately. This small fixture measures
+watcher behavior.
+Keep the registration-race and retry tests (`cargo test -p grass --bin grass`
+and `cargo test -p grass --test cli watch`) as the correctness gate.
+
+### Measuring sass-spec subprocess launches
+
+Run `python3 -B bench/diagnostics/test_sass_spec_startup.py` to check
+overlapping intervals, cancellation, baseline handling and failed launches.
+The tests use temporary HRX and disk cases with the real per-case timeout.
+
+```sh
+git submodule update --init sass-spec
+GRASS_BENCH_STARTUP=1 cargo build --locked --profile ci-spec -p grass --target-dir target/startup
+GRASS_BINARY=target/startup/ci-spec/grass python3 bench/diagnostics/sass-spec-startup.py
+```
+
+Each repetition uses the conformance runner's scheduler, HRX and disk jobs,
+CLI arguments, output checks, failure baseline and per-case timeouts.
+The diagnostic counts known failures with valid timing intervals in
+`baseline_failures`. It rejects missing markers, timeouts, signals and
+exit statuses other than 0 or 1 even on expected-error cases. A failed
+measurement stops the current fixture and requests cancellation of
+pending futures. Jobs already dispatched to the process pool can still
+run during shutdown. Each interval starts just before Python launches
+Grass and ends in the child immediately before the call to
+`from_path_with_source_map`. It includes pipe setup, process
+creation, scheduling delays, loading, argument parsing and CLI setup.
+
+The build-time flag adds a timestamp to stderr. The diagnostic removes it
+before checking results. Normal builds omit the marker. Python and Rust
+use Unix epoch nanoseconds across processes. The parent checks elapsed time
+against its own monotonic clock and rejects a discrepancy over 10 ms.
+
+The denominator is elapsed time from job discovery through pool shutdown,
+including marker output and transfer of timing samples. JSON lines report
+seconds, case and worker counts, and two percentages with medians over
+three repetitions.
+
+- `launch_wall_percent` counts the time during which at least one worker
+  is launching Grass. Overlapping intervals count once. Other workers may
+  be compiling at the same time.
+- `launch_capacity_percent` divides the sum of all worker launch durations
+  by elapsed seconds times the configured worker count. This includes idle
+  capacity in the denominator.
+
+Neither percentage predicts the speedup from reusing processes. Use them
+to decide whether to investigate a persistent worker. The independent CLI
+conformance gate is unchanged. Use `--category callable --runs 1` for a
+smoke test and `GRASS_BINARY` to select the executable.
 
 ## Real-world parity corpus
 

@@ -399,6 +399,11 @@ fn event_is_relevant(evt: &notify::Result<Event>) -> bool {
 /// source-map result used by `render_compile_result`; ordinary watch compiles
 /// use the dependency-only path so serializer mapping state stays disabled.
 fn compile_for_watch(args: &WatchArgs) -> WatchCompileResult {
+    // Keep invocation and batch markers on the same stream as @debug so
+    // the benchmark can identify the edited leaf even with delayed reads.
+    if option_env!("GRASS_BENCH_STARTUP") == Some("1") {
+        eprintln!("grass-watch-compile");
+    }
     if args.write_config.generate_source_map {
         let compile_result = from_path_with_source_map(args.input, args.options);
         let loaded_files = match &compile_result {
@@ -457,6 +462,9 @@ fn compile_and_watch(
         // `|`, not `||`: always consume the forced follow-up, so it adds a
         // compile only when nothing changed.
         if !(dep_watcher.update(loaded_files)? | std::mem::take(&mut force_rescan)) {
+            if option_env!("GRASS_BENCH_STARTUP") == Some("1") {
+                eprintln!("grass-watch-batch-end");
+            }
             return Ok(report);
         }
         let (compile_result, files) = compile_for_watch(args);

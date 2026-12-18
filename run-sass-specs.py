@@ -15,9 +15,10 @@ Usage:
     --only-multi          Only run tests that have companion files
 """
 
-import subprocess, os, sys, re, tempfile, shutil
+import subprocess, os, sys, re, tempfile, shutil, signal
 from pathlib import Path
 from concurrent.futures import ProcessPoolExecutor, as_completed
+from typing import NamedTuple
 
 PROJECT_ROOT = str(Path(__file__).resolve().parent)
 GRASS = os.environ.get("GRASS_BINARY", os.path.join(PROJECT_ROOT, "target/release/grass"))
@@ -49,11 +50,23 @@ def parse_hrx(path):
 
 # ── Test Extraction ─────────────────────────────────────────────────────────
 
+class Expectation(NamedTuple):
+    kind: str
+    text: str
+
+
+class ArchiveCase(NamedTuple):
+    name: str
+    input_path: str
+    source: str
+    expectation: Expectation
+
+
 def extract_tests(files):
     """Classify HRX entries into tests and companion files.
 
     Returns (tests, companions) where:
-      - tests: list of dicts with name, input_path, input, expected, type
+      - tests: list of ArchiveCase inputs and their expected output or error
       - companions: dict of {relative_path: content} for non-test .scss/.sass files
     """
     tests = []
@@ -90,22 +103,12 @@ def extract_tests(files):
             continue
 
         if output_file in files:
-            tests.append({
-                'name': prefix.rstrip('/') or 'root',
-                'input_path': input_file,
-                'input': files[input_file],
-                'expected': files[output_file],
-                'type': 'success',
-            })
+            expectation = Expectation('success', files[output_file])
         elif error_file in files:
-            tests.append({
-                'name': prefix.rstrip('/') or 'root',
-                'input_path': input_file,
-                'input': files[input_file],
-                'expected_error': files[error_file],
-                'type': 'error',
-            })
-        # Tests with only warning files or no expected output are skipped
+            expectation = Expectation('error', files[error_file])
+        else:
+            continue  # No expected output, or only a warning file.
+        tests.append(ArchiveCase(prefix.rstrip('/') or 'root', input_file, files[input_file], expectation))
 
     return tests, companions
 
@@ -117,13 +120,67 @@ def normalize_css(css):
     return re.sub(r'(\r?\n)+', '\n', css)
 
 
-def process_hrx(hrx_path, spec_dir, grass_binary):
+def read_compiler_output(proc):
+    """Bound each case and close both pipes even when communicate times out."""
+    with proc.stdout, proc.stderr:
+        try:
+            return proc.communicate(timeout=5)
+        except subprocess.TimeoutExpired:
+            # Each compiler starts a new session, so its PID is its group ID.
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            try:
+                proc.wait(timeout=1)
+            except subprocess.TimeoutExpired:
+                pass  # Keep cleanup bounded if the OS cannot reap the child.
+            raise
+
+
+class CaseResult(NamedTuple):
+    name: str
+    passed: bool
+    actual: str
+    expected: str
+    kind: str
+
+
+def run_case(test_name, expectation, command, popen=subprocess.Popen):
+    """Run one disk or HRX case with identical CLI isolation and result checks."""
+    kind = expectation.kind
+    try:
+        proc = popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                     text=True, start_new_session=True)
+        stdout, stderr = read_compiler_output(proc)
+    except subprocess.TimeoutExpired:
+        return CaseResult(test_name, False, "TIMEOUT", "", kind)
+    except Exception as error:
+        return CaseResult(test_name, False, str(error), "", kind)
+
+    if kind == 'error':
+        passed = proc.returncode != 0
+        actual = stderr.rstrip() if passed else f"Expected error, got: {stdout[:100]}"
+        return CaseResult(test_name, passed, actual, expectation.text.rstrip(), kind)
+
+    def css_output(text):
+        return text.rstrip('\n') + '\n' if text.strip() else ''
+
+    expected = css_output(expectation.text)
+    if proc.returncode != 0:
+        return CaseResult(test_name, False, f"ERROR: {stderr[:200]}", expected.rstrip(), kind)
+    actual = css_output(stdout)
+    passed = normalize_css(actual) == normalize_css(expected)
+    return CaseResult(test_name, passed, actual.rstrip(), expected.rstrip(), kind)
+
+
+def process_hrx(hrx_path, spec_dir, grass_binary, execute_case=run_case):
     """Process all tests in a single HRX file.
 
     Creates a temp directory, writes companions and inputs, runs grass
     on each test with --load-path pointing to both temp and spec dirs.
 
-    Returns list of (test_name, passed, actual, expected, test_type).
+    Returns one CaseResult per executed case.
     """
     hrx_path = Path(hrx_path)
     spec_dir = Path(spec_dir)
@@ -160,56 +217,18 @@ def process_hrx(hrx_path, spec_dir, grass_binary):
                     shutil.copy2(str(sibling), str(dest))
 
         for test in tests:
-            test_name = f"{hrx_rel}::{test['name']}"
-            input_rel = Path(hrx_base) / test['input_path']
+            test_name = f"{hrx_rel}::{test.name}"
+            input_rel = Path(hrx_base) / test.input_path
             input_full = Path(tmpdir) / input_rel
             input_full.parent.mkdir(parents=True, exist_ok=True)
-            input_full.write_text(test['input'])
+            input_full.write_text(test.source)
 
-            try:
-                proc = subprocess.Popen(
-                    [grass_binary, str(input_full),
-                     '--load-path', tmpdir,
-                     '--load-path', str(spec_dir),
-                     '--load-path', str(hrx_path.parent),
-                     '--style=expanded'],
-                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
-                    start_new_session=True,
-                )
-                try:
-                    stdout, stderr = proc.communicate(timeout=5)
-                except subprocess.TimeoutExpired:
-                    import os, signal
-                    try:
-                        os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
-                    except ProcessLookupError:
-                        pass
-                    try:
-                        proc.wait(timeout=1)
-                    except subprocess.TimeoutExpired:
-                        pass  # Zombie process — can't reap, but don't block
-                    results.append((test_name, False, "TIMEOUT", "", test['type']))
-                    continue
-
-                if test['type'] == 'success':
-                    actual = stdout.rstrip('\n') + '\n' if stdout.strip() else ''
-                    expected = test['expected'].rstrip('\n') + '\n' if test['expected'].strip() else ''
-                    if proc.returncode != 0:
-                        results.append((test_name, False,
-                                        f"ERROR: {stderr[:200]}",
-                                        expected.rstrip(), 'success'))
-                    else:
-                        passed = normalize_css(actual) == normalize_css(expected)
-                        results.append((test_name, passed,
-                                        actual.rstrip(), expected.rstrip(), 'success'))
-                else:  # error test
-                    passed = proc.returncode != 0
-                    actual = stderr.rstrip() if proc.returncode != 0 else f"Expected error, got: {stdout[:100]}"
-                    results.append((test_name, passed,
-                                    actual, test.get('expected_error', '').rstrip(), 'error'))
-
-            except Exception as e:
-                results.append((test_name, False, str(e), "", test['type']))
+            command = [grass_binary, str(input_full),
+                       '--load-path', tmpdir,
+                       '--load-path', str(spec_dir),
+                       '--load-path', str(hrx_path.parent),
+                       '--style=expanded']
+            results.append(execute_case(test_name, test.expectation, command))
 
     finally:
         shutil.rmtree(tmpdir, ignore_errors=True)
@@ -217,7 +236,7 @@ def process_hrx(hrx_path, spec_dir, grass_binary):
     return results
 
 
-def process_disk_test(test_dir, spec_dir, grass_binary):
+def process_disk_test(test_dir, spec_dir, grass_binary, execute_case=run_case):
     """Process an on-disk directory test (not HRX).
 
     Some tests under libsass-closed-issues exist as directories with
@@ -243,52 +262,18 @@ def process_disk_test(test_dir, spec_dir, grass_binary):
     rel_path = test_dir.relative_to(spec_dir)
     test_name = str(rel_path)
 
-    results = []
     try:
-        proc = subprocess.Popen(
-            [grass_binary, str(input_file),
-             '--load-path', str(spec_dir),
-             '--style=expanded'],
-            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
-            start_new_session=True,
-        )
-        try:
-            stdout, stderr = proc.communicate(timeout=5)
-        except subprocess.TimeoutExpired:
-            import os, signal
-            try:
-                os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
-            except ProcessLookupError:
-                pass
-            try:
-                proc.wait(timeout=1)
-            except subprocess.TimeoutExpired:
-                pass
-            results.append((test_name, False, "TIMEOUT", "", 'success'))
-            return results
-
         if output_file.exists():
-            expected = output_file.read_text()
-            actual = stdout.rstrip('\n') + '\n' if stdout.strip() else ''
-            expected_norm = expected.rstrip('\n') + '\n' if expected.strip() else ''
-            if proc.returncode != 0:
-                results.append((test_name, False,
-                                f"ERROR: {stderr[:200]}",
-                                expected_norm.rstrip(), 'success'))
-            else:
-                passed = normalize_css(actual) == normalize_css(expected_norm)
-                results.append((test_name, passed,
-                                actual.rstrip(), expected_norm.rstrip(), 'success'))
+            expectation = Expectation('success', output_file.read_text())
         elif error_file.exists():
-            expected_error = error_file.read_text()
-            passed = proc.returncode != 0
-            actual = stderr.rstrip() if proc.returncode != 0 else f"Expected error, got: {stdout[:100]}"
-            results.append((test_name, passed, actual, expected_error.rstrip(), 'error'))
+            expectation = Expectation('error', error_file.read_text())
+        else:
+            return []
+    except (OSError, UnicodeError) as error:
+        return [CaseResult(test_name, False, str(error), "", 'success')]
 
-    except Exception as e:
-        results.append((test_name, False, str(e), "", 'success'))
-
-    return results
+    command = [grass_binary, str(input_file), '--load-path', str(spec_dir), '--style=expanded']
+    return [execute_case(test_name, expectation, command)]
 
 
 # ── Orchestrator ────────────────────────────────────────────────────────────
@@ -342,43 +327,57 @@ def get_category(name):
     return parts[0] if parts else 'unknown'
 
 
-def run_all(spec_dir, category=None, skip_color=False, only_multi=False,
-            grass_binary=GRASS, max_workers=None):
-    """Run all tests in parallel, returning aggregated results."""
+def completed_jobs(spec_dir, category=None, skip_color=False, only_multi=False,
+                   grass_binary=GRASS, max_workers=None, *,
+                   archive_job=process_hrx, disk_job=process_disk_test):
+    """Yield (fixture path, completed future) pairs in completion order.
+
+    Callers retrieve each job's results or exception with future.result().
+    """
     hrx_files, disk_tests = collect_work(spec_dir, category, skip_color, only_multi)
 
     if not hrx_files and not disk_tests:
-        return [], {}
+        return
 
-    all_results = []
     workers = max_workers or os.cpu_count() or 4
 
     with ProcessPoolExecutor(max_workers=workers) as executor:
         futures = {}
 
-        for hrx in hrx_files:
-            f = executor.submit(process_hrx, str(hrx), spec_dir, grass_binary)
-            futures[f] = str(hrx)
+        for job, paths in ((archive_job, hrx_files), (disk_job, disk_tests)):
+            for path in paths:
+                name = str(path)
+                futures[executor.submit(job, name, spec_dir, grass_binary)] = name
 
-        for test_dir in disk_tests:
-            f = executor.submit(process_disk_test, str(test_dir), spec_dir, grass_binary)
-            futures[f] = str(test_dir)
+        try:
+            for future in as_completed(futures):
+                yield futures.pop(future), future
+        finally:
+            # A diagnostic can stop consuming results after the first failure.
+            # Don't leave the pool draining the rest of the corpus at shutdown.
+            for future in futures:
+                future.cancel()
 
-        for future in as_completed(futures):
-            try:
-                results = future.result()
-                all_results.extend(results)
-            except Exception as e:
-                print(f"ERROR processing {futures[future]}: {e}", file=sys.stderr)
+
+def run_all(spec_dir, category=None, skip_color=False, only_multi=False,
+            grass_binary=GRASS, max_workers=None):
+    """Run all tests in parallel, returning aggregated results."""
+    all_results = []
+    for path, future in completed_jobs(spec_dir, category, skip_color, only_multi,
+                                       grass_binary, max_workers):
+        try:
+            all_results.extend(future.result())
+        except Exception as e:
+            print(f"ERROR processing {path}: {e}", file=sys.stderr)
 
     # Aggregate by category
     category_stats = {}
-    for test_name, passed, _actual, _expected, _ttype in all_results:
-        cat = get_category(test_name)
+    for result in all_results:
+        cat = get_category(result.name)
         if cat not in category_stats:
             category_stats[cat] = [0, 0]
         category_stats[cat][1] += 1
-        if passed:
+        if result.passed:
             category_stats[cat][0] += 1
 
     return all_results, category_stats
@@ -389,8 +388,8 @@ def run_all(spec_dir, category=None, skip_color=False, only_multi=False,
 def print_report(all_results, category_stats, show_failures=False, limit=100):
     """Print test results summary and optional failure details."""
     total = len(all_results)
-    passed = sum(1 for _, p, _, _, _ in all_results if p)
-    failed_tests = [(n, a, e, t) for n, p, a, e, t in all_results if not p]
+    failed_tests = [result for result in all_results if not result.passed]
+    passed = total - len(failed_tests)
 
     if total == 0:
         print("No tests found!")
@@ -410,11 +409,11 @@ def print_report(all_results, category_stats, show_failures=False, limit=100):
     if show_failures and failed_tests:
         shown = failed_tests[:limit]
         print(f"\n--- Failures (showing {len(shown)}/{len(failed_tests)}) ---")
-        for name, actual, expected, ttype in shown:
-            print(f"\n[FAIL] {name} ({ttype})")
-            if len(actual) < 300 and len(expected) < 300:
-                print(f"  Expected: {expected[:300]}")
-                print(f"  Actual:   {actual[:300]}")
+        for result in shown:
+            print(f"\n[FAIL] {result.name} ({result.kind})")
+            if len(result.actual) < 300 and len(result.expected) < 300:
+                print(f"  Expected: {result.expected}")
+                print(f"  Actual:   {result.actual}")
 
 
 # ── CLI ─────────────────────────────────────────────────────────────────────
