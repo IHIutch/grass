@@ -1,0 +1,96 @@
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -438,6 +438,7 @@
+  "indexmap",
+  "js-sys",
+  "lasso",
++ "libc",
+  "phf",
+  "rand",
+  "rustc-hash 2.1.3",
+--- a/crates/compiler/Cargo.toml
++++ b/crates/compiler/Cargo.toml
+@@ -36,6 +36,7 @@
+ indexmap = "2"
+ # todo: do we really need interning for things?
+ lasso = "0.7"
++libc = "0.2"
+ rustc-hash = "2"
+ compact_str = "0.8"
+ smallvec = "1"
+--- a/crates/compiler/src/fs.rs
++++ b/crates/compiler/src/fs.rs
+@@ -1,3 +1,6 @@
++#[path = "kernel.rs"]
++mod kernel;
++
+ use std::{
+     borrow::Cow,
+     cell::RefCell,
+@@ -239,16 +242,19 @@
+ impl Fs for StdFs {
+     #[inline]
+     fn is_file(&self, path: &Path) -> bool {
++        let _op = kernel::begin("is_file", path);
+         path.is_file()
+     }
+
+     #[inline]
+     fn is_dir(&self, path: &Path) -> bool {
++        let _op = kernel::begin("is_dir", path);
+         path.is_dir()
+     }
+
+     #[inline]
+     fn read(&self, path: &Path) -> io::Result<Vec<u8>> {
++        let _op = kernel::begin("read", path);
+         std::fs::read(path)
+     }
+
+@@ -267,6 +273,7 @@
+     }
+
+     fn dir_listing(&self, dir: &Path) -> Option<DirListing> {
++        let _op = kernel::begin("read_dir", dir);
+         let entries = std::fs::read_dir(dir).ok()?;
+         let mut listing = DirListing::default();
+         for entry in entries.flatten() {
+@@ -409,7 +416,7 @@
+                     .insert(path.as_os_str().to_os_string(), path.to_path_buf());
+                 return Some(path.to_path_buf());
+             }
+-            if std::fs::canonicalize(path).is_ok_and(|real| without_verbatim_prefix(real) == path) {
++            if realpath(path).is_ok_and(|real| without_verbatim_prefix(real) == path) {
+                 self.canonical
+                     .insert(path.as_os_str().to_os_string(), path.to_path_buf());
+                 return Some(path.to_path_buf());
+@@ -439,6 +446,11 @@
+     }
+ }
+
++fn realpath(path: &Path) -> io::Result<PathBuf> {
++    let _op = kernel::begin("realpath", path);
++    std::fs::canonicalize(path)
++}
++
+ /// The on-disk name of `path`'s last component when a directory listing
+ /// couldn't supply it, or `None` if `path` doesn't exist.
+ ///
+@@ -451,12 +463,15 @@
+     if !CASE_INSENSITIVE_PLATFORM {
+         return (fs.is_file(path) || fs.is_dir(path)).then_some(name);
+     }
+-    let metadata = std::fs::symlink_metadata(path).ok()?;
++    let metadata = {
++        let _op = kernel::begin("symlink_metadata", path);
++        std::fs::symlink_metadata(path).ok()?
++    };
+     if metadata.file_type().is_symlink() {
+         return Some(name);
+     }
+     Some(
+-        std::fs::canonicalize(path)
++        realpath(path)
+             .ok()
+             .and_then(|real| real.file_name().map(OsStr::to_os_string))
+             .unwrap_or(name),

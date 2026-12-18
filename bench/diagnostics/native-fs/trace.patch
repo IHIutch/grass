@@ -1,0 +1,265 @@
+--- a/crates/lib/src/main.rs
++++ b/crates/lib/src/main.rs
+@@ -1,6 +1,5 @@
+ #[cfg(all(feature = "mimalloc", not(feature = "dhat-heap")))]
+-#[global_allocator]
+-static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
++mod alloc;
+
+ #[cfg(feature = "dhat-heap")]
+ #[global_allocator]
+@@ -822,7 +821,10 @@
+                 .map_err(std::io::Error::other)?;
+             eprintln!("grass-ready-ns {}", ready.as_nanos());
+         }
+-        from_path_with_source_map(name, options)
++        grass_compiler::probe::start();
++        let result = from_path_with_source_map(name, options);
++        grass_compiler::probe::finish();
++        result
+     } else if use_stdin {
+         from_string_with_source_map(
+             {
+--- a/crates/compiler/src/lib.rs
++++ b/crates/compiler/src/lib.rs
+@@ -68,6 +68,7 @@
+ use wasm_bindgen::prelude::*;
+
+ use codemap::CodeMap;
++pub mod probe;
+
+ pub use crate::deprecation::Deprecation;
+ pub use crate::error::{
+--- a/crates/compiler/src/lexer.rs
++++ b/crates/compiler/src/lexer.rs
+@@ -167,6 +167,7 @@
+
+ impl Lexer {
+     pub fn new_from_file(file: &Arc<File>) -> Self {
++        let _phase = crate::probe::enter(crate::probe::Phase::Lex);
+         let source = file.source();
+         let mut buf = Vec::with_capacity(source.len());
+         buf.extend(TokenLexer::new(source.chars().peekable()));
+--- a/crates/compiler/src/parse/stylesheet.rs
++++ b/crates/compiler/src/parse/stylesheet.rs
+@@ -329,6 +329,7 @@
+     // stylesheet's `url` without re-deriving it through a second
+     // `fs.canonicalize` walk.
+     fn __parse(&mut self, canonical_url: Option<PathBuf>) -> SassResult<StyleSheet<'a>> {
++        let _phase = crate::probe::enter(crate::probe::Phase::Parse);
+         let mut style_sheet = StyleSheet::new(
+             self.is_plain_css(),
+             canonical_url.unwrap_or_else(|| {
+--- a/crates/compiler/src/evaluate/visitor.rs
++++ b/crates/compiler/src/evaluate/visitor.rs
+@@ -1,3 +1,4 @@
++use crate::probe::{enter, event, Phase};
+ use std::{
+     cell::{Cell, Ref, RefCell},
+     ffi::OsStr,
+@@ -2730,6 +2731,7 @@
+         for_import: bool,
+         span: Span,
+     ) -> SassResult<Option<ImportSource>> {
++        let _phase = enter(Phase::Resolve);
+         // Cache key must include the full containing URL because a custom importer can resolve
+         // the same requested path differently from two files in the same directory. Hashing the
+         // borrowed inputs keeps the hit path allocation-free; the full tuple in each bucket
+@@ -2745,11 +2747,13 @@
+                     && cached_path == path
+                     && *cached_for_import == for_import
+                 {
++                    event("import_hit", path);
+                     return result.clone();
+                 }
+             }
+         }
+
++        event("import_miss", path);
+         let result = self.find_import_uncached(path, for_import, span);
+         self.import_path_cache.entry(cache_hash).or_default().push((
+             self.current_import_path.clone(),
+@@ -2794,6 +2798,7 @@
+         // general path candidates above, partials take priority within each
+         // group so conflicts are reported in Sass's order.
+         fn explicit_extension_candidates(path: PathBuf) -> Vec<PathBuf> {
++            let _phase = enter(Phase::Candidates);
+             let dirname = path.parent().unwrap_or_else(|| Path::new("")).to_path_buf();
+             let basename = path.file_name().unwrap_or_else(|| OsStr::new(".."));
+             let partial = dirname.join(format!("_{}", basename.to_str().unwrap()));
+@@ -2808,6 +2813,7 @@
+             path: &Path,
+             for_import: bool,
+         ) -> (Vec<PathBuf>, Vec<PathBuf>) {
++            let _phase = enter(Phase::Candidates);
+             let mut import_candidates = Vec::new();
+             if for_import {
+                 let sass_import = append_extension(path, "import.sass");
+@@ -2926,11 +2932,13 @@
+             }
+
+             // Fall back to CSS candidates
++            let phase = enter(Phase::Candidates);
+             let mut css_candidates = Vec::new();
+             if for_import {
+                 css_candidates.extend(path_candidates(append_extension(base_path, "import.css")));
+             }
+             css_candidates.extend(path_candidates(append_extension(base_path, "css")));
++            drop(phase);
+             if let Some(found) = check_conflicts(&css_candidates, context_dir, span)? {
+                 return Ok(Some(found));
+             }
+@@ -3009,11 +3017,13 @@
+         // filename before the partial. Keep that order when a load path
+         // resolves to the very same file (including absolute imports).
+         let resolve_direct_css = |base: PathBuf| {
++            let phase = enter(Phase::Candidates);
+             let mut candidates = Vec::new();
+             if for_import {
+                 candidates.extend(path_candidates(base.with_extension("import.css")));
+             }
+             candidates.extend(path_candidates(base));
++            drop(phase);
+             self.options.fs.resolve_first_existing(&candidates)
+         };
+
+@@ -3307,9 +3317,11 @@
+             Some(ImportSource::Path(name)) => {
+                 let name = self.canonicalize(&name);
+                 if let Some(style_sheet) = self.import_cache.get(&ImportKey::Path(name.clone())) {
++                    event("parsed_hit", &name);
+                     return Ok(Rc::clone(style_sheet));
+                 }
+
++                event("parsed_miss", &name);
+                 let file = self.map.add_file(
+                     name.to_string_lossy().into(),
+                     String::from_utf8(self.options.fs.read(&name)?)?,
+--- a/crates/compiler/src/fs.rs
++++ b/crates/compiler/src/fs.rs
+@@ -1,3 +1,4 @@
++use crate::probe::{enter, event, Phase};
+ use std::{
+     borrow::Cow,
+     cell::RefCell,
+@@ -239,16 +240,22 @@
+ impl Fs for StdFs {
+     #[inline]
+     fn is_file(&self, path: &Path) -> bool {
++        let _phase = enter(Phase::Metadata);
++        event("is_file", path);
+         path.is_file()
+     }
+
+     #[inline]
+     fn is_dir(&self, path: &Path) -> bool {
++        let _phase = enter(Phase::Metadata);
++        event("is_dir", path);
+         path.is_dir()
+     }
+
+     #[inline]
+     fn read(&self, path: &Path) -> io::Result<Vec<u8>> {
++        let _phase = enter(Phase::Read);
++        event("read", path);
+         std::fs::read(path)
+     }
+
+@@ -257,6 +264,8 @@
+     /// and Windows, also correct each component's letter case to its
+     /// on-disk spelling. Returns a `NotFound` error if `path` doesn't exist.
+     fn canonicalize(&self, path: &Path) -> io::Result<PathBuf> {
++        let _phase = enter(Phase::Canonical);
++        event("direct_canonical", path);
+         FsCache::default()
+             .canonicalize_local(self, path)
+             .ok_or_else(|| Error::new(ErrorKind::NotFound, "path does not exist"))
+@@ -267,6 +276,8 @@
+     }
+
+     fn dir_listing(&self, dir: &Path) -> Option<DirListing> {
++        let _phase = enter(Phase::List);
++        event("read_dir", dir);
+         let entries = std::fs::read_dir(dir).ok()?;
+         let mut listing = DirListing::default();
+         for entry in entries.flatten() {
+@@ -332,9 +343,14 @@
+ impl FsCache {
+     pub(crate) fn dir_listing(&self, fs: &dyn Fs, dir: &Path) -> Option<Rc<DirListing>> {
+         if let Some(cached) = self.listings.borrow().get(dir.as_os_str()) {
++            event("listing_hit", dir);
+             return cached.clone();
+         }
++        event("listing_miss", dir);
+         let listing = fs.dir_listing(dir).map(Rc::new);
++        if listing.is_none() {
++            event("unavailable", dir);
++        }
+         self.listings
+             .borrow_mut()
+             .insert(dir.as_os_str().to_os_string(), listing.clone());
+@@ -348,9 +364,12 @@
+     /// `fs.canonicalize(path)`, or `path` itself if that fails. Memoized for
+     /// the life of the cache.
+     pub(crate) fn canonicalize(&mut self, fs: &dyn Fs, path: &Path) -> PathBuf {
++        let _phase = enter(Phase::Canonical);
+         if let Some(cached) = self.canonical.get(path.as_os_str()) {
++            event("canonical_hit", path);
+             return cached.clone();
+         }
++        event("canonical_miss", path);
+         let result = if fs.is_local_filesystem() {
+             let absolute = absolute_normalized(path);
+             match self.real_path(fs, &absolute) {
+@@ -392,8 +411,10 @@
+     /// falls back to listing the parent and recursing.
+     fn real_path(&mut self, fs: &dyn Fs, path: &Path) -> Option<PathBuf> {
+         if let Some(cached) = self.canonical.get(path.as_os_str()) {
++            event("real_path_hit", path);
+             return Some(cached.clone());
+         }
++        event("real_path_miss", path);
+         let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {
+             // The root (or a bare prefix) is its own canonical form.
+             return Some(path.to_path_buf());
+@@ -409,7 +430,7 @@
+                     .insert(path.as_os_str().to_os_string(), path.to_path_buf());
+                 return Some(path.to_path_buf());
+             }
+-            if std::fs::canonicalize(path).is_ok_and(|real| without_verbatim_prefix(real) == path) {
++            if realpath(path).is_ok_and(|real| without_verbatim_prefix(real) == path) {
+                 self.canonical
+                     .insert(path.as_os_str().to_os_string(), path.to_path_buf());
+                 return Some(path.to_path_buf());
+@@ -439,6 +460,12 @@
+     }
+ }
+
++fn realpath(path: &Path) -> io::Result<PathBuf> {
++    let _phase = enter(Phase::Metadata);
++    event("realpath", path);
++    std::fs::canonicalize(path)
++}
++
+ /// The on-disk name of `path`'s last component when a directory listing
+ /// couldn't supply it, or `None` if `path` doesn't exist.
+ ///
+@@ -451,12 +478,16 @@
+     if !CASE_INSENSITIVE_PLATFORM {
+         return (fs.is_file(path) || fs.is_dir(path)).then_some(name);
+     }
+-    let metadata = std::fs::symlink_metadata(path).ok()?;
++    let metadata = {
++        let _phase = enter(Phase::Metadata);
++        event("symlink_metadata", path);
++        std::fs::symlink_metadata(path).ok()?
++    };
+     if metadata.file_type().is_symlink() {
+         return Some(name);
+     }
+     Some(
+-        std::fs::canonicalize(path)
++        realpath(path)
+             .ok()
+             .and_then(|real| real.file_name().map(OsStr::to_os_string))
+             .unwrap_or(name),
