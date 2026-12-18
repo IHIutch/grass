@@ -759,6 +759,7 @@ fn main() -> std::io::Result<()> {
     // present, preserving explicit `--source-map --watch` output byte-for-byte.
     // Watch compiles collect their diagnostics so a follow-up compile can
     // drop repeats (see `watch::compile_and_watch`).
+    let watch_fs = watch::StartupFs::default();
     let watch_logger = watch::BufferingLogger::default();
     let mut options = Options::default()
         .load_paths(&load_paths)
@@ -769,7 +770,7 @@ fn main() -> std::io::Result<()> {
         .source_map(generate_source_map)
         .dependency_tracking(watch);
     if watch {
-        options = options.logger(&watch_logger);
+        options = options.fs(&watch_fs).logger(&watch_logger);
     }
 
     for deprecation in parse_deprecations(&matches, "SILENCE_DEPRECATION", false) {
@@ -804,6 +805,7 @@ fn main() -> std::io::Result<()> {
             input,
             output,
             options,
+            fs: &watch_fs,
             logger: &watch_logger,
             write_config,
             load_paths: &load_paths,
