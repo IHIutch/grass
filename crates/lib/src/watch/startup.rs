@@ -63,32 +63,35 @@ struct Snapshot {
 
 impl Snapshot {
     fn unchanged(self, watches: &DepWatcher) -> bool {
-        let covered =
-            |dir: &Path| watches.covered_by_root(dir) || watches.precise_dirs.contains(dir);
+        let covered = |dir: &Path| watches.covers_directory(dir);
+        // A load path may have won only because a higher-priority lookup
+        // missed. A matching listing is insufficient if the watcher cannot
+        // see a new candidate after we recheck that directory.
         !self.reads.is_empty()
-            && self
-                .listings
-                .into_iter()
-                .all(|(dir, before)| entries(&dir).is_ok_and(|after| after == before))
-            && self
-                .probes
-                .into_iter()
-                .all(|(path, before)| probe(&path).is_ok_and(|after| after == before))
+            && self.listings.into_iter().all(|(dir, before)| {
+                covered(&dir) && entries(&dir).is_ok_and(|after| after == before)
+            })
+            && self.probes.into_iter().all(|(path, before)| {
+                // A probe follows symlinks. Its parent alone cannot cover
+                // the target of a link, including a dangling one.
+                path.parent().is_some_and(covered)
+                    && match path.symlink_metadata() {
+                        Ok(meta) => !meta.is_symlink() && Some(kind(meta.file_type())) == before,
+                        Err(e) => e.kind() == io::ErrorKind::NotFound && before.is_none(),
+                    }
+            })
             && self.reads.into_iter().all(|(path, target, bytes)| {
                 // A symlink may briefly disappear or point elsewhere when
                 // update() chooses directories, then return before this check.
                 target.parent().is_some_and(covered)
-                    && (path == target
-                        || path.parent().is_some_and(|dir| {
-                            fs::canonicalize(dir).is_ok_and(|dir| covered(&dir))
-                        }))
+                    && (path == target || path.parent().is_some_and(covered))
                     && fs::canonicalize(&path).is_ok_and(|now| now == target)
                     && fs::read(path).is_ok_and(|now| now == bytes)
             })
     }
 }
 
-/// Outside the initial compile, delegate directly to the normal filesystem.
+/// Outside the initial compile, use the local filesystem without recording.
 /// Taking the snapshot drops all source bytes before any follow-up compile.
 #[derive(Debug, Default)]
 pub(crate) struct StartupFs(RefCell<Option<Snapshot>>);

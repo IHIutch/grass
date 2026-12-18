@@ -192,6 +192,12 @@ impl DepWatcher {
             .any(|root| dir.starts_with(root))
     }
 
+    fn covers_directory(&self, dir: &Path) -> bool {
+        std::fs::canonicalize(dir).is_ok_and(|physical| {
+            self.covered_by_root(&physical) || self.precise_dirs.contains(&physical)
+        })
+    }
+
     // A required registration must succeed before we count it as coverage.
     // Retry once for a transient backend failure. A permanent failure stops
     // the session, just as a failed initial load-path registration does.
@@ -892,6 +898,56 @@ mod test {
         let (css, report) = session.compile_with_report(true);
         assert!(css.contains("b: 2"));
         assert_eq!(report.compiles, 2);
+    }
+
+    fn nested_load_path_session() -> (Session, PathBuf) {
+        let session = Session::new(Backend::Poll, true);
+        let local = session.app.join("nested");
+        let library = session.lib.as_ref().unwrap().join("nested");
+        std::fs::create_dir(&local).unwrap();
+        std::fs::create_dir(&library).unwrap();
+        std::fs::write(library.join("_theme.scss"), "$x: 1;").unwrap();
+        std::fs::write(session.input(), "@use 'nested/theme'; a { b: theme.$x }").unwrap();
+        (session, local)
+    }
+
+    #[test]
+    fn unwatched_nested_lookup_requires_a_startup_rescan() {
+        let (mut session, local) = nested_load_path_session();
+
+        // The empty directory is consulted but has no loaded file. Its
+        // parent's non-recursive registration cannot see a later shadow.
+        let (css, report) = session.compile_with_report(true);
+        assert!(css.contains("b: 1"));
+        assert!(!session.dep_watcher.covers_directory(&local));
+        assert_eq!(report.compiles, 2);
+        assert_eq!(report.writes, 1);
+    }
+
+    #[test]
+    fn negative_probe_outside_registered_directories_requires_a_rescan() {
+        use grass::Fs;
+
+        let mut session = Session::new(Backend::Null, false);
+        let entry = session.input();
+        std::fs::write(&entry, "a { b: c }").unwrap();
+        let fs = StartupFs::default();
+        fs.start();
+        fs.read(&entry).unwrap();
+        assert!(!fs.is_file(&session.shared.join("_theme.css")));
+        let files = Some(std::slice::from_ref(&entry));
+        session.dep_watcher.update(files).unwrap();
+        assert!(!fs.unchanged_after_registration(files, &session.dep_watcher));
+    }
+
+    #[test]
+    fn nested_shadow_created_during_registration_wins_before_readiness() {
+        let (mut session, local) = nested_load_path_session();
+        session.edit_during_next_watch(local.join("_theme.scss"), "@warn 'shadow'; $x: 2;");
+        let (css, report) = session.compile_with_report(true);
+        assert!(css.contains("b: 2"));
+        assert_eq!(report.diagnostics, ["shadow"]);
+        assert!(session.dep_watcher.covers_directory(&local));
     }
 
     #[test]
