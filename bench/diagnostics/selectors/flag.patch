@@ -1,0 +1,51 @@
+--- a/crates/compiler/src/selector/complex.rs
++++ b/crates/compiler/src/selector/complex.rs
+@@ -38,6 +38,9 @@
+     /// Pre-computed specificity (computed at construction time).
+     /// Since components are never mutated after construction, this is always valid.
+     cached_specificity: Specificity,
++
++    /// Derived from immutable components. Extension replaces whole selectors.
++    invisible: bool,
+
+     /// Whether this selector should be treated as an original during trimming.
+     ///
+@@ -145,11 +148,13 @@
+     pub fn new(components: Vec<ComplexSelectorComponent>, line_break: bool) -> Self {
+         let cached_hash = FxBuildHasher.hash_one(&components);
+         let cached_specificity = Self::compute_specificity(&components);
++        let invisible = components.iter().any(ComplexSelectorComponent::is_invisible);
+         Self {
+             components,
+             line_break,
+             cached_hash,
+             cached_specificity,
++            invisible,
+             original: false,
+             is_transient: false,
+         }
+@@ -162,11 +167,13 @@
+     /// — doing so trips the debug assertion in `Hash::hash`.
+     pub fn new_transient(components: Vec<ComplexSelectorComponent>, line_break: bool) -> Self {
+         let cached_specificity = Self::compute_specificity(&components);
++        let invisible = components.iter().any(ComplexSelectorComponent::is_invisible);
+         Self {
+             components,
+             line_break,
+             cached_hash: 0,
+             cached_specificity,
++            invisible,
+             original: false,
+             is_transient: true,
+         }
+@@ -225,9 +232,7 @@
+     }
+
+     pub fn is_invisible(&self) -> bool {
+-        self.components
+-            .iter()
+-            .any(ComplexSelectorComponent::is_invisible)
++        self.invisible
+     }
+
+     /// Whether this selector is "bogus" — contains invalid combinator patterns

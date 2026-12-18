@@ -1,0 +1,9 @@
+// A shared pseudo argument starts invisible, then changes through a late extension.
+.outer {
+  before: 1;
+  :is(%target) { nested: 2; }
+  after: 3;
+}
+:is(%target) { top: 4; }
+:is(%unused) { hidden: 5; }
+.real { @extend %target; }

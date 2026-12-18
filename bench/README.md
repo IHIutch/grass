@@ -57,6 +57,10 @@ Tabler and synthetic extensions. Bulma exercises collection and argument
 binding costs. Tabler catches module extension costs that the synthetic
 fixture misses. Select a subset with `--workload bulma,tabler`.
 
+The [selector experiments](diagnostics/selectors/) measure lazy hashing
+and cached invisibility separately, with project and invisible-sibling
+controls after the CSS tree sibling cache landed.
+
 CI also checks live Rust allocations after warmup on successful compiles and
 on failures followed by recovery. Run the same fixed inputs locally or pass a
 real project to check ten compiles after three warmups. Positive net growth
