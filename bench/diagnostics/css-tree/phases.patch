@@ -1,0 +1,73 @@
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -438,6 +438,7 @@
+  "indexmap",
+  "js-sys",
+  "lasso",
++ "libc",
+  "phf",
+  "rand",
+  "rustc-hash 2.1.3",
+--- a/crates/compiler/Cargo.toml
++++ b/crates/compiler/Cargo.toml
+@@ -24,6 +24,7 @@
+ rustdoc-args = ["--cfg", "docsrs"]
+
+ [dependencies]
++libc = "0.2"
+ # todo: use xorshift for random numbers
+ rand = { version = "0.8", optional = true }
+ # todo: update to use asref<path>
+--- a/crates/compiler/src/lib.rs
++++ b/crates/compiler/src/lib.rs
+@@ -435,6 +435,7 @@
+         Err(e) => return Err(raw_to_parse_error(&map, *e, options.unicode_error_messages)),
+     };
+
++    let start = instructions();
+     let capacity = Serializer::output_capacity(&stmts, options.is_compressed());
+     let mut serializer = Serializer::with_capacity(options, &map, false, empty_span, capacity);
+
+@@ -517,6 +518,8 @@
+
+     let (mut mappings, sources, sources_content) = serializer.take_mappings();
+     let css = serializer.finish(prev_requires_semicolon);
++    let serialized = instructions() - start;
++    eprintln!("serialize {serialized}");
+
+     // `finish` may have prepended a `@charset "UTF-8";` line (or, in
+     // compressed mode, a BOM) for non-ASCII output — but that happens after
+@@ -813,3 +816,17 @@
+     let (css, map) = from_path_with_source_map(&path, &options).map_err(|e| e.to_string())?;
+     Ok(wasm_compile_result(css, map, source_map_include_sources))
+ }
++
++// Isolated macOS diagnostic. Only count the current CLI process.
++fn instructions() -> u64 {
++    let mut info = std::mem::MaybeUninit::<libc::rusage_info_v4>::uninit();
++    // SAFETY: the supplied storage matches the requested flavor. Read the
++    // instruction field only after the kernel reports a successful call.
++    unsafe {
++        assert_eq!(
++            libc::proc_pid_rusage(libc::getpid(), libc::RUSAGE_INFO_V4, info.as_mut_ptr().cast()),
++            0
++        );
++        (*info.as_ptr()).ri_instructions
++    }
++}
+--- a/crates/compiler/src/evaluate/visitor.rs
++++ b/crates/compiler/src/evaluate/visitor.rs
+@@ -875,7 +875,12 @@
+             self.combined_import_section = root_imports;
+         }
+         self.extend_modules()?;
+-        let mut finished_tree = mem::replace(&mut self.css_tree, CssTree::new()).finish();
++        let tree = mem::replace(&mut self.css_tree, CssTree::new());
++        let probe = crate::instructions();
++        let start = crate::instructions();
++        let mut finished_tree = tree.finish();
++        let finished = crate::instructions() - start;
++        eprintln!("probe {} finish {finished}", start - probe);
+         if self.combined_import_section.is_empty() {
+             Ok(finished_tree)
+         } else {

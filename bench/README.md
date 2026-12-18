@@ -62,6 +62,9 @@ fixture misses. Select a subset with `--workload bulma,tabler`.
 The [selector experiments](diagnostics/selectors/) measure lazy hashing
 and cached invisibility separately, with project and invisible-sibling
 controls after the CSS tree sibling cache landed.
+The [CSS tree experiments](diagnostics/css-tree/) isolate parent and
+position indexing from child-list storage and measure tree finalization
+separately from serialization.
 
 CI also checks live Rust allocations after warmup on successful compiles and
 on failures followed by recovery. Run the same fixed inputs locally or pass a
