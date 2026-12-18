@@ -34,15 +34,18 @@
 //! JS-side callback. Only threadsafe handles and owned data reach the task.
 //! See functions.rs for the callback lifetime and cleanup model.
 
+use std::cell::RefCell;
 use std::path::PathBuf;
 use std::rc::Rc;
-use std::sync::mpsc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{mpsc, Arc};
 
 use crate::callback::Callback;
 use napi::bindgen_prelude::{
     FnArgs, FromNapiValue, Function, FunctionRef, JsObjectValue, JsValue, Object, Unknown,
 };
 use napi::{sys, Env, Error, Result, Status, ValueType};
+use napi_derive::napi;
 
 use grass_compiler::codemap::Span;
 use grass_compiler::{ImportResolution, Importer, InputSyntax, Options, Result as SassResult};
@@ -301,12 +304,44 @@ fn file_url_to_path(file_url: &str) -> std::result::Result<PathBuf, String> {
 
 // --- Sync FileImporter (todo #221 slice 4) ---------------------------------
 
+// The package wrapper marks only its own adapters. A mutation on the JS
+// thread invalidates all outstanding marks from that thread. Both sync and
+// async lookups check the mark there. No importer or cache is retained here.
+#[derive(Clone, Default)]
+struct PackageFilter {
+    invalidated: Arc<AtomicBool>,
+}
+
+thread_local! {
+    static PACKAGE_FILTER: RefCell<PackageFilter> = RefCell::default();
+}
+
+#[napi(skip_typescript)]
+pub fn mark_package_importer(mut adapter: Object) -> Result<()> {
+    adapter.wrap(PACKAGE_FILTER.with_borrow(Clone::clone), None)
+}
+
+#[napi(skip_typescript)]
+pub fn invalidate_package_importers() {
+    PACKAGE_FILTER
+        .take()
+        .invalidated
+        .store(true, Ordering::Release);
+}
+
+impl PackageFilter {
+    fn declines(&self, url: &str) -> bool {
+        !url.starts_with("pkg:") && !self.invalidated.load(Ordering::Acquire)
+    }
+}
+
 /// A persistent reference to a JS `FileImporter`'s `findFileUrl` method,
 /// paired with its originating Env during argument conversion. Async
 /// setup consumes this pair before returning the task to Node.
 pub struct FileImporterRef {
     env: Env,
     find_file_url_ref: TwoArgFunctionRef,
+    package_filter: Option<PackageFilter>,
 }
 
 impl std::fmt::Debug for FileImporterRef {
@@ -322,6 +357,7 @@ impl FileImporterRef {
         Ok(FileImporterRef {
             env,
             find_file_url_ref,
+            package_filter: obj.unwrap::<PackageFilter>().ok().cloned(),
         })
     }
 }
@@ -347,6 +383,16 @@ impl Importer for FileImporterRef {
             .to_unknown();
         let ctx = build_context(env, from_import, containing_url)
             .map_err(|e| napi_err_to_sass(&e, span))?;
+
+        // Context property writes can invoke inherited setters that install
+        // an override for this very request. Check only after those writes.
+        if self
+            .package_filter
+            .as_ref()
+            .is_some_and(|f| f.declines(url))
+        {
+            return Ok(ImportResolution::NotFound);
+        }
 
         match func.call(FnArgs::from((url_js, ctx))) {
             Ok(js_return) => match interpret_find_file_url_return(&env, js_return) {
@@ -635,6 +681,7 @@ impl FileImporterRef {
     pub(crate) fn into_threadsafe(self) -> Result<AsyncFileImporterRef> {
         let outer_env = self.env;
         let find_file_url_ref = self.find_file_url_ref;
+        let package_filter = self.package_filter;
         let tsfn = Callback::new(outer_env, move |env, args: FileImporterCallArgs| {
             let (url, from_import, containing_url, tx) = args;
 
@@ -648,6 +695,12 @@ impl FileImporterRef {
                     .to_unknown();
                 let ctx_obj = build_context(env, from_import, containing_url.as_deref())
                     .map_err(|e| e.reason.clone())?;
+
+                // An override can arrive while waiting for the JS turn or
+                // during context construction, just as in the sync path.
+                if package_filter.as_ref().is_some_and(|f| f.declines(&url)) {
+                    return Ok(None);
+                }
 
                 let js_return = func
                     .call(FnArgs::from((url_js, ctx_obj)))

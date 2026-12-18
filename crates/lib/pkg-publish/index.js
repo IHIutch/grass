@@ -258,35 +258,86 @@ function lowerNodePackageImporters(importers) {
     // Each lowering belongs to one compilation, including concurrent calls
     // sharing an importer. Direct calls and user overrides stay uncached.
     const cache = { roots: new Map(), manifests: new Map() };
-    return {
+    const adapter = {
       findFileUrl(url, context) {
         const find = importer.findFileUrl;
         if (find !== builtinFindFileUrl) return find.call(importer, url, context);
         return resolvePackageUrl(importer.entryPointDirectory, url, context, cache);
       },
     };
+    // Don't read a getter or consult a user proxy to decide whether it's
+    // safe to skip a call. Both property reads above must be unobservable.
+    if (packageInstances.has(importer) &&
+        Object.getPrototypeOf(importer) === NodePackageImporter.prototype &&
+        !Object.prototype.hasOwnProperty.call(importer, "findFileUrl") &&
+        ownValue(NodePackageImporter.prototype, "findFileUrl") === builtinFindFileUrl &&
+        typeof ownValue(importer, "entryPointDirectory") === "string") {
+      nativeBinding.markPackageImporter(adapter);
+    }
+    return adapter;
   });
 }
 
-export class NodePackageImporter {
-  constructor(entryPointDirectory) {
-    if (entryPointDirectory === undefined) {
-      if (!process.argv[1]) {
-        throw new Error("NodePackageImporter requires a Node.js entrypoint directory");
-      }
-      entryPointDirectory = dirname(resolve(process.argv[1]));
-    } else {
-      entryPointDirectory = resolve(entryPointDirectory);
-    }
-    this.entryPointDirectory = entryPointDirectory;
-  }
-
-  findFileUrl(url, context) {
-    return resolvePackageUrl(this.entryPointDirectory, url, context);
-  }
+function ownValue(object, key) {
+  const descriptor = Object.getOwnPropertyDescriptor(object, key);
+  return descriptor && Object.prototype.hasOwnProperty.call(descriptor, "value") ? descriptor.value : undefined;
 }
 
-const builtinFindFileUrl = NodePackageImporter.prototype.findFileUrl;
+// A method can change *during* a compile, even from another importer.
+// Observe writes to both the instance and its prototype so active native
+// filters can fall back to the dynamic lookup above. Assignment to a data
+// property also goes through defineProperty.
+const packageInstances = new WeakSet();
+const packageMutations = {
+  defineProperty(target, key, descriptor) {
+    // Initializing or replacing a plain directory value keeps reads inert.
+    if (key === "findFileUrl" || (key === "entryPointDirectory" && ("get" in descriptor || "set" in descriptor))) {
+      nativeBinding.invalidatePackageImporters();
+    }
+    return Reflect.defineProperty(target, key, descriptor);
+  },
+  deleteProperty(target, key) {
+    if (key === "findFileUrl" || key === "entryPointDirectory") nativeBinding.invalidatePackageImporters();
+    return Reflect.deleteProperty(target, key);
+  },
+  setPrototypeOf(target, prototype) {
+    nativeBinding.invalidatePackageImporters();
+    return Reflect.setPrototypeOf(target, prototype);
+  },
+};
+
+// A function constructor lets us install a proxy as the public prototype.
+export function NodePackageImporter(entryPointDirectory) {
+  if (!new.target) throw new TypeError("NodePackageImporter requires new");
+  if (entryPointDirectory === undefined) {
+    if (!process.argv[1]) {
+      throw new Error("NodePackageImporter requires a Node.js entrypoint directory");
+    }
+    entryPointDirectory = dirname(resolve(process.argv[1]));
+  } else {
+    entryPointDirectory = resolve(entryPointDirectory);
+  }
+  let instance = this;
+  if (new.target === NodePackageImporter && nativeBinding?.markPackageImporter) {
+    instance = new Proxy(this, packageMutations);
+    packageInstances.add(instance);
+  }
+  instance.entryPointDirectory = entryPointDirectory;
+  return instance;
+}
+
+const builtinFindFileUrl = function findFileUrl(url, context) {
+  return resolvePackageUrl(this.entryPointDirectory, url, context);
+};
+Object.defineProperty(NodePackageImporter.prototype, "findFileUrl", {
+  value: builtinFindFileUrl, writable: true, configurable: true,
+});
+Object.defineProperty(NodePackageImporter, "prototype", {
+  value: nativeBinding?.markPackageImporter
+    ? new Proxy(NodePackageImporter.prototype, packageMutations)
+    : NodePackageImporter.prototype,
+  writable: false,
+});
 
 function resolvePackageUrl(entryPointDirectory, url, context, cache) {
   const parsed = parsePackageUrl(url);

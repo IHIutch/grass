@@ -256,26 +256,128 @@ if (!hasNative) {
   writePackage(overrideRoot, "override-theme", { sass: "./theme.scss" }, {
     "theme.scss": ".override { color: navy; }\n",
   });
-  let overrideCalls = 0;
-  let overrideReceiverOk = true;
-  let overrideArgsOk = true;
-  let overriddenImporter;
-  class OverriddenImporter extends grass.NodePackageImporter {
-    findFileUrl(url, context) {
-      overrideCalls++;
-      if (this !== overriddenImporter) overrideReceiverOk = false;
-      if (arguments.length !== 2) overrideArgsOk = false;
-      return super.findFileUrl(url, context);
+  const overrideEntry = join(overrideRoot, "entry.scss");
+  writeFileSync(join(overrideRoot, "_ordinary.scss"), ".ordinary { color: blue; }\n");
+  writeFileSync(overrideEntry, '@use "pkg:override-theme" as o; @import "ordinary";\n');
+  const mixedCss = referenceCss(overrideEntry);
+  const builtin = grass.NodePackageImporter.prototype.findFileUrl;
+  for (const compile of [grass.compile, grass.compileAsync]) {
+    const calls = [];
+    const before = { findFileUrl(url) { calls.push("before " + url); return null; } };
+    const after = { findFileUrl(url) { calls.push("after " + url); return null; } };
+    let expected;
+    async function check(instance, overridden) {
+      expected = instance;
+      calls.length = 0;
+      const result = await compile(overrideEntry, { quiet: true, importers: [before, instance, after] });
+      assert.equal(result.css, mixedCss);
+      assert.deepStrictEqual(calls, [
+        "before pkg:override-theme",
+        ...(overridden ? ["override pkg:override-theme"] : []),
+        "before ordinary",
+        ...(overridden ? ["override ordinary"] : []),
+        "after ordinary",
+      ]);
+    }
+    function override(url, context) {
+      assert.strictEqual(this, expected);
+      assert.equal(arguments.length, 2);
+      assert.equal(context.fromImport, url === "ordinary");
+      assert.equal(context.containingUrl, overrideEntry);
+      calls.push("override " + url);
+      return builtin.call(this, url, context);
+    }
+    class OverriddenImporter extends grass.NodePackageImporter {
+      findFileUrl(...args) { return override.apply(this, args); }
+    }
+    await check(new OverriddenImporter(overrideRoot), true);
+    const instance = new grass.NodePackageImporter(overrideRoot);
+    await check(instance, false);
+    instance.findFileUrl = override;
+    await check(instance, true);
+    delete instance.findFileUrl;
+
+    // Even when a getter returns the original method, accessing it is
+    // observable. Neither classification nor skipping may change its count.
+    let reads = 0;
+    Object.defineProperty(instance, "findFileUrl", {
+      get() { reads++; return builtin; }, configurable: true,
+    });
+    await check(instance, false);
+    assert.equal(reads, 2);
+    delete instance.findFileUrl;
+    const proxy = new Proxy(instance, {
+      get(target, key, receiver) {
+        return key === "findFileUrl" ? override : Reflect.get(target, key, receiver);
+      },
+    });
+    await check(proxy, true);
+
+    // An earlier callback can change a previously unmodified importer after
+    // lowering. A package-only filter must stop applying immediately.
+    before.findFileUrl = (url) => {
+      calls.push("before " + url);
+      instance.findFileUrl = override;
+      return null;
+    };
+    await check(instance, true);
+    delete instance.findFileUrl;
+    before.findFileUrl = (url) => {
+      calls.push("before " + url);
+      grass.NodePackageImporter.prototype.findFileUrl = override;
+      return null;
+    };
+    try {
+      await check(instance, true);
+    } finally {
+      grass.NodePackageImporter.prototype.findFileUrl = builtin;
     }
   }
-  overriddenImporter = new OverriddenImporter(overrideRoot);
-  const overrideEntry = join(overrideRoot, "entry.scss");
-  writeFileSync(overrideEntry, '@use "pkg:override-theme" as o;\n');
-  const overrideResult = grass.compile(overrideEntry, { importers: [overriddenImporter] });
-  assert.equal(overrideResult.css, referenceCss(overrideEntry));
-  assert.equal(overrideCalls, 1);
-  assert.equal(overrideReceiverOk, true);
-  assert.equal(overrideArgsOk, true);
+
+  // Hold the JS turn long enough for the worker to reach the import. The
+  // pending callback must see the override installed before we yield.
+  const late = new grass.NodePackageImporter(root);
+  const pending = grass.compileStringAsync('@use "late";', { importers: [late] });
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
+  let lateCalls = 0;
+  late.findFileUrl = function (url, context) {
+    lateCalls++;
+    assert.strictEqual(this, late);
+    assert.equal(arguments.length, 2);
+    assert.equal(url, "late");
+    assert.equal(context.fromImport, false);
+    return pathToFileURL(virtualFile).href;
+  };
+  assert.equal((await pending).css, precedingResult.css);
+  assert.equal(lateCalls, 1);
+
+  // Building the context can itself install the override for this request.
+  for (const compile of [grass.compileString, grass.compileStringAsync]) {
+    const instance = new grass.NodePackageImporter(root);
+    const calls = [];
+    assert.equal(Object.getOwnPropertyDescriptor(Object.prototype, "fromImport"), undefined);
+    try {
+      Object.defineProperty(Object.prototype, "fromImport", {
+        configurable: true,
+        set(value) {
+          const context = this;
+          Object.defineProperty(context, "fromImport", { value });
+          instance.findFileUrl = function (url, received) {
+            assert.strictEqual(this, instance);
+            assert.strictEqual(received, context);
+            assert.equal(arguments.length, 2);
+            calls.push(url);
+            return pathToFileURL(virtualFile).href;
+          };
+        },
+      });
+      const result = await compile('@use "during-context";', { importers: [instance] });
+      assert.equal(result.css, precedingResult.css);
+      assert.deepStrictEqual(calls, ["during-context"]);
+    } finally {
+      delete Object.prototype.fromImport;
+    }
+  }
 
   // Concurrent Promise.all compiles sharing ONE importer instance must resolve
   // each compile's own base directory independently: no cross-compile cache
