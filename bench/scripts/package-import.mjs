@@ -35,19 +35,22 @@ for (const cwd of revisions) {
 
 // Two warmup pairs, then 20 pairs alternating order. Every sample includes
 // Node startup and shutdown. Repeat on the candidate alone as a control.
-function measure(directories, labels) {
-  const samples = [[], []];
+function measure(first, second) {
+  const pair = [first, second].map(([directory, label = directory]) => ({
+    directory, label, times: [],
+  }));
   for (let i = 0; i < 22; i++) {
-    for (const index of i % 2 ? [1, 0] : [0, 1]) {
+    for (const { directory, times } of pair) {
       const start = performance.now();
-      run(directories[index], 'require("ihiutch-grass")');
-      if (i >= 2) samples[index].push(performance.now() - start);
+      run(directory, 'require("ihiutch-grass")');
+      if (i >= 2) times.push(performance.now() - start);
     }
+    pair.reverse();
   }
-  for (const [index, times] of samples.entries()) {
+  for (const { label, times } of pair) {
     const sorted = [...times].sort((a, b) => a - b);
-    console.log(libc, labels[index], "median ms", (sorted[9] + sorted[10]) / 2, JSON.stringify(times));
+    console.log(libc, label, "median ms", (sorted[9] + sorted[10]) / 2, JSON.stringify(times));
   }
 }
-measure(revisions, revisions);
-measure(["candidate", "candidate"], ["control-a", "control-b"]);
+measure(["base"], ["candidate"]);
+measure(["candidate", "control-a"], ["candidate", "control-b"]);

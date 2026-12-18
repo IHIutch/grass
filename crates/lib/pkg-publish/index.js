@@ -458,7 +458,7 @@ function entryDisplayPath(path, canonical) {
   return parts.join(sep);
 }
 
-function wasmFs(entry, loadPaths = []) {
+function wasmFs(entry) {
   const directoryCases = new Map();
   function canonicalizeFile(path) {
     if (process.platform === "win32") path = windowsVolumePath(path);
@@ -473,12 +473,6 @@ function wasmFs(entry, loadPaths = []) {
     display,
     stringWithoutUrl: entry === undefined,
     resolveWindowsImport: process.platform === "win32" ? resolveWindowsImport : undefined,
-    readdirSync(dir) {
-      // With no load paths, the empty parent of stdin has no entries.
-      // Keep explicit directories and absolute imports accessible as before.
-      if (dir === "" && entry === undefined && loadPaths.length === 0) return [];
-      return fsCallbacks.readdirSync(dir);
-    },
     read(path) {
       return readFileSync(resolve(path === display ? entry : path));
     },
@@ -639,7 +633,7 @@ export function compileString(source, options = {}) {
       opts.quiet,
       opts.sourceMap,
       opts.sourceMapIncludeSources,
-      wasmFs(undefined, opts.loadPaths)
+      wasmFs()
     );
     return makeResult(result.css, null, result.sourceMap);
   } catch (e) {

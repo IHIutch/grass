@@ -3005,6 +3005,18 @@ impl<'a> Visitor<'a> {
             }
         }
 
+        // Grass resolves an explicit CSS file directly, trying the full
+        // filename before the partial. Keep that order when a load path
+        // resolves to the very same file (including absolute imports).
+        let resolve_direct_css = |base: PathBuf| {
+            let mut candidates = Vec::new();
+            if for_import {
+                candidates.extend(path_candidates(base.with_extension("import.css")));
+            }
+            candidates.extend(path_candidates(base));
+            self.options.fs.resolve_first_existing(&candidates)
+        };
+
         // A volume root has no filename or parent to probe. Look for its
         // index directly, even when the root came from a load path.
         let resolve_path = |base: &Path, volume_root: bool| {
@@ -3032,7 +3044,11 @@ impl<'a> Visitor<'a> {
                 let found = if let Some(extension) =
                     sass_extension(&base).filter(|_| load_paths_first && !volume_root)
                 {
-                    resolve_explicit_extension(&base, extension, for_import, context_dir, span)?
+                    if extension == "css" && base == path_buf {
+                        resolve_direct_css(base)
+                    } else {
+                        resolve_explicit_extension(&base, extension, for_import, context_dir, span)?
+                    }
                 } else {
                     resolve_path(&base, volume_root)?
                 };
@@ -3046,11 +3062,14 @@ impl<'a> Visitor<'a> {
             if let Some(found) = search_load_paths()? {
                 return Ok(Some(found));
             }
-            // An unqualified name must not implicitly add "." to the
-            // configured paths. Qualified imports can still resolve directly.
+            // Preserve the original empty parent of stdin for direct
+            // lookups. As with an empty DirListing, non-ASCII candidates
+            // still require a filesystem check. Explicit CSS bypasses the
+            // listing and uses resolve_first_existing below.
             if !volume_root
-                && !self.options.load_paths.is_empty()
                 && path_buf.parent() == Some(Path::new(""))
+                && path_buf.as_os_str().as_encoded_bytes().is_ascii()
+                && sass_extension(&path_buf) != Some("css")
             {
                 return Ok(None);
             }
@@ -3068,16 +3087,7 @@ impl<'a> Visitor<'a> {
                 .map(ImportSource::Path));
             }
 
-            let mut candidates = Vec::new();
-            if for_import {
-                candidates.extend(path_candidates(path_buf.with_extension("import.css")));
-            }
-            candidates.extend(path_candidates(path_buf));
-            return Ok(self
-                .options
-                .fs
-                .resolve_first_existing(&candidates)
-                .map(ImportSource::Path));
+            return Ok(resolve_direct_css(path_buf).map(ImportSource::Path));
         }
 
         if let Some(found) = resolve_path(&path_buf, volume_root)? {

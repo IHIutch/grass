@@ -15,6 +15,7 @@ const root = mkdtempSync(join(tmpdir(), "grass-paths-"));
 const real = join(root, "Real");
 const alias = join(root, "Alias");
 const linkType = process.platform === "win32" ? "junction" : "dir";
+const driveRootTest = process.platform === "win32" && process.argv.includes("--drive-root");
 const entry = join(root, "main.scss");
 const rule = ".item {\n  x: 1;\n}";
 
@@ -73,6 +74,15 @@ try {
     }
     assert.throws(() => wasm.compileString('@use "Item";'), /find stylesheet/);
     mkdirSync("first");
+    // A leading dot alone is not an extension. The parser must see the
+    // basename even if Windows diagnostics use backslash separators.
+    for (const name of ["first/.css", "first/.sass"]) {
+      writeFileSync(name, "$x: 1; .item { x: $x; }");
+      for (const engine of engines) {
+        assert.equal(engine.compile(name).css, rule);
+        assert.equal(engine.compile(resolve(name)).css, rule);
+      }
+    }
     writeFileSync("first/_Item.scss", rule);
     writeFileSync("first/_nested.scss", '@use "Item";');
     writeFileSync("_Item.scss", '@error "wrong cwd";');
@@ -92,6 +102,24 @@ try {
         assert.equal(engine.compileString(`@use "${name}" as item;`).css, expected);
       }
     }
+    // Direct CSS imports in Grass prefer the full file over the partial.
+    // A missing load path must not disable the direct lookup.
+    writeFileSync("theme.css", rule);
+    writeFileSync("_theme.css", ".partial { x: 2; }");
+    writeFileSync("first/theme.css", ".preferred { x: 3; }");
+    writeFileSync("_über.scss", rule);
+    const cssPath = resolve("theme.css").replace(/\\/g, "/");
+    for (const engine of engines) {
+      const expected = engine.compile("theme.css").css;
+      for (const path of ["./theme.css", "theme.css", cssPath]) {
+        for (const loadPaths of [[], ["missing"], ["."]]) {
+          assert.equal(engine.compileString(`@use "${path}" as theme;`, { loadPaths }).css, expected);
+        }
+      }
+      assert.equal(engine.compileString('@use "über" as item;', { loadPaths: ["missing"] }).css, rule);
+    }
+    assert.equal(wasm.compileString('@use "./theme.css";', options).css,
+      ".preferred {\n  x: 3;\n}");
     writeFileSync("_Item.scss", rule);
     writeFileSync("first/_ambiguous.scss", rule);
     writeFileSync("first/ambiguous.scss", rule);
@@ -117,7 +145,7 @@ try {
 
     // CI supplies a disposable subst drive. Its working directory is now
     // Real, so listing S: instead of S:/ would miss the sibling.
-    if (process.platform === "win32" && process.argv.includes("--drive-root")) {
+    if (driveRootTest) {
       const drive = parse(root).root;
       writeFileSync(join(drive, "_sibling.scss"), rule, { flag: "wx" });
       const main = join(drive, "main.scss");
@@ -142,7 +170,7 @@ try {
     process.chdir(cwd);
   }
 
-  if (process.platform === "win32" && process.argv.includes("--drive-root")) {
+  if (driveRootTest) {
     assert.notEqual(parse(cwd).root, parse(root).root);
     writeFileSync(entry, '@use "/sibling";');
     for (const engine of engines) assert.equal(engine.compile(entry).css, rule);

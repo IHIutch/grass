@@ -375,9 +375,16 @@ fn compile_impl<P: AsRef<Path>>(
     let empty_span = file.span.subspan(0, 0);
     let lexer = Lexer::new_from_file(&file);
 
-    let input_syntax = options
-        .input_syntax
-        .unwrap_or_else(|| InputSyntax::for_path(path));
+    let input_syntax = options.input_syntax.unwrap_or_else(|| {
+        // The Windows display name can contain backslashes. wasm32 only
+        // sees separators in the canonical URL, so use it to distinguish
+        // dotfiles like dir\.sass from a file with a .sass extension.
+        #[cfg(feature = "wasm-exports")]
+        if options.resolve_windows_import.is_some() {
+            return InputSyntax::for_path(&entry_url);
+        }
+        InputSyntax::for_path(path)
+    });
 
     let stylesheet = match input_syntax {
         InputSyntax::Scss => {
