@@ -43,9 +43,10 @@
 //! broken state still recovers regardless of which file the fix lands in.
 //!
 //! Changing the watch set can miss an edit that lands while it changes (the
-//! poll watcher re-snapshots, FSEvents restarts its stream), so every
-//! compile that changes a registration is followed by another compile. That
-//! follow-up writes and announces only when its output differs, and prints
+//! poll watcher re-snapshots, FSEvents restarts its stream). On startup,
+//! validate the first compile's inputs after registration. If that fails,
+//! or a later compile changes registrations, compile again. A follow-up
+//! writes and announces only when its output differs, and prints
 //! only diagnostics it hasn't already printed (#58; see
 //! `compile_and_watch`). Watch compiles therefore collect their
 //! `@warn`/`@debug`/deprecation messages in a `BufferingLogger` and print
@@ -62,6 +63,9 @@
 //! Timestamps are UTC (`[YYYY-MM-DD HH:MM]`), not dart's local wall-clock
 //! time -- matching the host's local timezone would need a chrono/time-crate
 //! dependency beyond the `notify` this feature was scoped to add.
+
+mod startup;
+pub(crate) use startup::StartupFs;
 
 use std::{
     cell::RefCell,
@@ -88,8 +92,9 @@ use crate::{render_compile_result, write_rendered_output, RenderedOutput, WriteC
 pub(crate) struct WatchArgs<'a> {
     pub(crate) input: &'a str,
     pub(crate) output: &'a str,
-    /// Must log through `logger`.
+    /// Must read through `fs` and log through `logger`.
     pub(crate) options: &'a Options<'a>,
+    pub(crate) fs: &'a StartupFs,
     pub(crate) logger: &'a BufferingLogger,
     pub(crate) write_config: WriteConfig<'a>,
     pub(crate) load_paths: &'a [&'a std::path::Path],
@@ -202,12 +207,12 @@ impl DepWatcher {
     /// compile.
     ///
     /// Returns whether it called `watch` or `unwatch`, successfully or not.
-    /// The caller then compiles again, because any such call can miss an
+    /// The caller must then reconcile, because any such call can miss an
     /// edit (see `compile_and_watch`). Calling `update` again with the same
     /// files makes no call and returns `false`, so the caller's follow-up
     /// compiles terminate. A failed fallback is retried only in the next
     /// batch (see `start_batch`).
-    fn update(&mut self, loaded_files: Option<Vec<PathBuf>>) -> io::Result<bool> {
+    fn update(&mut self, loaded_files: Option<&[PathBuf]>) -> io::Result<bool> {
         let Some(files) = loaded_files.filter(|f| !f.is_empty()) else {
             // Compile failed, or (defensively) reported no loaded files at
             // all -- neither should leave us with less coverage than we
@@ -331,12 +336,8 @@ pub(crate) fn run(args: WatchArgs) -> io::Result<()> {
 
     let mut dep_watcher = DepWatcher::new(watcher, entry_dir, args.load_paths, &cwd)?;
 
-    // The first compile can finish before the native watcher's stream has
-    // started delivering events, so always compile once more after the
-    // initial watch set settles. A failing first compile changes no
-    // registration (the fallback is already in place), so it needs the
-    // forced follow-up. Edits made before subscription are then reflected
-    // before the readiness banner is emitted.
+    // Reconcile even when the initial registrations needed no adjustment:
+    // the watcher may not yet have been delivering events during startup.
     let _ = compile_and_watch(&args, &mut dep_watcher, true)?;
     // Printed exactly once, right after the first compile attempt --
     // verified via npx sass@1.97.3 (present even when the initial compile
@@ -398,7 +399,11 @@ fn event_is_relevant(evt: &notify::Result<Event>) -> bool {
 /// Compile once for watch mode. Explicit source-map requests retain the
 /// source-map result used by `render_compile_result`; ordinary watch compiles
 /// use the dependency-only path so serializer mapping state stays disabled.
-fn compile_for_watch(args: &WatchArgs) -> WatchCompileResult {
+fn compile_for_watch(args: &WatchArgs, _report: &mut BatchReport) -> WatchCompileResult {
+    #[cfg(test)]
+    {
+        _report.compiles += 1;
+    }
     // Keep invocation and batch markers on the same stream as @debug so
     // the benchmark can identify the edited leaf even with delayed reads.
     if option_env!("GRASS_BENCH_STARTUP") == Some("1") {
@@ -430,44 +435,50 @@ fn compile_for_watch(args: &WatchArgs) -> WatchCompileResult {
 /// made after this compile read a file but before the snapshot becomes the
 /// baseline and never produces an event. FSEvents restarts its stream from
 /// "now" on every `watch`/`unwatch`, which drops events from the gap. So
-/// whenever `DepWatcher::update` changes a registration, compile again. That
-/// compile reads every file after the new registrations are live, and the
-/// watcher reports anything later.
+/// after registration, check the startup snapshot or compile again. Both
+/// read the inputs after the new registrations are live. A failed startup
+/// always needs a follow-up, even if the fallback was already in place.
 ///
 /// A follow-up compile writes and announces its output only when it differs
 /// from the last output written, and prints only the diagnostic occurrences
 /// this batch hasn't printed yet. An ordinary error, recovery or warning
 /// therefore still prints once, and a follow-up that picks up a missed edit
-/// prints just what the edit changed. `force_rescan` makes one follow-up
-/// even if nothing changed (startup, see `run`). The follow-ups stop once a
-/// compile leaves the registrations unchanged, which needs only a stable
-/// disk.
+/// prints just what the edit changed. Follow-ups stop once a compile
+/// leaves the registrations unchanged.
 ///
 /// The returned report records what it printed and wrote in tests only.
 fn compile_and_watch(
     args: &WatchArgs,
     dep_watcher: &mut DepWatcher,
-    mut force_rescan: bool,
+    mut startup: bool,
 ) -> io::Result<BatchReport> {
     dep_watcher.start_batch();
     let mut report = BatchReport::default();
     let mut printed = PrintedDiagnostics::default();
 
-    let (compile_result, mut loaded_files) = compile_for_watch(args);
+    if startup {
+        args.fs.start();
+    }
+    let (compile_result, mut loaded_files) = compile_for_watch(args, &mut report);
     report.print_new(&mut printed, args.logger.take());
     let mut written = render_compile_result(compile_result, &args.write_config);
     report.write_and_announce(&written, args)?;
 
     loop {
-        // `|`, not `||`: always consume the forced follow-up, so it adds a
-        // compile only when nothing changed.
-        if !(dep_watcher.update(loaded_files)? | std::mem::take(&mut force_rescan)) {
+        let files = loaded_files.as_deref();
+        let changed = dep_watcher.update(files)?;
+        let rescan = if std::mem::take(&mut startup) {
+            !args.fs.unchanged_after_registration(files, dep_watcher)
+        } else {
+            changed
+        };
+        if !rescan {
             if option_env!("GRASS_BENCH_STARTUP") == Some("1") {
                 eprintln!("grass-watch-batch-end");
             }
             return Ok(report);
         }
-        let (compile_result, files) = compile_for_watch(args);
+        let (compile_result, files) = compile_for_watch(args, &mut report);
         report.print_new(&mut printed, args.logger.take());
         let output = render_compile_result(compile_result, &args.write_config);
         if output != written {
@@ -482,6 +493,8 @@ fn compile_and_watch(
 /// exists only in tests; elsewhere this is empty.
 #[derive(Debug, Default)]
 struct BatchReport {
+    #[cfg(test)]
+    compiles: usize,
     /// The message of every diagnostic printed, in order.
     #[cfg(test)]
     diagnostics: Vec<String>,
@@ -798,15 +811,17 @@ mod test {
             }));
         }
 
-        fn compile(&mut self, force_rescan: bool) -> String {
-            self.compile_with_report(force_rescan).0
+        fn compile(&mut self, startup: bool) -> String {
+            self.compile_with_report(startup).0
         }
 
-        fn compile_with_report(&mut self, force_rescan: bool) -> (String, BatchReport) {
+        fn compile_with_report(&mut self, startup: bool) -> (String, BatchReport) {
             let input = self.input().to_string_lossy().into_owned();
             let output = self.out.to_string_lossy().into_owned();
             let load_paths: Vec<&Path> = self.lib.iter().map(PathBuf::as_path).collect();
+            let fs = StartupFs::default();
             let options = Options::default()
+                .fs(&fs)
                 .load_paths(&load_paths)
                 .dependency_tracking(true)
                 .logger(&self.logger);
@@ -814,6 +829,7 @@ mod test {
                 input: &input,
                 output: &output,
                 options: &options,
+                fs: &fs,
                 logger: &self.logger,
                 write_config: WriteConfig {
                     output_arg: Some(&output),
@@ -827,13 +843,149 @@ mod test {
                 load_paths: &load_paths,
                 poll: false,
             };
-            let report = compile_and_watch(&args, &mut self.dep_watcher, force_rescan).unwrap();
+            let report = compile_and_watch(&args, &mut self.dep_watcher, startup).unwrap();
             assert!(
                 self.hook.lock().unwrap().is_none(),
                 "the armed edit never ran"
             );
             (std::fs::read_to_string(&self.out).unwrap(), report)
         }
+    }
+
+    #[test]
+    fn quiet_startup_compiles_once_even_with_a_load_path() {
+        let mut session = Session::new(Backend::Null, true);
+        std::fs::write(session.partial(), "$x: 1;").unwrap();
+        std::fs::write(
+            session.input(),
+            "@use 'partial'; @warn 'entry'; a { b: partial.$x }",
+        )
+        .unwrap();
+        let (css, report) = session.compile_with_report(true);
+        assert!(css.contains("b: 1"));
+        assert_eq!(report.compiles, 1);
+        assert_eq!(report.diagnostics, ["entry"]);
+        assert_eq!(report.writes, 1);
+    }
+
+    #[test]
+    fn initial_failure_still_rescans_before_readiness() {
+        let mut session = Session::new(Backend::Null, false);
+        std::fs::write(session.input(), "a { b: ").unwrap();
+        let (css, report) = session.compile_with_report(true);
+        assert!(css.starts_with("/* Error:"));
+        assert_eq!(report.compiles, 2);
+        assert_eq!(report.writes, 1);
+    }
+
+    #[test]
+    fn startup_sees_same_length_replacement_during_registration() {
+        let mut session = Session::new(Backend::Null, false);
+        let leaf = session.app.join("_leaf.scss");
+        std::fs::write(&leaf, "$x: 1;").unwrap();
+        std::fs::write(session.input(), "@use 'leaf'; a { b: leaf.$x }").unwrap();
+        let staged = session.shared.join("replacement");
+        std::fs::write(&staged, "$x: 2;").unwrap();
+        *session.hook.lock().unwrap() = Some(Box::new(move || {
+            std::fs::rename(staged, leaf).unwrap();
+        }));
+        let (css, report) = session.compile_with_report(true);
+        assert!(css.contains("b: 2"));
+        assert_eq!(report.compiles, 2);
+    }
+
+    #[test]
+    fn new_local_partial_shadows_load_path_during_startup() {
+        let mut session = Session::new(Backend::Null, true);
+        std::fs::write(session.partial(), "$x: 1;").unwrap();
+        std::fs::write(
+            session.input(),
+            "@use 'partial'; @warn 'entry'; a { b: partial.$x }",
+        )
+        .unwrap();
+        session.edit_during_next_watch(session.app.join("_partial.scss"), "@warn 'local'; $x: 2;");
+        let (css, report) = session.compile_with_report(true);
+        assert!(css.contains("b: 2"));
+        assert_eq!(report.compiles, 2);
+        assert_eq!(report.diagnostics, ["entry", "local"]);
+    }
+
+    // The directory listing still contains exactly the same symlink.
+    // A previously negative is_file probe has become a hit.
+    #[cfg(unix)]
+    #[test]
+    fn dangling_local_symlink_becomes_a_shadow_during_startup() {
+        let mut session = Session::new(Backend::Null, true);
+        std::fs::write(session.partial(), "$x: 1;").unwrap();
+        std::fs::write(session.input(), "@use 'partial'; a { b: partial.$x }").unwrap();
+        let target = session.shared.join("target.scss");
+        std::os::unix::fs::symlink(&target, session.app.join("_partial.scss")).unwrap();
+        session.edit_during_next_watch(target, "$x: 2;");
+        let (css, report) = session.compile_with_report(true);
+        assert!(css.contains("b: 2"));
+        assert!(report.compiles >= 2);
+        assert!(session.dep_watcher.precise_dirs.contains(&session.shared));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn restored_link_with_an_unregistered_target_still_requires_a_rescan() {
+        use grass::Fs;
+
+        let mut session = Session::new(Backend::Null, false);
+        let target = session.shared.join("target.scss");
+        let link = session.input();
+        std::fs::write(&target, "a { b: c }").unwrap();
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+        let fs = StartupFs::default();
+        fs.start();
+        fs.read(&link).unwrap();
+
+        std::fs::remove_file(&link).unwrap();
+        let files = Some(std::slice::from_ref(&link));
+        session.dep_watcher.update(files).unwrap();
+        std::os::unix::fs::symlink(target, &link).unwrap();
+        assert!(!fs.unchanged_after_registration(files, &session.dep_watcher));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn symlink_retargeted_to_identical_contents_updates_coverage() {
+        let mut session = Session::new(Backend::Null, false);
+        let link = session.app.join("_leaf.scss");
+        let first = session.app.join("first.scss");
+        let second = session.shared.join("second.scss");
+        std::fs::write(&first, "$x: 1;").unwrap();
+        std::fs::write(&second, "$x: 1;").unwrap();
+        std::os::unix::fs::symlink(first, &link).unwrap();
+        std::fs::write(session.input(), "@use 'leaf'; a { b: leaf.$x }").unwrap();
+        *session.hook.lock().unwrap() = Some(Box::new(move || {
+            std::fs::remove_file(&link).unwrap();
+            std::os::unix::fs::symlink(second, link).unwrap();
+        }));
+        let (css, report) = session.compile_with_report(true);
+        assert!(css.contains("b: 1"));
+        assert_eq!(report.writes, 1);
+        assert!(session.dep_watcher.precise_dirs.contains(&session.shared));
+    }
+
+    #[test]
+    fn startup_detects_new_ambiguity_and_recovers() {
+        let mut session = Session::new(Backend::Null, false);
+        std::fs::write(session.app.join("_leaf.scss"), "$x: 1;").unwrap();
+        std::fs::write(session.input(), "@use 'leaf'; a { b: leaf.$x }").unwrap();
+        let other = session.app.join("leaf.scss");
+        session.edit_during_next_watch(other.clone(), "$x: 2;");
+        let (css, report) = session.compile_with_report(true);
+        assert!(
+            css.starts_with("/* Error:") && css.contains("leaf.scss"),
+            "{css}"
+        );
+        assert_eq!(report.writes, 2);
+        std::fs::remove_file(other).unwrap();
+        let (css, report) = session.compile_with_report(false);
+        assert!(css.contains("b: 1"));
+        assert_eq!(report.compiles, 2);
     }
 
     // #58: the repair lands after the failed compile read the input but
@@ -971,7 +1123,7 @@ mod test {
         std::fs::create_dir(&other).unwrap();
         let with_partial = Some(vec![session.input(), other.join("_p.scss")]);
         let update = |session: &mut Session, files: &Option<Vec<PathBuf>>| {
-            session.dep_watcher.update(files.clone()).unwrap()
+            session.dep_watcher.update(files.as_deref()).unwrap()
         };
 
         assert!(
@@ -1020,7 +1172,7 @@ mod test {
         // and forces a second registration, which this backend refuses.
         session.dep_watcher.watcher = Box::new(FailingWatcher);
         let files = vec![session.input(), session.partial()];
-        let err = session.dep_watcher.update(Some(files)).unwrap_err();
+        let err = session.dep_watcher.update(Some(&files)).unwrap_err();
         assert!(err
             .to_string()
             .contains(session.lib.unwrap().to_str().unwrap()));
@@ -1031,7 +1183,7 @@ mod test {
         let mut session = Session::new(Backend::Null, false);
         session.dep_watcher.watcher = Box::new(FailingWatcher);
         let files = vec![session.input()];
-        assert!(session.dep_watcher.update(Some(files)).is_err());
+        assert!(session.dep_watcher.update(Some(&files)).is_err());
         assert!(session.dep_watcher.precise_dirs.is_empty());
     }
 
