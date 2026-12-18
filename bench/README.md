@@ -385,11 +385,11 @@ The diagnostic build writes one stderr marker per compiler invocation
 and one at the end of each batch, after registration rescans. The leaf's
 `@debug` message identifies its version on that same stream. The first
 batch completes before the readiness banner. Later batches reading the
-initial leaf count toward `afterBanner`. Edit counts include silent rescans.
+initial leaf count toward `postReadinessCompiles`. Edit counts include silent rescans.
 The fixture waits for batch completion outside the timed interval and
 rejects completed batches with missing or mixed leaf versions. The counts
-cover batches observed through the final settling window. Normal builds
-omit the markers.
+include completed batches drained from stderr during shutdown. An incomplete
+final batch invalidates the session. Normal builds omit the markers.
 Report native and poll results separately. This small fixture measures
 watcher behavior.
 Keep the registration-race and retry tests (`cargo test -p grass --bin grass`

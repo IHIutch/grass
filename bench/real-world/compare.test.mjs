@@ -472,6 +472,23 @@ exec "$@"`);
       }
     }
   });
+
+  await t.test("Dart Sass failure preserves independent errors from both Grass revisions", async subtest => {
+    script("npx", "exit 23");
+    subtest.after(() => script("npx", "echo css"));
+    const { mapped } = await run({ baseMapsOn: "exit 7", candidateMapsOn: 'rm "$map"' });
+    assert.match(mapped.error, /Dart Sass .* preflight failed: npx exit 23/);
+    assert.match(mapped.error, /base abc preflight failed: exit 7/);
+    assert.match(mapped.error, /candidate def preflight failed: Missing source map/);
+    assert.equal(mapped.cssHash, null);
+    assert.equal(mapped.checks.candidate.matchesReference, undefined);
+    assert.deepEqual(mapped.samples, []);
+
+    const changed = await run({ candidateMapsOn: 'echo warning >&2; echo >> "$map"' });
+    assert.match(changed.mapped.error, /Dart Sass .* preflight failed/);
+    assert.match(changed.mapped.error, /diagnostics differ between base abc and candidate def/);
+    assert.match(changed.mapped.error, /Serialized source map bytes differ/);
+  });
 });
 
 function mapsReport(records) {

@@ -2,7 +2,7 @@ import { fork, spawnSync } from "node:child_process";
 import { lstatSync, mkdtempSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { sha256 } from "./build.mjs";
-import { summarize, validateMetric } from "./report.mjs";
+import { compareMetric, summarize, validateMetric } from "./report.mjs";
 
 export const DART_SASS = "1.101.0";
 
@@ -120,7 +120,7 @@ function validateOutput({ result, css, map, output, check, outputErrors }, refer
     const matches = css?.equals(reference.css) ?? false;
     if (check) check.matchesReference = matches;
     if (!matches) throw new Error("CSS differs from " + (reference.synthetic ? "base" : "Dart Sass"));
-  }
+  } else if (!css) throw new Error("Missing CSS output");
   if (output && result.stdout.length) throw new Error("Unexpected CLI stdout");
   reference.mode.checkMap(map, reference.map, preflight);
 }
@@ -197,14 +197,15 @@ async function measureMode(session, record, mode) {
   const candidate = preflight(builds.candidate);
   record.checks = { base: base.check, candidate: candidate.check };
   // The Dart Sass bytes are independent of either Grass mode's success.
-  let css = base.check.status === 0 ? base.css : null;
+  let dartFailure;
+  let css = record.synthetic && base.check.status === 0 ? base.css : null;
   if (!record.synthetic) {
     try {
       session.dartCss ??= run("npx", ["-y", "sass@" + DART_SASS, ...options(STDOUT), entry], repo).stdout;
+      css = mode.expectedCss(session.dartCss);
     } catch (error) {
-      throw new Error(`Dart Sass ${DART_SASS} preflight failed: ${error.message}`, { cause: error });
+      dartFailure = `Dart Sass ${DART_SASS} preflight failed: ${error.message}`;
     }
-    css = mode.expectedCss(session.dartCss);
   }
   record.cssHash = css && sha256(css);
   const reference = { css, mode, synthetic: record.synthetic };
@@ -222,14 +223,18 @@ async function measureMode(session, record, mode) {
       errors.push(failure + error.message);
     }
   }
+  // Only compare valid outputs. These checks need no Dart Sass reference.
+  if (!errors.length) {
+    const revisions = ["base", "candidate"].map(role => revisionLabel(builds, role)).join(" and ");
+    if (!candidate.result.stderr.equals(base.result.stderr)) {
+      errors.push("CLI preflight diagnostics differ between " + revisions);
+    }
+    if (base.map && !base.map.equals(candidate.map)) {
+      errors.push("Serialized source map bytes differ in preflight between " + revisions);
+    }
+  }
+  if (dartFailure) errors.push(dartFailure);
   if (errors.length) throw new Error(errors.join(", "));
-  const revisions = ["base", "candidate"].map(role => revisionLabel(builds, role)).join(" and ");
-  if (!candidate.result.stderr.equals(base.result.stderr)) {
-    throw new Error("CLI preflight diagnostics differ between " + revisions);
-  }
-  if (base.map && !base.map.equals(candidate.map)) {
-    throw new Error("Serialized source map bytes differ in preflight between " + revisions);
-  }
   reference.map = base.map;
   record.diagnosticsHash = sha256(base.result.stderr);
   await measurePairs(session, record, args, reference);
@@ -305,6 +310,6 @@ async function measurePairs(session, record, args, reference) {
   if (config.cachegrind) {
     const base = await measureRevision("base", "Cachegrind", count);
     const candidate = await measureRevision("candidate", "Cachegrind", count);
-    record.metrics.instructions = { base, candidate, percent: 100 * (candidate - base) / base };
+    record.metrics.instructions = compareMetric(base, candidate);
   }
 }

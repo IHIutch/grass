@@ -72,35 +72,32 @@ async function session(dir) {
     resolve();
   }));
 
-  function assertWatcherRunning() {
-    if (stopped) throw stopped;
-  }
   const samples = [];
   async function observe({ phase, matches, settleMs }, startedAt) {
+    async function waitUntil(condition, description) {
+      for (;;) {
+        if (stopped) throw stopped;
+        if (condition()) return;
+        if (performance.now() - startedAt > 60_000) {
+          throw new Error(`${phase} timed out waiting for ${description}\n${stdout}\n${stderr}`);
+        }
+        await delay(2);
+      }
+    }
     function outputMatchesPhase() {
       return existsSync(output) && matches(readFileSync(output, "utf8"));
     }
-    while (!stdout.includes(banner) || !outputMatchesPhase()) {
-      assertWatcherRunning();
-      if (performance.now() - startedAt > 60_000) throw new Error(`${phase} timed out\n${stdout}\n${stderr}`);
-      await delay(2);
-    }
+    await waitUntil(() => stdout.includes(banner) && outputMatchesPhase(), "correct output");
     const ms = performance.now() - startedAt;
     // Outside the timed interval. Let queued events drain and cross a
     // whole-second mtime boundary for notify's polling backend.
     await delay(poll ? longSettleMs : settleMs);
     // Output may precede a slow registration rescan or its pipe delivery.
     // Wait for the complete batch outside the latency measurement.
-    for (;;) {
+    await waitUntil(() => {
       const { completed, inProgress } = watchCounts(stderr);
-      if (completed.has(phase) && !inProgress) break;
-      assertWatcherRunning();
-      if (performance.now() - startedAt > 60_000) {
-        throw new Error(`Missing completed ${phase} batch. Build with GRASS_BENCH_STARTUP=1\n${stderr}`);
-      }
-      await delay(2);
-    }
-    assertWatcherRunning();
+      return completed.has(phase) && !inProgress;
+    }, "batch completion");
     if (!outputMatchesPhase()) throw new Error("Unstable output during " + phase);
     return { phase, ms };
   }
@@ -111,15 +108,18 @@ async function session(dir) {
       const editStart = publishLeaf(step);
       samples.push(await observe(step, editStart));
     }
-    if (!stderr.includes(diagnostic)) throw new Error("Missing error diagnostic");
-    const { completed, afterBanner } = watchCounts(stderr);
-    for (const sample of samples) sample.compiles = completed.get(sample.phase);
-    samples[0].afterBanner = afterBanner;
-    return samples;
   } finally {
     child.kill("SIGKILL");
     await done;
   }
+  // The close event follows pipe drainage. Include late complete batches
+  // and reject a run cut short in the middle of a final rescan.
+  if (!stderr.includes(diagnostic)) throw new Error("Missing error diagnostic");
+  const { completed, postReadinessCompiles, inProgress } = watchCounts(stderr);
+  if (inProgress) throw new Error("Incomplete watch batch at shutdown");
+  for (const sample of samples) sample.compiles = completed.get(sample.phase);
+  samples[0].postReadinessCompiles = postReadinessCompiles;
+  return samples;
 }
 
 const sessions = [];

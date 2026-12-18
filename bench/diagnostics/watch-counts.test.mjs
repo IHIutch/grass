@@ -14,8 +14,18 @@ test("late rescans and delayed output stay with the leaf the batch read", () => 
   assert.equal(partial.completed.has("edit"), false);
   const counts = watchCounts(delayed + end + compile + leaf("error") + end);
   assert.equal(counts.inProgress, false);
-  assert.equal(counts.afterBanner, 1);
+  assert.equal(counts.postReadinessCompiles, 1);
   assert.deepEqual(Object.fromEntries(counts.completed), { ready: 2, edit: 2, error: 1 });
+});
+
+test("every nonempty prefix of a late final batch stays pending until its last byte", () => {
+  const batch = compile + leaf("afterRepair") + end;
+  for (let split = 1; split < batch.length; split++) {
+    assert.equal(watchCounts(batch + batch.slice(0, split)).inProgress, true, "split at " + split);
+  }
+  const counts = watchCounts(batch + batch);
+  assert.equal(counts.inProgress, false);
+  assert.equal(counts.completed.get("afterRepair"), 2);
 });
 
 test("mixed or absent phase markers cannot silently change the counts", () => {

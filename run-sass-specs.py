@@ -50,11 +50,23 @@ def parse_hrx(path):
 
 # ── Test Extraction ─────────────────────────────────────────────────────────
 
+class Expectation(NamedTuple):
+    kind: str
+    text: str
+
+
+class ArchiveCase(NamedTuple):
+    name: str
+    input_path: str
+    source: str
+    expectation: Expectation
+
+
 def extract_tests(files):
     """Classify HRX entries into tests and companion files.
 
     Returns (tests, companions) where:
-      - tests: list of dicts with name, input_path, input, expected, type
+      - tests: list of ArchiveCase inputs and their expected output or error
       - companions: dict of {relative_path: content} for non-test .scss/.sass files
     """
     tests = []
@@ -91,22 +103,12 @@ def extract_tests(files):
             continue
 
         if output_file in files:
-            tests.append({
-                'name': prefix.rstrip('/') or 'root',
-                'input_path': input_file,
-                'input': files[input_file],
-                'expected': files[output_file],
-                'type': 'success',
-            })
+            expectation = Expectation('success', files[output_file])
         elif error_file in files:
-            tests.append({
-                'name': prefix.rstrip('/') or 'root',
-                'input_path': input_file,
-                'input': files[input_file],
-                'expected_error': files[error_file],
-                'type': 'error',
-            })
-        # Tests with only warning files or no expected output are skipped
+            expectation = Expectation('error', files[error_file])
+        else:
+            continue  # No expected output, or only a warning file.
+        tests.append(ArchiveCase(prefix.rstrip('/') or 'root', input_file, files[input_file], expectation))
 
     return tests, companions
 
@@ -144,9 +146,9 @@ class CaseResult(NamedTuple):
     kind: str
 
 
-def run_case(test_name, test, command, popen=subprocess.Popen):
+def run_case(test_name, expectation, command, popen=subprocess.Popen):
     """Run one disk or HRX case with identical CLI isolation and result checks."""
-    kind = test['type']
+    kind = expectation.kind
     try:
         proc = popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                      text=True, start_new_session=True)
@@ -159,12 +161,12 @@ def run_case(test_name, test, command, popen=subprocess.Popen):
     if kind == 'error':
         passed = proc.returncode != 0
         actual = stderr.rstrip() if passed else f"Expected error, got: {stdout[:100]}"
-        return CaseResult(test_name, passed, actual, test['expected_error'].rstrip(), kind)
+        return CaseResult(test_name, passed, actual, expectation.text.rstrip(), kind)
 
     def css_output(text):
         return text.rstrip('\n') + '\n' if text.strip() else ''
 
-    expected = css_output(test['expected'])
+    expected = css_output(expectation.text)
     if proc.returncode != 0:
         return CaseResult(test_name, False, f"ERROR: {stderr[:200]}", expected.rstrip(), kind)
     actual = css_output(stdout)
@@ -215,18 +217,18 @@ def process_hrx(hrx_path, spec_dir, grass_binary, execute_case=run_case):
                     shutil.copy2(str(sibling), str(dest))
 
         for test in tests:
-            test_name = f"{hrx_rel}::{test['name']}"
-            input_rel = Path(hrx_base) / test['input_path']
+            test_name = f"{hrx_rel}::{test.name}"
+            input_rel = Path(hrx_base) / test.input_path
             input_full = Path(tmpdir) / input_rel
             input_full.parent.mkdir(parents=True, exist_ok=True)
-            input_full.write_text(test['input'])
+            input_full.write_text(test.source)
 
             command = [grass_binary, str(input_full),
                        '--load-path', tmpdir,
                        '--load-path', str(spec_dir),
                        '--load-path', str(hrx_path.parent),
                        '--style=expanded']
-            results.append(execute_case(test_name, test, command))
+            results.append(execute_case(test_name, test.expectation, command))
 
     finally:
         shutil.rmtree(tmpdir, ignore_errors=True)
@@ -262,16 +264,16 @@ def process_disk_test(test_dir, spec_dir, grass_binary, execute_case=run_case):
 
     try:
         if output_file.exists():
-            test = {'type': 'success', 'expected': output_file.read_text()}
+            expectation = Expectation('success', output_file.read_text())
         elif error_file.exists():
-            test = {'type': 'error', 'expected_error': error_file.read_text()}
+            expectation = Expectation('error', error_file.read_text())
         else:
             return []
     except (OSError, UnicodeError) as error:
         return [CaseResult(test_name, False, str(error), "", 'success')]
 
     command = [grass_binary, str(input_file), '--load-path', str(spec_dir), '--style=expanded']
-    return [execute_case(test_name, test, command)]
+    return [execute_case(test_name, expectation, command)]
 
 
 # ── Orchestrator ────────────────────────────────────────────────────────────

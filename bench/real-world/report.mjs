@@ -6,6 +6,10 @@ export function median(values) {
 
 const delta = (base, candidate) => 100 * (candidate - base) / base;
 
+export function compareMetric(base, candidate) {
+  return { base, candidate, percent: delta(base, candidate) };
+}
+
 export function validateMetric(key, value) {
   if (!Number.isFinite(value) || value <= 0) throw new Error("Invalid metric " + key);
 }
@@ -18,9 +22,7 @@ export function summarize(samples, warmups) {
     const values = [...column("base"), ...column("candidate")];
     if (values.every(x => x === null)) continue;
     for (const value of values) validateMetric(key, value);
-    const base = median(column("base"));
-    const candidate = median(column("candidate"));
-    result[key] = { base, candidate, percent: delta(base, candidate) };
+    result[key] = compareMetric(median(column("base")), median(column("candidate")));
   }
   return result;
 }
