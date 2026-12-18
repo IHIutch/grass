@@ -1,0 +1,23 @@
+--- a/crates/compiler/src/evaluate/visitor.rs
++++ b/crates/compiler/src/evaluate/visitor.rs
+@@ -375,7 +375,20 @@
++thread_local! {
++    static TEARDOWN: std::cell::Cell<Option<std::time::Duration>> = const { std::cell::Cell::new(None) };
++}
++
++impl Visitor<'_> {
++    pub fn take_teardown() -> std::time::Duration {
++        TEARDOWN.take().expect("missing visitor teardown")
++    }
++}
++
+ impl Drop for Visitor<'_> {
+     /// Breaks the module-graph and callable cycles on every exit path,
+     /// including compiles that fail part-way (#9).
+     fn drop(&mut self) {
++        let start = std::time::Instant::now();
+         self.teardown_module_graph();
++        let elapsed = start.elapsed();
++        assert!(TEARDOWN.replace(Some(elapsed)).is_none());
+     }
+ }

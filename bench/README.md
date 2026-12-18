@@ -67,6 +67,11 @@ cargo run --release --manifest-path fuzz/Cargo.toml --bin leak_probe -- --check
 LEAK_PROBE_ENTRY=bench/fixtures/fetched/bulma/bulma.scss fuzz/target/release/leak_probe --check
 ```
 
+For changing Sass variable names at a fixed URL, run the probe with
+`--identifiers unique`. The [retention experiment](diagnostics/retention/)
+includes stable, replay and error-recovery controls and a separate profile
+of module teardown on pinned projects.
+
 For a one-binary smoke measurement with no verdict:
 
 ```sh
