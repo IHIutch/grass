@@ -9,6 +9,7 @@ fn new_scope_map<V>() -> ScopeMap<V> {
 
 use codemap::{Span, Spanned};
 
+use super::function_cache::Tracker;
 use crate::{
     ast::Mixin,
     builtin::GLOBAL_FUNCTIONS,
@@ -67,6 +68,8 @@ pub(crate) struct Scopes {
     /// do hold callables and so form cycles, which `Visitor` teardown breaks
     /// through [`DrainedScopes::drain_retired`].
     pool: Rc<RefCell<ScopePool>>,
+    /// Shared as widely as `pool`: what running functions depend on.
+    tracker: Rc<Tracker>,
     /// Per-scope spans of each variable's declaration-value expression —
     /// grass's equivalent of dart-sass's `Environment.variableNodes`, used
     /// for the source-map second segment on `b: $var` declarations.
@@ -157,6 +160,7 @@ impl Scopes {
             }],
             last_variable_index: std::cell::Cell::new(None),
             pool: Rc::new(RefCell::new(ScopePool::default())),
+            tracker: Rc::default(),
             variable_spans: None,
         }
     }
@@ -175,7 +179,13 @@ impl Scopes {
     pub fn new_sharing_pool(other: &Self) -> Self {
         let mut scopes = Self::new();
         scopes.pool = Rc::clone(&other.pool);
+        scopes.tracker = Rc::clone(&other.tracker);
         scopes
+    }
+
+    #[inline]
+    pub fn tracker(&self) -> &Rc<Tracker> {
+        &self.tracker
     }
 
     /// Turn on declaration-span tracking (source maps only). Must be called
@@ -232,6 +242,7 @@ impl Scopes {
             levels,
             last_variable_index: self.last_variable_index.clone(),
             pool: Rc::clone(&self.pool),
+            tracker: Rc::clone(&self.tracker),
             variable_spans: self
                 .variable_spans
                 .as_ref()
