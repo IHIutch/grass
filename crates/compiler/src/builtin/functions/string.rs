@@ -256,7 +256,8 @@ pub(crate) fn str_insert(mut args: ArgumentResult, visitor: &mut Visitor) -> Sas
 
 #[cfg(feature = "random")]
 #[allow(clippy::needless_pass_by_value)]
-pub(crate) fn unique_id(args: ArgumentResult, _: &mut Visitor) -> SassResult<Value> {
+pub(crate) fn unique_id(args: ArgumentResult, visitor: &mut Visitor) -> SassResult<Value> {
+    visitor.env.tracker().effect();
     args.max_args(0)?;
     let mut rng = thread_rng();
     let string: String = std::iter::repeat(())

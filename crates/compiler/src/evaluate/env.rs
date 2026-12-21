@@ -45,7 +45,7 @@ impl std::ops::Deref for VarRef<'_> {
     }
 }
 
-use super::{scope::Scopes, visitor::CallableContentBlock};
+use super::{function_cache::Tracker, scope::Scopes, visitor::CallableContentBlock};
 
 /// The modules an environment's `@use ... as *` rules made global, with
 /// unnamespaced lookups through them memoized.
@@ -214,6 +214,13 @@ impl Environment {
         Self::with_scopes(Scopes::new())
     }
 
+    /// Where reads, writes and effects that a function's result may depend on
+    /// are reported (see [`super::function_cache`]).
+    #[inline]
+    pub fn tracker(&self) -> &Tracker {
+        self.scopes.tracker()
+    }
+
     /// A fresh environment whose scopes share `other`'s scope pool, so one
     /// compile retires all its closure-held scopes into a single list (#9).
     pub fn new_sharing_pool(other: &Self) -> Self {
@@ -302,6 +309,8 @@ impl Environment {
             if (*forwarded).borrow().is_empty() {
                 return;
             }
+            // Adds modules, and removes declarations they shadow.
+            self.tracker().modules_changed();
 
             // Omit modules from [forwarded] that are already globally available and
             // forwarded in this module.
@@ -456,6 +465,11 @@ impl Environment {
         module: Rc<RefCell<Module>>,
         rule: AstForwardRule<'static>,
     ) -> SassResult<()> {
+        self.tracker().modules_changed();
+        if let Some(prefix) = &rule.prefix {
+            self.tracker().members_prefixed(prefix);
+        }
+
         let new_span = rule.span;
         let view = ForwardedModule::if_necessary(module, rule);
 
@@ -470,10 +484,12 @@ impl Environment {
     }
 
     pub fn insert_mixin(&mut self, name: Identifier, mixin: Mixin) {
+        self.tracker().wrote(name);
         self.scopes.insert_mixin(name, mixin);
     }
 
     pub fn mixin_exists(&self, name: Identifier, span: Span) -> SassResult<bool> {
+        self.tracker().read(name);
         if self.scopes.mixin_exists(name) {
             return Ok(true);
         }
@@ -504,10 +520,12 @@ impl Environment {
     }
 
     pub fn insert_fn(&mut self, func: SassFunction) {
+        self.tracker().wrote(func.name());
         self.scopes.insert_fn(func);
     }
 
     pub fn fn_exists(&self, name: Identifier, span: Span) -> SassResult<bool> {
+        self.tracker().read(name);
         if self.scopes.fn_exists(name) {
             return Ok(true);
         }
@@ -520,6 +538,10 @@ impl Environment {
         namespace: Option<Spanned<Identifier>>,
         span: Span,
     ) -> SassResult<Option<SassFunction>> {
+        // Functions can't be declared inside functions, so this is never a
+        // local. A miss counts too: the caller falls back to a builtin or to
+        // plain CSS, which a later declaration would replace.
+        self.tracker().read(name);
         if let Some(namespace) = namespace {
             let modules = (*self.modules).borrow();
             let module = modules.get(namespace.node, namespace.span)?;
@@ -538,6 +560,7 @@ impl Environment {
         namespace: Option<Spanned<Identifier>>,
         span: Span,
     ) -> SassResult<bool> {
+        self.tracker().read(name);
         if let Some(namespace) = namespace {
             let modules = (*self.modules).borrow();
             let module = modules.get(namespace.node, namespace.span)?;
@@ -551,6 +574,7 @@ impl Environment {
     }
 
     pub fn global_var_exists(&self, name: Identifier, span: Span) -> SassResult<bool> {
+        self.tracker().read(name);
         if (*self.global_vars()).borrow().contains_key(&name) {
             return Ok(true);
         }
@@ -563,14 +587,17 @@ impl Environment {
         namespace: Option<Spanned<Identifier>>,
     ) -> SassResult<Value> {
         if let Some(namespace) = namespace {
+            self.tracker().read(name.node);
             let modules = (*self.modules).borrow();
             let module = modules.get(namespace.node, namespace.span)?;
             return (*module).borrow().get_var(name);
         }
 
         if let Some(v) = self.scopes.get_var(name.node) {
+            self.note_scope_read(name.node);
             return Ok(v);
         }
+        self.tracker().read(name.node);
         match self.get_variable_from_global_modules(name.node, name.span)? {
             Some(v) => Ok(v),
             None => Err(("Undefined variable.", name.span).into()),
@@ -588,6 +615,7 @@ impl Environment {
         // Deliberately not delegating to `get_var`: a second caller makes
         // LLVM outline it from the evaluator's hot variable-read path.
         if let Some(namespace) = namespace {
+            self.tracker().read(name.node);
             let modules = (*self.modules).borrow();
             let module = modules.get(namespace.node, namespace.span)?;
             let value = (*module).borrow().get_var(name)?;
@@ -595,8 +623,10 @@ impl Environment {
         }
 
         if let Some(value) = self.scopes.var_ref(name.node) {
+            self.note_scope_read(name.node);
             return Ok(VarRef::Local(value));
         }
+        self.tracker().read(name.node);
         match self.get_variable_from_global_modules(name.node, name.span)? {
             Some(v) => Ok(VarRef::Owned(v)),
             None => Err(("Undefined variable.", name.span).into()),
@@ -612,14 +642,27 @@ impl Environment {
         namespace: Option<Spanned<Identifier>>,
     ) -> SassResult<Option<Value>> {
         if let Some(namespace) = namespace {
+            self.tracker().read(name.node);
             let modules = (*self.modules).borrow();
             let module = modules.get(namespace.node, namespace.span)?;
             return Ok((*module).borrow().get_var_no_err(name.node));
         }
 
-        match self.scopes.get_var(name.node) {
-            Some(v) => Ok(Some(v)),
-            None => self.get_variable_from_global_modules(name.node, name.span),
+        if let Some(v) = self.scopes.get_var(name.node) {
+            self.note_scope_read(name.node);
+            return Ok(Some(v));
+        }
+        self.tracker().read(name.node);
+        self.get_variable_from_global_modules(name.node, name.span)
+    }
+
+    /// Reports a variable just found in these scopes, unless it is local.
+    /// Relies on the lookup having set `last_variable_index`.
+    #[inline]
+    fn note_scope_read(&self, name: Identifier) {
+        let tracker = self.tracker();
+        if tracker.is_recording() && matches!(self.scopes.last_variable_index.get(), Some((_, 0))) {
+            tracker.read(name);
         }
     }
 
@@ -676,7 +719,9 @@ impl Environment {
         in_semi_global_scope: bool,
         decl_span: Option<Span>,
     ) -> SassResult<()> {
+        // Assignments to the global scope itself are reported by `Scopes`.
         if let Some(namespace) = namespace {
+            self.tracker().wrote(name.node);
             let mut modules = (*self.modules).borrow_mut();
             let module = modules.get_mut(namespace.node, namespace.span)?;
             (*module).borrow_mut().update_var(name, value)?;
@@ -699,6 +744,7 @@ impl Environment {
                 )?;
 
                 if let Some(module_with_name) = module_with_name {
+                    self.tracker().wrote(name.node);
                     module_with_name.borrow_mut().update_var(name, value)?;
                     if RECORD {
                         if let Some(span) = decl_span {
@@ -735,6 +781,7 @@ impl Environment {
                 for modules in nfm.borrow().iter().rev() {
                     for module in modules.borrow().iter().rev() {
                         if module.borrow().var_exists(name.node) {
+                            self.tracker().wrote(name.node);
                             module.borrow_mut().update_var(name, value)?;
                             if RECORD {
                                 if let Some(span) = decl_span {
@@ -1026,6 +1073,7 @@ impl Environment {
                     .iter()
                     .any(|m| Rc::ptr_eq(m, &module))
                 {
+                    self.tracker().modules_changed();
                     match Rc::get_mut(&mut self.global_modules) {
                         Some(list) => {
                             list.modules.push(module);

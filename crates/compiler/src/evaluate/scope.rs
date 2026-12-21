@@ -488,6 +488,9 @@ impl Drop for Scopes {
 /// Variables
 impl Scopes {
     pub fn insert_var(&mut self, idx: usize, name: Identifier, v: Value) -> Option<Value> {
+        if idx == 0 {
+            self.tracker.wrote(name);
+        }
         self.levels[idx].variables.borrow_mut().insert(name, v)
     }
 
@@ -496,6 +499,7 @@ impl Scopes {
     /// Used, for example, for variables from `@each` and `@for`
     pub fn insert_var_last(&mut self, name: Identifier, v: Value) -> Option<Value> {
         let last_idx = self.len() - 1;
+        debug_assert_ne!(last_idx, 0, "assign globals through `insert_var`");
         self.last_variable_index.set(Some((name, last_idx)));
         self.levels[last_idx].variables.borrow_mut().insert(name, v)
     }

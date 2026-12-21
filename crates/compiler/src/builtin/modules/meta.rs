@@ -17,6 +17,7 @@ use crate::serializer::serialize_calculation_arg;
 use crate::ContextFlags;
 
 fn load_css(mut args: ArgumentResult, visitor: &mut Visitor) -> SassResult<()> {
+    visitor.env.tracker().effect();
     args.max_args(2)?;
 
     let span = args.span();
@@ -111,6 +112,7 @@ fn load_css(mut args: ArgumentResult, visitor: &mut Visitor) -> SassResult<()> {
 }
 
 fn module_functions(mut args: ArgumentResult, visitor: &mut Visitor) -> SassResult<Value> {
+    visitor.env.tracker().effect();
     args.max_args(1)?;
 
     let module = Identifier::verbatim(
@@ -128,6 +130,7 @@ fn module_functions(mut args: ArgumentResult, visitor: &mut Visitor) -> SassResu
 }
 
 fn module_variables(mut args: ArgumentResult, visitor: &mut Visitor) -> SassResult<Value> {
+    visitor.env.tracker().effect();
     args.max_args(1)?;
 
     let module = Identifier::verbatim(
@@ -204,6 +207,7 @@ fn calc_name(mut args: ArgumentResult, _visitor: &mut Visitor) -> SassResult<Val
 }
 
 fn module_mixins(mut args: ArgumentResult, visitor: &mut Visitor) -> SassResult<Value> {
+    visitor.env.tracker().effect();
     args.max_args(1)?;
 
     let module = Identifier::verbatim(
@@ -289,6 +293,8 @@ fn apply(mut args: ArgumentResult, visitor: &mut Visitor) -> SassResult<()> {
     }
 }
 
+/// See [`crate::builtin::meta::declare`] for what a function that reads
+/// evaluator state or has a side effect must report.
 pub(crate) fn declare(f: &mut Module) {
     f.insert_builtin("feature-exists", feature_exists);
     f.insert_builtin("inspect", inspect);

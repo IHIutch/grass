@@ -12,10 +12,7 @@
 //! code that reads evaluator state on behalf of an expression must call
 //! [`Tracker::read`], and anything observable must call [`Tracker::effect`].
 
-use std::{
-    cell::{Cell, RefCell},
-    rc::Rc,
-};
+use std::cell::{Cell, RefCell};
 
 use rustc_hash::FxHashMap;
 

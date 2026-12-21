@@ -1307,6 +1307,7 @@ impl<'a> Visitor<'a> {
             }
             AstStmt::Debug(debug) => {
                 if !self.options.quiet {
+                    self.env.tracker().effect();
                     let message = self.visit_expr_ref(&debug.value)?;
                     let message = message.inspect(debug.span)?;
                     let loc = self.map.look_up_span(debug.span);
@@ -4124,6 +4125,7 @@ impl<'a> Visitor<'a> {
     }
 
     pub(crate) fn emit_warning(&mut self, message: &str, span: Span) {
+        self.env.tracker().effect();
         if self.options.quiet {
             return;
         }
@@ -4186,6 +4188,9 @@ impl<'a> Visitor<'a> {
             }
             prebuilt_message = Some(msg);
         }
+
+        // Repeats returned above, so only the call that warns has to run.
+        self.env.tracker().effect();
 
         if self.options.fatal_deprecations.contains(&deprecation) {
             let message = match prebuilt_message.take() {
@@ -5762,6 +5767,7 @@ impl<'a> Visitor<'a> {
                 let val = match &func.0 {
                     BuiltinFn::Static(f) => f(evaluated, self)?,
                     BuiltinFn::Dynamic { f, signature } => {
+                        self.env.tracker().effect();
                         let bound = self.bind_dynamic_args(signature.as_ref(), evaluated, span)?;
                         f(bound, self)?
                     }
@@ -5932,6 +5938,8 @@ impl<'a> Visitor<'a> {
                 }
 
                 if let Some(f) = name.with_str(|s| self.options.custom_fns.get(s)) {
+                    // The host can register a plain function pointer too.
+                    self.env.tracker().effect();
                     SassFunction::Builtin(f.clone(), name)
                 } else if let Some(f) = name.with_str(|s| GLOBAL_FUNCTIONS.get(s)) {
                     if let Some((module, fn_name)) = f.2 {
@@ -6024,6 +6032,7 @@ impl<'a> Visitor<'a> {
     }
 
     fn visit_parent_selector(&self) -> Value {
+        self.env.tracker().effect();
         // Use the original (pre-extension) selector, matching dart-sass's
         // `originalSelector` behavior. This ensures `&` in values reflects
         // the selector as written, not after @extend modifications.
