@@ -1,4 +1,9 @@
-use std::{cell::RefCell, rc::Rc, slice::Iter, vec::IntoIter};
+use std::{
+    cell::RefCell,
+    rc::{Rc, Weak},
+    slice::Iter,
+    vec::IntoIter,
+};
 
 use codemap::Spanned;
 use rustc_hash::FxHashMap;
@@ -198,6 +203,11 @@ impl SassMap {
 
     pub fn is_empty(&self) -> bool {
         self.entries.is_empty()
+    }
+
+    /// A handle on this map's identity that doesn't keep its entries alive.
+    pub(crate) fn downgrade(&self) -> Weak<Vec<(Spanned<Value>, Value)>> {
+        Rc::downgrade(&self.entries)
     }
 
     /// Moves the entries out when no other handle shares them. Otherwise

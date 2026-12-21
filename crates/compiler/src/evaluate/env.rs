@@ -45,7 +45,11 @@ impl std::ops::Deref for VarRef<'_> {
     }
 }
 
-use super::{function_cache::Tracker, scope::Scopes, visitor::CallableContentBlock};
+use super::{
+    function_cache::{CacheSlot, Tracker},
+    scope::Scopes,
+    visitor::CallableContentBlock,
+};
 
 /// The modules an environment's `@use ... as *` rules made global, with
 /// unnamespaced lookups through them memoized.
@@ -207,6 +211,8 @@ pub(crate) struct Environment {
     /// Maps member name → source module pointer for all previously forwarded members.
     forwarded_member_sources: Rc<MemberSources>,
     forwarded_member_epoch: u64,
+    /// Where the results of the function this is the closure of are kept.
+    pub cache_slot: CacheSlot,
 }
 
 impl Environment {
@@ -238,6 +244,7 @@ impl Environment {
             nested_forwarded_modules: None,
             forwarded_member_sources: Rc::new(MemberSources::default()),
             forwarded_member_epoch: member_epoch(),
+            cache_slot: CacheSlot::default(),
         }
     }
 
@@ -266,6 +273,7 @@ impl Environment {
             nested_forwarded_modules: self.nested_forwarded_modules.as_ref().map(Rc::clone),
             forwarded_member_sources: Rc::clone(&self.forwarded_member_sources),
             forwarded_member_epoch: self.forwarded_member_epoch,
+            cache_slot: CacheSlot::default(),
         }
     }
 
@@ -285,6 +293,7 @@ impl Environment {
             nested_forwarded_modules: self.nested_forwarded_modules.as_ref().map(Rc::clone),
             forwarded_member_sources: Rc::clone(&self.forwarded_member_sources),
             forwarded_member_epoch: self.forwarded_member_epoch,
+            cache_slot: CacheSlot::default(),
         }
     }
 

@@ -12,11 +12,21 @@
 //! code that reads evaluator state on behalf of an expression must call
 //! [`Tracker::read`], and anything observable must call [`Tracker::effect`].
 
-use std::cell::{Cell, RefCell};
+use std::{
+    cell::{Cell, RefCell},
+    num::NonZeroU32,
+    rc::{Rc, Weak},
+};
 
+use codemap::Spanned;
 use rustc_hash::FxHashMap;
+use smallvec::SmallVec;
 
-use crate::common::Identifier;
+use crate::{
+    ast::AstFunctionDecl, color::ColorFormat, common::Identifier, unit::Unit, value::Value,
+};
+
+use super::Environment;
 
 /// Records what running functions depend on. Shared by every environment of
 /// one compile.
@@ -153,5 +163,485 @@ impl Names {
                 f(self, inner);
             }
         }
+    }
+}
+
+/// What a recording that had no effect depends on.
+#[derive(Debug)]
+struct Dependencies {
+    names: Box<[Identifier]>,
+    /// The epoch at which the result was last known to be up to date.
+    checked: Cell<u64>,
+}
+
+impl Tracker {
+    /// Whether nothing `dependencies` lists has been written since it was last
+    /// checked.
+    fn is_current(&self, dependencies: &Dependencies) -> bool {
+        let checked = dependencies.checked.get();
+        let epoch = self.epoch.get();
+        if checked == epoch {
+            return true;
+        }
+        if self.modules_epoch.get() > checked {
+            return false;
+        }
+        let states = &self.names.borrow().states;
+        let current = dependencies
+            .names
+            .iter()
+            .all(|name| states.get(name).map_or(0, |state| state.written) <= checked);
+        if current {
+            dependencies.checked.set(epoch);
+        }
+        current
+    }
+
+    /// Reports the dependencies of a reused result, as running the function
+    /// again would have.
+    fn read_all(&self, dependencies: &Dependencies) {
+        if self.is_recording() {
+            let mut names = self.names.borrow_mut();
+            for name in &dependencies.names {
+                names.read(*name);
+            }
+        }
+    }
+}
+
+/// An open recording of what one call reads and does. It closes on drop, so
+/// errors and panics cannot leave it open. Whatever it read then also counts
+/// for the recording around it.
+#[derive(Debug)]
+struct Recording {
+    tracker: Rc<Tracker>,
+    effects_before: u64,
+    outer_start: u32,
+}
+
+impl Recording {
+    fn open(tracker: &Rc<Tracker>) -> Self {
+        tracker.recording.set(tracker.recording.get() + 1);
+        let mut names = tracker.names.borrow_mut();
+        let start = names.reads.len() as u32;
+        Self {
+            tracker: Rc::clone(tracker),
+            effects_before: tracker.effects.get(),
+            outer_start: std::mem::replace(&mut names.start, start),
+        }
+    }
+
+    /// What the call depends on, or `None` if it did something that has to
+    /// happen every time.
+    fn dependencies(&self) -> Option<Dependencies> {
+        if self.tracker.effects.get() != self.effects_before {
+            return None;
+        }
+        let names = self.tracker.names.borrow();
+        Some(Dependencies {
+            names: names.reads[names.start as usize..]
+                .iter()
+                .map(|(name, _)| *name)
+                .collect(),
+            checked: Cell::new(self.tracker.epoch.get()),
+        })
+    }
+}
+
+impl Drop for Recording {
+    fn drop(&mut self) {
+        let recording = self.tracker.recording.get() - 1;
+        self.tracker.recording.set(recording);
+
+        let names = &mut *self.tracker.names.borrow_mut();
+        let start = std::mem::replace(&mut names.start, self.outer_start);
+        let mut kept = start;
+        for index in start as usize..names.reads.len() {
+            let (name, outer) = names.reads[index];
+            let already_read = outer != NOT_READ && outer >= self.outer_start;
+            let read_at = if recording == 0 || already_read {
+                outer
+            } else {
+                names.reads[kept as usize] = (name, outer);
+                kept += 1;
+                kept - 1
+            };
+            if let Some(state) = names.states.get_mut(&name) {
+                state.read_at = read_at;
+            }
+        }
+        names.reads.truncate(kept as usize);
+    }
+}
+
+/// The exact arguments and context of a call, as a sequence of words that no
+/// other call of the function shares.
+type Key = SmallVec<[u64; 12]>;
+
+/// Strings longer than this are not worth copying into a key.
+const MAX_KEY_STRING: usize = 96;
+/// Lists longer or more deeply nested than this are told apart by identity.
+const MAX_KEY_LIST: usize = 6;
+const MAX_KEY_LIST_DEPTH: u32 = 2;
+const MAX_KEY_ARG_LIST: usize = 8;
+
+/// Keeps the address of a map's or list's contents from being used again, so
+/// that a key may contain it.
+///
+/// A weak handle is enough, and lets go of the contents themselves. As long as
+/// it exists the contents can't be changed in place either: `Rc::make_mut`
+/// moves them to a new address first.
+#[derive(Debug)]
+#[allow(dead_code)] // Held, never read.
+enum Identity {
+    Map(Weak<Vec<(Spanned<Value>, Value)>>),
+    List(Weak<Vec<Value>>),
+}
+
+/// Builds a [`Key`]. Each value starts with a word that says how many words
+/// follow, or what decides it, so different arguments never run together into
+/// the same key.
+#[derive(Default)]
+struct KeyBuilder {
+    key: Key,
+    identities: Vec<Identity>,
+}
+
+impl KeyBuilder {
+    /// Adds `value`, or returns `None` if it can't be part of a key.
+    fn push(&mut self, value: &Value, depth: u32) -> Option<()> {
+        match value {
+            Value::Null => self.key.push(0),
+            Value::True => self.key.push(1),
+            Value::False => self.key.push(2),
+            Value::Dimension(number) => {
+                if number.as_slash.is_some() {
+                    return None;
+                }
+                self.key.push(3 | unit_code(&number.unit)? << 8);
+                self.key.push(number.num.0.to_bits());
+            }
+            Value::String(text, quotes) => self.push_text(4 | (*quotes as u64) << 8, text)?,
+            Value::Color(color) => {
+                let channels = color.raw_channels();
+                let components = [channels[0], channels[1], channels[2], color.raw_alpha()];
+                let mut header = 5 | (color.color_space() as u64) << 8;
+                for (index, component) in components.iter().enumerate() {
+                    header |= u64::from(component.is_none()) << (16 + index);
+                }
+                self.key.push(header);
+                self.key
+                    .extend(components.map(|component| component.unwrap_or(0.0).to_bits()));
+                match &color.format {
+                    ColorFormat::Rgb => self.key.push(0),
+                    ColorFormat::Hsl => self.key.push(1),
+                    ColorFormat::Infer => self.key.push(2),
+                    ColorFormat::Literal(text) => self.push_text(3, text)?,
+                }
+            }
+            Value::List(items, separator, brackets) => {
+                let header = (*separator as u64) << 8 | (*brackets as u64) << 16;
+                if items.len() <= MAX_KEY_LIST && depth < MAX_KEY_LIST_DEPTH {
+                    self.key.push(6 | header | (items.len() as u64) << 32);
+                    for item in items.iter() {
+                        self.push(item, depth + 1)?;
+                    }
+                } else {
+                    let identity = Rc::downgrade(items);
+                    self.key.push(7 | header);
+                    self.key.push(identity.as_ptr() as u64);
+                    self.identities.push(Identity::List(identity));
+                }
+            }
+            Value::Map(map) => {
+                let identity = map.downgrade();
+                self.key.push(8);
+                self.key.push(identity.as_ptr() as u64);
+                self.identities.push(Identity::Map(identity));
+            }
+            Value::ArgList(list) => {
+                if list.has_keywords() || list.len() > MAX_KEY_ARG_LIST {
+                    return None;
+                }
+                self.key
+                    .push(9 | (list.separator as u64) << 8 | (list.len() as u64) << 32);
+                for item in &list.elems {
+                    self.push(item, depth + 1)?;
+                }
+            }
+            Value::FunctionRef(..) | Value::MixinRef(..) | Value::Calculation(..) => return None,
+        }
+        Some(())
+    }
+
+    fn push_text(&mut self, header: u64, text: &str) -> Option<()> {
+        if text.len() > MAX_KEY_STRING {
+            return None;
+        }
+        self.key.push(header | (text.len() as u64) << 32);
+        self.key.extend(text.as_bytes().chunks(8).map(|chunk| {
+            let mut word = [0; 8];
+            word[..chunk.len()].copy_from_slice(chunk);
+            u64::from_le_bytes(word)
+        }));
+        Some(())
+    }
+}
+
+/// A number for each unit with a name of its own, or `None` for compound and
+/// unknown units.
+fn unit_code(unit: &Unit) -> Option<u64> {
+    Some(match unit {
+        Unit::None => 0,
+        Unit::Px => 1,
+        Unit::Mm => 2,
+        Unit::In => 3,
+        Unit::Cm => 4,
+        Unit::Q => 5,
+        Unit::Pt => 6,
+        Unit::Pc => 7,
+        Unit::Em => 8,
+        Unit::Rem => 9,
+        Unit::Lh => 10,
+        Unit::Ex => 11,
+        Unit::Ch => 12,
+        Unit::Cap => 13,
+        Unit::Ic => 14,
+        Unit::Rlh => 15,
+        Unit::Vw => 16,
+        Unit::Vh => 17,
+        Unit::Vmin => 18,
+        Unit::Vmax => 19,
+        Unit::Vi => 20,
+        Unit::Vb => 21,
+        Unit::Deg => 22,
+        Unit::Grad => 23,
+        Unit::Rad => 24,
+        Unit::Turn => 25,
+        Unit::S => 26,
+        Unit::Ms => 27,
+        Unit::Hz => 28,
+        Unit::Khz => 29,
+        Unit::Dpi => 30,
+        Unit::Dpcm => 31,
+        Unit::Dppx => 32,
+        Unit::Fr => 33,
+        Unit::Percent => 34,
+        Unit::Unknown(..) | Unit::Complex(..) => return None,
+    })
+}
+
+/// Whether `value` holds a function or mixin, whose environment would then
+/// live as long as the cache.
+fn holds_callable(value: &Value) -> bool {
+    match value {
+        Value::FunctionRef(..) | Value::MixinRef(..) => true,
+        Value::List(items, ..) => items.iter().any(holds_callable),
+        Value::Map(map) => map
+            .iter()
+            .any(|(key, value)| holds_callable(&key.node) || holds_callable(value)),
+        Value::ArgList(list) => {
+            // Reading the keywords would mark them as used.
+            list.has_keywords() || list.elems.iter().any(holds_callable)
+        }
+        _ => false,
+    }
+}
+
+/// Which entry of [`FunctionCache::functions`] belongs to a declared function.
+/// Stored on the function's own closure, which every `@function` rule creates
+/// anew each time it is evaluated: one rule evaluated in two modules is two
+/// functions here.
+#[derive(Debug, Default)]
+pub(crate) struct CacheSlot(Cell<Option<NonZeroU32>>);
+
+/// A copy of an environment isn't the closure of the same function.
+impl Clone for CacheSlot {
+    fn clone(&self) -> Self {
+        Self::default()
+    }
+}
+
+/// The results kept during one compile. Owned by the visitor rather than
+/// shared through the scopes like [`Tracker`]: nothing a scope owns may own
+/// the scope back.
+#[derive(Debug, Default)]
+pub(crate) struct FunctionCache {
+    functions: Vec<CachedFunction>,
+}
+
+#[derive(Debug, Default)]
+struct CachedFunction {
+    results: FxHashMap<Box<[u64]>, KnownResult>,
+    hits: u32,
+}
+
+#[derive(Debug)]
+struct KnownResult {
+    value: Value,
+    dependencies: Dependencies,
+    /// How many calls deep the function went below itself.
+    depth: usize,
+    _identities: Vec<Identity>,
+}
+
+/// What [`FunctionCache::look_up`] found.
+pub(crate) enum Lookup {
+    /// The result, and how many calls deep the function went to get it.
+    Known(Value, usize),
+    /// The call has to run, and its result can be [kept](FunctionCache::keep).
+    Unknown(Box<PendingResult>),
+    /// The call has to run.
+    Uncacheable,
+}
+
+/// A call whose result is about to be known.
+pub(crate) struct PendingResult {
+    function: usize,
+    key: Key,
+    identities: Vec<Identity>,
+    recording: Recording,
+}
+
+impl FunctionCache {
+    /// Looks for the result of calling `function`, whose arguments have just
+    /// been bound in the innermost scope of `env`.
+    ///
+    /// `context` is everything outside of `env` that affects evaluation, and
+    /// `depth_left` how many calls deep the function may go before it is an
+    /// error.
+    #[inline(never)]
+    pub fn look_up(
+        &mut self,
+        function: &AstFunctionDecl<'static>,
+        closure: &Environment,
+        env: &Environment,
+        context: u64,
+        depth_left: usize,
+    ) -> Lookup {
+        let tracker = env.scopes.tracker();
+        let index = self.function_index(&closure.cache_slot);
+        let cached = &mut self.functions[index];
+
+        let mut builder = KeyBuilder::default();
+        builder.key.push(context);
+        {
+            let arguments = env.scopes.innermost_variables().borrow();
+            let declared = &function.arguments;
+            for name in declared
+                .args
+                .iter()
+                .map(|argument| argument.name)
+                .chain(declared.rest)
+            {
+                let bound = arguments.get(&name);
+                debug_assert!(bound.is_some(), "every parameter is bound");
+                if bound.and_then(|value| builder.push(value, 0)).is_none() {
+                    return Lookup::Uncacheable;
+                }
+            }
+        }
+
+        if let Some(result) = cached.results.get(&*builder.key) {
+            if result.depth <= depth_left && tracker.is_current(&result.dependencies) {
+                cached.hits += 1;
+                tracker.read_all(&result.dependencies);
+                return Lookup::Known(result.value.clone(), result.depth);
+            }
+        }
+
+        Lookup::Unknown(Box::new(PendingResult {
+            function: index,
+            key: builder.key,
+            identities: builder.identities,
+            recording: Recording::open(tracker),
+        }))
+    }
+
+    /// Keeps `value`, the result of a call that went `depth` calls deep, if
+    /// the call had no effect. An error is `None` and is never kept.
+    #[inline(never)]
+    pub fn keep(&mut self, pending: Box<PendingResult>, value: Option<&Value>, depth: usize) {
+        let PendingResult {
+            function,
+            key,
+            identities,
+            recording,
+        } = *pending;
+        let Some(value) = value else { return };
+        let Some(dependencies) = recording.dependencies() else {
+            return;
+        };
+        if holds_callable(value) {
+            return;
+        }
+        self.functions[function].results.insert(
+            key.into_boxed_slice(),
+            KnownResult {
+                value: value.clone(),
+                dependencies,
+                depth,
+                _identities: identities,
+            },
+        );
+    }
+
+    #[cfg(test)]
+    fn hits(&self) -> u32 {
+        self.functions.iter().map(|function| function.hits).sum()
+    }
+
+    fn function_index(&mut self, slot: &CacheSlot) -> usize {
+        if let Some(number) = slot.0.get() {
+            return number.get() as usize - 1;
+        }
+        self.functions.push(CachedFunction::default());
+        slot.0.set(NonZeroU32::new(self.functions.len() as u32));
+        self.functions.len() - 1
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use codemap::CodeMap;
+
+    use super::*;
+    use crate::{
+        evaluate::Visitor, fs::FsCache, lexer::Lexer, parse::StylesheetParser, Options, ScssParser,
+    };
+
+    /// Compiles `input` and returns how many calls reused a result.
+    fn hits(input: &str) -> u32 {
+        let options = Options::default().quiet(true);
+        let path = Path::new("input.scss");
+        let arena = Rc::new(bumpalo::Bump::new());
+        let mut map = CodeMap::new();
+        let file = map.add_file("input.scss".to_owned(), input.to_owned());
+        let empty_span = file.span.subspan(0, 0);
+        let lexer = Lexer::new_from_file(&file);
+        let stylesheet = ScssParser::new(lexer, &options, empty_span, path, &arena)
+            .__parse(None)
+            .unwrap();
+        // SAFETY: the arena outlives the visitor and the stylesheet.
+        let stylesheet = unsafe { crate::ast::erase_stylesheet_lifetime(stylesheet) };
+        let mut visitor = Visitor::for_compile(
+            path,
+            &options,
+            &mut map,
+            &arena,
+            empty_span,
+            FsCache::default(),
+        );
+        visitor.visit_stylesheet(&stylesheet).unwrap();
+        visitor.function_cache.hits()
+    }
+
+    #[test]
+    fn repeated_calls_reuse_the_result() {
+        let functions = "$g: 1; @function f($x) { @return $x + $g; }";
+        assert_eq!(hits(&format!("{functions} a {{ b: f(1); c: f(2); }}")), 0);
+        assert_eq!(hits(&format!("{functions} a {{ b: f(1); c: f(1); }}")), 1);
     }
 }

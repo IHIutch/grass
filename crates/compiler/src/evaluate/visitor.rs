@@ -63,6 +63,7 @@ use super::{
     },
     css_tree::{CssTree, CssTreeIdx},
     env::Environment,
+    function_cache::{FunctionCache, Lookup},
     scope::DrainedScopes,
 };
 
@@ -364,6 +365,11 @@ pub struct Visitor<'a> {
     /// function that calls itself with no terminating `@if`); see
     /// `run_user_defined_callable`.
     recursion_depth: usize,
+    /// The greatest `recursion_depth` reached since [`Self::run_function`] last
+    /// reset it, to learn how deep a function's own calls go.
+    deepest_recursion: usize,
+    /// Results of functions called earlier in this compile.
+    pub(super) function_cache: FunctionCache,
     /// Nesting depth of plain style-rule bodies (`a { b { c { ... } } }`).
     /// This is a *separate* recursion source from `recursion_depth` above —
     /// callable invocation and style-rule nesting can each contribute depth
@@ -517,6 +523,8 @@ impl<'a> Visitor<'a> {
             last_color: None,
             dynamic_signature_cache: FxHashMap::default(),
             recursion_depth: 0,
+            deepest_recursion: 0,
+            function_cache: FunctionCache::default(),
             style_rule_recursion_depth: 0,
         }
     }
@@ -5391,6 +5399,7 @@ impl<'a> Visitor<'a> {
         }
 
         self.recursion_depth += 1;
+        self.deepest_recursion = self.deepest_recursion.max(self.recursion_depth);
         // Dispatch here rather than inside either path, so a recursive call
         // keeps only one of the two frames live under the callee's body.
         let result = match self.positional_only_invocation(&arguments, func.arguments()) {
@@ -5784,21 +5793,7 @@ impl<'a> Visitor<'a> {
                     &env,
                     span,
                     span,
-                    |function, visitor| {
-                        let old_in_mixin = visitor.flags.in_mixin();
-                        visitor.flags.set(ContextFlags::IN_MIXIN, false);
-                        for stmt in function.body.iter() {
-                            let result = visitor.visit_stmt_ref(stmt)?;
-
-                            if let Some(val) = result {
-                                visitor.flags.set(ContextFlags::IN_MIXIN, old_in_mixin);
-                                return Ok(val);
-                            }
-                        }
-                        visitor.flags.set(ContextFlags::IN_MIXIN, old_in_mixin);
-
-                        Err(("Function finished without @return.", span).into())
-                    },
+                    |function, visitor| visitor.run_function(&function, &env, span),
                 ),
             SassFunction::Plain {
                 name,
@@ -5874,6 +5869,73 @@ impl<'a> Visitor<'a> {
                 Ok(Value::String(buffer.into(), QuoteKind::None))
             }
         }
+    }
+
+    /// Runs a function's body, or reuses the result of an earlier call. The
+    /// arguments are bound in the innermost scope, which is otherwise empty.
+    fn run_function(
+        &mut self,
+        function: &AstFunctionDecl<'static>,
+        closure: &Environment,
+        span: Span,
+    ) -> SassResult<Value> {
+        if !closure.at_root() || closure.nested_forwarded_modules.is_some() {
+            // It can read the locals of the scope it was declared in, and
+            // nothing reports those.
+            self.env.tracker().effect();
+            return self.run_function_body(function, span);
+        }
+
+        let depth = self.recursion_depth;
+        // Deep in a recursion every call has to run, so that one that nests
+        // too deeply is still an error.
+        if depth > MAX_CALLABLE_RECURSION_DEPTH / 2 {
+            return self.run_function_body(function, span);
+        }
+
+        let context = u64::from(self.flags.0) | u64::from(self.is_plain_css) << 16;
+        let depth_left = MAX_CALLABLE_RECURSION_DEPTH - depth;
+        let pending = match self
+            .function_cache
+            .look_up(function, closure, &self.env, context, depth_left)
+        {
+            Lookup::Known(value, calls_below) => {
+                self.deepest_recursion = self.deepest_recursion.max(depth + calls_below);
+                return Ok(value);
+            }
+            Lookup::Unknown(pending) => pending,
+            Lookup::Uncacheable => return self.run_function_body(function, span),
+        };
+
+        let outer_deepest = mem::replace(&mut self.deepest_recursion, depth);
+        let result = self.run_function_body(function, span);
+        self.function_cache.keep(
+            pending,
+            result.as_ref().ok(),
+            self.deepest_recursion - depth,
+        );
+        self.deepest_recursion = self.deepest_recursion.max(outer_deepest);
+        result
+    }
+
+    fn run_function_body(
+        &mut self,
+        function: &AstFunctionDecl<'static>,
+        span: Span,
+    ) -> SassResult<Value> {
+        let old_in_mixin = self.flags.in_mixin();
+        self.flags.set(ContextFlags::IN_MIXIN, false);
+        for stmt in function.body.iter() {
+            let result = self.visit_stmt_ref(stmt)?;
+
+            if let Some(val) = result {
+                self.flags.set(ContextFlags::IN_MIXIN, old_in_mixin);
+                return Ok(val);
+            }
+        }
+        self.flags.set(ContextFlags::IN_MIXIN, old_in_mixin);
+
+        Err(("Function finished without @return.", span).into())
     }
 
     /// Validates that a calc() argument value doesn't contain adjacent
