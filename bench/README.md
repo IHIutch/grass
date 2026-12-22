@@ -310,15 +310,19 @@ node bench/real-world/compare.mjs --base "$base" --candidate HEAD --output /tmp/
   `--base aabb4279 --candidate aa225151` and inspect Tabler alongside
   Bootstrap. Record the actual results rather than assuming a fixed speedup.
 
-Each real project must match Dart Sass 1.101.0. Both CLIs must exit successfully
-with identical diagnostics. The JSON report records each CLI's preflight
-status, stderr and CSS hash even when the base fails. Timing starts only after
-both checks pass. Timed and Cachegrind calls use quiet mode and check every
-output. A failed invocation identifies its revision and stage in the error
-message. The preflight results stay unchanged. The native API omits the CLI's
-final newline. Each pair alternates order, with two warmups followed by
-eight measured pairs. CLI wall time includes process
-startup and output capture. Warm Node time covers the synchronous compile call.
+Each real project must match Dart Sass 1.101.0 and both CLIs must exit
+successfully. A routine run also fails if the two CLIs print different
+diagnostics. A full run compares revisions that may include an intended
+warning change, so it marks the project in `summary.md`, keeps measuring and
+can still pass. Read both versions in `results.json` and confirm the change
+was intended. The JSON report records each CLI's preflight status, stderr and
+CSS hash even when the base fails. Timing starts only after these checks.
+Timed and Cachegrind calls use quiet mode and check every output. A failed
+invocation identifies its revision and stage in the error message. The
+preflight results stay unchanged. The native API omits the CLI's final
+newline. Each pair alternates order, with two warmups followed by eight
+measured pairs. CLI wall time includes process startup and output capture.
+Warm Node time covers the synchronous compile call.
 
 macOS reports retired instructions and peak RSS. On Linux, install GNU time
 and add `--cachegrind` with Valgrind installed to count executed instructions
