@@ -229,6 +229,7 @@ impl Environment {
 
     /// A fresh environment whose scopes share `other`'s scope pool, so one
     /// compile retires all its closure-held scopes into a single list (#9).
+    /// They share its [`Self::tracker`] too.
     pub fn new_sharing_pool(other: &Self) -> Self {
         Self::with_scopes(Scopes::new_sharing_pool(&other.scopes))
     }
@@ -715,7 +716,7 @@ impl Environment {
         in_semi_global_scope: bool,
         decl_span: Option<Span>,
     ) -> SassResult<()> {
-        // `Scopes` reports reads and assignments of the global scope itself.
+        // `Scopes::insert_var` reports assignments to the global scope itself.
         if let Some(namespace) = namespace {
             self.tracker().wrote(name.node);
             let mut modules = (*self.modules).borrow_mut();

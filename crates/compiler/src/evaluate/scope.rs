@@ -63,6 +63,7 @@ pub(crate) struct Scopes {
     /// Where the most recently read or written variable lives. A `Cell` so
     /// that borrowed reads ([`Self::var_ref`]) can update it through `&self`.
     pub last_variable_index: std::cell::Cell<Option<(Identifier, usize)>>,
+    /// The scope pool and the dependency tracker of this compile.
     shared: Rc<Shared>,
     /// Per-scope spans of each variable's declaration-value expression —
     /// grass's equivalent of dart-sass's `Environment.variableNodes`, used
@@ -179,8 +180,9 @@ impl Scopes {
         Rc::ptr_eq(&self.shared, &other.shared)
     }
 
-    /// A fresh global scope that shares `other`'s pool, so module
-    /// environments and the root env retire scopes into one list per compile.
+    /// A fresh global scope that shares `other`'s pool and tracker, so module
+    /// environments and the root env retire scopes into one list per compile
+    /// and report what functions depend on to one place.
     pub fn new_sharing_pool(other: &Self) -> Self {
         let mut scopes = Self::new();
         scopes.shared = Rc::clone(&other.shared);

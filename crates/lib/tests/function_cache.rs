@@ -1433,21 +1433,149 @@ fn error_does_not_affect_a_later_compile() {
     );
 }
 
-// `abs()` retries its argument as Sass math when it isn't a valid
-// calculation, so the error from the first attempt is dropped.
+test!(
+    zero_and_negative_zero_are_different_arguments,
+    r#"@use "sass:math";
+@function f($x) { @return math.div(1, $x); }
+a { b: f(0); c: f(0); d: f(-0.0); e: f(-0.0); f: f(0); }
+"#,
+    r#"a {
+  b: calc(infinity);
+  c: calc(infinity);
+  d: calc(-infinity);
+  e: calc(-infinity);
+  f: calc(infinity);
+}
+"#
+);
+
 #[test]
-fn function_still_works_after_a_swallowed_error() {
-    let input = "$g: 1;\n\
-                 @function inner($x) { @return $x; }\n\
-                 @function f($x) { @return abs(inner($x) + $g * 1px); }\n\
-                 a { b: f(1); c: f(1); d: f(1); }\n\
-                 $g: 100;\n\
-                 a { b: f(1); }\n";
-    let css = grass::from_string(input.to_owned(), &Options::default()).unwrap();
+fn nested_import_of_forwarded_members() {
+    let files = [
+        ("_plain.scss", "$v: 100;\n@function h() { @return 1000; }\n"),
+        (
+            "_own.scss",
+            "$w: 7;\n@function inner($x) { @return $w + $x; }\n",
+        ),
+        ("_fwd.scss", "@forward \"plain\";\n@forward \"own\";\n"),
+        (
+            "_late.scss",
+            "@import \"fwd\";\n@function g($x) { @return $v + $w + $x; }\n",
+        ),
+    ];
+    let css = compile_with_files(
+        r#"$v: 1;
+@function h() { @return 1; }
+@function f($x) { @return h() + $v + $x; }
+a { b: f(1); c: f(1); }
+a { @import "fwd"; b: f(1); c: h() + $v; d: inner(1); e: inner(1); $w: 50; f: inner(1); }
+a { @import "late"; b: g(1); c: g(1); $v: 5; d: g(1); }
+a { b: f(1); c: h() + $v; }
+"#,
+        &files,
+    );
     assert_eq!(
         css,
-        "a {\n  b: 2px;\n  c: 2px;\n  d: 2px;\n}\n\na {\n  b: 101px;\n}\n"
+        r#"a {
+  b: 3;
+  c: 3;
+}
+
+a {
+  b: 3;
+  c: 2;
+  d: 8;
+  e: 8;
+  f: 51;
+}
+
+a {
+  b: 52;
+  c: 52;
+  d: 56;
+}
+
+a {
+  b: 3;
+  c: 2;
+}
+"#
     );
+}
+
+#[test]
+fn mixin_references_and_lists() {
+    let css = compile_with_files(
+        r#"@use "sass:meta";
+@use "sass:map";
+@use "m";
+@function names($x) { @return map.keys(meta.module-mixins("m")); }
+@function takes($x) { @return meta.accepts-content(meta.get-mixin($x)); }
+@mixin one { a: b }
+a { b: takes("one"); c: takes("one"); d: names(1); e: names(1); }
+@mixin one { @content }
+a { b: takes("one"); }
+"#,
+        &[("_m.scss", "@mixin p { a: b }\n")],
+    );
+    assert_eq!(
+        css,
+        r#"a {
+  b: false;
+  c: false;
+  d: "p";
+  e: "p";
+}
+
+a {
+  b: true;
+}
+"#
+    );
+}
+
+// `abs()` retries its argument as Sass math when it isn't a valid
+// calculation, so the error from the first attempt is dropped.
+test!(
+    function_still_works_after_a_swallowed_error,
+    r#"$g: 1;
+@function inner($x) { @return $x; }
+@function f($x) { @return abs(inner($x) + $g * 1px); }
+a { b: f(1); c: f(1); d: f(1); }
+$g: 100;
+a { b: f(1); }
+"#,
+    r#"a {
+  b: 2px;
+  c: 2px;
+  d: 2px;
+}
+
+a {
+  b: 101px;
+}
+"#
+);
+
+// The retry also drops an error raised by `inner` itself, after which the
+// compile goes on. dart-sass reports that error, so either outcome is fine
+// here, but not a result kept from the failed attempt.
+#[test]
+fn function_that_fails_and_then_succeeds() {
+    let input = r#"$ok: false;
+$calls: 0;
+@function inner($x) {
+  $calls: $calls + 1 !global;
+  @if not $ok { $ok: true !global; @error "not ok"; }
+  @return $x + $calls;
+}
+@function f($x) { @return abs(inner($x) + 0); }
+a { b: f(1); c: f(1); }
+"#;
+    match grass::from_string(input.to_owned(), &Options::default()) {
+        Ok(css) => assert_eq!(css, "a {\n  b: 3;\n  c: 4;\n}\n"),
+        Err(error) => assert!(error.to_string().contains("not ok"), "{error}"),
+    }
 }
 
 /// Debug builds overflow cargo test's 2 MiB stack before the depth limit; see

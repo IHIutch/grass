@@ -6,11 +6,20 @@
 //! own scope and whether it did anything observable, such as printing a
 //! warning or assigning a global. If it did nothing observable, its result is
 //! kept, and a later call with the same arguments reuses it as long as none of
-//! those names has been written since.
+//! those names has been written since, no environment has gained modules that
+//! could change what they mean, and the call is no closer to the recursion
+//! limit than the result allows. Functions that rarely repeat a call stop
+//! being cached (see [`TRIAL_LOOKUPS`] and the constants after it).
 //!
-//! **A dependency or effect that isn't reported here produces wrong CSS.** Any
-//! code that reads evaluator state on behalf of an expression must call
-//! [`Tracker::read`], and anything observable must call [`Tracker::effect`].
+//! **A dependency, write or effect that isn't reported here produces wrong
+//! CSS.** Code that runs on behalf of an expression must report
+//!
+//! - every variable, function or mixin it looks up: [`Tracker::read`];
+//! - every one it declares or assigns: [`Tracker::wrote`];
+//! - modules that become visible: [`Tracker::modules_changed`], and
+//!   [`Tracker::members_prefixed`] if that renames their members;
+//! - anything else it does that can be observed, or reads that can change:
+//!   [`Tracker::effect`].
 
 use std::{
     cell::{Cell, RefCell},
@@ -114,8 +123,8 @@ impl Tracker {
         self.names.borrow_mut().wrote(name, epoch);
     }
 
-    /// Reports that an environment gained modules whose members need no
-    /// namespace.
+    /// Reports that an environment gained modules whose members it makes
+    /// available without a namespace or forwards.
     pub fn modules_changed(&self) {
         let epoch = self.next_epoch();
         self.modules_epoch.set(epoch);
@@ -300,6 +309,8 @@ const MAX_KEY_STRING: usize = 96;
 /// Lists longer or more deeply nested than this are told apart by identity.
 const MAX_KEY_LIST: usize = 6;
 const MAX_KEY_LIST_DEPTH: u32 = 2;
+/// Calls with more rest arguments than this aren't cached. Every call has an
+/// argument list of its own, so identity would never match.
 const MAX_KEY_ARG_LIST: usize = 8;
 
 /// A function is no longer cached once it has been looked up this often with
@@ -636,7 +647,9 @@ impl FunctionCache {
     }
 
     /// Keeps `value`, the result of a call that went `depth` calls deep, if
-    /// the call had no effect. An error is `None` and is never kept.
+    /// the call had no effect and the result is worth its memory. An error is
+    /// `None` and is never kept. Of a map that is too large for a function not
+    /// yet seen to repeat a call, only the key is kept, to notice a repeat.
     #[inline(never)]
     #[allow(clippy::boxed_local)] // The caller's frame is live for every nested call.
     pub fn keep(&mut self, pending: Box<PendingResult>, value: Option<&Value>, depth: usize) {
@@ -653,7 +666,11 @@ impl FunctionCache {
             return;
         };
         // The function may have been given up on while this call ran.
-        if cached.given_up || cached.results.len() >= MAX_RESULTS {
+        if cached.given_up {
+            return;
+        }
+        // An outdated result of the same call can still be replaced.
+        if cached.results.len() >= MAX_RESULTS && !cached.results.contains_key(&*key) {
             return;
         }
         let too_large = !cached.repeats
@@ -750,6 +767,15 @@ mod tests {
         };
         assert_eq!(hits(&calls(2047)), 1);
         assert_eq!(hits(&calls(2048)), 0);
+
+        // Outdated results are replaced even when no more are kept.
+        let fill = |entries: u32| {
+            format!(
+                "{functions} a {{ @for $i from 1 through {entries} {{ b: f($i) f($i); }} }}
+                $g: 2; a {{ b: f(1) f(1); }}"
+            )
+        };
+        assert_eq!(hits(&fill(4096)), 4097);
 
         // A large map is only kept from the second identical call on.
         let returns_map = |entries: u32| {

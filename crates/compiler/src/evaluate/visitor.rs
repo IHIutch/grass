@@ -5880,15 +5880,15 @@ impl<'a> Visitor<'a> {
         span: Span,
     ) -> SassResult<Value> {
         if !closure.at_root() || closure.nested_forwarded_modules.is_some() {
-            // It can read the locals of the scope it was declared in, and
-            // nothing reports those.
+            // It can read the locals of the scope it was declared in, or
+            // members that scope imported, and nothing reports those.
             self.env.tracker().effect();
             return self.run_function_body(function, span);
         }
 
         let depth = self.recursion_depth;
-        // Deep in a recursion every call has to run, so that one that nests
-        // too deeply is still an error.
+        // A hit never hides that a call nests too deeply (see `depth_left`).
+        // Far down a recursion, though, few results fit in what is left.
         if depth > MAX_CALLABLE_RECURSION_DEPTH / 2 {
             return self.run_function_body(function, span);
         }
