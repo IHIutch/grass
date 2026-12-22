@@ -101,16 +101,15 @@ impl<const MAP: bool> Printer<'_, '_, MAP> {
 
     /// The same for the declarations or the comment `n`, whose text begins at
     /// `start` here.
-    fn mark_text(&mut self, out: &[u8], n: &Node, start: usize) {
+    fn mark_text(&mut self, out: &[u8], id: u32, n: &Node, start: usize) {
         if n.kind == Kind::Comment {
             self.marks.push(Mark { at: start as u32, source: n.span.0 });
             map::mark_lines(&mut self.marks, out, start);
             return;
         }
-        let marks = &self.from.marks;
-        let first = marks.partition_point(|m| m.at < n.a);
-        let inside = marks[first..].iter().take_while(|m| m.at < n.b);
-        self.marks.extend(inside.map(|m| Mark { at: m.at - n.a + start as u32, source: m.source }));
+        let [first, end] = self.from.nodes[id as usize];
+        let inside = &self.from.marks[first as usize..end as usize];
+        self.marks.extend(inside.iter().map(|m| Mark { at: m.at - n.a + start as u32, source: m.source }));
     }
 
     /// Writes the node `n`, which has this id.
@@ -123,7 +122,7 @@ impl<const MAP: bool> Printer<'_, '_, MAP> {
                 }
                 out.extend_from_slice(&self.out.text[n.a as usize..n.b as usize]);
                 if MAP {
-                    self.mark_text(out, n, start);
+                    self.mark_text(out, id, n, start);
                 }
                 return Ok(());
             }
@@ -142,7 +141,7 @@ impl<const MAP: bool> Printer<'_, '_, MAP> {
                     out.extend_from_slice(text);
                 }
                 if MAP {
-                    self.mark_text(out, n, start);
+                    self.mark_text(out, id, n, start);
                 }
                 return Ok(());
             }

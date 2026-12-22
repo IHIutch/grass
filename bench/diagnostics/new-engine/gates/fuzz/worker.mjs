@@ -36,7 +36,7 @@ async function run(which, files, mode = 'quiet') {
     parts.push(`${path.join(dir, name)} ${Buffer.byteLength(text)}\n${text}`);
   }
   let timer;
-  const late = new Promise(resolve => { timer = setTimeout(resolve, 1000, {status: 'hangs', text: ''}); });
+  const late = new Promise(resolve => { timer = setTimeout(resolve, 250, {status: 'hangs', text: ''}); });
   const result = await Promise.race([engine.ask(parts.join('')), late]);
   clearTimeout(timer);
   if (result.status === 'hangs') {
@@ -87,6 +87,7 @@ function judge(ours, theirs, messages = true) {
   if (ours.status === 'refused') return 'refused';
   if (ours.status === 'panic') return 'PANIC';
   if (ours.status === 'hangs') return 'HANGS';
+  if (theirs.text.startsWith('Error: Bad state')) return 'crash of Dart Sass';
   if (ours.status !== theirs.status) return ours.status === 'css' ? 'ACCEPTS' : 'REJECTS';
   const css = ours.status === 'css';
   if (css ? rounded(ours.text) !== rounded(theirs.text) : plain(ours.text) !== plain(theirs.text)) return css ? 'DIFFERENT CSS' : 'OTHER ERROR';

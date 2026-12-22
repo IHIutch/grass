@@ -221,6 +221,29 @@ impl Color {
     }
 
     /// Writes a color that has no source text of its own.
+    /// Like `inspect()` for a color just converted, whose hue is missing if it
+    /// has no effect.
+    pub fn write_converted(&self, out: &mut Vec<u8>) {
+        let [_, b, c] = self.ch;
+        let name = match self.space {
+            Space::Hsl if fuzzy_eq(b, 0.0) => "hsl",
+            Space::Hwb if fuzzy_le(100.0, b + c) => "hwb",
+            _ => return self.write(out, true),
+        };
+        out.extend_from_slice(name.as_bytes());
+        out.extend_from_slice(b"(none");
+        for v in [b, c] {
+            out.push(b' ');
+            write_exact(out, v);
+            out.push(b'%');
+        }
+        if !fuzzy_eq(self.alpha, 1.0) {
+            out.extend_from_slice(b" / ");
+            write_exact(out, self.alpha);
+        }
+        out.push(b')');
+    }
+
     pub fn write(&self, out: &mut Vec<u8>, inspect: bool) {
         let c = self;
         let opaque = fuzzy_eq(c.alpha, 1.0);

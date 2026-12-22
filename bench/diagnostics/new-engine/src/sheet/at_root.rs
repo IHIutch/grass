@@ -23,7 +23,9 @@ impl Query {
         at = space(at + 1);
         let word = identifier(&text[at..]).to_ascii_lowercase();
         if !matches!(&word[..], "with" | "without") {
-            return error_in(text, at, at, "Expected \"with\" or \"without\".");
+            // Dart Sass leaves out the period after a word that goes on.
+            let period = if word.starts_with("without") { "" } else { "." };
+            return error_in(text, at, at, format!("Expected \"with\" or \"without\"{period}"));
         }
         at = space(at + word.len());
         if !text[at..].starts_with(':') {

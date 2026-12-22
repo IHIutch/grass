@@ -5,6 +5,7 @@ use crate::values::{error, hash_bytes, mix, unsupported, Span, R};
 use std::cell::OnceCell;
 use std::collections::HashMap;
 use std::hash::{BuildHasherDefault, Hasher};
+use std::ops::Range;
 use std::rc::Rc;
 
 #[derive(Default)]
@@ -44,6 +45,9 @@ impl FileTree {
 
     /// The file that `@import "url"` or `@use "url"` names in the file `from`.
     pub(crate) fn resolve(&self, from: &str, load_paths: &[String], url: &str, import: bool) -> R<String> {
+        if url.is_empty() {
+            return unsupported("an empty URL");
+        }
         let dir = from.rfind('/').map_or("", |i| if i == 0 { "/" } else { &from[..i] });
         for dir in std::iter::once(dir).chain(load_paths.iter().map(|p| &p[..])) {
             if let Some(found) = self.resolve_in(dir, url, import)? {
@@ -152,6 +156,45 @@ pub(crate) fn width(text: &str) -> usize {
     if text.is_ascii() { text.len() } else { text.encode_utf16().count() }
 }
 
+/// The places of the newlines in a text, found eight bytes at a time.
+pub(crate) struct Newlines<'t> {
+    text: &'t [u8],
+    /// Where the next eight bytes start.
+    next: usize,
+    /// The highest bit of each of the last eight that is a newline.
+    found: u64,
+}
+
+impl<'t> Newlines<'t> {
+    pub fn new(text: &'t [u8]) -> Self {
+        Newlines { text, next: 0, found: 0 }
+    }
+
+    #[inline]
+    pub fn next(&mut self) -> Option<usize> {
+        while self.found == 0 {
+            let rest = &self.text[self.next.min(self.text.len())..];
+            let eight = match rest.first_chunk::<8>() {
+                Some(eight) => *eight,
+                None if rest.is_empty() => return None,
+                None => {
+                    let mut last = [0; 8];
+                    last[..rest.len()].copy_from_slice(rest);
+                    last
+                }
+            };
+            const LOW: u64 = u64::from_ne_bytes([0x7f; 8]);
+            // Zero where there is a newline.
+            let other = u64::from_le_bytes(eight) ^ u64::from_ne_bytes([b'\n'; 8]);
+            self.found = !(((other & LOW) + LOW) | other | LOW);
+            self.next += 8;
+        }
+        let at = self.next - 8 + self.found.trailing_zeros() as usize / 8;
+        self.found &= self.found - 1;
+        Some(at)
+    }
+}
+
 /// A text with the places where its lines start.
 #[derive(Clone)]
 pub(crate) struct Lines<'a> {
@@ -163,11 +206,9 @@ impl<'a> Lines<'a> {
     pub fn new(text: &'a str) -> Lines<'a> {
         let mut starts = Vec::with_capacity(text.len() / 24 + 1);
         starts.push(0);
-        for (i, part) in text.as_bytes().chunks(16).enumerate() {
-            if part.iter().fold(false, |found, &b| found | (b == b'\n')) {
-                let ends = part.iter().enumerate().filter(|(_, &b)| b == b'\n');
-                starts.extend(ends.map(|(at, _)| (i * 16 + at) as u32 + 1));
-            }
+        let mut newlines = Newlines::new(text.as_bytes());
+        while let Some(at) = newlines.next() {
+            starts.push(at as u32 + 1);
         }
         Lines { text, starts: starts.into() }
     }
@@ -187,63 +228,102 @@ impl<'a> Lines<'a> {
     }
 }
 
-/// Finds places one after the other, mostly close to each other.
+/// Finds places one after the other, mostly close to one of the last two.
 pub(crate) struct Placer<'e, 'a> {
     sources: &'e Sources<'a>,
     /// String ids of the paths of the files so far.
     pub files: Vec<u32>,
     /// Its number for each source, or NONE.
     numbers: Vec<u32>,
-    /// The lines of the last file.
-    lines: Rc<[u32]>,
+    /// A line of one file, and one of the file before it: a value and the
+    /// place that uses it often take turns.
+    now: Line<'e>,
+    before: Line<'e>,
+}
+
+/// A line of a file.
+#[derive(Clone, Default)]
+struct Line<'e> {
+    /// Where the line and the file are in the program.
+    at: Range<u32>,
+    file: Range<u32>,
+    text: &'e str,
     ascii: bool,
-    now: u32,
-    file: std::ops::Range<u32>,
-    /// The last line and where it is.
-    line: u32,
-    at: std::ops::Range<u32>,
+    /// Where the lines of the file start.
+    lines: &'e [u32],
+    /// The number of the file and that of the line.
+    of: u32,
+    number: u32,
 }
 
 impl<'e, 'a> Placer<'e, 'a> {
     pub fn new(sources: &'e Sources<'a>) -> Self {
         let numbers = vec![u32::MAX; sources.all.len()];
-        Placer { sources, files: Vec::new(), numbers, lines: Rc::new([]), ascii: true, now: 0, file: 0..0, line: 0, at: 0..0 }
+        Placer { sources, files: Vec::new(), numbers, now: Line::default(), before: Line::default() }
     }
 
     /// The number of the file that holds an offset, its line and its column.
     #[inline]
     pub fn place(&mut self, offset: u32) -> [u32; 3] {
-        if !self.at.contains(&offset) {
-            self.go_to(offset);
-        }
-        let mut column = offset - self.at.start;
-        if !self.ascii {
-            let source = self.sources.at(offset);
-            column = width(&source.text[(self.at.start - source.start) as usize..(offset - source.start) as usize]) as u32;
-        }
-        [self.now, self.line, column]
-    }
-
-    fn go_to(&mut self, offset: u32) {
-        if !self.file.contains(&offset) {
-            let i = self.sources.all.partition_point(|s| s.start <= offset) - 1;
-            let source = &self.sources.all[i];
-            if self.numbers[i] == u32::MAX {
-                // Copies of a file are one file.
-                let known = self.files.iter().position(|&f| f == source.path);
-                self.numbers[i] = known.unwrap_or(self.files.len()) as u32;
-                if known.is_none() {
-                    self.files.push(source.path);
+        if !self.now.at.contains(&offset) {
+            if !self.now.file.contains(&offset) {
+                std::mem::swap(&mut self.now, &mut self.before);
+                if !self.now.file.contains(&offset) {
+                    self.open(offset);
                 }
             }
-            self.now = self.numbers[i];
-            self.lines = source.lines.get_or_init(|| Lines::new(source.text).starts).clone();
-            self.ascii = source.text.is_ascii();
-            self.file = source.start..source.start + source.text.len() as u32 + 1;
+            if !self.now.at.contains(&offset) {
+                self.now.go_to(offset);
+            }
         }
+        let line = &self.now;
+        let mut column = offset - line.at.start;
+        if !line.ascii {
+            column = width(&line.text[(line.at.start - line.file.start) as usize..(offset - line.file.start) as usize]) as u32;
+        }
+        [line.of, line.number, column]
+    }
+
+    /// Goes to the start of the file that holds an offset.
+    fn open(&mut self, offset: u32) {
+        let i = self.sources.all.partition_point(|s| s.start <= offset) - 1;
+        let source = &self.sources.all[i];
+        if self.numbers[i] == u32::MAX {
+            // Copies of a file are one file.
+            let known = self.files.iter().position(|&f| f == source.path);
+            self.numbers[i] = known.unwrap_or(self.files.len()) as u32;
+            if known.is_none() {
+                self.files.push(source.path);
+            }
+        }
+        self.now = Line {
+            at: 0..0,
+            file: source.start..source.start + source.text.len() as u32 + 1,
+            text: source.text,
+            ascii: *source.ascii.get_or_init(|| source.text.is_ascii()),
+            lines: source.lines.get_or_init(|| Lines::new(source.text).starts),
+            of: self.numbers[i],
+            number: 0,
+        };
+    }
+}
+
+impl Line<'_> {
+    /// Goes to the line of the same file that holds an offset.
+    #[inline]
+    fn go_to(&mut self, offset: u32) {
         let inside = offset - self.file.start;
-        let next = self.lines.partition_point(|&s| s <= inside);
-        self.line = next as u32 - 1;
+        // It is often one of the next.
+        let mut next = self.number as usize + 1;
+        let end = |next: usize| self.lines.get(next).copied().unwrap_or(u32::MAX);
+        if offset >= self.at.start && end(next + 4) > inside {
+            while end(next) <= inside {
+                next += 1;
+            }
+        } else {
+            next = self.lines.partition_point(|&s| s <= inside);
+        }
+        self.number = next as u32 - 1;
         let end = self.lines.get(next).map_or(self.file.end, |&end| self.file.start + end);
         self.at = self.file.start + self.lines[next - 1]..end;
     }
@@ -252,6 +332,7 @@ impl<'e, 'a> Placer<'e, 'a> {
 struct Source<'a> {
     /// Where its lines start, once a message needs that.
     lines: OnceCell<Rc<[u32]>>,
+    ascii: OnceCell<bool>,
     start: u32,
     /// String id of its path. Each module that loads a file has its own copy.
     path: u32,
@@ -262,7 +343,7 @@ impl<'a> Sources<'a> {
     /// Adds a file. Returns the offset where it starts.
     pub(crate) fn add(&mut self, path: u32, text: &'a str) -> u32 {
         let start = self.all.last().map_or(0, |s| s.start + s.text.len() as u32 + 1);
-        self.all.push(Source { lines: OnceCell::new(), start, path, text });
+        self.all.push(Source { lines: OnceCell::new(), ascii: OnceCell::new(), start, path, text });
         start
     }
 

@@ -2,7 +2,7 @@
 //! What gets a mapping, and which mappings are left out as redundant, follows
 //! `SourceMapBuffer` of Dart Sass, so that the maps are the same.
 
-use crate::files::{Placer, Sources};
+use crate::files::{Newlines, Placer, Sources};
 use crate::values::*;
 
 /// A piece of CSS that starts at `at` comes from the offset `source` of the
@@ -41,23 +41,21 @@ pub fn encode(css: &[u8], marks: &[Mark], sources: &Sources, skipped: usize) -> 
     to.text.extend(std::iter::repeat_n(b';', skipped));
     let mut placer = Placer::new(sources);
     let ascii = css.is_ascii();
-    // Where the last line that was reached starts, and up to where newlines
-    // were counted.
-    let (mut line_start, mut seen) = (0, 0);
+    // Where the last line that was reached starts, and the newline after it.
+    let mut newlines = Newlines::new(css);
+    let (mut line_start, mut newline) = (0, newlines.next());
     // The file, line and column of the last mapping, and whether it is on the
     // line reached.
     let (mut source, mut same_line, mut last_at) = ([0; 3], false, NONE);
     for &mark in marks {
         let at = mark.at as usize;
-        let passed = &css[seen..at];
-        let newlines = passed.iter().filter(|&&b| b == b'\n').count();
-        if newlines > 0 {
-            line_start = seen + passed.iter().rposition(|&b| b == b'\n').expect("a newline") + 1;
-            to.text.extend(std::iter::repeat_n(b';', newlines));
+        while let Some(end) = newline.filter(|&end| end < at) {
+            line_start = end + 1;
+            newline = newlines.next();
+            to.text.push(b';');
             to.last[0] = 0;
             same_line = false;
         }
-        seen = at;
         if mark.source != GOES_ON {
             // A second mapping of a line to the same line says nothing new.
             let next = placer.place(mark.source);
@@ -68,10 +66,7 @@ pub fn encode(css: &[u8], marks: &[Mark], sources: &Sources, skipped: usize) -> 
         }
         let column = &css[line_start..at];
         let column = if ascii { column.len() } else { String::from_utf8_lossy(column).encode_utf16().count() };
-        if same_line {
-            to.text.push(b',');
-        }
-        to.mapping([column as u32, source[0], source[1], source[2]]);
+        to.mapping(same_line, [column as u32, source[0], source[1], source[2]]);
         (same_line, last_at) = (true, mark.at);
     }
     let mappings = String::from_utf8(to.text).expect("ASCII");
@@ -86,18 +81,30 @@ struct Encoder {
 
 impl Encoder {
     /// Appends each number as the difference from the last one, in digits of
-    /// five bits and the sign in the lowest.
+    /// five bits and the sign in the lowest. A comma goes before it if there is
+    /// one on the same line.
     #[inline]
-    fn mapping(&mut self, now: [u32; 4]) {
+    fn mapping(&mut self, comma: bool, now: [u32; 4]) {
         const DIGITS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        // A comma and four numbers of at most seven digits.
+        let mut digits = [b','; 32];
+        let mut len = usize::from(comma);
+        let mut push = |digit: u32| {
+            digits[len & 31] = DIGITS[digit as usize & 63];
+            len += 1;
+        };
         for (last, now) in self.last.iter_mut().zip(now) {
             let difference = now as i32 - std::mem::replace(last, now) as i32;
             let mut rest = difference.unsigned_abs() << 1 | u32::from(difference < 0);
             while rest >= 32 {
-                self.text.push(DIGITS[(rest & 31 | 32) as usize]);
+                push(rest & 31 | 32);
                 rest >>= 5;
             }
-            self.text.push(DIGITS[rest as usize]);
+            push(rest);
         }
+        // Copying a fixed length is quicker.
+        let end = self.text.len() + len;
+        self.text.extend_from_slice(&digits);
+        self.text.truncate(end);
     }
 }

@@ -507,9 +507,12 @@ pub static BUILTINS: &[Builtin] = &[
             Space::Hwb => ["hue", "whiteness", "blackness"],
         };
         let Some(i) = names.iter().position(|n| *n == name) else {
-            let c = if space == c.space { c } else { c.to(space) };
             let mut color = Vec::new();
-            c.write(&mut color, true);
+            if space == c.space {
+                c.write(&mut color, true);
+            } else {
+                c.to(space).write_converted(&mut color);
+            }
             let color = String::from_utf8_lossy(&color);
             return error(format!("$channel: Color {color} has no channel named {name}."));
         };

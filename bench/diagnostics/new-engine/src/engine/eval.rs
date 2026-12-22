@@ -566,13 +566,16 @@ impl<'a> Engine<'a> {
             Stmt::DefineMixin(slot, id) => self.vars.define(Kind::Mixin, slot, id),
             Stmt::DefineFunction(slot, id) => self.vars.define(Kind::Function, slot, id),
             Stmt::SetNs(r, e, default) => {
-                let slot = self.vars.named_assigned(&self.v, self.ast.ns_refs[r as usize])?;
-                if !default || matches!(self.vars.read(slot).k(), K::Null) {
-                    let v = self.operand(e)?;
-                    let v = self.plain(v, e);
-                    self.note_global(slot, e);
-                    self.vars.set(slot, v);
+                let name = self.ast.ns_refs[r as usize];
+                if default && !matches!(self.vars.read(self.vars.named_assigned(&self.v, name)?).k(), K::Null) {
+                    return Ok(false);
                 }
+                // Even if there is no such variable.
+                let v = self.operand(e)?;
+                let slot = self.vars.named_assigned(&self.v, name)?;
+                let v = self.plain(v, e);
+                self.note_global(slot, e);
+                self.vars.set(slot, v);
             }
             Stmt::SetBuiltIn(e, default) => {
                 if !default {

@@ -71,7 +71,7 @@ pub struct Origins {
     /// Where the next thing to print comes from: a block or a statement and
     /// its value, or the name and the value of a declaration.
     pub next: [u32; 2],
-    /// The same for each node.
+    /// The same for each node. For a Text, the first and the end of its marks.
     pub nodes: Vec<[u32; 2]>,
     /// For the names and values of declarations, by their place in the text.
     pub marks: Vec<Mark>,
@@ -191,7 +191,11 @@ impl Out {
         let node = if last != NONE && open(&self.nodes[last as usize]) {
             last
         } else {
-            self.add(parent, Kind::Text, here, here, span)
+            let node = self.add(parent, Kind::Text, here, here, span);
+            if let Some(map) = &mut self.map {
+                map.nodes[node as usize] = [map.marks.len() as u32; 2];
+            }
+            node
         };
         let n = &mut self.nodes[node as usize];
         n.span = span;
@@ -208,6 +212,7 @@ impl Out {
             let [name, value] = map.next;
             map.marks.push(Mark { at: name_at, source: name });
             map.marks.push(Mark { at: out.len() as u32, source: value });
+            map.nodes[node as usize][1] += 2;
         }
         put(out, value);
         out.push(b';');

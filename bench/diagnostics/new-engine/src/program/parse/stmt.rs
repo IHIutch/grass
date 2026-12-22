@@ -312,7 +312,7 @@ impl<'a> Parser<'_, 'a> {
                     return self.todo("a nested property with a sign before its name");
                 }
             }
-            return self.err("Expected identifier.");
+            return self.no_ident();
         }
         let start = self.at;
         let sel = if self.declares { self.raw_selector_after_name()? } else { self.raw_selector()? };
@@ -367,12 +367,13 @@ impl<'a> Parser<'_, 'a> {
         };
         let name_end = self.at;
         if self.in_declaration {
-            if self.s[start..].starts_with(b"--") {
-                return self.err_from(NOT_NESTED, start);
-            }
             self.ws()?;
             if self.peek() != b':' {
                 return self.err("expected \":\".");
+            }
+            if self.s[start..].starts_with(b"--") {
+                self.at = name_end;
+                return self.err_from(NOT_NESTED, start);
             }
         }
         while is_space(self.peek()) {
@@ -1208,7 +1209,8 @@ impl<'a> Parser<'_, 'a> {
             Some(module) => match builtin_module(module) {
                 Some(m) if with_len == 0 => Some(m),
                 Some(_) => return error_at("Built-in modules can't be configured.", Marks::at(whole)),
-                None => return error_at("Can't find stylesheet to import.", Marks::at(whole)),
+                // Like any other file that does not exist.
+                None => None,
             },
             None => None,
         };

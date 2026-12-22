@@ -74,7 +74,7 @@ impl<'a> Parser<'_, 'a> {
         }
         self.part(&mut parts, from, self.at);
         if parts.is_empty() {
-            return self.err("Expected identifier.");
+            return self.no_ident();
         }
         Ok(self.tpl_of(parts))
     }
@@ -160,7 +160,7 @@ impl<'a> Parser<'_, 'a> {
         loop {
             match self.peek() {
                 0 if self.at >= self.s.len() => break,
-                b'{' | b'}' | b';' if brackets == 0 => break,
+                b'{' | b'}' | b';' if brackets == 0 || what == Raw::Selector => break,
                 b'!' if what == Raw::Selector => break,
                 c @ (b' ' | b'\t' | b'\n') if what == Raw::AtRule && self.is_dropped(self.at, c) => {
                     self.part(&mut parts, from, self.at);
@@ -214,7 +214,8 @@ impl<'a> Parser<'_, 'a> {
                 }
             }
         }
-        if brackets > 0 {
+        // Only a block may follow a selector, which then says what is wrong.
+        if brackets > 0 && !(what == Raw::Selector && self.peek() != b'{') {
             return self.todo("unbalanced brackets");
         }
         let mut to = self.at;
@@ -503,7 +504,8 @@ impl<'a> Parser<'_, 'a> {
             }
             let op = self.peek();
             self.at += len;
-            let tight = level == 5 && self.in_calc && !(spaced && (is_space(self.peek()) || self.peek() == b'/'));
+            let comment = self.peek() == b'/' && matches!(self.peek_at(1), b'/' | b'*');
+            let tight = level == 5 && self.in_calc && !(spaced && (is_space(self.peek()) || comment));
             self.ws()?;
             if op == b'%' && !self.starts_expression() {
                 return self.todo("% as a value");
@@ -824,7 +826,7 @@ impl<'a> Parser<'_, 'a> {
         if !self.peek().is_ascii_hexdigit() {
             // `#foo` is an unquoted string.
             if !self.starts_ident() {
-                return self.err("Expected identifier.");
+                return self.no_ident();
             }
             let t = self.interp_ident()?;
             let hash = self.v.intern_static("#");

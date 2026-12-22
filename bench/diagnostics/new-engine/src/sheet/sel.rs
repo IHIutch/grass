@@ -423,7 +423,8 @@ impl Sels {
         if p.peek() != b']' {
             if p.peek() != b'=' {
                 if !matches!(p.peek(), b'~' | b'|' | b'^' | b'$' | b'*') {
-                    return p.err("Expected \"]\".");
+                    let ended = p.at >= p.s.len();
+                    return p.err(if ended { "expected more input." } else { "Expected \"]\"." });
                 }
                 out.push(p.peek());
                 p.at += 1;
@@ -572,13 +573,19 @@ impl Sels {
     /// Replaces `&` with `parent`, or nests below it if there is no `&`.
     /// A selector with `&` takes only its parent's line breaks.
     pub fn resolve_selector<'a>(&mut self, v: &mut Values<'a>, sel: u32, parent: u32, implicit: bool) -> R<u32> {
+        let resolved = self.resolve(v, sel, parent, implicit)?;
+        let starts_with_parent = parent != NONE && implicit && !self.lists[sel as usize].has_parent;
+        if !starts_with_parent && self.complexes_of(resolved).iter().any(|c| self.tokens[c.start as usize] >= COMB) {
+            return unsupported("a selector that starts with a combinator");
+        }
+        Ok(resolved)
+    }
+
+    fn resolve<'a>(&mut self, v: &mut Values<'a>, sel: u32, parent: u32, implicit: bool) -> R<u32> {
         let info = self.lists[sel as usize];
         if parent == NONE {
             if info.has_parent {
                 return unsupported("& at the top level");
-            }
-            if self.complexes_of(sel).iter().any(|c| self.tokens[c.start as usize] >= COMB) {
-                return unsupported("a top-level selector that starts with a combinator");
             }
             return Ok(sel);
         }
@@ -655,7 +662,7 @@ impl Sels {
                     results = next;
                 } else {
                     let simple = self.simples[t as usize];
-                    let inner = self.resolve_selector(v, simple.inner, parent, false)?;
+                    let inner = self.resolve(v, simple.inner, parent, false)?;
                     if self.complexes_of(inner).iter().any(|c| c.line_break) {
                         return unsupported("a line break inside a pseudo-class argument");
                     }
