@@ -1,0 +1,22 @@
+[workspace]
+members = ["harness"]
+
+# The engine. It has no dependencies, so it cannot use code from Grass.
+[package]
+name = "new-engine"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[features]
+# Each feature turns one design rule off, to measure its share.
+no-memo = []
+no-numeric-loops = []
+
+# Same settings as the Grass release profile.
+[profile.release]
+debug = 1
+panic = "abort"
+lto = true
+codegen-units = 1
+strip = false
