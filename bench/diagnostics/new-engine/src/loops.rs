@@ -100,7 +100,7 @@ impl Builder<'_, '_> {
     }
 
     fn enter_var(&mut self, slot: u32) -> B<usize> {
-        let V::Num(unit, _) = self.e.local(slot) else { return None };
+        let K::Num(unit, _) = self.e.local(slot).k() else { return None };
         let reg = self.reg()?;
         self.out.vars.push(Var { slot, reg, unit, enters: true, written: false });
         Some(self.out.vars.len() - 1)
@@ -110,7 +110,7 @@ impl Builder<'_, '_> {
     fn value(&mut self, e: u32) -> B<(u8, u32)> {
         match self.e.ast.exprs[e as usize] {
             Expr::Lit(l) => {
-                let V::Num(unit, n) = self.e.ast.lits[l as usize] else { return None };
+                let K::Num(unit, n) = self.e.ast.lits[l as usize].k() else { return None };
                 let known = self.out.consts.iter().find(|c| c.1.to_bits() == n.to_bits()).map(|c| c.0);
                 let reg = match known {
                     Some(r) => r,
@@ -301,7 +301,7 @@ impl<'a> Engine<'a> {
             versions += 1;
             if !l.ok {
                 failed += 1;
-            } else if l.vars.iter().all(|v| !v.enters || matches!(self.local(v.slot), V::Num(u, _) if u == v.unit)) {
+            } else if l.vars.iter().all(|v| !v.enters || matches!(self.local(v.slot).k(), K::Num(u, _) if u == v.unit)) {
                 found = Some(i);
                 break;
             }
@@ -325,8 +325,8 @@ impl<'a> Engine<'a> {
         let l = &self.loops[i];
         let mut regs = [0.0f64; REGS];
         for v in &l.vars {
-            regs[v.reg as usize] = match self.local(v.slot) {
-                V::Num(_, n) if v.enters => n,
+            regs[v.reg as usize] = match self.local(v.slot).k() {
+                K::Num(_, n) if v.enters => n,
                 _ => f64::from_bits(UNSET),
             };
         }

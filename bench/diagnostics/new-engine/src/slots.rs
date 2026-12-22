@@ -151,7 +151,7 @@ impl Slots {
     /// Whether a slot holds something now.
     pub fn defined(&self, member: Member, slot: u32) -> bool {
         match member {
-            Member::Var => !matches!(self.globals[slot as usize].value, V::Undef),
+            Member::Var => !self.globals[slot as usize].value.is_undef(),
             Member::Function => self.function(slot) != NONE,
             Member::Mixin => self.mixin(slot) != NONE,
         }
@@ -184,7 +184,7 @@ impl<'a> Engine<'a> {
     #[inline]
     pub fn set_global(&mut self, slot: u32, v: V) {
         let global = &mut self.slots.globals[slot as usize];
-        let changed = bits(global.value) != bits(v);
+        let changed = global.value != v;
         global.value = v;
         global.version += u32::from(changed);
         self.wrote_global(changed);

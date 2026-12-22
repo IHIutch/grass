@@ -401,7 +401,7 @@ impl<'a> Engine<'a> {
                         let outer = origin.iter().find(|o| o.0 == sym).unwrap().1;
                         self.modules.config.retain(|c| c.0 != outer);
                         origin.retain(|o| o.0 != sym);
-                        if !matches!(below[at].1, V::Null) {
+                        if !matches!(below[at].1.k(), K::Null) {
                             continue;
                         }
                     }
@@ -573,6 +573,6 @@ impl<'a> Engine<'a> {
         let (_, sym) = self.slots.variable_name(slot);
         let at = self.modules.config.iter().position(|c| c.0 == sym)?;
         let (_, v) = self.modules.config.remove(at);
-        (!matches!(v, V::Null)).then_some(v)
+        (!matches!(v.k(), K::Null)).then_some(v)
     }
 }

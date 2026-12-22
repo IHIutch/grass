@@ -137,9 +137,15 @@ impl Memo {
     }
 }
 
+/// The value of a variable, unless it has none.
+#[inline(always)]
+fn defined(v: V) -> R<V> {
+    if v.is_undef() { error("Undefined variable.") } else { Ok(v) }
+}
+
 #[inline]
 pub fn truthy(v: V) -> bool {
-    !matches!(v, V::Null | V::Bool(false))
+    !v.is_falsey()
 }
 
 /// Arguments collected the slow way: positional values and (name, value).
@@ -345,7 +351,7 @@ impl<'a> Engine<'a> {
                     self.set_local(slot, v);
                 }
                 Stmt::DefaultLocal(slot, e) => {
-                    if matches!(self.local(slot), V::Null | V::Undef) {
+                    if self.local(slot).is_unset() {
                         let v = self.operand(e)?;
                         let v = self.unslash(v);
                         self.set_local(slot, v);
@@ -359,11 +365,11 @@ impl<'a> Engine<'a> {
                 }
                 Stmt::DefaultGlobalOver(slot, e, local) => {
                     let slot = self.assigned_slot(slot)?;
-                    let now = match self.local(local) {
-                        V::Undef => self.read_global(slot),
-                        v => v,
-                    };
-                    if matches!(now, V::Null | V::Undef) {
+                    let mut now = self.local(local);
+                    if now.is_undef() {
+                        now = self.read_global(slot);
+                    }
+                    if now.is_unset() {
                         let v = self.operand(e)?;
                         let v = self.unslash(v);
                         self.set_global(slot, v);
@@ -378,7 +384,7 @@ impl<'a> Engine<'a> {
                         }
                     }
                     slot = self.assigned_slot(slot)?;
-                    if matches!(self.read_global(slot), V::Null | V::Undef) {
+                    if self.read_global(slot).is_unset() {
                         let v = self.operand(e)?;
                         let v = self.unslash(v);
                         self.set_global(slot, v);
@@ -469,7 +475,7 @@ impl<'a> Engine<'a> {
                 }
                 Stmt::Warn(e) | Stmt::Debug(e) => {
                     let v = self.operand(e)?;
-                    if !matches!(v, V::Str(..)) && matches!(self.ast.stmts[i as usize], Stmt::Warn(_)) {
+                    if !matches!(v.k(), K::Str(..)) && matches!(self.ast.stmts[i as usize], Stmt::Warn(_)) {
                         let mut text = Vec::new();
                         self.write(&mut text, v, false, true)?;
                     }
@@ -487,7 +493,7 @@ impl<'a> Engine<'a> {
                 Stmt::SetNs(r, e, default) => {
                     let slot = self.ns_target(r, Member::Var)?;
                     let slot = self.ns_assigned(r, slot);
-                    if !default || matches!(self.read_global(slot), V::Null) {
+                    if !default || matches!(self.read_global(slot).k(), K::Null) {
                         let v = self.operand(e)?;
                         let v = self.unslash(v);
                         self.set_global(slot, v);
@@ -504,7 +510,7 @@ impl<'a> Engine<'a> {
     /// with `as *` if this module has none.
     #[inline]
     fn assigned_slot(&mut self, slot: u32) -> R<u32> {
-        if self.modules.any_stars && matches!(self.read_global(slot), V::Undef) {
+        if self.modules.any_stars && self.read_global(slot).is_undef() {
             return self.star_assigned(slot);
         }
         Ok(slot)
@@ -523,20 +529,20 @@ impl<'a> Engine<'a> {
         let m = self.ast.maybes[id as usize];
         let local = self.local(m.slot);
         // Flow control at the top level sets globals that exist already.
-        let existed = m.flow && !matches!(self.read_global(m.global), V::Undef);
+        let existed = m.flow && !self.read_global(m.global).is_undef();
         if m.flow && !existed && self.modules.any_stars && self.star_variable(m.global)?.is_some() {
             // Dart Sass makes a local or a global one, depending on what ran.
             return unsupported("assigning a variable of a module used with `as *` in a block");
         }
         if m.default {
-            let now = if matches!(local, V::Undef) { self.variable(m.global)? } else { local };
-            if !matches!(now, V::Undef | V::Null) {
+            let now = if local.is_undef() { self.variable(m.global)? } else { local };
+            if !now.is_unset() {
                 return Ok(());
             }
         }
         let v = self.expr(m.value)?;
         let v = self.unslash(v);
-        if existed && matches!(local, V::Undef) {
+        if existed && local.is_undef() {
             self.set_global(m.global, v);
         } else {
             self.set_local(m.slot, v);
@@ -548,7 +554,7 @@ impl<'a> Engine<'a> {
         let each = self.ast.eaches[id as usize];
         let v = self.expr(each.list)?;
         let slot = |e: &Self, i: u32| e.ast.extra[(each.vars + i) as usize];
-        if let (V::Map(m), 2) = (v, each.vars_len) {
+        if let (K::Map(m), 2) = (v.k(), each.vars_len) {
             for entry in self.maps[m as usize].entries() {
                 let (a, b) = (slot(self, 0), slot(self, 1));
                 self.set_local(a, self.unslash(entry.key));
@@ -635,9 +641,10 @@ impl<'a> Engine<'a> {
             if part & EXPR == 0 {
                 put(&mut self.scratch, self.strs.get(part).as_bytes());
             } else {
-                match self.operand(part & !EXPR)? {
-                    V::Str(_, id) if raw => put(&mut self.scratch, self.strs.get(id).as_bytes()),
-                    v => self.scratch_write(v, false)?,
+                let v = self.operand(part & !EXPR)?;
+                match v.k() {
+                    K::Str(_, id) if raw => put(&mut self.scratch, self.strs.get(id).as_bytes()),
+                    _ => self.scratch_write(v, false)?,
                 }
             }
         }
@@ -1183,9 +1190,9 @@ impl<'a> Engine<'a> {
     }
 
     fn spread(&mut self, list: &mut ArgList, rest: V) -> R<()> {
-        match rest {
-            V::Map(m) => self.spread_map(list, self.maps[m as usize]),
-            V::List(l) => {
+        match rest.k() {
+            K::Map(m) => self.spread_map(list, self.maps[m as usize]),
+            K::List(l) => {
                 let l = self.lists[l as usize];
                 list.sep = (l.sep != Sep::Undecided).then_some(l.sep);
                 list.pos.extend(l.items().iter().map(|&v| self.unslash(v)));
@@ -1194,8 +1201,8 @@ impl<'a> Engine<'a> {
                 }
                 Ok(())
             }
-            v => {
-                list.pos.push(self.unslash(v));
+            _ => {
+                list.pos.push(self.unslash(rest));
                 Ok(())
             }
         }
@@ -1203,7 +1210,7 @@ impl<'a> Engine<'a> {
 
     fn spread_map(&mut self, list: &mut ArgList, map: Map) -> R<()> {
         for e in map.entries() {
-            let V::Str(_, key) = e.key else {
+            let K::Str(_, key) = e.key.k() else {
                 return error(format!("Variable keyword argument map must have string keys: {}", self.inspect(e.key)));
             };
             let name = self.strs.get(key);
@@ -1254,7 +1261,7 @@ impl<'a> Engine<'a> {
         } else {
             let entries: Vec<MapEntry> =
                 list.named.iter().map(|&(k, v)| self.entry(V::Str(false, k), v)).collect();
-            let V::Map(m) = self.map(&entries) else { unreachable!() };
+            let K::Map(m) = self.map(&entries).k() else { unreachable!() };
             m
         };
         let v = self.arg_list(&list.pos[direct..], list.sep.unwrap_or(Sep::Comma), false, keywords);
@@ -1267,7 +1274,7 @@ impl<'a> Engine<'a> {
         let decl = self.ast.callables[id as usize];
         self.run.stack.resize(base + decl.slots as usize, V::Undef);
         for i in 0..decl.params_len {
-            if matches!(self.run.stack[base + i as usize], V::Undef) {
+            if self.run.stack[base + i as usize].is_undef() {
                 let p = self.ast.params[(decl.params + i) as usize];
                 if p.default == NONE {
                     return error(format!("Missing argument ${}.", self.strs.get(p.sym)));
@@ -1339,7 +1346,7 @@ impl<'a> Engine<'a> {
         let old_base = std::mem::replace(&mut self.run.base, c.base);
         for i in 0..decl.params_len {
             let slot = decl.slots + i;
-            if matches!(self.local(slot), V::Undef) {
+            if self.local(slot).is_undef() {
                 let p = self.ast.params[(decl.params + i) as usize];
                 if p.default == NONE {
                     return error(format!("Missing argument ${}.", self.strs.get(p.sym)));
@@ -1362,7 +1369,7 @@ impl<'a> Engine<'a> {
         let hash = {
             let mut hash = u64::from(id);
             for &v in &self.run.stack[base..base + args] {
-                let (a, b) = bits(v);
+                let (a, b) = v.words();
                 hash = mix(hash ^ a, b);
             }
             if let Some(v) = self.remembered(hash, id, base, args) {
@@ -1418,7 +1425,7 @@ impl<'a> Engine<'a> {
             let entry = &self.memo.entries[e as usize];
             if entry.hash == hash && entry.callable == id && entry.args_len as usize == args {
                 let key = &self.memo.args[entry.args as usize..entry.args as usize + args];
-                let same = key.iter().zip(&self.run.stack[base..]).all(|(&a, &b)| bits(a) == bits(b));
+                let same = key.iter().zip(&self.run.stack[base..]).all(|(a, b)| a == b);
                 if same {
                     let (deps, len) = (entry.deps as usize, entry.deps_len as usize);
                     if entry.epoch != self.memo.epoch {
@@ -1508,7 +1515,7 @@ impl<'a> Engine<'a> {
                 return Ok(V::Str(false, self.type_ids[crate::builtins::type_index(self, v)]));
             }
             let key = self.ast.extra[at + 1];
-            if let (V::Map(m), Expr::Lit(key)) = (v, self.ast.exprs[key as usize]) {
+            if let (K::Map(m), Expr::Lit(key)) = (v.k(), self.ast.exprs[key as usize]) {
                 let map = self.maps[m as usize];
                 let call = &self.ast.calls[id as usize];
                 let mut at = call.last_at;
@@ -1672,7 +1679,7 @@ impl<'a> Engine<'a> {
 
     pub fn global_exists(&mut self, sym: u32) -> R<bool> {
         let slot = self.slots.of(self.modules.caller, Member::Var, sym);
-        Ok(!matches!(self.variable(slot)?, V::Undef))
+        Ok(!self.variable(slot)?.is_undef())
     }
 
     pub fn mixin_exists(&mut self, sym: u32) -> R<bool> {
@@ -1689,7 +1696,7 @@ impl<'a> Engine<'a> {
     fn variable(&mut self, slot: u32) -> R<V> {
         self.price_of_a_name(slot);
         let v = self.read_global(slot);
-        if matches!(v, V::Undef) && self.modules.any_stars {
+        if v.is_undef() && self.modules.any_stars {
             if let Some(slot) = self.star_variable(slot)? {
                 return Ok(self.read_global(slot));
             }
@@ -1712,7 +1719,7 @@ impl<'a> Engine<'a> {
     pub fn operand(&mut self, e: u32) -> R<V> {
         match self.ast.exprs[e as usize] {
             Expr::Lit(l) => Ok(self.ast.lits[l as usize]),
-            Expr::Local(slot) if !matches!(self.local(slot), V::Undef) => {
+            Expr::Local(slot) if !self.local(slot).is_undef() => {
                 self.price_of_a_name(slot);
                 Ok(self.local(slot))
             }
@@ -1723,27 +1730,23 @@ impl<'a> Engine<'a> {
     pub fn expr(&mut self, e: u32) -> R<V> {
         match self.ast.exprs[e as usize] {
             Expr::Lit(l) => Ok(self.ast.lits[l as usize]),
-            Expr::Local(slot) => match self.local(slot) {
-                V::Undef => error("Undefined variable."),
-                v => {
+            Expr::Local(slot) => {
+                self.price_of_a_name(slot);
+                defined(self.local(slot))
+            }
+            Expr::Global(slot) => {
+                let v = self.variable(slot)?;
+                defined(v)
+            }
+            Expr::Maybe(slot, global) => {
+                let mut v = self.local(slot);
+                if v.is_undef() {
+                    v = self.variable(global)?;
+                } else {
                     self.price_of_a_name(slot);
-                    Ok(v)
                 }
-            },
-            Expr::Global(slot) => match self.variable(slot)? {
-                V::Undef => error("Undefined variable."),
-                v => Ok(v),
-            },
-            Expr::Maybe(slot, global) => match self.local(slot) {
-                V::Undef => match self.variable(global)? {
-                    V::Undef => error("Undefined variable."),
-                    v => Ok(v),
-                },
-                v => {
-                    self.price_of_a_name(slot);
-                    Ok(v)
-                }
-            },
+                defined(v)
+            }
             Expr::Call(c) => match self.call(c) {
                 Ok(v) => Ok(v),
                 Err(e) => self.inside_of("function", c, e),
@@ -1796,8 +1799,8 @@ impl<'a> Engine<'a> {
                 let left = self.operand(a)?;
                 let right = self.operand(b)?;
                 let v = self.binary(Op::Div, left, right)?;
-                match (v, self.unslash(left), self.unslash(right)) {
-                    (V::Num(unit, n), V::Num(..), V::Num(..)) => {
+                match (v.k(), self.unslash(left).k(), self.unslash(right).k()) {
+                    (K::Num(unit, n), K::Num(..), K::Num(..)) => {
                         self.slashes.push(SlashNum { unit, n, left, right });
                         Ok(V::Slash(self.slashes.len() as u32 - 1))
                     }
@@ -1805,14 +1808,20 @@ impl<'a> Engine<'a> {
                 }
             }
             Expr::Paren(a) => self.operand(a),
-            Expr::Neg(a) => match self.value_of(a)? {
-                V::Num(u, n) => Ok(V::Num(u, -n)),
-                v => self.prefixed(b'-', v),
-            },
-            Expr::Pos(a) => match self.value_of(a)? {
-                V::Num(u, n) => Ok(V::Num(u, n)),
-                v => self.prefixed(b'+', v),
-            },
+            Expr::Neg(a) => {
+                let v = self.value_of(a)?;
+                match v.k() {
+                    K::Num(u, n) => Ok(V::Num(u, -n)),
+                    _ => self.prefixed(b'-', v),
+                }
+            }
+            Expr::Pos(a) => {
+                let v = self.value_of(a)?;
+                match v.k() {
+                    K::Num(..) => Ok(v),
+                    _ => self.prefixed(b'+', v),
+                }
+            }
             Expr::UnaryDiv(a) => {
                 let v = self.value_of(a)?;
                 self.prefixed(b'/', v)
@@ -1845,7 +1854,7 @@ impl<'a> Engine<'a> {
     }
 
     fn prefixed(&mut self, op: u8, v: V) -> R<V> {
-        if matches!(v, V::Calc(_)) {
+        if matches!(v.k(), K::Calc(_)) {
             return error(format!("Undefined operation \"{}{}\".", op as char, self.inspect(v)));
         }
         let mut out = vec![op];
@@ -1888,7 +1897,7 @@ impl<'a> Engine<'a> {
     pub fn binary(&mut self, op: Op, a: V, b: V) -> R<V> {
         let written = a;
         let (a, b) = (self.unslash(a), self.unslash(b));
-        if let (V::Num(u1, x), V::Num(u2, y)) = (a, b) {
+        if let (K::Num(u1, x), K::Num(u2, y)) = (a.k(), b.k()) {
             return Ok(match op {
                 Op::Mul => self.num_mul((u1, x), (u2, y), false),
                 Op::Div => self.num_mul((u1, x), (u2, y), true),
@@ -1914,10 +1923,10 @@ impl<'a> Engine<'a> {
             Op::Add => self.add(a, b),
             Op::Sub | Op::Div => {
                 let symbol = if op == Op::Sub { "-" } else { "/" };
-                let strict = |v| matches!(v, V::Num(..) | V::Color(_) | V::Calc(_));
+                let strict = |v: V| matches!(v.k(), K::Num(..) | K::Color(_) | K::Calc(_));
                 // Colors and numbers only join with other kinds of value.
-                if strict(a) && strict(b) && (op != Op::Div || matches!(a, V::Color(_)))
-                    || op == Op::Sub && matches!(a, V::Calc(_))
+                if strict(a) && strict(b) && (op != Op::Div || matches!(a.k(), K::Color(_)))
+                    || op == Op::Sub && matches!(a.k(), K::Calc(_))
                 {
                     return self.undefined_op(symbol, a, b);
                 }
@@ -1938,20 +1947,20 @@ impl<'a> Engine<'a> {
     }
 
     fn add(&mut self, a: V, b: V) -> R<V> {
-        let strict = |v| matches!(v, V::Num(..) | V::Color(_) | V::Calc(_));
-        if strict(a) && strict(b) || matches!((a, b), (V::Calc(_), x) if !matches!(x, V::Str(..))) {
+        let strict = |v: V| matches!(v.k(), K::Num(..) | K::Color(_) | K::Calc(_));
+        if strict(a) && strict(b) || matches!(a.k(), K::Calc(_)) && !matches!(b.k(), K::Str(..)) {
             return self.undefined_op("+", a, b);
         }
-        let quoted = match (a, b) {
-            (V::Str(q, _), _) => q,
-            (_, V::Str(q, _)) => q,
+        let quoted = match (a.k(), b.k()) {
+            (K::Str(q, _), _) => q,
+            (_, K::Str(q, _)) => q,
             _ => false,
         };
         let mark = self.scratch.len();
         for v in [a, b] {
-            match v {
-                V::Str(_, id) => put(&mut self.scratch, self.strs.get(id).as_bytes()),
-                v => self.scratch_write(v, true)?,
+            match v.k() {
+                K::Str(_, id) => put(&mut self.scratch, self.strs.get(id).as_bytes()),
+                _ => self.scratch_write(v, true)?,
             }
         }
         Ok(V::Str(quoted, self.scratch_done(mark)))
@@ -1959,9 +1968,9 @@ impl<'a> Engine<'a> {
 
     /// The unit and value of a number.
     pub fn number(&self, v: V, name: &str) -> R<(u32, f64)> {
-        match self.unslash(v) {
-            V::Num(u, n) => Ok((u, n)),
-            v => error(format!("{name}{} is not a number.", self.inspect(v))),
+        match self.unslash(v).k() {
+            K::Num(u, n) => Ok((u, n)),
+            _ => error(format!("{name}{} is not a number.", self.inspect(v))),
         }
     }
 }

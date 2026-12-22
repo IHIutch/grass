@@ -1,15 +1,16 @@
-//! Values: 16 bytes and `Copy`. Lists, maps and colors live in side tables.
+//! Values: two words and `Copy`. Lists, maps and colors live in side tables.
 
 use crate::base::*;
 use crate::Engine;
 
+/// What a value is, for matching on: see `V::k`.
 #[derive(Clone, Copy, Debug)]
-pub enum V {
+pub enum K {
     /// An unset variable slot. Never the result of an expression.
     Undef,
     Null,
     Bool(bool),
-    /// Unit first so the enum stays 16 bytes. See `Engine::unit_*`.
+    /// Unit and number. See `Engine::unit_*`.
     Num(u32, f64),
     /// A division that still remembers its operands, as in `font: 12px/1.5`.
     Slash(u32),
@@ -24,7 +25,117 @@ pub enum V {
     Mixin(u32),
 }
 
-const _: () = assert!(std::mem::size_of::<V>() == 16);
+/// A value as it is stored and passed: the tag in the low byte, a flag in the
+/// next and an id or unit in the high half, then the bits of a number or 0.
+/// Two whole words stay in registers, where an enum of small fields is taken
+/// apart into bytes on the stack and put together again.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct V {
+    head: u64,
+    bits: u64,
+}
+
+#[allow(non_snake_case, non_upper_case_globals)]
+impl V {
+    pub const Undef: V = V::new(0, false, 0);
+    pub const Null: V = V::new(1, false, 0);
+
+    #[inline(always)]
+    const fn new(tag: u8, flag: bool, id: u32) -> V {
+        V { head: tag as u64 | (flag as u64) << 8 | (id as u64) << 32, bits: 0 }
+    }
+    #[inline(always)]
+    pub const fn Bool(b: bool) -> V {
+        V::new(2, b, 0)
+    }
+    #[inline(always)]
+    pub fn Num(unit: u32, n: f64) -> V {
+        V { bits: n.to_bits(), ..V::new(3, false, unit) }
+    }
+    #[inline(always)]
+    pub const fn Slash(id: u32) -> V {
+        V::new(4, false, id)
+    }
+    #[inline(always)]
+    pub const fn Str(quoted: bool, id: u32) -> V {
+        V::new(5, quoted, id)
+    }
+    #[inline(always)]
+    pub const fn Color(id: u32) -> V {
+        V::new(6, false, id)
+    }
+    #[inline(always)]
+    pub const fn List(id: u32) -> V {
+        V::new(7, false, id)
+    }
+    #[inline(always)]
+    pub const fn Map(id: u32) -> V {
+        V::new(8, false, id)
+    }
+    #[inline(always)]
+    pub const fn Calc(id: u32) -> V {
+        V::new(9, false, id)
+    }
+    #[inline(always)]
+    pub const fn CalcOp(id: u32) -> V {
+        V::new(10, false, id)
+    }
+    #[inline(always)]
+    pub const fn Func(id: u32) -> V {
+        V::new(11, false, id)
+    }
+    #[inline(always)]
+    pub const fn Mixin(id: u32) -> V {
+        V::new(12, false, id)
+    }
+
+    #[inline(always)]
+    pub fn k(self) -> K {
+        let id = (self.head >> 32) as u32;
+        let flag = self.head & 0x100 != 0;
+        match self.head as u8 {
+            0 => K::Undef,
+            1 => K::Null,
+            2 => K::Bool(flag),
+            3 => K::Num(id, f64::from_bits(self.bits)),
+            4 => K::Slash(id),
+            5 => K::Str(flag, id),
+            6 => K::Color(id),
+            7 => K::List(id),
+            8 => K::Map(id),
+            9 => K::Calc(id),
+            10 => K::CalcOp(id),
+            11 => K::Func(id),
+            _ => K::Mixin(id),
+        }
+    }
+    #[inline(always)]
+    pub fn is_undef(self) -> bool {
+        self.head == V::Undef.head
+    }
+    /// Undef or null.
+    #[inline(always)]
+    pub fn is_unset(self) -> bool {
+        self.head <= V::Null.head
+    }
+    /// Null or false.
+    #[inline(always)]
+    pub fn is_falsey(self) -> bool {
+        self.head == V::Null.head || self.head == V::Bool(false).head
+    }
+    /// The identity of a value: same words, same value.
+    #[inline(always)]
+    pub fn words(self) -> (u64, u64) {
+        (self.head, self.bits)
+    }
+}
+
+impl std::fmt::Debug for V {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.k().fmt(f)
+    }
+}
+
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(u8)]
@@ -403,9 +514,9 @@ impl<'a> Engine<'a> {
 
     /// The value as a map, treating `()` as an empty one.
     pub fn as_map(&self, v: V) -> Option<Map> {
-        match v {
-            V::Map(m) => Some(self.maps[m as usize]),
-            V::List(l) if self.lists[l as usize].len == 0 => {
+        match v.k() {
+            K::Map(m) => Some(self.maps[m as usize]),
+            K::List(l) if self.lists[l as usize].len == 0 => {
                 Some(Map { ptr: std::ptr::NonNull::dangling().as_ptr(), len: 0 })
             }
             _ => None,
@@ -414,9 +525,9 @@ impl<'a> Engine<'a> {
 
     /// The value seen as a list: maps become pairs, other values one item.
     pub fn as_list(&mut self, v: V) -> List {
-        match v {
-            V::List(l) => self.lists[l as usize],
-            V::Map(m) => {
+        match v.k() {
+            K::List(l) => self.lists[l as usize],
+            K::Map(m) => {
                 let map = self.maps[m as usize];
                 let pairs: Vec<V> = map
                     .entries()
@@ -575,27 +686,27 @@ impl<'a> Engine<'a> {
 
     #[inline]
     pub fn eq(&self, a: V, b: V) -> bool {
-        match (a, b) {
-            (V::Str(_, a), V::Str(_, b)) => a == b,
-            (V::Num(u1, a), V::Num(u2, b)) => {
+        match (a.k(), b.k()) {
+            (K::Str(_, a), K::Str(_, b)) => a == b,
+            (K::Num(u1, a), K::Num(u2, b)) => {
                 if u1 == u2 {
                     fuzzy_eq(a, b)
                 } else {
                     self.unit_factor(u1, u2).is_some_and(|f| fuzzy_eq(a * f, b))
                 }
             }
-            (V::Null, V::Null) => true,
-            (V::Bool(a), V::Bool(b)) => a == b,
+            (K::Null, K::Null) => true,
+            (K::Bool(a), K::Bool(b)) => a == b,
             _ => self.eq_slow(a, b),
         }
     }
 
     fn eq_slow(&self, a: V, b: V) -> bool {
-        match (a, b) {
-            (V::Slash(s), _) => self.eq(self.unslash_id(s), b),
-            (_, V::Slash(s)) => self.eq(a, self.unslash_id(s)),
-            (V::Color(a), V::Color(b)) => a == b || self.color_eq(a, b),
-            (V::List(a), V::List(b)) => {
+        match (a.k(), b.k()) {
+            (K::Slash(s), _) => self.eq(self.unslash_id(s), b),
+            (_, K::Slash(s)) => self.eq(a, self.unslash_id(s)),
+            (K::Color(a), K::Color(b)) => a == b || self.color_eq(a, b),
+            (K::List(a), K::List(b)) => {
                 let (x, y) = (self.lists[a as usize], self.lists[b as usize]);
                 a == b
                     || (x.len == y.len
@@ -603,7 +714,7 @@ impl<'a> Engine<'a> {
                         && x.brackets == y.brackets
                         && x.items().iter().zip(y.items()).all(|(&a, &b)| self.eq(a, b)))
             }
-            (V::Map(a), V::Map(b)) => {
+            (K::Map(a), K::Map(b)) => {
                 let (x, y) = (self.maps[a as usize], self.maps[b as usize]);
                 a == b
                     || (x.len == y.len
@@ -612,21 +723,21 @@ impl<'a> Engine<'a> {
                                 .is_some_and(|at| self.eq(y.entries()[at].value, e.value))
                         }))
             }
-            (V::Map(m), V::List(l)) | (V::List(l), V::Map(m)) => {
+            (K::Map(m), K::List(l)) | (K::List(l), K::Map(m)) => {
                 self.maps[m as usize].len == 0 && self.lists[l as usize].len == 0
             }
-            (V::Calc(a), V::Calc(b)) => {
+            (K::Calc(a), K::Calc(b)) => {
                 let (x, y) = (&self.calcs[a as usize], &self.calcs[b as usize]);
                 a == b
                     || (x.name == y.name
                         && x.args.len() == y.args.len()
                         && x.args.iter().zip(y.args).all(|(&a, &b)| self.eq(a, b)))
             }
-            (V::CalcOp(a), V::CalcOp(b)) => {
+            (K::CalcOp(a), K::CalcOp(b)) => {
                 let (x, y) = (self.calc_ops[a as usize], self.calc_ops[b as usize]);
                 x.op == y.op && self.eq(x.left, y.left) && self.eq(x.right, y.right)
             }
-            (V::Func(a), V::Func(b)) | (V::Mixin(a), V::Mixin(b)) => a == b,
+            (K::Func(a), K::Func(b)) | (K::Mixin(a), K::Mixin(b)) => a == b,
             _ => false,
         }
     }
@@ -640,50 +751,50 @@ impl<'a> Engine<'a> {
     /// Equal values have equal hashes.
     #[inline]
     pub fn hash(&self, v: V) -> u64 {
-        match v {
-            V::Str(_, id) => mix(u64::from(id), 1),
-            V::Num(0, n) => mix((n * 1e11).round().to_bits(), 2),
-            V::Null => 3,
-            V::Bool(b) => 4 + u64::from(b),
+        match v.k() {
+            K::Str(_, id) => mix(u64::from(id), 1),
+            K::Num(0, n) => mix((n * 1e11).round().to_bits(), 2),
+            K::Null => 3,
+            K::Bool(b) => 4 + u64::from(b),
             _ => self.hash_slow(v),
         }
     }
 
     fn hash_slow(&self, v: V) -> u64 {
-        match v {
-            V::Num(u, n) => match (u < UNIT_COMPLEX).then(|| self.unit_scale(u)).flatten() {
+        match v.k() {
+            K::Num(u, n) => match (u < UNIT_COMPLEX).then(|| self.unit_scale(u)).flatten() {
                 Some((d, scale)) => mix((n * scale * 1e11).round().to_bits(), 10 + u64::from(d)),
                 // Complex units compare by value; let equality tell them apart.
                 None if u >= UNIT_COMPLEX => 9,
                 None => mix((n * 1e11).round().to_bits(), 100 + u64::from(u)),
             },
-            V::Slash(s) => self.hash(self.unslash_id(s)),
-            V::Color(c) => {
+            K::Slash(s) => self.hash(self.unslash_id(s)),
+            K::Color(c) => {
                 // Rounded coarsely: conversions between spaces are not exact.
                 let rgb = self.colors[c as usize].rgb();
                 rgb.iter().fold(20, |h, c| mix(h, c.round() as i64 as u64))
             }
-            V::List(l) => {
+            K::List(l) => {
                 let l = self.lists[l as usize];
                 l.items().iter().fold(30 + u64::from(l.len), |h, &v| mix(h, self.hash(v)))
             }
-            V::Map(m) => {
+            K::Map(m) => {
                 let m = self.maps[m as usize];
                 if m.len == 0 {
                     return 30;
                 }
                 m.entries().iter().fold(31, |h, e| h.wrapping_add(mix(e.hash, self.hash(e.value))))
             }
-            V::Func(f) => mix(u64::from(f), 40),
-            V::Mixin(f) => mix(u64::from(f), 41),
+            K::Func(f) => mix(u64::from(f), 40),
+            K::Mixin(f) => mix(u64::from(f), 41),
             _ => 50,
         }
     }
 
     #[inline]
     pub fn unslash(&self, v: V) -> V {
-        match v {
-            V::Slash(s) => self.unslash_id(s),
+        match v.k() {
+            K::Slash(s) => self.unslash_id(s),
             _ => v,
         }
     }
@@ -740,10 +851,10 @@ impl<'a> Engine<'a> {
     // ---- text -----------------------------------------------------------
 
     pub fn is_blank(&self, v: V) -> bool {
-        match v {
-            V::Null => true,
-            V::Str(false, 0) => true,
-            V::List(l) => {
+        match v.k() {
+            K::Null => true,
+            K::Str(false, 0) => true,
+            K::List(l) => {
                 let l = self.lists[l as usize];
                 !l.brackets && l.items().iter().all(|&v| self.is_blank(v))
             }
@@ -761,12 +872,12 @@ impl<'a> Engine<'a> {
 
     /// Writes a value as CSS, or as Sass source with `inspect`.
     pub fn write(&self, out: &mut Vec<u8>, v: V, inspect: bool, quote: bool) -> R<()> {
-        match v {
-            V::Num(u, n) if u < UNIT_COMPLEX && n.is_finite() => {
+        match v.k() {
+            K::Num(u, n) if u < UNIT_COMPLEX && n.is_finite() => {
                 if inspect { write_exact(out, n) } else { write_f64(out, n) }
                 put(out, self.strs.get(u).as_bytes());
             }
-            V::Str(quoted, id) => {
+            K::Str(quoted, id) => {
                 let s = self.strs.get(id);
                 if quoted && quote {
                     write_quoted(out, s);
@@ -774,32 +885,32 @@ impl<'a> Engine<'a> {
                     write_unquoted(out, s);
                 }
             }
-            V::Color(c) => {
+            K::Color(c) => {
                 let color = &self.colors[c as usize];
                 if color.ch.iter().chain([&color.alpha]).any(|n| !n.is_finite()) {
                     return unsupported("a color with an infinite channel");
                 }
                 self.write_color(out, c, inspect);
             }
-            V::Null | V::Undef => {
+            K::Null | K::Undef => {
                 if inspect {
                     put(out, b"null");
                 }
             }
-            V::Bool(b) => out.extend_from_slice(if b { b"true" } else { b"false" }),
-            V::Num(u, n) => {
+            K::Bool(b) => out.extend_from_slice(if b { b"true" } else { b"false" }),
+            K::Num(u, n) => {
                 put(out, b"calc(");
                 self.write_calc_num(out, u, n, inspect)?;
                 out.push(b')');
             }
-            V::Slash(s) => {
+            K::Slash(s) => {
                 let s = &self.slashes[s as usize];
                 self.write(out, s.left, inspect, quote)?;
                 out.push(b'/');
                 self.write(out, s.right, inspect, quote)?;
             }
-            V::List(l) => return self.write_list(out, self.lists[l as usize], inspect, quote),
-            V::Map(m) => {
+            K::List(l) => return self.write_list(out, self.lists[l as usize], inspect, quote),
+            K::Map(m) => {
                 if !inspect {
                     return error(format!("{} isn't a valid CSS value.", self.inspect(v)));
                 }
@@ -814,7 +925,7 @@ impl<'a> Engine<'a> {
                 }
                 out.push(b')');
             }
-            V::Calc(c) => {
+            K::Calc(c) => {
                 let calc = &self.calcs[c as usize];
                 put(out, self.strs.get(calc.name).as_bytes());
                 out.push(b'(');
@@ -826,8 +937,8 @@ impl<'a> Engine<'a> {
                 }
                 out.push(b')');
             }
-            V::CalcOp(_) => self.write_calc_arg(out, v, inspect)?,
-            V::Func(f) => {
+            K::CalcOp(_) => self.write_calc_arg(out, v, inspect)?,
+            K::Func(f) => {
                 if !inspect {
                     return error(format!("{} isn't a valid CSS value.", self.inspect(v)));
                 }
@@ -835,14 +946,14 @@ impl<'a> Engine<'a> {
                 write_quoted(out, self.function_name(f));
                 out.push(b')');
             }
-            V::Mixin(_) => return unsupported("writing a mixin reference"),
+            K::Mixin(_) => return unsupported("writing a mixin reference"),
         }
         Ok(())
     }
 
     fn write_map_part(&self, out: &mut Vec<u8>, v: V) -> R<()> {
-        let parens = match v {
-            V::List(l) => {
+        let parens = match v.k() {
+            K::List(l) => {
                 let l = self.lists[l as usize];
                 l.sep == Sep::Comma && !l.brackets
             }
@@ -908,7 +1019,7 @@ impl<'a> Engine<'a> {
     }
 
     fn needs_parens(&self, outer: Sep, v: V) -> bool {
-        let V::List(l) = v else { return false };
+        let K::List(l) = v.k() else { return false };
         let l = self.lists[l as usize];
         if l.len < 2 || l.brackets {
             return false;
@@ -996,24 +1107,4 @@ pub fn write_quoted(out: &mut Vec<u8>, s: &str) {
         }
     }
     out.push(quote as u8);
-}
-
-/// The identity of a value: same bits, same value.
-#[inline]
-pub fn bits(v: V) -> (u64, u64) {
-    match v {
-        V::Undef => (0, 0),
-        V::Null => (1, 0),
-        V::Bool(b) => (2, u64::from(b)),
-        V::Num(u, n) => (3 | u64::from(u) << 8, n.to_bits()),
-        V::Slash(i) => (4, u64::from(i)),
-        V::Str(q, i) => (5 | u64::from(q) << 8, u64::from(i)),
-        V::Color(i) => (6, u64::from(i)),
-        V::List(i) => (7, u64::from(i)),
-        V::Map(i) => (8, u64::from(i)),
-        V::Calc(i) => (9, u64::from(i)),
-        V::CalcOp(i) => (10, u64::from(i)),
-        V::Func(i) => (11, u64::from(i)),
-        V::Mixin(i) => (12, u64::from(i)),
-    }
 }
