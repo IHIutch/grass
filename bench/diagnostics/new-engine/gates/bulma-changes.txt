@@ -1,0 +1,30 @@
+$primary: #8a4d76
+$primary: hsl(10, 90%, 45%)
+$link: purple
+$danger: rgb(200, 30, 60)
+$scheme-main: #111
+$text: #333
+$scheme-h: 100
+$scheme-s: 40%
+$dark-l: 30%
+$black: hsl(0, 0%, 0%)
+$white: #fafafa
+$gap: 64px
+$tablet: 700px
+$desktop: 1000px
+$widescreen-enabled: false
+$fullhd-enabled: false
+$variable-columns: false
+$rtl: true
+$class-prefix: "my-"
+$cssvars-prefix: "b-"
+$helpers-prefix: "has-"
+$variables-host: ".theme"
+$radius: 3px
+$radius-small: 0
+$family-primary: ("Nunito", sans-serif)
+$custom-colors: ("brand": #663399, "pair": (#123456, #ffffff))
+$custom-colors: ("three": (red, white, pink), "four": (blue, white, lightblue, navy))
+$spacing-values: ("0": 0, "1": 1rem, "auto": auto)
+$size-1: 5rem
+$primary: teal, $link: orange, $gap: 10px

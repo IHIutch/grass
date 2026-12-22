@@ -1,0 +1,43 @@
+// 40 variables and maps, printed with inspect() after the configuration.
+.inspect {
+  blue: inspect($blue);
+  blue-300: inspect($blue-300);
+  indigos: inspect($indigos);
+  grays: inspect($grays);
+  colors: inspect($colors);
+  theme-colors: inspect($theme-colors);
+  theme-colors-rgb: inspect($theme-colors-rgb);
+  theme-colors-text: inspect($theme-colors-text);
+  theme-colors-bg-subtle: inspect($theme-colors-bg-subtle);
+  theme-colors-border-subtle: inspect($theme-colors-border-subtle);
+  grid-breakpoints: inspect($grid-breakpoints);
+  container-max-widths: inspect($container-max-widths);
+  spacers: inspect($spacers);
+  negative-spacers: inspect($negative-spacers);
+  gutters: inspect($gutters);
+  gradient: inspect($gradient);
+  body-color: inspect($body-color);
+  link-hover-color: inspect($link-hover-color);
+  link-shade-percentage: inspect($link-shade-percentage);
+  border-radius: inspect($border-radius);
+  box-shadow: inspect($box-shadow);
+  font-family-sans-serif: inspect($font-family-sans-serif);
+  font-sizes: inspect($font-sizes);
+  display-font-sizes: inspect($display-font-sizes);
+  h1-font-size: inspect($h1-font-size);
+  headings-margin-bottom: inspect($headings-margin-bottom);
+  dt-font-weight: inspect($dt-font-weight);
+  btn-hover-bg-shade-amount: inspect($btn-hover-bg-shade-amount);
+  form-check-input-checked-bg-image: inspect($form-check-input-checked-bg-image);
+  form-select-indicator: inspect($form-select-indicator);
+  form-validation-states: inspect($form-validation-states);
+  form-floating-label-transform: inspect($form-floating-label-transform);
+  navbar-dark-toggler-icon-bg: inspect($navbar-dark-toggler-icon-bg);
+  accordion-icon-active-color: inspect($accordion-icon-active-color);
+  carousel-control-prev-icon-bg: inspect($carousel-control-prev-icon-bg);
+  zindex-levels: inspect($zindex-levels);
+  position-values: inspect($position-values);
+  utilities: inspect($utilities);
+  escaped-characters: inspect($escaped-characters);
+  primary: inspect($primary);
+}

@@ -10,6 +10,9 @@ use crate::Engine;
 
 const REGS: usize = 64;
 
+/// What a register holds until the loop sets it. No arithmetic gives this NaN.
+const UNSET: u64 = 0x7ff8_5e7f_a11e_d000;
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
 enum Do {
@@ -48,7 +51,8 @@ struct Var {
     slot: u32,
     reg: u8,
     unit: u32,
-    /// Its value from before the loop matters, so its unit must match.
+    /// Its value from before the loop matters, so its unit must match. A
+    /// variable without this is set in every round before anything reads it.
     enters: bool,
     written: bool,
 }
@@ -321,9 +325,10 @@ impl<'a> Engine<'a> {
         let l = &self.loops[i];
         let mut regs = [0.0f64; REGS];
         for v in &l.vars {
-            if let (true, V::Num(_, n)) = (v.enters, self.local(v.slot)) {
-                regs[v.reg as usize] = n;
-            }
+            regs[v.reg as usize] = match self.local(v.slot) {
+                V::Num(_, n) if v.enters => n,
+                _ => f64::from_bits(UNSET),
+            };
         }
         for c in &l.consts {
             regs[c.0 as usize] = c.1;
@@ -331,8 +336,10 @@ impl<'a> Engine<'a> {
         run(&l.steps, &mut regs);
         for i2 in 0..self.loops[i].vars.len() {
             let v = self.loops[i].vars[i2];
-            if v.written && v.enters {
-                self.set_local(v.slot, V::Num(v.unit, regs[v.reg as usize]));
+            let n = regs[v.reg as usize];
+            // It stays unset if the loop ended before its first round.
+            if v.written && n.to_bits() != UNSET {
+                self.set_local(v.slot, V::Num(v.unit, n));
             }
         }
         true

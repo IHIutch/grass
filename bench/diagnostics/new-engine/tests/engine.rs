@@ -101,6 +101,14 @@ fn numeric_loops_agree_with_the_interpreter() {
     assert_eq!(css(slow), css(fast));
 }
 
+/// A variable from outside keeps what a loop gives it, also when the loop
+/// never reads it first, and keeps its value if the loop never runs.
+#[test]
+fn numeric_loops_write_every_variable_back() {
+    let source = "@function f($to) { $last: 7px; $i: 1; @while $i <= $to { $last: $i; $new: $i; $i: $i + 1 } @return $last }";
+    assert_eq!(css(&format!("{source} a {{ b: f(3); c: f(0) }}")), "a {\n  b: 3;\n  c: 7px;\n}\n");
+}
+
 /// A remembered result must not survive a change of what the function read.
 #[test]
 fn function_results_follow_globals() {
