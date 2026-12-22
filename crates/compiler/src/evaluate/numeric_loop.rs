@@ -549,6 +549,7 @@ mod tests {
             ("$i < 3", "$width: $width + 1in;"),
             ("$i < 3", "$new: $i + 1px;"),
             ("$i < 3", "$new: $i * 1px;"),
+            ("$i < 3", "$new: $width * $width;"),
             ("$i < 3", "$width: $i;"),
             ("$i < 3", "@if $i > 5 { $width: $width + 1s; }"),
         ] {

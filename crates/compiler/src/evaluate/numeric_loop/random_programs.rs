@@ -170,6 +170,9 @@ const COUNTERS: [&str; 3] = ["i", "j", "k"];
 /// don't assign `$limit`.
 const VARIABLES: [&str; 4] = ["a", "b", "x", "limit"];
 
+/// Whether the variables that only exist inside a loop are visible after it.
+const CREATED_EXIST: &str = "meta.variable-exists(\"t\") meta.variable-exists(\"own\")";
+
 struct Program {
     rng: Rng,
     /// The unit of the variables around the current loop.
@@ -207,7 +210,7 @@ impl Program {
             let _ = write!(
                 input,
                 "@function f{function}($a, $b) {{\n{}  \
-                 @return exact($a) exact($b) exact($x) $done;\n}}\n",
+                 @return exact($a) exact($b) exact($x) $done {CREATED_EXIST};\n}}\n",
                 self.setup_and_loop()
             );
             for _ in 0..2 {
@@ -234,7 +237,7 @@ impl Program {
         let (a, b) = (self.number(), self.number());
         let _ = write!(
             input,
-            ".block {{\n  $a: {a}; $b: {b};\n{}  r: exact($a) exact($b) exact($x) $done;\n  \
+            ".block {{\n  $a: {a}; $b: {b};\n{}  r: exact($a) exact($b) exact($x) $done {CREATED_EXIST};\n  \
              a: $a;\n  b: $b;\n  x: $x;\n}}\n\
              .globals {{ r: $g $step $new; }}\n",
             self.setup_and_loop()
@@ -356,7 +359,13 @@ impl Program {
     fn comparison(&mut self, level: usize) -> String {
         let operator = self.rng.pick(&["<", "<=", ">", ">="]);
         let left = self.expression(level, 1);
-        let right = self.expression(level, 1);
+        let right = if self.rng.one_in(4) {
+            // Equal to `left` according to `==`, but not to these operators.
+            let sign = self.rng.pick(&["+", "-"]);
+            format!("({left}) {sign} 0.000000000001")
+        } else {
+            self.expression(level, 1)
+        };
         format!("{left} {operator} {right}")
     }
 
@@ -408,6 +417,9 @@ impl Program {
             "1e300",
             "-1e300",
             "123456789.987654321",
+            // Infinity and NaN
+            "(1e300 * 1e300)",
+            "(1e300 * 1e300 * 0)",
         ])
     }
 
@@ -418,10 +430,10 @@ impl Program {
         } else {
             self.unit
         };
-        match self.magnitude() {
-            zero @ "(0 * -1)" if unit.is_empty() => zero.to_owned(),
-            "(0 * -1)" => format!("(0{unit} * -1)"),
-            number => format!("{number}{unit}"),
+        let number = self.magnitude();
+        match number.split_once(' ') {
+            Some((first, rest)) => format!("{first}{unit} {rest}"),
+            None => format!("{number}{unit}"),
         }
     }
 
@@ -435,7 +447,9 @@ impl Program {
             "$new: $new + 1 !global;",
             "$a: $b !default;",
             "@if $a > $b { $new: 1; $done: $done + $new; }",
+            "@if $a > $b { $own: 1; $done: $done + $own; }",
             "@if $i > 0 { $done: $done + $late; } $late: $i;",
+            "$done: $a * $b;",
             "@if $a > $b { $done: 1; } @else { $done: 2; }",
             "@if $i > 2 { @warn \"warn #{$i}\"; }",
             "@debug \"debug #{$i} #{$a}\";",

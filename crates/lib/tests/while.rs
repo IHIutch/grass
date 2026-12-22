@@ -1,3 +1,5 @@
+use macros::TestFs;
+
 #[macro_use]
 mod macros;
 
@@ -222,8 +224,19 @@ test!(
        i: $i;
        q: $q;
        r: variable-exists(r);
+     }
+     b {
+       $i: 0;
+       $sum: 0;
+       @while $i < 3 {
+         $r: $i + 1;
+         $sum: $sum + $r;
+         $i: $i + 1;
+       }
+       sum: $sum;
+       r: variable-exists(r);
      }"#,
-    "a {\n  sum: 9;\n  i: 3;\n  q: global;\n  r: false;\n}\n"
+    "a {\n  sum: 9;\n  i: 3;\n  q: global;\n  r: false;\n}\n\nb {\n  sum: 6;\n  r: false;\n}\n"
 );
 test!(
     while_keeps_its_variables_between_iterations,
@@ -737,4 +750,26 @@ fn while_source_map_points_at_last_assignments() {
         map.contains(&format!("\"mappings\":\"{mappings}\"")),
         "{map}"
     );
+}
+
+#[test]
+fn while_assigns_variable_of_nested_import() {
+    let mut fs = TestFs::new();
+    fs.add_file(
+        "_library.scss",
+        "$count: 0; @function count() { @return $count; }",
+    );
+    fs.add_file("_forwards.scss", "@forward \"library\";");
+    let input = "a {
+        @import \"forwards\";
+        $i: 0;
+        @while $i < 3 {
+            $i: $i + 1;
+            $count: $i * 2;
+        }
+        count: $count count();
+    }";
+    let options = grass::Options::default().quiet(true).fs(&fs);
+    let css = grass::from_string(input, &options).unwrap();
+    assert_eq!(css, "a {\n  count: 6 6;\n}\n");
 }
