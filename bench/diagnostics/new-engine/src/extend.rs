@@ -888,7 +888,11 @@ impl<'a> Extender<'_, 'a> {
     }
 
     fn extend_complex(&mut self, complex: Cx, new: New, media: u32) -> R<Option<Vec<Cx>>> {
-        let tokens = self.complexes.get(complex.id).to_vec();
+        let tokens = self.complexes.get(complex.id);
+        if !tokens.iter().any(|&t| !is_comb(t) && self.can_change(t, new)) {
+            return Ok(None);
+        }
+        let tokens = tokens.to_vec();
         let single = |t: u32| (vec![t], false, false);
         let mut options: Option<Vec<Vec<(Tokens, bool, bool)>>> = None;
         for (i, &t) in tokens.iter().enumerate() {
@@ -921,20 +925,26 @@ impl<'a> Extender<'_, 'a> {
         Ok(Some(result))
     }
 
+    /// Whether a compound has an extended selector, or an argument that may.
+    fn can_change(&self, compound: u32, new: New) -> bool {
+        self.compounds.get(compound).iter().any(|&s| {
+            self.has_argument_list(s)
+                || match new {
+                    Some((target, _)) => s == target,
+                    None => self.extensions.contains_key(&s),
+                }
+        })
+    }
+
     fn has_pseudo(&self, tokens: &[u32]) -> bool {
         tokens.iter().any(|&t| !is_comb(t) && self.compounds.get(t).iter().any(|&s| self.is_pseudo(s)))
     }
 
     fn extend_compound(&mut self, compound: u32, new: New, media: u32, in_original: bool) -> R<Option<Vec<Cx>>> {
-        let simples = self.compounds.get(compound);
-        let touched = |&s: &u32| match new {
-            Some((target, _)) => s == target,
-            None => self.extensions.contains_key(&s),
-        };
-        if !simples.iter().any(|s| touched(s) || self.has_argument_list(*s)) {
+        if !self.can_change(compound, new) {
             return Ok(None);
         }
-        let simples = simples.to_vec();
+        let simples = self.compounds.get(compound).to_vec();
         let mut options: Option<Vec<Vec<Ext>>> = None;
         for (i, &s) in simples.iter().enumerate() {
             let extended = self.extend_simple(s, new, media)?;
@@ -1365,13 +1375,15 @@ impl<'a> Engine<'a> {
         let mut index: Ids<u32> = Ids::default();
         // Which selector lists mention a target: 0 not yet known, 1 no, 2 yes.
         let mut known: Vec<u8> = vec![0; x.e.sels.lists.len()];
+        let mut targets = vec![false; x.e.sels.simples.len()];
+        extends.iter().for_each(|e| targets[e.target as usize] = true);
         let mut next = 0;
         let end = x.e.out.nodes.len() as u32;
         for i in 0..=extends.len() {
             let until = extends.get(i).map_or(end, |e| e.at);
             while next < until {
                 let n = x.e.out.nodes[next as usize];
-                if n.kind == Kind::Rule && n.b == NONE && mentions(&x.e.sels, n.a, &x.containing, &mut known) {
+                if n.kind == Kind::Rule && n.b == NONE && mentions(&x.e.sels, n.a, &targets, &mut known) {
                     index.insert(next, x.rules.len() as u32);
                     x.add_rule(next)?;
                 }
@@ -1414,13 +1426,13 @@ impl<'a> Engine<'a> {
     }
 }
 
-fn mentions(sels: &Sels, list: u32, targets: &Ids<Vec<u32>>, known: &mut [u8]) -> bool {
+fn mentions(sels: &Sels, list: u32, targets: &[bool], known: &mut [u8]) -> bool {
     if known[list as usize] == 0 {
         let found = sels.complexes_of(list).iter().any(|&c| {
             sels.tokens_of(c).iter().any(|&t| {
                 !is_comb(t) && {
                     let inner = sels.simples[t as usize].inner;
-                    targets.contains_key(&t) || inner != NONE && mentions(sels, inner, targets, known)
+                    targets.get(t as usize) == Some(&true) || inner != NONE && mentions(sels, inner, targets, known)
                 }
             })
         });

@@ -58,6 +58,8 @@ pub struct Sels {
     pub tokens: Vec<u32>,
     pub complexes: Vec<Complex>,
     pub lists: Vec<Sel>,
+    /// Empty vectors to use again.
+    pool: Vec<Vec<u32>>,
     /// Text id to parsed selector.
     pub parsed: Col<u32>,
 }
@@ -70,6 +72,7 @@ impl Sels {
             tokens: Vec::with_capacity(8192),
             complexes: Vec::with_capacity(4096),
             lists: Vec::with_capacity(4096),
+            pool: Vec::new(),
             parsed: Col::new(NONE),
         }
     }
@@ -132,6 +135,7 @@ impl Sels {
 }
 
 struct P<'s> {
+    text: &'s str,
     s: &'s [u8],
     at: usize,
 }
@@ -208,6 +212,12 @@ impl<'a> Engine<'a> {
         self.simple_id(text, kind, inner)
     }
 
+    /// For text that lives as long as the compile.
+    fn simple_static(&mut self, text: &'a str, kind: SimpleKind, inner: u32) -> u32 {
+        let text = self.strs.intern_static(text);
+        self.simple_id(text, kind, inner)
+    }
+
     fn simple_id(&mut self, text: u32, kind: SimpleKind, inner: u32) -> u32 {
         let known = self.sels.by_text.get(text);
         if known != NONE {
@@ -246,7 +256,7 @@ impl<'a> Engine<'a> {
             });
             self.sels.lists.len() as u32 - 1
         } else {
-            let mut p = P { s: b, at: 0 };
+            let mut p = P { text: s, s: b, at: 0 };
             let sel = self.selector_list(&mut p)?;
             if p.at < b.len() {
                 return error(format!("expected selector in \"{s}\"."));
@@ -257,32 +267,35 @@ impl<'a> Engine<'a> {
         Ok(sel)
     }
 
-    fn selector_list(&mut self, p: &mut P) -> R<u32> {
-        let mut done: Vec<Complex> = Vec::new();
-        let mut line_break = false;
+    fn selector_list(&mut self, p: &mut P<'a>) -> R<u32> {
         p.space();
-        loop {
-            let c = self.complex_selector(p, line_break)?;
-            done.push(c);
-            p.space();
-            if p.peek() != b',' {
-                break;
-            }
+        let first = self.complex_selector(p, false)?;
+        p.space();
+        if p.peek() != b',' {
+            let start = self.sels.complexes.len();
+            self.sels.complexes.push(first);
+            return Ok(self.sels.close_list(start));
+        }
+        let mut done = vec![first];
+        while p.peek() == b',' {
             p.at += 1;
-            line_break = p.space();
+            let line_break = p.space();
             if p.at == p.s.len() || p.peek() == b',' {
                 return unsupported("empty selector in a selector list");
             }
+            let c = self.complex_selector(p, line_break)?;
+            done.push(c);
+            p.space();
         }
         let start = self.sels.complexes.len();
         self.sels.complexes.extend(done);
         Ok(self.sels.close_list(start))
     }
 
-    fn complex_selector(&mut self, p: &mut P, line_break: bool) -> R<Complex> {
+    fn complex_selector(&mut self, p: &mut P<'a>, line_break: bool) -> R<Complex> {
         // Nested selectors in pseudo arguments push tokens too, so collect
         // here and store at the end.
-        let mut tokens: Vec<u32> = Vec::with_capacity(8);
+        let mut tokens = self.sels.pool.pop().unwrap_or_default();
         let mut pending = 0u32;
         loop {
             p.space();
@@ -311,17 +324,16 @@ impl<'a> Engine<'a> {
             return error("expected selector.");
         }
         let start = self.sels.tokens.len();
-        self.sels.tokens.extend_from_slice(&tokens);
+        put_ids(&mut self.sels.tokens, &tokens);
+        tokens.clear();
+        self.sels.pool.push(tokens);
         Ok(self.sels.close_complex(start, line_break))
     }
 
-    fn compound_selector(&mut self, p: &mut P, tokens: &mut Vec<u32>) -> R<()> {
+    fn compound_selector(&mut self, p: &mut P<'a>, tokens: &mut Vec<u32>) -> R<()> {
         let first = p.at;
         loop {
             let start = p.at;
-            let text = |s: &P<'_>, from: usize, to: usize| -> String {
-                String::from_utf8_lossy(&s.s[from..to]).into_owned()
-            };
             let c = p.peek();
             let id = match c {
                 b'.' | b'%' | b'#' => {
@@ -332,7 +344,7 @@ impl<'a> Engine<'a> {
                         b'%' => SimpleKind::Placeholder,
                         _ => SimpleKind::Id,
                     };
-                    self.simple(&text(p, start, p.at), kind, NONE)
+                    self.simple_static(&p.text[start..p.at], kind, NONE)
                 }
                 b'&' => {
                     if start != first {
@@ -342,7 +354,7 @@ impl<'a> Engine<'a> {
                     while is_name(p.peek()) || p.peek() == b'\\' {
                         p.at += 1;
                     }
-                    self.simple(&text(p, start, p.at), SimpleKind::Parent, NONE)
+                    self.simple_static(&p.text[start..p.at], SimpleKind::Parent, NONE)
                 }
                 b'[' => self.attribute_selector(p)?,
                 b':' => self.pseudo_selector(p)?,
@@ -358,7 +370,7 @@ impl<'a> Engine<'a> {
                     if p.peek() == b'|' {
                         return unsupported("namespaces in selectors");
                     }
-                    self.simple(&text(p, start, p.at), SimpleKind::Type, NONE)
+                    self.simple_static(&p.text[start..p.at], SimpleKind::Type, NONE)
                 }
                 b'*' | b'|' => return error("expected selector."),
                 _ if is_name(c) => return error("expected selector."),
@@ -369,7 +381,7 @@ impl<'a> Engine<'a> {
         Ok(())
     }
 
-    fn attribute_selector(&mut self, p: &mut P) -> R<u32> {
+    fn attribute_selector(&mut self, p: &mut P<'a>) -> R<u32> {
         p.at += 1;
         p.space();
         let (s, e) = p.ident()?;
@@ -408,10 +420,10 @@ impl<'a> Engine<'a> {
                 }
                 let value = std::str::from_utf8(&p.s[start..p.at]).unwrap();
                 p.at += 1;
-                let mut q = P { s: value.as_bytes(), at: 0 };
+                let mut q = P { text: value, s: value.as_bytes(), at: 0 };
                 let identifier = q.ident().is_ok() && q.at == value.len();
                 if identifier && !value.starts_with("--") {
-                    out.extend_from_slice(value.as_bytes());
+                    put(&mut out, value.as_bytes());
                 } else {
                     write_quoted(&mut out, value);
                 }
@@ -436,7 +448,7 @@ impl<'a> Engine<'a> {
         Ok(self.simple(&text, SimpleKind::Attr, NONE))
     }
 
-    fn pseudo_selector(&mut self, p: &mut P) -> R<u32> {
+    fn pseudo_selector(&mut self, p: &mut P<'a>) -> R<u32> {
         let start = p.at;
         p.at += 1;
         let element = p.peek() == b':';
@@ -444,22 +456,21 @@ impl<'a> Engine<'a> {
             p.at += 1;
         }
         let (s, e) = p.ident()?;
-        let name = std::str::from_utf8(&p.s[s..e]).unwrap().to_owned();
-        let kind = if element || matches!(name.as_str(), "before" | "after" | "first-line" | "first-letter") {
+        let name = &p.text[s..e];
+        let kind = if element || matches!(name, "before" | "after" | "first-line" | "first-letter") {
             SimpleKind::PseudoElement
         } else {
             SimpleKind::PseudoClass
         };
         if p.peek() != b'(' {
-            let text = std::str::from_utf8(&p.s[start..e]).unwrap().to_owned();
-            return Ok(self.simple(&text, kind, NONE));
+            return Ok(self.simple_static(&p.text[start..e], kind, NONE));
         }
         p.at += 1;
         p.space();
         let mut text = String::from_utf8_lossy(&p.s[start..e]).into_owned();
         text.push('(');
         let mut inner = NONE;
-        if takes_selector(&name) {
+        if takes_selector(name) {
             inner = self.selector_list(p)?;
             if self.sels.complexes_of(inner).iter().any(|c| c.line_break) {
                 return unsupported("a line break inside a pseudo-class argument");
@@ -467,7 +478,7 @@ impl<'a> Engine<'a> {
             let mut buf = Vec::new();
             self.write_selector(&mut buf, inner, None);
             text.push_str(std::str::from_utf8(&buf).unwrap());
-        } else if matches!(unvendor(&name), "nth-child" | "nth-last-child") {
+        } else if matches!(unvendor(name), "nth-child" | "nth-last-child") {
             // an+b, printed without spaces, then maybe `of <selector>`.
             while p.at < p.s.len() && p.peek() != b')' {
                 let c = p.peek();
@@ -542,11 +553,11 @@ impl<'a> Engine<'a> {
                 for j in parents.start..parents.start + parents.len {
                     let p = self.sels.complexes[j as usize];
                     let start = self.sels.tokens.len();
-                    self.sels.tokens.extend_from_within(p.start as usize..(p.start + p.len) as usize);
+                    put_own(&mut self.sels.tokens, p.start as usize..(p.start + p.len) as usize);
                     if self.sels.tokens[from] < COMB {
                         self.sels.tokens.push(DESC);
                     }
-                    self.sels.tokens.extend_from_within(from..to);
+                    put_own(&mut self.sels.tokens, from..to);
                     done.push(Complex {
                         start: start as u32,
                         len: (self.sels.tokens.len() - start) as u32,
@@ -566,9 +577,9 @@ impl<'a> Engine<'a> {
                 for j in parents.start..parents.start + parents.len {
                     let p = self.sels.complexes[j as usize];
                     let start = self.sels.tokens.len();
-                    self.sels.tokens.extend_from_within(p.start as usize..(p.start + p.len) as usize);
+                    put_own(&mut self.sels.tokens, p.start as usize..(p.start + p.len) as usize);
                     self.apply_suffix(first)?;
-                    self.sels.tokens.extend_from_within(from + 1..to);
+                    put_own(&mut self.sels.tokens, from + 1..to);
                     done.push(self.sels.close_complex(start, p.line_break));
                 }
                 counts.push(done.len());
@@ -587,7 +598,7 @@ impl<'a> Engine<'a> {
                             let p = self.sels.complexes[j as usize];
                             let start = self.sels.tokens.len();
                             self.sels.tokens.extend_from_slice(tokens);
-                            self.sels.tokens.extend_from_within(p.start as usize..(p.start + p.len) as usize);
+                            put_own(&mut self.sels.tokens, p.start as usize..(p.start + p.len) as usize);
                             self.apply_suffix(t)?;
                             next.push((self.sels.tokens.split_off(start), *line_break || p.line_break));
                         }
@@ -667,7 +678,7 @@ impl<'a> Engine<'a> {
     fn write_complex(&self, out: &mut Vec<u8>, c: Complex) {
         for (i, &t) in self.sels.tokens_of(c).iter().enumerate() {
             if t < COMB {
-                out.extend_from_slice(self.simple_text(t).as_bytes());
+                put(out, self.simple_text(t).as_bytes());
             } else if t == DESC {
                 out.push(b' ');
             } else {

@@ -217,8 +217,9 @@ impl<'a> Engine<'a> {
             }
             out.push(b'\n');
         }
-        // Everything written came from `str`s.
-        let css = String::from_utf8(out).expect("output is UTF-8");
+        // SAFETY: everything written came from `str`s, never cut inside a
+        // character.
+        let css = unsafe { String::from_utf8_unchecked(out) };
         if css.is_ascii() {
             Ok(css)
         } else {
@@ -261,19 +262,19 @@ impl<'a> Engine<'a> {
         match n.kind {
             Kind::Rule => self.write_rule_selector(out, n.a, n.depth as usize)?,
             Kind::Media => {
-                out.extend_from_slice(b"@media ");
-                out.extend_from_slice(self.strs.get(n.a).as_bytes());
+                put(out, b"@media ");
+                put(out, self.strs.get(n.a).as_bytes());
             }
             Kind::Supports => {
-                out.extend_from_slice(b"@supports ");
-                out.extend_from_slice(self.strs.get(n.a).as_bytes());
+                put(out, b"@supports ");
+                put(out, self.strs.get(n.a).as_bytes());
             }
-            _ => out.extend_from_slice(self.strs.get(n.a).as_bytes()),
+            _ => put(out, self.strs.get(n.a).as_bytes()),
         }
         if n.kind == Kind::AtLeaf {
             return Ok(());
         }
-        out.extend_from_slice(b" {");
+        put(out, b" {");
         let (mut previous, mut count) = (None::<Node>, 0);
         let mut at = n.first;
         while at != NONE {

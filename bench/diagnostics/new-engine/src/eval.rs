@@ -37,7 +37,7 @@ pub struct Slots {
 impl Slots {
     pub fn new() -> Self {
         Slots {
-            table: vec![(0, NONE); 1 << 12],
+            table: vec![(0, NONE); 16],
             count: 0,
             direct: [Col::new(NONE), Col::new(NONE), Col::new(NONE)],
             globals: Vec::with_capacity(2048),
@@ -430,6 +430,16 @@ impl<'a> Engine<'a> {
     }
 
     fn resolve_in(&self, dir: &str, url: &str) -> R<Option<String>> {
+        // Nothing to normalize: the directory of a known file and plain names.
+        if !dir.is_empty() && !url.is_empty() && !url.starts_with('/') && !url.contains("//") && !url.contains("./") {
+            let mut path = String::with_capacity(dir.len() + url.len() + 8);
+            for part in [dir, "/", url] {
+                path.push_str(part);
+            }
+            if let Some(found) = self.resolve_partial(&path)? {
+                return Ok(Some(found));
+            }
+        }
         let mut parts: Vec<&str> = dir.split('/').filter(|p| !p.is_empty() && *p != ".").collect();
         for part in url.split('/') {
             match part {
@@ -499,25 +509,25 @@ impl<'a> Engine<'a> {
             match self.ast.stmts[i as usize] {
                 Stmt::Decl(d) => self.declaration(d)?,
                 Stmt::SetLocal(slot, e) => {
-                    let v = self.expr(e)?;
+                    let v = self.operand(e)?;
                     let v = self.unslash(v);
                     self.set_local(slot, v);
                 }
                 Stmt::DefaultLocal(slot, e) => {
                     if matches!(self.local(slot), V::Null | V::Undef) {
-                        let v = self.expr(e)?;
+                        let v = self.operand(e)?;
                         let v = self.unslash(v);
                         self.set_local(slot, v);
                     }
                 }
                 Stmt::SetGlobal(slot, e) => {
-                    let v = self.expr(e)?;
+                    let v = self.operand(e)?;
                     let v = self.unslash(v);
                     self.set_global(slot, v);
                 }
                 Stmt::DefaultGlobal(slot, e) => {
                     if matches!(self.slots.globals[slot as usize], V::Null | V::Undef) {
-                        let v = self.expr(e)?;
+                        let v = self.operand(e)?;
                         let v = self.unslash(v);
                         self.set_global(slot, v);
                     }
@@ -543,7 +553,7 @@ impl<'a> Engine<'a> {
                     Err(e) => return self.inside_of("@include", call, e),
                 },
                 Stmt::Return(e) => {
-                    let v = self.expr(e)?;
+                    let v = self.operand(e)?;
                     self.run.ret = self.unslash(v);
                     return Ok(true);
                 }
@@ -605,7 +615,7 @@ impl<'a> Engine<'a> {
                     self.add_extend(text, optional)?;
                 }
                 Stmt::Warn(e) | Stmt::Debug(e) => {
-                    let v = self.expr(e)?;
+                    let v = self.operand(e)?;
                     if !matches!(v, V::Str(..)) && matches!(self.ast.stmts[i as usize], Stmt::Warn(_)) {
                         let mut text = Vec::new();
                         self.write(&mut text, v, false, true)?;
@@ -613,7 +623,7 @@ impl<'a> Engine<'a> {
                     self.memo.impure += 1;
                 }
                 Stmt::Error(e) => {
-                    let v = self.expr(e)?;
+                    let v = self.operand(e)?;
                     return error(self.inspect(v));
                 }
                 Stmt::DefineMixin(slot, id) => self.slots.mixins[slot as usize] = id,
@@ -737,18 +747,93 @@ impl<'a> Engine<'a> {
     /// `raw` copies strings as they are instead of folding newlines.
     fn template(&mut self, t: Tpl, raw: bool) -> R<u32> {
         let mark = self.scratch.len();
+        self.append_template(t, raw)?;
+        Ok(self.scratch_done(mark))
+    }
+
+    fn append_template(&mut self, t: Tpl, raw: bool) -> R<()> {
         for i in t.start..t.start + t.len {
             let part = self.ast.extra[i as usize];
             if part & EXPR == 0 {
-                self.scratch.extend_from_slice(self.strs.get(part).as_bytes());
+                put(&mut self.scratch, self.strs.get(part).as_bytes());
             } else {
-                match self.expr(part & !EXPR)? {
-                    V::Str(_, id) if raw => self.scratch.extend_from_slice(self.strs.get(id).as_bytes()),
+                match self.operand(part & !EXPR)? {
+                    V::Str(_, id) if raw => put(&mut self.scratch, self.strs.get(id).as_bytes()),
                     v => self.scratch_write(v, false)?,
                 }
             }
         }
-        Ok(self.scratch_done(mark))
+        Ok(())
+    }
+
+    /// Appends an expression as CSS without making a value of it first, for
+    /// the kinds that would only build a string or list to print once.
+    /// Reports whether it is blank, or None if the expression is another kind
+    /// and was not evaluated.
+    fn append_direct(&mut self, e: u32) -> R<Option<bool>> {
+        let mark = self.scratch.len();
+        match self.ast.exprs[e as usize] {
+            Expr::Text(false, t) => {
+                self.append_template(t, true)?;
+                let text = &self.scratch[mark..];
+                if !plain_text(text) {
+                    // SAFETY: only `str`s and ASCII are ever written.
+                    let text = unsafe { String::from_utf8_unchecked(text.to_vec()) };
+                    self.scratch.truncate(mark);
+                    write_unquoted(&mut self.scratch, &text);
+                }
+                Ok(Some(self.scratch.len() == mark))
+            }
+            Expr::List(l) => {
+                let l = self.ast.lists[l as usize];
+                let sep: &[u8] = match l.sep {
+                    Sep::Space => b" ",
+                    Sep::Comma => b", ",
+                    _ => return Ok(None),
+                };
+                if l.brackets || l.len == 0 {
+                    return Ok(None);
+                }
+                let mut blank = true;
+                for i in 0..l.len {
+                    let at = self.scratch.len();
+                    if !blank {
+                        put(&mut self.scratch, sep);
+                    }
+                    let item = self.ast.extra[(l.start + i) as usize];
+                    let empty = match self.append_direct(item)? {
+                        Some(empty) => empty,
+                        None => {
+                            let v = self.operand(item)?;
+                            let empty = self.is_blank(v);
+                            if !empty {
+                                self.scratch_write(v, true)?;
+                            }
+                            empty
+                        }
+                    };
+                    if empty {
+                        self.scratch.truncate(at);
+                    }
+                    blank &= empty;
+                }
+                Ok(Some(blank))
+            }
+            Expr::Call(c) => {
+                let call = self.ast.calls[c as usize];
+                let plain = !call.namespaced
+                    && call.slot != NONE
+                    && self.slots.functions[call.slot as usize] == NONE
+                    && call.sym.wrapping_sub(crate::syms::FIRST_BUILTIN) as usize >= crate::builtins::BUILTINS.len()
+                    && !self.strs.get(call.name).bytes().any(|b| b.is_ascii_uppercase());
+                if !plain {
+                    return Ok(None);
+                }
+                self.append_plain_call(call.name, &call.args)?;
+                Ok(Some(false))
+            }
+            _ => Ok(None),
+        }
     }
 
     /// Appends a value as CSS to the scratch text.
@@ -781,25 +866,47 @@ impl<'a> Engine<'a> {
     fn declaration(&mut self, id: u32) -> R<()> {
         self.check_declaration()?;
         let d = self.ast.decls[id as usize];
-        let name = self.text_of(d.name)?;
-        let v = self.expr(d.value)?;
-        if self.is_blank(v) && !self.as_map(v).is_some_and(|m| m.len == 0) {
-            if self.run.prefix.is_empty() && self.strs.get(name).starts_with("--") {
-                return error("Custom property values may not be empty.");
+        let mark = self.scratch.len();
+        self.append_template(d.name, false)?;
+        let name_end = self.scratch.len();
+        if let Some(blank) = self.append_direct(d.value)? {
+            if blank {
+                let custom = self.run.prefix.is_empty() && self.scratch[mark..name_end].starts_with(b"--");
+                self.scratch.truncate(mark);
+                return if custom { error("Custom property values may not be empty.") } else { Ok(()) };
             }
+            self.print_declaration(mark, name_end, b": ", d.end);
             return Ok(());
         }
-        let node = self.text_node();
-        let mut out = std::mem::take(&mut self.out.text);
-        self.start_line(&mut out, node);
-        if !self.run.prefix.is_empty() {
-            out.extend_from_slice(self.run.prefix.as_bytes());
+        let v = self.expr(d.value)?;
+        if self.is_blank(v) && !self.as_map(v).is_some_and(|m| m.len == 0) {
+            let custom = self.run.prefix.is_empty() && self.scratch[mark..name_end].starts_with(b"--");
+            self.scratch.truncate(mark);
+            return if custom { error("Custom property values may not be empty.") } else { Ok(()) };
         }
-        out.extend_from_slice(self.strs.get(name).as_bytes());
-        out.extend_from_slice(b": ");
-        self.write(&mut out, v, false, true)?;
-        self.end_line(out, node, d.end);
+        self.scratch_write(v, true)?;
+        self.print_declaration(mark, name_end, b": ", d.end);
         Ok(())
+    }
+
+    /// Prints the name and value that sit in the scratch text after `mark`.
+    fn print_declaration(&mut self, mark: usize, name_end: usize, colon: &[u8], end: u32) {
+        let node = self.text_node();
+        let depth = self.out.nodes[node as usize].depth as usize;
+        let n = &mut self.out.nodes[node as usize];
+        let out = &mut self.out.text;
+        if n.a != n.b {
+            out.push(b'\n');
+        }
+        crate::out::indent(out, depth);
+        put(out, self.run.prefix.as_bytes());
+        put(out, &self.scratch[mark..name_end]);
+        out.extend_from_slice(colon);
+        put(out, &self.scratch[name_end..]);
+        out.push(b';');
+        n.b = out.len() as u32;
+        self.scratch.truncate(mark);
+        self.ends_at(end);
     }
 
     fn custom_declaration(&mut self, id: u32) -> R<()> {
@@ -808,22 +915,19 @@ impl<'a> Engine<'a> {
             return error("Declarations whose names begin with \"--\" may not be nested.");
         }
         let d = self.ast.decls[id as usize];
-        let name = self.text_of(d.name)?;
-        let V::Str(_, value) = self.expr(d.value)? else { unreachable!() };
-        if value == 0 {
+        let Expr::Text(_, value) = self.ast.exprs[d.value as usize] else { unreachable!() };
+        let mark = self.scratch.len();
+        self.append_template(d.name, false)?;
+        let name_end = self.scratch.len();
+        self.append_template(value, true)?;
+        let text = &self.scratch[name_end..];
+        if text.is_empty() {
             return error("Custom property values may not be empty.");
         }
-        let text = self.strs.get(value);
-        if text.contains('\n') {
+        if text.contains(&b'\n') {
             return unsupported("a custom property over several lines");
         }
-        let node = self.text_node();
-        let mut out = std::mem::take(&mut self.out.text);
-        self.start_line(&mut out, node);
-        out.extend_from_slice(self.strs.get(name).as_bytes());
-        out.push(b':');
-        out.extend_from_slice(text.as_bytes());
-        self.end_line(out, node, d.end);
+        self.print_declaration(mark, name_end, b":", d.end);
         Ok(())
     }
 
@@ -841,21 +945,6 @@ impl<'a> Engine<'a> {
             }
         }
         self.out.add(parent, Kind::Text, here, here)
-    }
-
-    fn start_line(&self, out: &mut Vec<u8>, node: u32) {
-        let n = &self.out.nodes[node as usize];
-        if n.a != n.b {
-            out.push(b'\n');
-        }
-        crate::out::indent(out, n.depth as usize);
-    }
-
-    fn end_line(&mut self, mut out: Vec<u8>, node: u32, end: u32) {
-        out.push(b';');
-        self.out.nodes[node as usize].b = out.len() as u32;
-        self.out.text = out;
-        self.ends_at(end);
     }
 
     /// Whether a comment starts on the line where the previous output ended.
@@ -915,7 +1004,7 @@ impl<'a> Engine<'a> {
         let out = &mut self.out.text;
         crate::out::indent(out, depth);
         let mut lines = s.split('\n');
-        out.extend_from_slice(lines.next().unwrap().as_bytes());
+        put(out, lines.next().unwrap().as_bytes());
         let rest: Vec<&str> = lines.collect();
         if !rest.is_empty() {
             let blank = |l: &str| l.bytes().all(|b| b == b' ' || b == b'\t');
@@ -1160,7 +1249,7 @@ impl<'a> Engine<'a> {
             return self.bind_list(id, base, list);
         }
         for i in args.start..args.start + args.len {
-            let v = self.expr(self.ast.extra[i as usize])?;
+            let v = self.operand(self.ast.extra[i as usize])?;
             let v = self.unslash(v);
             self.run.stack.push(v);
         }
@@ -1286,7 +1375,7 @@ impl<'a> Engine<'a> {
                 if p.default == NONE {
                     return error(format!("Missing argument ${}.", self.strs.get(p.sym)));
                 }
-                let v = self.expr(p.default)?;
+                let v = self.operand(p.default)?;
                 self.run.stack[base + i as usize] = self.unslash(v);
             }
         }
@@ -1537,28 +1626,36 @@ impl<'a> Engine<'a> {
 
     /// A function Sass does not know, passed through as CSS.
     fn plain_call(&mut self, name: u32, args: &Args) -> R<V> {
+        let mark = self.scratch.len();
+        self.append_plain_call(name, args)?;
+        Ok(V::Str(false, self.scratch_done(mark)))
+    }
+
+    fn append_plain_call(&mut self, name: u32, args: &Args) -> R<()> {
         if args.named_len > 0 || args.keyword_rest != NONE {
             return error("Plain CSS functions don't support keyword arguments.");
         }
-        let mark = self.scratch.len();
-        self.scratch.extend_from_slice(self.strs.get(name).as_bytes());
+        put(&mut self.scratch, self.strs.get(name).as_bytes());
         self.scratch.push(b'(');
         for i in 0..args.len {
             if i > 0 {
-                self.scratch.extend_from_slice(b", ");
+                put(&mut self.scratch, b", ");
             }
-            let v = self.expr(self.ast.extra[(args.start + i) as usize])?;
-            self.scratch_write(v, true)?;
+            let arg = self.ast.extra[(args.start + i) as usize];
+            if self.append_direct(arg)?.is_none() {
+                let v = self.operand(arg)?;
+                self.scratch_write(v, true)?;
+            }
         }
         if args.rest != NONE {
-            let rest = self.expr(args.rest)?;
+            let rest = self.operand(args.rest)?;
             if args.len > 0 {
-                self.scratch.extend_from_slice(b", ");
+                put(&mut self.scratch, b", ");
             }
             self.scratch_write(rest, true)?;
         }
         self.scratch.push(b')');
-        Ok(V::Str(false, self.scratch_done(mark)))
+        Ok(())
     }
 
     /// Calls a function value with collected arguments.
@@ -1574,7 +1671,7 @@ impl<'a> Engine<'a> {
             buf.push(b'(');
             for (i, &v) in list.pos.iter().enumerate() {
                 if i > 0 {
-                    buf.extend_from_slice(b", ");
+                    put(&mut buf, b", ");
                 }
                 self.write(&mut buf, v, false, true)?;
             }
@@ -1621,6 +1718,16 @@ impl<'a> Engine<'a> {
 
     // ---- expressions ----------------------------------------------------
 
+    /// `expr`, without a call for a literal or a local variable.
+    #[inline(always)]
+    pub fn operand(&mut self, e: u32) -> R<V> {
+        match self.ast.exprs[e as usize] {
+            Expr::Lit(l) => Ok(self.ast.lits[l as usize]),
+            Expr::Local(slot) if !matches!(self.local(slot), V::Undef) => Ok(self.local(slot)),
+            _ => self.expr(e),
+        }
+    }
+
     pub fn expr(&mut self, e: u32) -> R<V> {
         match self.ast.exprs[e as usize] {
             Expr::Lit(l) => Ok(self.ast.lits[l as usize]),
@@ -1644,52 +1751,52 @@ impl<'a> Engine<'a> {
                 Err(e) => self.inside_of("function", c, e),
             },
             Expr::Bin(op, a, b) => {
-                let a = self.expr(a)?;
-                let b = self.expr(b)?;
+                let a = self.operand(a)?;
+                let b = self.operand(b)?;
                 self.binary(op, a, b)
             }
             Expr::If(parts) => {
                 let at = parts as usize;
-                let cond = self.expr(self.ast.extra[at])?;
+                let cond = self.operand(self.ast.extra[at])?;
                 let e = self.ast.extra[at + if truthy(cond) { 1 } else { 2 }];
-                let v = self.expr(e)?;
+                let v = self.operand(e)?;
                 Ok(self.unslash(v))
             }
             Expr::And(a, b) => {
-                let v = self.expr(a)?;
-                if truthy(v) { self.expr(b) } else { Ok(v) }
+                let v = self.operand(a)?;
+                if truthy(v) { self.operand(b) } else { Ok(v) }
             }
             Expr::Or(a, b) => {
-                let v = self.expr(a)?;
-                if truthy(v) { Ok(v) } else { self.expr(b) }
+                let v = self.operand(a)?;
+                if truthy(v) { Ok(v) } else { self.operand(b) }
             }
-            Expr::Not(a) => Ok(V::Bool(!truthy(self.expr(a)?))),
+            Expr::Not(a) => Ok(V::Bool(!truthy(self.operand(a)?))),
             Expr::Text(quoted, t) => Ok(V::Str(quoted, self.template(t, true)?)),
             Expr::List(l) => {
                 let l = self.ast.lists[l as usize];
                 let mut items = [V::Null; 8];
                 if l.len <= 8 {
                     for i in 0..l.len {
-                        items[i as usize] = self.expr(self.ast.extra[(l.start + i) as usize])?;
+                        items[i as usize] = self.operand(self.ast.extra[(l.start + i) as usize])?;
                     }
                     return Ok(self.list(&items[..l.len as usize], l.sep, l.brackets));
                 }
                 let mut items = Vec::with_capacity(l.len as usize);
                 for i in 0..l.len {
-                    items.push(self.expr(self.ast.extra[(l.start + i) as usize])?);
+                    items.push(self.operand(self.ast.extra[(l.start + i) as usize])?);
                 }
                 Ok(self.list(&items, l.sep, l.brackets))
             }
             Expr::Map(start, pairs) => {
                 let mut values = Vec::with_capacity(pairs as usize * 2);
                 for i in 0..pairs * 2 {
-                    values.push(self.expr(self.ast.extra[(start + i) as usize])?);
+                    values.push(self.operand(self.ast.extra[(start + i) as usize])?);
                 }
                 self.map_from_pairs(&values)
             }
             Expr::Slash(a, b) => {
-                let left = self.expr(a)?;
-                let right = self.expr(b)?;
+                let left = self.operand(a)?;
+                let right = self.operand(b)?;
                 let v = self.binary(Op::Div, left, right)?;
                 match (v, self.unslash(left), self.unslash(right)) {
                     (V::Num(unit, n), V::Num(..), V::Num(..)) => {
@@ -1699,7 +1806,7 @@ impl<'a> Engine<'a> {
                     _ => Ok(v),
                 }
             }
-            Expr::Paren(a) => self.expr(a),
+            Expr::Paren(a) => self.operand(a),
             Expr::Neg(a) => match self.value_of(a)? {
                 V::Num(u, n) => Ok(V::Num(u, -n)),
                 v => self.prefixed(b'-', v),
@@ -1806,7 +1913,7 @@ impl<'a> Engine<'a> {
                 }
                 let mut out = Vec::new();
                 self.write(&mut out, a, false, true)?;
-                out.extend_from_slice(symbol.as_bytes());
+                put(&mut out, symbol.as_bytes());
                 self.write(&mut out, b, false, true)?;
                 let text = String::from_utf8(out).unwrap();
                 Ok(self.str(false, &text))
@@ -1833,7 +1940,7 @@ impl<'a> Engine<'a> {
         let mark = self.scratch.len();
         for v in [a, b] {
             match v {
-                V::Str(_, id) => self.scratch.extend_from_slice(self.strs.get(id).as_bytes()),
+                V::Str(_, id) => put(&mut self.scratch, self.strs.get(id).as_bytes()),
                 v => self.scratch_write(v, true)?,
             }
         }

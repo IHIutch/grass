@@ -119,6 +119,56 @@ pub fn hash_bytes(s: &[u8]) -> u64 {
     mix(h ^ a, b)
 }
 
+/// Appends bytes without a call if there are few, as there nearly always are.
+#[inline(always)]
+pub fn put(out: &mut Vec<u8>, s: &[u8]) {
+    let n = s.len();
+    if n > 32 {
+        out.extend_from_slice(s);
+        return;
+    }
+    out.reserve(32);
+    let (from, len) = (s.as_ptr(), out.len());
+    // SAFETY: 32 bytes are reserved, and each pair of copies stays inside the
+    // first `n` bytes of both.
+    unsafe {
+        let to = out.as_mut_ptr().add(len);
+        if n >= 16 {
+            to.cast::<[u8; 16]>().write_unaligned(from.cast::<[u8; 16]>().read_unaligned());
+            to.add(n - 16).cast::<[u8; 16]>().write_unaligned(from.add(n - 16).cast::<[u8; 16]>().read_unaligned());
+        } else if n >= 8 {
+            to.cast::<u64>().write_unaligned(from.cast::<u64>().read_unaligned());
+            to.add(n - 8).cast::<u64>().write_unaligned(from.add(n - 8).cast::<u64>().read_unaligned());
+        } else if n >= 4 {
+            to.cast::<u32>().write_unaligned(from.cast::<u32>().read_unaligned());
+            to.add(n - 4).cast::<u32>().write_unaligned(from.add(n - 4).cast::<u32>().read_unaligned());
+        } else if n > 0 {
+            *to = *from;
+            *to.add(n / 2) = *from.add(n / 2);
+            *to.add(n - 1) = *from.add(n - 1);
+        }
+        out.set_len(len + n);
+    }
+}
+
+/// Appends a few ids.
+#[inline(always)]
+pub fn put_ids(out: &mut Vec<u32>, ids: &[u32]) {
+    out.reserve(ids.len());
+    for &id in ids {
+        out.push(id);
+    }
+}
+
+/// Appends a few ids that the vector already holds.
+#[inline(always)]
+pub fn put_own(ids: &mut Vec<u32>, range: std::ops::Range<usize>) {
+    ids.reserve(range.len());
+    for i in range {
+        ids.push(ids[i]);
+    }
+}
+
 /// Equality without a call, for strings that are nearly always short.
 #[inline]
 fn same_bytes(a: &[u8], b: &[u8]) -> bool {
@@ -197,7 +247,7 @@ impl<'a> Strs<'a> {
 
     #[cold]
     fn rehash(&mut self) {
-        let size = self.table.len() * 4;
+        let size = self.table.len() * 2;
         self.mask = size - 1;
         self.table = vec![(0, NONE); size];
         for (id, s) in self.items.iter().enumerate() {
@@ -228,12 +278,17 @@ impl<T: Copy> Col<T> {
     #[inline]
     pub fn set(&mut self, i: u32, value: T) {
         if i as usize >= self.v.len() {
-            self.v.resize((i as usize + 1).next_power_of_two().max(256), self.default);
+            self.v.resize((i as usize + 1).next_power_of_two().max(4096), self.default);
         }
         self.v[i as usize] = value;
     }
 }
 
+/// Bytes that may end or change raw text such as a selector.
+#[inline]
+pub fn stops_raw(c: u8) -> bool {
+    CLASS[c as usize] & 32 != 0
+}
 #[inline]
 pub fn is_name_start(c: u8) -> bool {
     CLASS[c as usize] & 1 != 0
@@ -268,7 +323,8 @@ static CLASS: [u8; 256] = {
             | ((start || c.is_ascii_digit() || c == b'-') as u8) << 1
             | (matches!(c, b' ' | b'\t' | b'\n' | b'\r' | 0x0c) as u8) << 2
             | (matches!(c, b'=' | b'!' | b'<' | b'>' | b'+' | b'-' | b'*' | b'/' | b'%' | b'a' | b'o') as u8) << 3
-            | (matches!(c, b';' | b'}' | b')' | b']' | b'{' | b':' | b',') as u8) << 4;
+            | (matches!(c, b';' | b'}' | b')' | b']' | b'{' | b':' | b',') as u8) << 4
+            | (matches!(c, b'{' | b'}' | b';' | b'(' | b')' | b'[' | b']' | b'#' | b'/' | b'"' | b'\'' | b'\\') as u8) << 5;
         i += 1;
     }
     t

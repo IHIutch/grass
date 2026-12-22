@@ -64,6 +64,8 @@ pub struct Engine<'a> {
     tree: &'a FileTree,
     load_paths: &'a [String],
     pub strs: Strs<'a>,
+    /// Text id to the id with `-` for `_`, by which Sass finds names.
+    symbols: base::Col<u32>,
     color_ids: syms::ColorIds,
     // Values.
     pub lists: Vec<List>,
@@ -96,6 +98,7 @@ impl<'a> Engine<'a> {
             tree,
             load_paths,
             strs: Strs::new(bump),
+            symbols: base::Col::new(NONE),
             color_ids: [255; 512],
             lists: Vec::with_capacity(4096),
             maps: Vec::with_capacity(1024),

@@ -30,6 +30,14 @@ impl<'a> Engine<'a> {
     /// the same name applies instead.
     pub fn calculation(&mut self, kind: CalcKind, name: u32, args: &Args) -> R<Option<V>> {
         let simple = args.named_len == 0 && args.rest == NONE;
+        if kind == CalcKind::Abs && simple && args.len == 1 {
+            // A number in a variable, by far the commonest argument.
+            if let Expr::Local(slot) = self.ast.exprs[self.ast.extra[args.start as usize] as usize] {
+                if let V::Num(u, n) = self.local(slot) {
+                    return Ok(Some(V::Num(u, n.abs())));
+                }
+            }
+        }
         if kind.legacy() {
             let safe = simple
                 && (args.start..args.start + args.len).all(|i| self.calc_safe(self.ast.extra[i as usize]));

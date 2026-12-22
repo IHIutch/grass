@@ -124,7 +124,7 @@ impl<'e, 'a> Parser<'e, 'a> {
         loop {
             let c = self.peek();
             if is_space(c) {
-                self.at += 1;
+                self.at += 1 + spaces(&self.s[self.at + 1..]);
             } else if c == b'/' && matches!(self.peek_at(1), b'/' | b'*') {
                 self.comment()?;
             } else {
@@ -180,9 +180,7 @@ impl<'e, 'a> Parser<'e, 'a> {
     #[inline]
     fn name_rest(&mut self) -> R<()> {
         loop {
-            while self.at < self.s.len() && is_name(self.s[self.at]) {
-                self.at += 1;
-            }
+            self.at += name_len(&self.s[self.at..]);
             if self.peek() != b'\\' {
                 return Ok(());
             }
@@ -197,18 +195,21 @@ impl<'e, 'a> Parser<'e, 'a> {
     /// The id variables, functions and mixins go by: `_` and `-` are equal.
     #[inline]
     fn symbol(&mut self, name: &'a str) -> u32 {
-        if name.bytes().fold(false, |u, b| u | (b == b'_')) {
-            self.e.strs.intern(&name.replace('_', "-"))
-        } else {
-            self.e.strs.intern_static(name)
+        let id = self.e.strs.intern_static(name);
+        let known = self.e.symbols.get(id);
+        if known != NONE {
+            return known;
         }
+        let sym = if name.contains('_') { self.e.strs.intern(&name.replace('_', "-")) } else { id };
+        self.e.symbols.set(id, sym);
+        sym
     }
 
     // ---- templates ------------------------------------------------------
 
     fn tpl(&mut self, parts: &[u32]) -> Tpl {
         let start = self.e.ast.extra.len() as u32;
-        self.e.ast.extra.extend_from_slice(parts);
+        put_ids(&mut self.e.ast.extra, parts);
         Tpl { start, len: parts.len() as u32 }
     }
 
@@ -303,7 +304,12 @@ impl<'e, 'a> Parser<'e, 'a> {
                     from = self.at;
                 }
                 b'\\' => self.at += 2,
-                _ => self.at += 1,
+                _ => {
+                    self.at += 1;
+                    while self.at < self.s.len() && !stops_raw(self.s[self.at]) {
+                        self.at += 1;
+                    }
+                }
             }
         }
         let mut to = self.at;
@@ -414,7 +420,7 @@ impl<'e, 'a> Parser<'e, 'a> {
             loop {
                 let c = self.peek();
                 if is_space(c) || c == b';' {
-                    self.at += 1;
+                    self.at += 1 + spaces(&self.s[self.at + 1..]);
                 } else if c == b'/' && self.peek_at(1) == b'/' {
                     self.comment()?;
                 } else {
@@ -528,7 +534,8 @@ impl<'e, 'a> Parser<'e, 'a> {
         if !self.starts_interp_ident() {
             return self.style_rule();
         }
-        // `ns.$name: value`
+        // `ns.$name: value`, or a name without interpolation.
+        let mut plain = None;
         if !interpolated {
             let name = self.ident()?;
             if self.peek() == b'.' && self.peek_at(1) == b'$' {
@@ -538,9 +545,19 @@ impl<'e, 'a> Parser<'e, 'a> {
                 let sym = self.symbol(var);
                 return self.variable(sym, ns);
             }
-            self.at = start;
+            if self.peek() == b'#' {
+                self.at = start;
+            } else {
+                plain = Some(name);
+            }
         }
-        let name = self.interp_ident()?;
+        let name = match plain {
+            Some(name) => {
+                let id = self.e.strs.intern_static(name);
+                self.tpl(&[id])
+            }
+            None => self.interp_ident()?,
+        };
         let name_end = self.at;
         while is_space(self.peek()) {
             self.at += 1;
@@ -1448,6 +1465,9 @@ impl<'e, 'a> Parser<'e, 'a> {
 
     fn expression_until(&mut self, stop_at_to: bool) -> R<u32> {
         let first = self.space_list(stop_at_to, false)?;
+        if self.peek() == b';' {
+            return Ok(first);
+        }
         self.ws()?;
         if self.peek() != b',' {
             return Ok(first);
@@ -1512,6 +1532,10 @@ impl<'e, 'a> Parser<'e, 'a> {
             return self.todo("nesting this deep");
         }
         let first = self.binary(0, media)?;
+        if ends_value(self.peek()) {
+            self.depth -= 1;
+            return Ok(first);
+        }
         let mut items = Vec::new();
         loop {
             self.ws()?;
@@ -1543,6 +1567,9 @@ impl<'e, 'a> Parser<'e, 'a> {
     /// Binary operators by precedence climbing.
     fn binary(&mut self, min: u8, media: bool) -> R<u32> {
         let mut left = self.unary()?;
+        if ends_value(self.peek()) {
+            return Ok(left);
+        }
         loop {
             let after = self.at;
             self.ws()?;
@@ -2051,8 +2078,14 @@ impl<'e, 'a> Parser<'e, 'a> {
     }
 
     fn function(&mut self, text: &'a str) -> R<u32> {
-        let lower = text.to_ascii_lowercase();
-        match unvendored(&lower) {
+        let owned;
+        let lower = if text.bytes().any(|b| b.is_ascii_uppercase()) {
+            owned = text.to_ascii_lowercase();
+            &owned
+        } else {
+            text
+        };
+        match unvendored(lower) {
             "url" => {
                 if let Some(e) = self.plain_url(text)? {
                     return Ok(e);
@@ -2065,10 +2098,10 @@ impl<'e, 'a> Parser<'e, 'a> {
         if text == "if" {
             return self.if_function();
         }
-        if matches!(lower.as_str(), "progid" | "type") {
+        if matches!(lower, "progid" | "type") {
             return self.todo("this special function");
         }
-        let calc = is_calc_name(&lower) || matches!(lower.as_str(), "min" | "max" | "round" | "abs");
+        let calc = is_calc_name(lower) || matches!(lower, "min" | "max" | "round" | "abs");
         let was_calc = std::mem::replace(&mut self.in_calc, calc);
         let args = self.arguments()?;
         self.in_calc = was_calc;
@@ -2276,6 +2309,43 @@ pub fn is_calc_name(name: &str) -> bool {
     )
 }
 
+/// How many name characters `s` starts with. Works on eight bytes at a time,
+/// because a loop over single bytes ends in a mispredicted branch.
+#[inline]
+fn name_len(s: &[u8]) -> usize {
+    const ONES: u64 = 0x0101_0101_0101_0101;
+    const HIGH: u64 = 0x80 * ONES;
+    // The high bit of each byte that is at least `from`, for bytes below 128.
+    let at_least = |x: u64, from: u8| x + (0x80 - u64::from(from)) * ONES;
+    let mut i = 0;
+    while let Some(word) = s.get(i..i + 8) {
+        let x = u64::from_le_bytes(word.try_into().unwrap());
+        let low = x & !HIGH;
+        let letter = low | 0x20 * ONES;
+        let letters = at_least(letter, b'a') & !at_least(letter, b'z' + 1);
+        let digits = at_least(low, b'0') & !at_least(low, b'9' + 1);
+        let other = |c: u8| !at_least(low ^ u64::from(c) * ONES, 1);
+        let stop = !(letters | digits | other(b'-') | other(b'_') | x) & HIGH;
+        if stop != 0 {
+            return i + stop.trailing_zeros() as usize / 8;
+        }
+        i += 8;
+    }
+    s[i..].iter().position(|&b| !is_name(b)).map_or(s.len(), |n| i + n)
+}
+
+/// How many spaces `s` starts with, up to eight.
+#[inline]
+fn spaces(s: &[u8]) -> usize {
+    match s.get(..8) {
+        Some(word) => {
+            let x = u64::from_le_bytes(word.try_into().unwrap()) ^ 0x2020_2020_2020_2020;
+            x.trailing_zeros() as usize / 8
+        }
+        None => 0,
+    }
+}
+
 /// Offset of `needle`, or the length if absent.
 #[inline]
 fn memchr(needle: u8, s: &[u8]) -> usize {
@@ -2290,4 +2360,21 @@ fn memchr(needle: u8, s: &[u8]) -> usize {
         i += 8;
     }
     s[i..].iter().position(|&b| b == needle).map_or(s.len(), |p| i + p)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn finds_the_end_of_a_name() {
+        for c in 0..=255u8 {
+            for at in 0..10 {
+                let mut s = *b"aZ09-_\xc3\xa9zz";
+                s[at] = c;
+                let expected = s.iter().position(|&b| !is_name(b)).unwrap_or(s.len());
+                assert_eq!(name_len(&s), expected, "{s:?}");
+            }
+        }
+    }
 }

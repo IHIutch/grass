@@ -238,7 +238,7 @@ fn write_f64_slow(out: &mut Vec<u8>, n: f64) {
         if n < 0.0 && a != 0.0 {
             out.push(b'-');
         }
-        out.extend_from_slice(text.as_bytes());
+        put(out, text.as_bytes());
         return;
     }
     let text = format!("{a}");
@@ -497,7 +497,7 @@ impl<'a> Engine<'a> {
 
     pub fn write_unit(&self, out: &mut Vec<u8>, unit: u32) {
         if unit < UNIT_COMPLEX {
-            out.extend_from_slice(self.strs.get(unit).as_bytes());
+            put(out, self.strs.get(unit).as_bytes());
         }
     }
 
@@ -705,7 +705,7 @@ impl<'a> Engine<'a> {
         match v {
             V::Num(u, n) if u < UNIT_COMPLEX && n.is_finite() => {
                 write_f64(out, n);
-                out.extend_from_slice(self.strs.get(u).as_bytes());
+                put(out, self.strs.get(u).as_bytes());
             }
             V::Str(quoted, id) => {
                 let s = self.strs.get(id);
@@ -718,12 +718,12 @@ impl<'a> Engine<'a> {
             V::Color(c) => self.write_color(out, c, inspect),
             V::Null | V::Undef => {
                 if inspect {
-                    out.extend_from_slice(b"null");
+                    put(out, b"null");
                 }
             }
             V::Bool(b) => out.extend_from_slice(if b { b"true" } else { b"false" }),
             V::Num(u, n) => {
-                out.extend_from_slice(b"calc(");
+                put(out, b"calc(");
                 self.write_calc_num(out, u, n)?;
                 out.push(b')');
             }
@@ -741,21 +741,21 @@ impl<'a> Engine<'a> {
                 out.push(b'(');
                 for (i, e) in self.maps[m as usize].entries().iter().enumerate() {
                     if i > 0 {
-                        out.extend_from_slice(b", ");
+                        put(out, b", ");
                     }
                     self.write_map_part(out, e.key)?;
-                    out.extend_from_slice(b": ");
+                    put(out, b": ");
                     self.write_map_part(out, e.value)?;
                 }
                 out.push(b')');
             }
             V::Calc(c) => {
                 let calc = &self.calcs[c as usize];
-                out.extend_from_slice(self.strs.get(calc.name).as_bytes());
+                put(out, self.strs.get(calc.name).as_bytes());
                 out.push(b'(');
                 for (i, &arg) in calc.args.iter().enumerate() {
                     if i > 0 {
-                        out.extend_from_slice(b", ");
+                        put(out, b", ");
                     }
                     self.write_calc_arg(out, arg)?;
                 }
@@ -766,7 +766,7 @@ impl<'a> Engine<'a> {
                 if !inspect {
                     return error(format!("{} isn't a valid CSS value.", self.inspect(v)));
                 }
-                out.extend_from_slice(b"get-function(");
+                put(out, b"get-function(");
                 write_quoted(out, self.function_name(f));
                 out.push(b')');
             }
@@ -800,7 +800,7 @@ impl<'a> Engine<'a> {
             if !inspect {
                 return error("() isn't a valid CSS value.");
             }
-            out.extend_from_slice(b"()");
+            put(out, b"()");
             return Ok(());
         }
         let singleton = inspect && list.len == 1 && matches!(list.sep, Sep::Comma | Sep::Slash);
@@ -818,7 +818,7 @@ impl<'a> Engine<'a> {
                 continue;
             }
             if !first {
-                out.extend_from_slice(sep);
+                put(out, sep);
             }
             first = false;
             let parens = inspect && self.needs_parens(list.sep, item);
@@ -856,10 +856,25 @@ impl<'a> Engine<'a> {
     }
 }
 
+/// Printable ASCII only, so it can be written as it is.
+#[inline]
+pub fn plain_text(s: &[u8]) -> bool {
+    const ONES: u64 = 0x0101_0101_0101_0101;
+    let odd = |x: u64| (x | x.wrapping_sub(0x20 * ONES)) & (0x80 * ONES) != 0;
+    let mut i = 0;
+    while let Some(word) = s.get(i..i + 8) {
+        if odd(u64::from_le_bytes(word.try_into().unwrap())) {
+            return false;
+        }
+        i += 8;
+    }
+    s[i..].iter().all(|b| (b' '..0x80).contains(b))
+}
+
 pub fn write_unquoted(out: &mut Vec<u8>, s: &str) {
     // Private-use characters need escapes; newlines collapse to a space.
-    if !s.bytes().any(|b| b == b'\n' || b >= 0xee) {
-        out.extend_from_slice(s.as_bytes());
+    if plain_text(s.as_bytes()) {
+        put(out, s.as_bytes());
         return;
     }
     let mut after_newline = false;
@@ -872,9 +887,9 @@ pub fn write_unquoted(out: &mut Vec<u8>, s: &str) {
             ' ' if after_newline => {}
             _ => {
                 if is_private_use(c) {
-                    out.extend_from_slice(format!("\\{:x}", c as u32).as_bytes());
+                    put(out, format!("\\{:x}", c as u32).as_bytes());
                 } else {
-                    out.extend_from_slice(c.encode_utf8(&mut [0; 4]).as_bytes());
+                    put(out, c.encode_utf8(&mut [0; 4]).as_bytes());
                 }
                 after_newline = false;
             }
@@ -890,7 +905,7 @@ pub fn write_quoted(out: &mut Vec<u8>, s: &str) {
     let plain = s.bytes().all(|b| b >= b' ' && b != b'"' && b != b'\\' && b != 0x7f && b < 0xee);
     if plain {
         out.push(b'"');
-        out.extend_from_slice(s.as_bytes());
+        put(out, s.as_bytes());
         out.push(b'"');
         return;
     }
@@ -902,7 +917,7 @@ pub fn write_quoted(out: &mut Vec<u8>, s: &str) {
         match c {
             '\t' => out.push(b'\t'),
             _ if (c as u32) < 0x20 || c as u32 == 0x7f || is_private_use(c) => {
-                out.extend_from_slice(format!("\\{:x}", c as u32).as_bytes());
+                put(out, format!("\\{:x}", c as u32).as_bytes());
                 if chars.peek().is_some_and(|&n| n.is_ascii_hexdigit() || n == ' ' || n == '\t') {
                     out.push(b' ');
                 }
@@ -911,7 +926,7 @@ pub fn write_quoted(out: &mut Vec<u8>, s: &str) {
                 if c == '\\' || c == quote {
                     out.push(b'\\');
                 }
-                out.extend_from_slice(c.encode_utf8(&mut [0; 4]).as_bytes());
+                put(out, c.encode_utf8(&mut [0; 4]).as_bytes());
             }
         }
     }

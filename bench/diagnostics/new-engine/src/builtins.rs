@@ -186,12 +186,14 @@ pub static BUILTINS: &[Builtin] = &[
     f("str-index", &["string", "substring"], 2, |e, a| {
         let s = e.strs.get(string(e, a[0], "string")?.1);
         let sub = e.strs.get(string(e, a[1], "substring")?.1);
-        Ok(s.find(sub).map_or(V::Null, |i| V::Num(0, (s[..i].chars().count() + 1) as f64)))
+        let before = |i: usize| if s.is_ascii() { i } else { s[..i].chars().count() };
+        Ok(s.find(sub).map_or(V::Null, |i| V::Num(0, (before(i) + 1) as f64)))
     }),
     f("str-slice", &["string", "start-at", "end-at"], 2, |e, a| {
         let (quoted, id) = string(e, a[0], "string")?;
         let s = e.strs.get(id);
-        let len = s.chars().count() as i64;
+        let ascii = s.is_ascii();
+        let len = if ascii { s.len() } else { s.chars().count() } as i64;
         let start = integer(e, a[1], "start-at")?;
         let mut end = if matches!(a[2], V::Undef) { -1 } else { integer(e, a[2], "end-at")? };
         let start = match start {
@@ -205,6 +207,9 @@ pub static BUILTINS: &[Builtin] = &[
         let end = end.max(0).min(len + 1);
         if start > end || start > len {
             return Ok(V::Str(quoted, 0));
+        }
+        if ascii {
+            return Ok(e.str(quoted, &s[start as usize - 1..(end as usize).min(s.len())]));
         }
         let at = |n: i64| s.char_indices().nth(n as usize).map_or(s.len(), |c| c.0);
         Ok(e.str(quoted, &s[at(start - 1)..at(end)]))
@@ -462,7 +467,7 @@ impl<'a> Engine<'a> {
         }
         let mut values = [V::Undef; 8];
         for i in 0..count {
-            let v = self.expr(self.ast.extra[args.start as usize + i])?;
+            let v = self.operand(self.ast.extra[args.start as usize + i])?;
             values[i] = self.unslash(v);
         }
         if count > b.params.len() && !b.rest || count < b.min {
@@ -558,8 +563,16 @@ fn color(e: &Engine, v: V, name: &str) -> R<Color> {
     }
 }
 
+/// The unit and value of a number argument.
+fn number_named(e: &Engine, v: V, name: &str) -> R<(u32, f64)> {
+    match v {
+        V::Num(u, n) => Ok((u, n)),
+        v => e.number(v, &format!("${name}: ")),
+    }
+}
+
 fn integer(e: &Engine, v: V, name: &str) -> R<i64> {
-    let (u, n) = e.number(v, &format!("${name}: "))?;
+    let (u, n) = number_named(e, v, name)?;
     if u != 0 {
         return error(format!("${name}: Expected {} to have no units.", e.inspect(v)));
     }
@@ -571,7 +584,7 @@ fn integer(e: &Engine, v: V, name: &str) -> R<i64> {
 
 /// A number within bounds, whatever its unit.
 fn bounded(e: &Engine, v: V, name: &str, min: f64, max: f64) -> R<f64> {
-    let (_, n) = e.number(v, &format!("${name}: "))?;
+    let (_, n) = number_named(e, v, name)?;
     if fuzzy_eq(n, min) {
         return Ok(min);
     }
@@ -585,7 +598,7 @@ fn bounded(e: &Engine, v: V, name: &str, min: f64, max: f64) -> R<f64> {
 }
 
 fn angle(e: &mut Engine, v: V, name: &str) -> R<f64> {
-    let (u, n) = e.number(v, &format!("${name}: "))?;
+    let (u, n) = number_named(e, v, name)?;
     let deg = e.strs.intern("deg");
     Ok(n * e.unit_factor(u, deg).unwrap_or(1.0))
 }
@@ -734,7 +747,7 @@ fn is_special(e: &Engine, v: V) -> bool {
 }
 
 fn unit_or_percent(e: &Engine, v: V, name: &str, max: f64) -> R<f64> {
-    let (u, n) = e.number(v, &format!("${name}: "))?;
+    let (u, n) = number_named(e, v, name)?;
     match u {
         0 => Ok(n),
         crate::syms::PERCENT => Ok(n * max / 100.0),

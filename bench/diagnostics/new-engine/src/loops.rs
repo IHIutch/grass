@@ -8,7 +8,7 @@ use crate::eval::modulo;
 use crate::value::*;
 use crate::Engine;
 
-const REGS: usize = 32;
+const REGS: usize = 64;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
@@ -26,6 +26,8 @@ enum Do {
     Ne,
     Lt,
     Le,
+    /// Like `Le` for a loop of two sums, and runs the rest of that loop.
+    Count,
     // Jump when it does not. NaN makes these differ from the opposites.
     NotLt,
     NotLe,
@@ -56,8 +58,6 @@ pub struct Loop {
     vars: Vec<Var>,
     consts: Vec<(u8, f64)>,
     steps: Vec<Step>,
-    /// How many times this loop has been compiled.
-    tries: u32,
     /// False if the loop needs the interpreter.
     ok: bool,
 }
@@ -251,11 +251,35 @@ impl Builder<'_, '_> {
         Some(())
     }
 
+    /// Whether the loop from `start` only adds fixed amounts to two variables
+    /// until the first drops below a limit.
+    fn counts(&self, start: usize) -> bool {
+        let [one, two, test] = self.out.steps[start..] else { return false };
+        let sum = |s: Step| matches!(s.op, Do::Add | Do::Sub) && s.a == s.to;
+        let fixed = |r: u8| r != one.to && r != two.to;
+        sum(one)
+            && sum(two)
+            && one.to != two.to
+            && fixed(one.b)
+            && fixed(two.b)
+            && test.op == Do::Le
+            && test.b == one.to
+            && fixed(test.a)
+            && test.target as usize == start
+    }
+
     fn while_loop(&mut self, cond: u32, body: Block) -> B<()> {
-        let start = self.out.steps.len() as u32;
+        // Tested once before the loop and then at its end, so each round takes
+        // one jump. The first test also finds the variables that must exist.
         let exits = self.cond(cond, false)?;
+        let start = self.out.steps.len() as u32;
         self.block(body)?;
-        self.emit(Do::Jump, 0, 0, 0, start);
+        for jump in self.cond(cond, true)? {
+            self.out.steps[jump].target = start;
+        }
+        if self.counts(start as usize) {
+            self.out.steps.last_mut().unwrap().op = Do::Count;
+        }
         self.patch(&exits);
         Some(())
     }
@@ -267,40 +291,31 @@ impl<'a> Engine<'a> {
         if cfg!(feature = "no-numeric-loops") {
             return false;
         }
-        let mut at = self.loops.iter().position(|l| l.cond == cond);
-        if let Some(i) = at {
-            let l = &self.loops[i];
-            let fits = l.vars.iter().all(|v| !v.enters || matches!(self.local(v.slot), V::Num(u, _) if u == v.unit));
-            if !fits || !l.ok {
-                if l.tries > 8 {
-                    return false;
-                }
-                at = None;
+        // One compiled version for each combination of units.
+        let (mut found, mut versions, mut failed) = (None, 0, 0);
+        for (i, l) in self.loops.iter().enumerate().filter(|(_, l)| l.cond == cond) {
+            versions += 1;
+            if !l.ok {
+                failed += 1;
+            } else if l.vars.iter().all(|v| !v.enters || matches!(self.local(v.slot), V::Num(u, _) if u == v.unit)) {
+                found = Some(i);
+                break;
             }
         }
-        let i = match at {
+        let i = match found {
             Some(i) => i,
+            None if versions >= 32 || failed >= 8 => return false,
             None => {
-                let tries = self.loops.iter().find(|l| l.cond == cond).map_or(0, |l| l.tries);
-                let out = Loop { cond, vars: Vec::new(), consts: Vec::new(), steps: Vec::new(), tries: tries + 1, ok: true };
+                let out = Loop { cond, vars: Vec::new(), consts: Vec::new(), steps: Vec::new(), ok: true };
                 let mut b = Builder { e: self, out, next: 0, nested: 0 };
                 b.out.ok = b.while_loop(cond, body).is_some();
                 let done = b.out;
                 let ok = done.ok;
-                let i = match self.loops.iter().position(|l| l.cond == cond) {
-                    Some(i) => {
-                        self.loops[i] = done;
-                        i
-                    }
-                    None => {
-                        self.loops.push(done);
-                        self.loops.len() - 1
-                    }
-                };
+                self.loops.push(done);
                 if !ok {
                     return false;
                 }
-                i
+                self.loops.len() - 1
             }
         };
         let l = &self.loops[i];
@@ -324,34 +339,45 @@ impl<'a> Engine<'a> {
     }
 }
 
+/// Runs a loop that `counts` accepted, with its variables in registers.
+fn count(steps: &[Step], start: usize, limit: f64, regs: &mut [f64; REGS]) {
+    let (one, two) = (steps[start], steps[start + 1]);
+    let by = |s: Step| if s.op == Do::Sub { -regs[s.b as usize % REGS] } else { regs[s.b as usize % REGS] };
+    let (by_one, by_two) = (by(one), by(two));
+    let (mut x, mut y) = (regs[one.to as usize % REGS], regs[two.to as usize % REGS]);
+    while fuzzy_le(limit, x) {
+        x += by_one;
+        y += by_two;
+    }
+    regs[one.to as usize % REGS] = x;
+    regs[two.to as usize % REGS] = y;
+}
+
 fn run(steps: &[Step], regs: &mut [f64; REGS]) {
     let mut at = 0;
     while let Some(&s) = steps.get(at) {
         at += 1;
         let (a, b) = (regs[s.a as usize % REGS], regs[s.b as usize % REGS]);
-        let jump = match s.op {
-            Do::Jump => true,
-            Do::Eq => fuzzy_eq(a, b),
-            Do::Ne => !fuzzy_eq(a, b),
-            Do::Lt => fuzzy_lt(a, b),
-            Do::Le => fuzzy_le(a, b),
-            Do::NotLt => !fuzzy_lt(a, b),
-            Do::NotLe => !fuzzy_le(a, b),
-            _ => {
-                regs[s.to as usize % REGS] = match s.op {
-                    Do::Add => a + b,
-                    Do::Sub => a - b,
-                    Do::Mul => a * b,
-                    Do::Div => a / b,
-                    Do::Mod => modulo(a, b),
-                    Do::Neg => -a,
-                    _ => a,
-                };
-                false
-            }
-        };
-        if jump {
-            at = s.target as usize;
+        let to = &mut regs[s.to as usize % REGS];
+        let target = s.target as usize;
+        // One dispatch for each step, so the processor can learn the order.
+        match s.op {
+            Do::Add => *to = a + b,
+            Do::Sub => *to = a - b,
+            Do::Mul => *to = a * b,
+            Do::Div => *to = a / b,
+            Do::Mod => *to = modulo(a, b),
+            Do::Neg => *to = -a,
+            Do::Move => *to = a,
+            Do::Jump => at = target,
+            Do::Eq if fuzzy_eq(a, b) => at = target,
+            Do::Ne if !fuzzy_eq(a, b) => at = target,
+            Do::Lt if fuzzy_lt(a, b) => at = target,
+            Do::Le if fuzzy_le(a, b) => at = target,
+            Do::Count => count(steps, target, a, regs),
+            Do::NotLt if !fuzzy_lt(a, b) => at = target,
+            Do::NotLe if !fuzzy_le(a, b) => at = target,
+            _ => {}
         }
     }
 }
