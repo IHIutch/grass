@@ -1042,7 +1042,7 @@ impl<'a> Engine<'a> {
         Ok(!newline(from, c.start))
     }
 
-    fn ends_at(&mut self, offset: u32) {
+    pub fn ends_at(&mut self, offset: u32) {
         self.run.last_end = offset;
         self.run.at_open = false;
     }
@@ -1075,6 +1075,9 @@ impl<'a> Engine<'a> {
         let node = self.out.add(parent, Kind::Comment, start, start);
         let depth = self.out.nodes[node as usize].depth as usize;
         self.out.nodes[node as usize].trailing = trailing;
+        if parent == ROOT {
+            self.modules.pending.push(node);
+        }
         let out = &mut self.out.text;
         crate::out::indent(out, depth);
         let mut lines = s.split('\n');

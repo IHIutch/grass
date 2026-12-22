@@ -1010,11 +1010,21 @@ enum Update {
 
 fn update(e: &mut Engine, a: &[V], how: Update) -> R<V> {
     let c = color(e, a[0], "color")?;
-    if !matches!(a[10], V::Undef | V::Null) {
-        return unsupported("a color function with a $space");
-    }
     let set = |i: usize| !matches!(a[i], V::Undef);
-    let (rgb, hsl, hwb) = (set(1) || set(2) || set(3), set(5) || set(6), set(7) || set(8));
+    let (rgb, mut hsl, hwb) = (set(1) || set(2) || set(3), set(5) || set(6), set(7) || set(8));
+    if !matches!(a[10], V::Undef | V::Null) {
+        // Only where it names the space that the channels imply anyway.
+        match a[10] {
+            V::Str(false, id) if e.strs.get(id).eq_ignore_ascii_case("rgb") && rgb && !hsl && !hwb && !set(4) => {}
+            V::Str(false, id) if e.strs.get(id).eq_ignore_ascii_case("hsl") && (hsl || set(4)) && !rgb && !hwb => {
+                if set(4) && c.hsl()[1] < 1e-9 {
+                    return unsupported("changing the hue of a gray with $space");
+                }
+                hsl = true;
+            }
+            _ => return unsupported("this use of $space in a color function"),
+        }
+    }
     if u8::from(rgb) + u8::from(hsl) + u8::from(hwb) > 1 || rgb && set(4) || how == Update::Scale && set(4) {
         return error("Parameters of different color spaces may not be passed together.");
     }

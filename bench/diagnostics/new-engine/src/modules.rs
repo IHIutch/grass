@@ -125,6 +125,8 @@ pub struct Module {
     /// String id of its path.
     path: u32,
     loading: bool,
+    /// Whether it or a module it uses prints something, as Sass counts it.
+    prints: bool,
     /// The configuration it was loaded with, by `Modules::config_of`.
     config_of: u32,
     /// Namespaces and the modules they stand for.
@@ -158,6 +160,14 @@ pub struct Modules {
     pub marks: Vec<(u32, u32)>,
     /// Nested `@import`s now running.
     pub importing: u32,
+    /// Comments that the running module printed before the `@use` at hand.
+    pub pending: Vec<u32>,
+    /// The table in `lead` that the running module uses, or NONE.
+    lead_of: u32,
+    /// Comments that stand before a module. Sass repeats them for each later
+    /// `@use` that shares the table, and one is shared with every module that
+    /// starts to load after it was created.
+    lead: Vec<Vec<(u32, Vec<u32>)>>,
 }
 
 impl Modules {
@@ -173,6 +183,9 @@ impl Modules {
             stars: Default::default(),
             marks: Vec::new(),
             importing: 0,
+            pending: Vec::new(),
+            lead_of: NONE,
+            lead: Vec::new(),
         }
     }
 }
@@ -274,8 +287,10 @@ impl<'a> Engine<'a> {
                 if of != m.config_of && config.iter().any(|c| self.is_configurable(at as u32, c.0)) {
                     return error("This module was already loaded, so its configuration can't be changed.");
                 }
+                self.repeat_comments(at as u32)?;
                 return Ok((at as u32, config));
             }
+            self.repeat_comments(at as u32)?;
             return Ok((at as u32, Vec::new()));
         }
         let module = self.modules.all.len() as u32;
@@ -285,13 +300,47 @@ impl<'a> Engine<'a> {
         let was_of = std::mem::replace(&mut self.modules.config_of, of);
         let now = std::mem::replace(&mut self.modules.now, module);
         self.mark(module);
+        let lead_of = self.modules.lead_of;
+        let pending = std::mem::take(&mut self.modules.pending);
         self.run_file(&path, module)?;
+        let last = self.out.nodes[crate::out::ROOT as usize].last;
+        let mine = last != NONE && (last >= self.modules.marks.last().unwrap().0 || !self.modules.pending.is_empty());
+        let all = &self.modules.all;
+        let prints = mine
+            || self.modules.lead.get(self.modules.lead_of as usize).is_some_and(|l| !l.is_empty())
+            || all[module as usize].upstream.iter().any(|&up| all[up as usize].prints);
+        self.modules.all[module as usize].prints = prints;
+        self.modules.lead_of = lead_of;
+        self.modules.pending = pending;
+        if prints && !self.modules.pending.is_empty() {
+            if lead_of == NONE {
+                self.modules.lead_of = self.modules.lead.len() as u32;
+                self.modules.lead.push(Vec::new());
+            }
+            let comments = std::mem::take(&mut self.modules.pending);
+            self.modules.lead[self.modules.lead_of as usize].push((module, comments));
+        }
         self.mark(now);
         self.modules.now = now;
         self.modules.all[module as usize].loading = false;
         self.modules.config_of = was_of;
         let left = std::mem::replace(&mut self.modules.config, was);
         Ok((module, left))
+    }
+
+    /// Prints the comments that stand before a module that already ran.
+    fn repeat_comments(&mut self, module: u32) -> R<()> {
+        let table = self.modules.lead.get(self.modules.lead_of as usize);
+        let Some((_, comments)) = table.and_then(|t| t.iter().find(|l| l.0 == module)) else { return Ok(()) };
+        if !self.modules.pending.is_empty() {
+            return unsupported("a comment before a module that already has comments");
+        }
+        for id in comments.clone() {
+            let n = self.out.nodes[id as usize];
+            self.out.add(crate::out::ROOT, n.kind, n.a, n.b);
+        }
+        self.ends_at(NONE);
+        Ok(())
     }
 
     fn is_configurable(&self, module: u32, sym: u32) -> bool {

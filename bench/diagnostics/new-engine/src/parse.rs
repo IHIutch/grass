@@ -1687,7 +1687,6 @@ impl<'e, 'a> Parser<'e, 'a> {
 
     fn supports_declaration(&mut self, parts: &mut Vec<u32>) -> R<()> {
         self.ws()?;
-        let start = self.at;
         if self.peek() != b'(' {
             return self.todo("this @supports condition");
         }
@@ -2353,11 +2352,15 @@ impl<'e, 'a> Parser<'e, 'a> {
         let start = self.at;
         if self.peek() != b'#' {
             // The common case: a plain word.
-            self.name_rest()?;
+            self.at += name_len(&self.s[start..]);
+            if self.peek() == b'\\' {
+                self.at = start;
+                return self.escaped_word();
+            }
             let c = self.peek();
             if c != b'#' || self.peek_at(1) != b'{' {
                 let text = &self.src[start..self.at];
-                if c == b'(' {
+                if c == b'(' && text != "not" {
                     return self.function(text);
                 }
                 if c == b'.' && (self.peek_at(1) == b'$' || self.starts_ident_at(1)) {
@@ -2433,6 +2436,58 @@ impl<'e, 'a> Parser<'e, 'a> {
         let call = Call { namespaced: true, ..self.call_to(sym, sym, slot, args) };
         let call = self.push_call(call);
         Ok(self.push(Expr::Call(call)))
+    }
+
+    /// A word with escapes. A character that a name may hold is written as
+    /// itself, others keep a backslash.
+    fn escaped_word(&mut self) -> R<u32> {
+        let mut text = String::new();
+        loop {
+            let n = name_len(&self.s[self.at..]);
+            text.push_str(&self.src[self.at..self.at + n]);
+            self.at += n;
+            if self.peek() != b'\\' {
+                break;
+            }
+            self.at += 1;
+            let digits = self.s[self.at..].iter().take(6).take_while(|c| c.is_ascii_hexdigit()).count();
+            let c = if digits > 0 {
+                let value = u32::from_str_radix(&self.src[self.at..self.at + digits], 16).unwrap();
+                self.at += digits;
+                if self.s[self.at..].starts_with(b"\r\n") {
+                    return self.todo("this line break after an escape");
+                }
+                self.at += usize::from(is_space(self.peek()));
+                match char::from_u32(value) {
+                    Some(c) => c,
+                    None => return self.err("Invalid Unicode code point."),
+                }
+            } else {
+                match self.src[self.at..].chars().next() {
+                    None | Some('\n' | '\r' | '\x0c') => return self.err("Expected escape sequence."),
+                    Some(c) => {
+                        self.at += c.len_utf8();
+                        c
+                    }
+                }
+            };
+            // A digit cannot start a name.
+            let start = text.is_empty() || text == "-";
+            if c == '_' || c == '-' || c.is_ascii_alphabetic() || !c.is_ascii() || c.is_ascii_digit() && !start {
+                text.push(c);
+            } else if c.is_ascii_control() || c.is_ascii_digit() {
+                text.push_str(&format!("\\{:x} ", c as u32));
+            } else {
+                text.push('\\');
+                text.push(c);
+            }
+        }
+        if matches!(self.peek(), b'(' | b'.' | b'#') || self.peek() == b'+' || matches!(&text[..], "not" | "null" | "true" | "false") {
+            return self.todo("this escape in an identifier");
+        }
+        let id = self.e.strs.intern(&text);
+        let v = self.e.named_color(id).unwrap_or(V::Str(false, id));
+        Ok(self.lit(v))
     }
 
     fn check_exists_call(&self, name: &str, args: &Args) -> R<()> {
