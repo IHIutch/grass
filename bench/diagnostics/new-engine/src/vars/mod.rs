@@ -1,0 +1,208 @@
+//! What names stand for: variables, functions and mixins at the top level of
+//! modules, and the function results that depend on them.
+//!
+//! These are one layer because a result is only right while the globals it
+//! read are unchanged, and because `@use` can make a name mean something else:
+//! every read and every write has to pass through here. `slots` finds and
+//! holds, `modules` knows who sees what, `results` remembers.
+
+mod modules;
+mod results;
+mod slots;
+
+use crate::values::*;
+pub use modules::{Config, Forward, NsRef, Passed, VARIABLE};
+use modules::Modules;
+use results::Results;
+pub use results::Running;
+pub use slots::Member;
+use slots::Slots;
+
+pub struct Vars {
+    slots: Slots,
+    results: Results,
+    modules: Modules,
+}
+
+impl Vars {
+    pub fn new() -> Self {
+        Vars { slots: Slots::new(), results: Results::new(), modules: Modules::new() }
+    }
+
+    /// The slot of a name at the top level of a module.
+    #[inline]
+    pub fn slot(&mut self, module: u32, member: Member, name: u32) -> u32 {
+        self.slots.of(module, member, name)
+    }
+
+    /// One hash lookup, if the build asks for what names would cost.
+    #[inline(always)]
+    pub fn price_of_a_name(&self, name: u32) {
+        if cfg!(feature = "name-lookups") {
+            std::hint::black_box(self.slots.known(std::hint::black_box(0), Member::Var, name));
+        }
+    }
+
+    // ---- variables ------------------------------------------------------
+
+    /// The value of a slot. The functions running now depend on it.
+    #[inline]
+    pub fn read(&mut self, slot: u32) -> V {
+        self.results.note_read(slot);
+        self.slots.value(slot)
+    }
+
+    /// The value of a variable, which `as *` may supply. Undef if none does.
+    #[inline]
+    pub fn variable(&mut self, v: &Values, slot: u32) -> R<V> {
+        let value = self.read(slot);
+        if value.is_undef() && self.modules.any_stars() {
+            return self.star_variable(v, slot);
+        }
+        Ok(value)
+    }
+
+    #[cold]
+    fn star_variable(&mut self, v: &Values, slot: u32) -> R<V> {
+        let found = self.modules.star_variable(&self.slots, v, slot)?;
+        Ok(found.map_or(V::Undef, |slot| self.read(slot)))
+    }
+
+    #[inline]
+    pub fn set(&mut self, slot: u32, value: V) {
+        self.results.note_write(self.slots.set(slot, value));
+    }
+
+    /// The slot that an assignment to a variable sets: that of a module used
+    /// with `as *` if this module has none.
+    #[inline]
+    pub fn assigned(&mut self, v: &Values, slot: u32) -> R<u32> {
+        if self.modules.any_stars() && self.read(slot).is_undef() {
+            return self.modules.star_assigned(&self.slots, v, slot);
+        }
+        Ok(slot)
+    }
+
+    // ---- functions and mixins -------------------------------------------
+
+    /// The id of the function or mixin `sym` of `module`, which has this slot
+    /// there. `as *` may supply it. NONE if nothing does.
+    #[inline(always)]
+    pub fn callable(&mut self, v: &Values, member: Member, module: u32, sym: u32, slot: u32) -> R<u32> {
+        let id = self.slots.callable(member, slot);
+        if id == NONE && self.modules.any_stars() {
+            return self.star_callable(v, member, module, sym, slot);
+        }
+        Ok(id)
+    }
+
+    #[cold]
+    fn star_callable(&mut self, v: &Values, member: Member, module: u32, sym: u32, slot: u32) -> R<u32> {
+        let found = self.modules.star(&self.slots, v, module, member, sym, slot)?;
+        Ok(found.map_or(NONE, |slot| self.slots.callable(member, slot)))
+    }
+
+    pub fn define(&mut self, member: Member, slot: u32, id: u32) {
+        self.slots.define(member, slot, id);
+        if member == Member::Function {
+            // Results may have used the old one.
+            self.results.forget();
+        }
+    }
+
+    pub fn in_function(&self) -> bool {
+        self.results.in_function()
+    }
+
+    /// The functions running now did something that repeating their result
+    /// would not repeat.
+    pub fn impure(&mut self) {
+        self.results.impure();
+    }
+
+    /// The result of a call if it is known. Otherwise the call runs until
+    /// `leave_function`.
+    #[inline]
+    pub fn enter_function(&mut self, callable: u32, args: &[V]) -> Result<V, Running> {
+        self.results.enter(&self.slots, callable, args)
+    }
+
+    #[inline]
+    pub fn leave_function(&mut self, call: Running, result: V) {
+        self.results.leave(&self.slots, call, result);
+    }
+
+    // ---- modules --------------------------------------------------------
+
+    /// The module whose top level is running.
+    pub fn module(&self) -> u32 {
+        self.modules.now()
+    }
+
+    /// The module of a path, if it was loaded before. That is an error if
+    /// `config` asks for something else.
+    pub fn loaded(&self, path: u32, config: &Config) -> R<Option<u32>> {
+        self.modules.loaded(&self.slots, path, config)
+    }
+
+    /// Runs the next module until `leave_module`.
+    pub fn enter_module(&mut self, path: u32, config: Config) {
+        self.modules.enter(path, config);
+    }
+
+    /// Ends the module. Returns the configuration that nothing used.
+    pub fn leave_module(&mut self) -> Config {
+        self.modules.leave()
+    }
+
+    /// Lets the running module use another one; `ns` is NONE for `as *`.
+    pub fn use_module(&mut self, v: &Values, ns: u32, module: u32) -> R<()> {
+        if ns == NONE {
+            self.results.impure();
+            self.results.forget();
+        }
+        self.modules.uses(&self.slots, v, ns, module)
+    }
+
+    /// The slot that `ns.name` stands for.
+    pub fn named(&self, v: &Values, r: NsRef, member: Member) -> R<u32> {
+        self.modules.named(&self.slots, v, r, member)
+    }
+
+    /// The slot that an assignment to `ns.name` sets.
+    pub fn named_assigned(&self, v: &Values, r: NsRef) -> R<u32> {
+        self.modules.named_assigned(&self.slots, v, r)
+    }
+
+    /// The configuration that `with` gives.
+    pub fn configure(&mut self, values: Vec<(u32, V)>) -> Config {
+        self.modules.configure(values)
+    }
+
+    /// Lets `with` set a variable.
+    pub fn allow_config(&mut self, module: u32, sym: u32) {
+        self.modules.allow_config(module, sym);
+    }
+
+    /// The value `with` gives to a variable that is about to get its default.
+    #[inline]
+    pub fn take_configured(&mut self, slot: u32) -> Option<V> {
+        self.modules.take_configured(&self.slots, slot)
+    }
+
+    /// The part of the running configuration that is meant for a module it is
+    /// about to forward.
+    pub fn pass_config(&self, v: &mut Values, rule: Forward) -> Passed {
+        self.modules.pass_config(v, rule)
+    }
+
+    /// Whether `@forward` has to give a value to a variable in its `with`.
+    pub fn needs_value(&mut self, passed: &mut Passed, sym: u32, default: bool) -> bool {
+        self.modules.needs_value(passed, sym, default)
+    }
+
+    /// Makes the running module forward another one.
+    pub fn forward(&mut self, v: &mut Values, rule: Forward, module: u32, passed: &Passed, left: &Config) -> R<()> {
+        self.modules.forward(&mut self.slots, v, rule, module, passed, left)
+    }
+}

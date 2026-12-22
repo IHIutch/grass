@@ -1,0 +1,172 @@
+//! Output. Declarations are written once, as final text, into one buffer.
+//! A flat table of nodes says how the pieces nest, because Sass places a
+//! nested rule relative to its siblings, not in the order text is produced.
+//! Selectors stay as ids until the end, when every `@extend` is known.
+
+use crate::values::*;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[repr(u8)]
+pub enum Kind {
+    Root,
+    /// Declarations: `a..b` is a range of `text`.
+    Text,
+    /// Comment: `a..b` as for Text.
+    Comment,
+    /// `a` is a selector id. `b` is the node this is a copy of, or NONE.
+    Rule,
+    /// `a` is the string id of the query list.
+    Media,
+    /// `a` is the string id of the condition.
+    Supports,
+    /// `a` is the string id of everything from the `@` to the block.
+    At,
+    /// An at-rule that ends with a semicolon.
+    AtLeaf,
+    /// `a` is the string id of the keyframe selector.
+    Keyframe,
+}
+
+#[derive(Clone, Copy)]
+pub struct Node {
+    pub kind: Kind,
+    pub depth: u8,
+    pub group_end: bool,
+    /// For comments: starts on the line where the previous node ended.
+    pub trailing: bool,
+    pub parent: u32,
+    pub next: u32,
+    pub first: u32,
+    pub last: u32,
+    pub a: u32,
+    pub b: u32,
+}
+
+pub const ROOT: u32 = 0;
+
+pub struct Out {
+    pub text: Vec<u8>,
+    pub nodes: Vec<Node>,
+}
+
+impl Out {
+    pub fn new() -> Self {
+        let mut nodes = Vec::with_capacity(4096);
+        nodes.push(Node {
+            kind: Kind::Root,
+            depth: 0,
+            group_end: false,
+            trailing: false,
+            parent: NONE,
+            next: NONE,
+            first: NONE,
+            last: NONE,
+            a: 0,
+            b: 0,
+        });
+        Out { text: Vec::with_capacity(256 * 1024), nodes }
+    }
+
+    pub fn add(&mut self, parent: u32, kind: Kind, a: u32, b: u32) -> u32 {
+        let id = self.nodes.len() as u32;
+        let p = &mut self.nodes[parent as usize];
+        let depth = if parent == ROOT { 0 } else { p.depth + 1 };
+        let last = std::mem::replace(&mut p.last, id);
+        if last == NONE {
+            p.first = id;
+        } else {
+            self.nodes[last as usize].next = id;
+        }
+        self.nodes.push(Node {
+            kind,
+            depth,
+            group_end: false,
+            trailing: false,
+            parent,
+            next: NONE,
+            first: NONE,
+            last: NONE,
+            a,
+            b,
+        });
+        id
+    }
+
+    /// An empty copy of `node`, placed last in the same parent.
+    pub fn copy(&mut self, node: u32) -> u32 {
+        let n = self.nodes[node as usize];
+        let origin = if n.kind == Kind::Rule && n.b == NONE { node } else { n.b };
+        let id = self.add(n.parent, n.kind, n.a, origin);
+        self.nodes[id as usize].group_end = n.group_end;
+        id
+    }
+
+    pub fn last_child(&self, node: u32) -> u32 {
+        self.nodes[node as usize].last
+    }
+
+    /// The node that declarations in `parent` go to, which is a fresh copy
+    /// if anything was placed after it, even something that prints nothing.
+    #[inline]
+    pub fn leaf_parent(&mut self, parent: u32) -> u32 {
+        if parent != ROOT && self.nodes[parent as usize].next != NONE {
+            self.copy(parent)
+        } else {
+            parent
+        }
+    }
+
+    /// Prints a declaration below `parent`, in the text node before it if
+    /// nothing was written since.
+    pub fn declaration(&mut self, parent: u32, name: [&[u8]; 2], colon: &[u8], value: &[u8]) {
+        let last = self.nodes[parent as usize].last;
+        let here = self.text.len() as u32;
+        let open = |n: &Node| n.kind == Kind::Text && n.b == here;
+        let node = if last != NONE && open(&self.nodes[last as usize]) {
+            last
+        } else {
+            self.add(parent, Kind::Text, here, here)
+        };
+        let n = &mut self.nodes[node as usize];
+        let out = &mut self.text;
+        if n.a != n.b {
+            out.push(b'\n');
+        }
+        indent(out, n.depth as usize);
+        put(out, name[0]);
+        put(out, name[1]);
+        out.extend_from_slice(colon);
+        put(out, value);
+        out.push(b';');
+        n.b = out.len() as u32;
+    }
+
+    /// Prints a comment that began at `column` below `parent`.
+    pub fn comment(&mut self, parent: u32, text: &str, column: usize, trailing: bool) -> u32 {
+        let start = self.text.len() as u32;
+        let node = self.add(parent, Kind::Comment, start, start);
+        let n = &mut self.nodes[node as usize];
+        n.trailing = trailing;
+        let depth = n.depth as usize;
+        let out = &mut self.text;
+        indent(out, depth);
+        let mut lines = text.split('\n');
+        put(out, lines.next().unwrap().as_bytes());
+        let rest: Vec<&str> = lines.collect();
+        let blank = |l: &str| l.bytes().all(|b| b == b' ' || b == b'\t');
+        let spaces = |l: &&str| l.bytes().take_while(|b| matches!(b, b' ' | b'\t')).count();
+        let min = rest.iter().filter(|l| !blank(l)).map(spaces).min();
+        let min = min.unwrap_or(0).min(column);
+        for (i, line) in rest.iter().enumerate() {
+            if blank(line) {
+                out.push(if i + 1 == rest.len() { b' ' } else { b'\n' });
+                continue;
+            }
+            out.push(b'\n');
+            indent(out, depth);
+            out.extend_from_slice(&line.as_bytes()[min..]);
+        }
+        n.b = out.len() as u32;
+        node
+    }
+}

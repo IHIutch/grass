@@ -1,0 +1,290 @@
+//! The syntax tree: flat arrays of small `Copy` nodes with 32-bit ids.
+
+use crate::values::{Op, Sep, NONE, V};
+use crate::vars::NsRef;
+
+/// Text with interpolation: a run of `Ast::extra`. Each part is a string id,
+/// or an expression id with `EXPR` set.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Tpl {
+    pub start: u32,
+    pub len: u32,
+}
+pub const EXPR: u32 = 1 << 31;
+pub const NO_TPL: Tpl = Tpl { start: 0, len: 0 };
+
+/// A run of `Ast::stmts`.
+#[derive(Clone, Copy, Debug)]
+pub struct Block {
+    pub start: u32,
+    pub len: u32,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub enum Expr {
+    /// Index into `lits`.
+    Lit(u32),
+    Local(u32),
+    /// A local that may turn out not to exist: slot, then global.
+    Maybe(u32, u32),
+    Global(u32),
+    /// Index into `ns_refs`.
+    NsVar(u32),
+    Bin(Op, u32, u32),
+    /// `/` between literals: divides, but remembers the operands.
+    Slash(u32, u32),
+    And(u32, u32),
+    Or(u32, u32),
+    Not(u32),
+    Neg(u32),
+    Pos(u32),
+    UnaryDiv(u32),
+    /// `if($condition, $a, $b)`: a run of three in `extra`.
+    If(u32),
+    /// Index into `calls`.
+    Call(u32),
+    /// A string: quoted, then a template.
+    Text(bool, Tpl),
+    /// Index into `lists`.
+    List(u32),
+    /// A run of (key, value) pairs in `extra`: start, number of pairs.
+    Map(u32, u32),
+    /// Parentheses, kept only where a calculation may need them.
+    Paren(u32),
+    Parent,
+    /// A value as an unquoted string of its CSS.
+    Css(u32),
+}
+
+#[derive(Clone, Copy)]
+pub struct ListExpr {
+    pub start: u32,
+    pub len: u32,
+    pub sep: Sep,
+    pub brackets: bool,
+}
+
+#[derive(Clone, Copy)]
+pub struct Args {
+    /// Positional expressions in `extra`.
+    pub start: u32,
+    pub len: u32,
+    /// (name, expression) pairs in `extra`.
+    pub named: u32,
+    pub named_len: u32,
+    pub rest: u32,
+    pub keyword_rest: u32,
+}
+pub const NO_ARGS: Args = Args { start: 0, len: 0, named: 0, named_len: 0, rest: NONE, keyword_rest: NONE };
+
+#[derive(Clone, Copy)]
+pub struct Call {
+    /// The name as written, for plain CSS functions.
+    pub name: u32,
+    pub sym: u32,
+    /// The module of the file that contains the call.
+    pub module: u32,
+    /// Slot in the function or mixin table, or an `ns_refs` index.
+    pub slot: u32,
+    pub namespaced: bool,
+    pub args: Args,
+    /// Content block passed by `@include`, or NONE.
+    pub content: u32,
+    /// Text for a function whose name has interpolation.
+    pub dynamic_name: Tpl,
+    pub quick: Quick,
+    /// The last map a quick call searched for its literal key, and where the
+    /// key was (NONE: not there).
+    pub last_map: u32,
+    pub last_at: u32,
+}
+
+/// The commonest built-in functions, called with plain arguments. They skip
+/// the general call unless a stylesheet defines a function of the same name.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Quick {
+    No,
+    MapGet,
+    MapHasKey,
+    TypeOf,
+}
+
+#[derive(Clone, Copy)]
+pub struct Param {
+    pub sym: u32,
+    pub default: u32,
+}
+
+#[derive(Clone, Copy)]
+pub struct Callable {
+    pub name: u32,
+    pub params: u32,
+    pub params_len: u32,
+    pub rest: bool,
+    pub body: Block,
+    /// Slots its frame needs. Parameters come first, then the rest list.
+    pub slots: u32,
+    #[allow(dead_code)]
+    pub module: u32,
+    pub has_content: bool,
+}
+
+#[derive(Clone, Copy)]
+pub struct Each {
+    pub vars: u32,
+    pub vars_len: u32,
+    pub list: u32,
+    pub body: Block,
+}
+
+#[derive(Clone, Copy)]
+pub struct For {
+    pub slot: u32,
+    pub from: u32,
+    pub to: u32,
+    pub inclusive: bool,
+    pub body: Block,
+}
+
+/// Assignment whose target depends on what exists when it runs.
+#[derive(Clone, Copy)]
+pub struct SetMaybe {
+    pub slot: u32,
+    pub global: u32,
+    pub value: u32,
+    pub default: bool,
+    /// In `@if` and loops outside any rule or callable, an existing global is
+    /// assigned rather than shadowed.
+    pub flow: bool,
+}
+
+#[derive(Clone, Copy)]
+pub struct Comment {
+    pub text: Tpl,
+    /// Column of `/*` in its source line.
+    pub column: u32,
+    pub start: u32,
+    /// Something precedes it on its source line.
+    pub same_line: bool,
+}
+
+#[derive(Clone, Copy)]
+pub struct Decl {
+    pub name: Tpl,
+    pub value: u32,
+    pub end: u32,
+}
+
+#[derive(Clone, Copy)]
+pub enum Stmt {
+    /// Index into `decls`.
+    Decl(u32),
+    /// A custom property; the value is an unquoted `Text`.
+    CustomDecl(u32),
+    /// `font: { ... }`: decl index, whose value may be NONE.
+    NestedDecl(u32, Block),
+    SetLocal(u32, u32),
+    /// `!default` on a local that exists.
+    DefaultLocal(u32, u32),
+    SetGlobal(u32, u32),
+    /// Whether it is at the top level, where `with` can replace the default.
+    DefaultGlobal(u32, u32, bool),
+    /// The same where a local variable of that name, in the last slot, may
+    /// exist: then only its value decides whether to set the global.
+    DefaultGlobalOver(u32, u32, u32),
+    SetMaybe(u32),
+    SetNs(u32, u32, bool),
+    /// Forget a slot left over from an earlier iteration.
+    Clear(u32),
+    /// Selector text, body, offsets of `{` and of the end.
+    Rule(Tpl, Block, u32, u32),
+    /// Run of (condition or NONE, body start, body length) in `extra`.
+    If(u32, u32),
+    Each(u32),
+    For(u32),
+    While(u32, Block),
+    Include(u32),
+    Content(u32),
+    Return(u32),
+    Media(Tpl, Block),
+    Supports(Tpl, Block),
+    /// Name and value text, body.
+    At(Tpl, Tpl, Block),
+    AtLeaf(Tpl, Tpl),
+    AtRoot(Tpl, Block),
+    /// The name of a Sass file.
+    Import(u32),
+    Extend(Tpl, bool),
+    Comment(u32),
+    Warn(u32),
+    Debug(u32),
+    Error(u32),
+    /// Slot, then callable.
+    DefineMixin(u32, u32),
+    DefineFunction(u32, u32),
+    /// Index into `uses`.
+    Use(u32),
+    Forward(u32),
+}
+
+/// `@use` or `@forward`.
+#[derive(Clone, Copy)]
+pub struct Use {
+    pub url: u32,
+    /// Namespace, `NONE` for `as *`. For `@forward`, the prefix or `NONE`.
+    pub name: u32,
+    /// (variable, expression, is default) triples in `extra`.
+    pub with: u32,
+    pub with_len: u32,
+    /// `show`/`hide` names in `extra`; variables have `VARIABLE` set.
+    pub names: u32,
+    pub names_len: u32,
+    pub show: bool,
+    pub hide: bool,
+}
+
+pub struct Ast {
+    pub exprs: Vec<Expr>,
+    pub lits: Vec<V>,
+    pub extra: Vec<u32>,
+    pub stmts: Vec<Stmt>,
+    pub calls: Vec<Call>,
+    pub ns_refs: Vec<NsRef>,
+    pub lists: Vec<ListExpr>,
+    pub params: Vec<Param>,
+    pub callables: Vec<Callable>,
+    pub eaches: Vec<Each>,
+    pub fors: Vec<For>,
+    pub maybes: Vec<SetMaybe>,
+    pub comments: Vec<Comment>,
+    pub decls: Vec<Decl>,
+    pub uses: Vec<Use>,
+}
+
+impl Ast {
+    /// Room for a large project, so the columns rarely move as they grow.
+    pub fn new() -> Self {
+        Ast {
+            exprs: Vec::with_capacity(1 << 16),
+            lits: Vec::with_capacity(1 << 15),
+            extra: Vec::with_capacity(1 << 16),
+            stmts: Vec::with_capacity(1 << 15),
+            calls: Vec::with_capacity(1 << 13),
+            ns_refs: Vec::new(),
+            lists: Vec::with_capacity(1 << 12),
+            params: Vec::with_capacity(1 << 10),
+            callables: Vec::with_capacity(1 << 10),
+            eaches: Vec::with_capacity(256),
+            fors: Vec::new(),
+            maybes: Vec::with_capacity(256),
+            comments: Vec::with_capacity(256),
+            decls: Vec::with_capacity(1 << 13),
+            uses: Vec::new(),
+        }
+    }
+
+    /// The parts of a template.
+    pub fn parts(&self, t: Tpl) -> &[u32] {
+        &self.extra[t.start as usize..(t.start + t.len) as usize]
+    }
+}

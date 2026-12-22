@@ -1,0 +1,218 @@
+//! What the engine must refuse, and small checks of what it does itself.
+//! Whole projects and sass-spec are compared by the scripts in `gates/`.
+
+use new_engine::{compile, FileTree};
+
+fn run(files: &[(&str, &str)]) -> Result<String, String> {
+    let mut tree = FileTree::default();
+    for (path, text) in files {
+        tree.insert(format!("/{path}"), text.as_bytes().to_vec());
+    }
+    compile(&tree, &format!("/{}", files[0].0), &[])
+}
+
+fn css(source: &str) -> String {
+    run(&[("a.scss", source)]).unwrap()
+}
+
+/// Everything the README lists as unsupported must say so.
+#[test]
+fn refuses_what_it_does_not_support() {
+    let cases = [
+        // Loading files.
+        "@import 'x.css';",
+        "@import url(x);",
+        "a { @import 'x'; }",
+        "@use 'pkg:x';",
+        "@forward 'sass:math';",
+        "@use 'sass:meta'; @include meta.load-css('x');",
+        "@use 'sass:meta'; @include meta.apply(meta.get-mixin('x'));",
+        // Statements.
+        "@at-root (without: media) { a { b: c } }",
+        "a { @mixin m { b: c } }",
+        "a { @function f() { @return 1 } }",
+        "a { *width: 1px }",
+        "a { --x:; }",
+        "a { --x: 1\n2; }",
+        "@supports (a: b) or (selector(c)) { a { b: c } }",
+        "@#{media} print { a { b: c } }",
+        "@IF true { a { b: c } }",
+        "@-moz-document url(x) { a { b: c } }",
+        // Selectors.
+        "a|b { c: d }",
+        ".a, .a { b: c } .d { @extend .a }",
+        ":is(.a,\n.b) { c: d } .e { @extend .a }",
+        ".c { x: y } .a.b { @extend .c } .a.b.d { @extend .c } .a { @extend .b }",
+        // Variables whose block Dart Sass picks by what ran before.
+        "a { @each $i in 1 2 { @each $q in b { c: inspect($z); $z: 1 } $z: null } }",
+        "$w: 6; a { @each $i in 1 2 { @each $q in a { b: $w; $w: 1 !default } $w: 3 } }",
+        "a { @each $z in a b { @each $z in c { b: $z } $z: 8 !global; c: $z } }",
+        "@mixin m { @content } a { $z: 1; @include m { $z: 2 !global; b: $z } }",
+        ".p.b > .c { w: x } .b ~ .d { @extend .p; @extend .b }",
+        // Errors that Dart Sass reports only if the code runs.
+        "@if false { a { b: calc(1px+2px) } }",
+        "@if false { a { b: if(1, 2) } }",
+        // Comments.
+        "a { b { c: d } /* x */ e: f }",
+        // Values.
+        "a { b: if(media(print): 1; else: 2) }",
+        "a { b: if(sass(true): 1) }",
+        "a { b: U+26 }",
+        "a { b: round(up, 1.5, 1) }",
+        "a { b: calc(1px + hypot(3, 4)) }",
+        "a { b: CALC(1px + 2px) }",
+        "a { b: var(--x,) }",
+        "a { b: element(#c) }",
+        // Built-in functions.
+        "a { b: random() }",
+        "a { b: unique-id() }",
+        "a { b: lab(50% 0 0) }",
+        "a { b: oklch(50% 0 0) }",
+        "a { b: color(srgb 1 0 0) }",
+        "a { b: hwb(0 0% 0%) }",
+        "a { b: rgb(none 0 0) }",
+        "a { b: rgb(from red r g b) }",
+        "a { b: mix(red, blue, $method: oklch) }",
+        "a { b: selector-append('a', 'b') }",
+        "a { b: is-superselector('a', 'b') }",
+        "a { b: call('x') }",
+        "a { b: get-function('x', $module: 'y') }",
+        "@use 'sass:math'; a { b: math.pow(2, 3) }",
+        "@use 'sass:math'; a { b: math.div(a, b) }",
+        "@use 'sass:list'; a { b: list.slash(1, 2) }",
+        "@use 'sass:map'; a { b: map.deep-merge((a: 1), (b: 2)) }",
+        "@use 'sass:color'; a { b: color.to-space(red, hsl) }",
+        "@use 'sass:color'; a { b: color.channel(red, 'hue', $space: oklch) }",
+    ];
+    let wrong: Vec<_> = cases
+        .iter()
+        .map(|source| (source, run(&[("a.scss", source)])))
+        .filter(|(_, result)| !result.as_ref().is_err_and(|e| e.starts_with("unsupported")))
+        .collect();
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+#[test]
+fn refuses_other_syntaxes() {
+    for name in ["a.sass", "a.css"] {
+        let error = run(&[(name, "a\n  b: c\n")]).unwrap_err();
+        assert!(error.starts_with("unsupported"), "{error}");
+        let error = run(&[("b.scss", "@import 'a';"), (name, "a\n  b: c\n")]).unwrap_err();
+        assert!(error.starts_with("unsupported"), "{error}");
+    }
+    let error = run(&[("b.scss", "@import 'a';"), ("a.import.scss", "a { b: c }")]).unwrap_err();
+    assert!(error.starts_with("unsupported"), "{error}");
+    let error = run(&[("b.scss", "@import 'a';"), ("a.scss", "@use 'c';"), ("c.scss", "a { b: c }")]).unwrap_err();
+    assert!(error.starts_with("unsupported"), "{error}");
+    let error = run(&[("b.scss", "@use 'a' as *; @if true { $x: 2 }"), ("a.scss", "$x: 1;")]).unwrap_err();
+    assert!(error.starts_with("unsupported"), "{error}");
+}
+
+/// The fast path for numeric loops gives what the interpreter gives. The
+/// string in the second loop keeps it out of the fast path.
+#[test]
+fn numeric_loops_agree_with_the_interpreter() {
+    let fast = "$i: 0; $n: 1; @while $i < 40 { $n: ($n * 7 + $i) % 1013; $i: $i + 1; } a { b: $n }";
+    let slow = "$i: 0; $n: 1; @while $i < 40 { $s: 'x'; $n: ($n * 7 + $i) % 1013; $i: $i + 1; } a { b: $n }";
+    let expected = (0..40).fold(1, |n, i| (n * 7 + i) % 1013);
+    assert_eq!(css(fast), format!("a {{\n  b: {expected};\n}}\n"));
+    assert_eq!(css(slow), css(fast));
+}
+
+/// A variable from outside keeps what a loop gives it, also when the loop
+/// never reads it first, and keeps its value if the loop never runs.
+#[test]
+fn numeric_loops_write_every_variable_back() {
+    let source = "@function f($to) { $last: 7px; $i: 1; @while $i <= $to { $last: $i; $new: $i; $i: $i + 1 } @return $last }";
+    assert_eq!(css(&format!("{source} a {{ b: f(3); c: f(0) }}")), "a {\n  b: 3;\n  c: 7px;\n}\n");
+}
+
+/// Each result was checked against Dart Sass 1.101.0. Grass differs in all
+/// but the last two.
+#[test]
+fn follows_dart_sass_where_grass_does_not() {
+    // It merges three equal `@extend`s and then misses one.
+    let twice = "@use 'b'; x { @extend .a; @extend .a }";
+    let error = run(&[("a.scss", twice), ("b.scss", "@use 'c'; x { @extend .a }"), ("c.scss", ".a { b: c }")]).unwrap_err();
+    assert!(error.starts_with("The target selector was not found."), "{error}");
+    // It sees that `x:is(.a, .e) + x.a` covers `.c + x.a + x.a`.
+    let user = "@use 'b'; x:is(.a, .e) { @extend .c }";
+    let result = run(&[("a.scss", user), ("b.scss", ".c + x.a { b: c; @extend .c }")]).unwrap();
+    assert_eq!(result, ".c + x.a, x:is(.a, .e) + x.a, x:is(.a, .e) + x.a + x.a {\n  b: c;\n}\n");
+    let cases = [
+        // Something that prints nothing still splits the rule.
+        ("a { b: c; d { } f: g }", "a {\n  b: c;\n}\na {\n  f: g;\n}\n"),
+        ("@media print { @media (x) { a { b: c } } @foo; }", "@media print and (x) {\n  a {\n    b: c;\n  }\n}\n@media print {\n  @foo;\n}\n"),
+        (".nav > %btn, %btn { b: c } .d { @extend %btn; }", ".d {\n  b: c;\n}\n"),
+        ("a { b: adjust-color(hsl(10, 20%, 30%), $red: 27) }", "a {\n  b: hsl(5.3125, 32%, 35.2941176471%);\n}\n"),
+        ("a { b: inspect(1/3) inspect(rgba(1, 2, 3, 1/3)) }", "a {\n  b: 0.3333333333333333 rgba(1, 2, 3, 0.3333333333333333);\n}\n"),
+        ("a { b: red(adjust-color(#cde, $lightness: 40%)) }", "a {\n  b: 357;\n}\n"),
+        ("a { b: 1702531.44580078125 }", "a {\n  b: 1702531.4458007812;\n}\n"),
+    ];
+    for (source, expected) in cases {
+        assert_eq!(css(source), expected, "{source}");
+    }
+}
+
+/// Errors in code that never runs count too.
+#[test]
+fn rejects_invalid_code_anywhere() {
+    for source in [
+        "@if false { b: c; }",
+        "@if false { @extend .x; }",
+        "@media print { @media screen { b: c } }",
+        "@mixin m { a {{ b: c } } }",
+        "a { b: 1 --2.5 }",
+        ".a { b: c; @extend .zz; @extend .zz; }",
+    ] {
+        let error = run(&[("a.scss", source)]).expect_err(source);
+        assert!(!error.starts_with("unsupported"), "{source}: {error}");
+    }
+}
+
+/// A remembered result must not survive a change of what the function read.
+#[test]
+fn function_results_follow_globals() {
+    let source = "$x: 1; @function f($a) { @return $a + $x } a { b: f(1); $x: 5 !global; c: f(1); $x: 1 !global; d: f(1) }";
+    assert_eq!(css(source), "a {\n  b: 2;\n  c: 6;\n  d: 2;\n}\n");
+    // Whether `!default` sets anything depends on the variable too.
+    let source = "$x: 1; @function f() { $x: 5 !default !global; @return 1 } a { b: f() } $x: null; c { d: f(); e: $x }";
+    assert_eq!(css(source), "a {\n  b: 1;\n}\n\nc {\n  d: 1;\n  e: 5;\n}\n");
+}
+
+/// Which variable a name means, in blocks and loops.
+#[test]
+fn finds_the_variable_in_sight() {
+    // A variable that may not exist does not get what an earlier block left.
+    let source = "$y: 5; @function g($a) { @each $q in 1 { $z: 6 } $y: 7 !default; @return $y $a } a { b: g(3) }";
+    assert_eq!(css(source), "a {\n  b: 5 3;\n}\n");
+    // `!default !global` looks at a local variable first.
+    let source = "$x: 1; @function f() { $x: null; $x: 2 !default !global; @return 1 } a { b: f(); c: $x }";
+    assert_eq!(css(source), "a {\n  b: 1;\n  c: 2;\n}\n");
+    // The second round of the outer loop finds what the first one set.
+    let source = "$w: 6; a { @each $i in 1 2 { @each $q in a { @each $r in a { b: $w } } $w: 3 } }";
+    assert_eq!(css(source), "a {\n  b: 6;\n  b: 3;\n}\n");
+}
+
+/// Equal colors share an id, but keep the way each was written.
+#[test]
+fn equal_colors_keep_their_spelling() {
+    assert_eq!(css("a { b: red; c: #f00; d: #ff0000; e: red == #f00 }"), "a {\n  b: red;\n  c: #f00;\n  d: #ff0000;\n  e: true;\n}\n");
+}
+
+#[test]
+fn modules_configure_forward_and_extend() {
+    let out = run(&[
+        ("a.scss", "@use 'b' with ($p-x: 3px); c { @extend .t; w: b.$p-x }"),
+        ("b.scss", "@forward 'd' as p-*;"),
+        ("d.scss", "$x: 1px !default; .t { w: $x }"),
+    ]);
+    assert_eq!(out.unwrap(), ".t, c {\n  w: 3px;\n}\n\nc {\n  w: 3px;\n}\n");
+}
+
+/// `@extend` reaches the modules a file uses, not the ones that use it.
+#[test]
+fn extend_only_reaches_used_modules() {
+    let error = run(&[("a.scss", "@use 'b'; .t { x: y }"), ("b.scss", "c { @extend .t }")]).unwrap_err();
+    assert!(error.starts_with("The target selector was not found."), "{error}");
+}

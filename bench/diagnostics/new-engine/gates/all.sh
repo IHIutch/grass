@@ -1,0 +1,39 @@
+#!/bin/bash
+# Every correctness check: whole projects, single settings, sass-spec and the
+# tests. usage: all.sh CORPUS_DIR SPEC_DIR
+set -o pipefail
+cd "$(dirname "$0")/.." && ./check.sh || exit 1
+B=$1/bootstrap/scss
+tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
+fail=0
+# Prints the last lines of a check, and all that matters if it fails.
+report() {
+  if wait "$2"; then echo "ok    $1: $(tail -1 "$tmp/$1")"; else echo "FAILS $1"; tail -20 "$tmp/$1"; fail=1; fi
+}
+# The new engine's CSS for an entry, compared with Dart Sass.
+dart() {
+  local root=$1 entry=$2; shift 2
+  cat "$@" > "$tmp/$entry.in.scss"
+  ./target/release/compare css --root "$root" --entry "$entry" --entry-text "$tmp/$entry.in.scss" --a new > "$tmp/$entry.new" &&
+    npx -y sass@1.101.0 -q --no-source-map --load-path="$root" "$tmp/$entry.in.scss" > "$tmp/$entry.dart" &&
+    [ -s "$tmp/$entry.dart" ] && cmp "$tmp/$entry.new" "$tmp/$entry.dart" && echo "$(wc -c < "$tmp/$entry.dart" | tr -d ' ') bytes, same as Dart Sass"
+}
+# Forty settings after the configuration, printed with inspect().
+inspect() { mkdir -p "$tmp/inspect"; (tmp=$tmp/inspect; dart "$B" bootstrap.scss gates/1-config.scss gates/1-inspect.scss); }
+
+gates/steps.sh "$B" > "$tmp/imports" 2>&1 & imports=$!
+dart "$B" bootstrap.scss "$B/bootstrap.scss" > "$tmp/Bootstrap" 2>&1 & bootstrap=$!
+dart "$1/bulma" bulma.scss "$1/bulma/bulma.scss" > "$tmp/Bulma" 2>&1 & bulma=$!
+./target/release/compare check --root "$1/bulma" --entry bulma.scss > "$tmp/Bulma-Grass" 2>&1 & bulma_grass=$!
+inspect > "$tmp/inspect-output" 2>&1 & inspected=$!
+report imports $imports
+report Bootstrap $bootstrap
+report Bulma $bulma
+report Bulma-Grass $bulma_grass
+report inspect-output $inspected
+gates/changes.sh "$B" > "$tmp/settings" 2>&1 & report settings $!
+gates/changes.sh "$1/bulma" gates/bulma-changes.txt > "$tmp/Bulma-settings" 2>&1 & report Bulma-settings $!
+gates/spec.sh "$2" > "$tmp/sass-spec" 2>&1 & spec=$!
+report sass-spec $spec && sed 's/^/      /' "$tmp/sass-spec"
+"$HOME/.cargo/bin/cargo" test -p new-engine --test engine 2>&1 | grep "^test \|panicked\|^test result: ok" > "$tmp/tests" & report tests $!
+exit $fail

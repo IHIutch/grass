@@ -1,0 +1,38 @@
+[workspace]
+members = ["harness"]
+
+# The engine. It has no dependencies, so it cannot use code from Grass.
+[package]
+name = "new-engine"
+version = "0.0.0"
+edition = "2021"
+rust-version = "1.88"
+publish = false
+
+[features]
+# Each feature turns one design rule off, to measure its share.
+no-memo = []
+no-numeric-loops = []
+# Calls to map-get(), map-has-key() and type-of() take the general path.
+no-quick-calls = []
+# Values become strings and lists before they are printed.
+no-direct-printing = []
+# Every color gets its own id, even if it equals an earlier one.
+no-color-ids = []
+# Looks up a name in a hash table each time a variable, function or mixin is
+# used, on top of using its slot. Shows what slots save at least.
+name-lookups = []
+
+# Same settings as the Grass release profile.
+[profile.release]
+debug = 1
+panic = "abort"
+lto = true
+codegen-units = 1
+strip = false
+
+# For the `spec` mode: panics can be caught and overflows are found.
+[profile.spec]
+inherits = "dev"
+opt-level = 1
+debug = 1

@@ -1,0 +1,17 @@
+[package]
+name = "harness"
+version = "0.0.0"
+edition = "2021"
+rust-version = "1.88"
+publish = false
+
+[[bin]]
+name = "compare"
+path = "src/main.rs"
+
+[dependencies]
+new-engine = { path = ".." }
+# Features as in the CLI's default set.
+grass_compiler = { path = "../../../../crates/compiler" }
+mimalloc = { version = "0.1", default-features = false }
+libc = "0.2"
