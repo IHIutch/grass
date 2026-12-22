@@ -1590,6 +1590,22 @@ impl<'a> Engine<'a> {
     }
 
     fn call(&mut self, id: u32) -> R<V> {
+        let call = &self.ast.calls[id as usize];
+        let quick = call.quick;
+        if quick != Quick::No && self.slots.functions[call.slot as usize] == NONE {
+            let at = call.args.start as usize;
+            let v = self.operand(self.ast.extra[at])?;
+            if quick == Quick::TypeOf {
+                return Ok(V::Str(false, self.type_ids[crate::builtins::type_index(self, v)]));
+            }
+            let key = self.operand(self.ast.extra[at + 1])?;
+            let map = crate::builtins::the_map(self, v, "map")?;
+            let found = self.map_find(map, key);
+            return Ok(match quick {
+                Quick::MapHasKey => V::Bool(found.is_some()),
+                _ => found.map_or(V::Null, |i| map.entries()[i].value),
+            });
+        }
         let call = self.ast.calls[id as usize];
         if call.namespaced {
             return unsupported("modules");

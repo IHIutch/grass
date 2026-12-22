@@ -22,6 +22,7 @@ impl<'a> Engine<'a> {
             let id = self.strs.intern_static(name);
             self.color_ids[id as usize] = i as u8;
         }
+        self.type_ids = crate::builtins::TYPES.map(|name| self.strs.intern_static(name));
     }
 
     /// The color an unquoted word names, printed as written.

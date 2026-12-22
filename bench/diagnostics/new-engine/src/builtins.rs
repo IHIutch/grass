@@ -242,20 +242,7 @@ pub static BUILTINS: &[Builtin] = &[
     no("unique-id"),
     // Introspection.
     f("type-of", &["value"], 1, |e, a| {
-        let name = match a[0] {
-            V::Undef | V::Null => "null",
-            V::Bool(_) => "bool",
-            V::Num(..) | V::Slash(_) => "number",
-            V::Str(..) => "string",
-            V::Color(_) => "color",
-            V::List(l) if e.lists[l as usize].is_args() => "arglist",
-            V::List(_) => "list",
-            V::Map(_) => "map",
-            V::Calc(_) | V::CalcOp(_) => "calculation",
-            V::Func(_) => "function",
-            V::Mixin(_) => "mixin",
-        };
-        Ok(e.str(false, name))
+        Ok(V::Str(false, e.type_ids[type_index(e, a[0])]))
     }),
     f("inspect", &["value"], 1, |e, a| {
         let mut out = Vec::new();
@@ -641,7 +628,27 @@ fn separator(e: &Engine, v: V, auto: Sep) -> R<Sep> {
     }
 }
 
-fn the_map(e: &Engine, v: V, name: &str) -> R<Map> {
+pub const TYPES: [&str; 11] =
+    ["null", "bool", "number", "string", "color", "arglist", "list", "map", "calculation", "function", "mixin"];
+
+/// Which of `TYPES` a value has.
+pub fn type_index(e: &Engine, v: V) -> usize {
+    match v {
+        V::Undef | V::Null => 0,
+        V::Bool(_) => 1,
+        V::Num(..) | V::Slash(_) => 2,
+        V::Str(..) => 3,
+        V::Color(_) => 4,
+        V::List(l) if e.lists[l as usize].is_args() => 5,
+        V::List(_) => 6,
+        V::Map(_) => 7,
+        V::Calc(_) | V::CalcOp(_) => 8,
+        V::Func(_) => 9,
+        V::Mixin(_) => 10,
+    }
+}
+
+pub fn the_map(e: &Engine, v: V, name: &str) -> R<Map> {
     match e.as_map(v) {
         Some(m) => Ok(m),
         None => error(format!("${name}: {} is not a map.", e.inspect(v))),

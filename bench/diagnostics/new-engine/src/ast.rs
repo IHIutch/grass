@@ -101,6 +101,17 @@ pub struct Call {
     pub content: u32,
     /// Text for a function whose name has interpolation.
     pub dynamic_name: Tpl,
+    pub quick: Quick,
+}
+
+/// The commonest built-in functions, called with plain arguments. They skip
+/// the general call unless a stylesheet defines a function of the same name.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Quick {
+    No,
+    MapGet,
+    MapHasKey,
+    TypeOf,
 }
 
 /// `ns.name`. The target is found on first use and kept.

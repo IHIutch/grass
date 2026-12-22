@@ -67,6 +67,8 @@ pub struct Engine<'a> {
     /// Text id to the id with `-` for `_`, by which Sass finds names.
     symbols: base::Col<u32>,
     color_ids: syms::ColorIds,
+    /// Text ids of `builtins::TYPES`.
+    type_ids: [u32; 11],
     // Values.
     pub lists: Vec<List>,
     pub maps: Vec<Map>,
@@ -100,6 +102,7 @@ impl<'a> Engine<'a> {
             strs: Strs::new(bump),
             symbols: base::Col::new(NONE),
             color_ids: [255; 512],
+            type_ids: [0; 11],
             lists: Vec::with_capacity(4096),
             maps: Vec::with_capacity(1024),
             colors: Vec::with_capacity(1024),

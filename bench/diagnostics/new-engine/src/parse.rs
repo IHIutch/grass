@@ -821,7 +821,7 @@ impl<'e, 'a> Parser<'e, 'a> {
                     namespaced: false,
                     args,
                     content: NONE,
-                    dynamic_name: NO_TPL,
+                    dynamic_name: NO_TPL, quick: Quick::No,
                 });
                 Stmt::Content(self.e.ast.calls.len() as u32 - 1)
             }
@@ -945,7 +945,7 @@ impl<'e, 'a> Parser<'e, 'a> {
             namespaced: ns != NONE,
             args,
             content,
-            dynamic_name: NO_TPL,
+            dynamic_name: NO_TPL, quick: Quick::No,
         });
         Ok(Stmt::Include(call))
     }
@@ -2046,7 +2046,7 @@ impl<'e, 'a> Parser<'e, 'a> {
                 namespaced: false,
                 args,
                 content: NONE,
-                dynamic_name: name,
+                dynamic_name: name, quick: Quick::No,
             });
             return Ok(self.push(Expr::Call(call)));
         }
@@ -2073,7 +2073,7 @@ impl<'e, 'a> Parser<'e, 'a> {
         self.in_calc = was_calc;
         let slot = self.ns_ref(ns, sym);
         let call =
-            self.push_call(Call { name: sym, sym, slot, namespaced: true, args, content: NONE, dynamic_name: NO_TPL });
+            self.push_call(Call { name: sym, sym, slot, namespaced: true, args, content: NONE, dynamic_name: NO_TPL, quick: Quick::No });
         Ok(self.push(Expr::Call(call)))
     }
 
@@ -2115,10 +2115,17 @@ impl<'e, 'a> Parser<'e, 'a> {
                 _ => return self.todo("variable-exists() where a local variable may match"),
             }
         }
+        let plain = args.named_len == 0 && args.rest == NONE;
+        let quick = match (text, args.len) {
+            ("map-get", 2) if plain => Quick::MapGet,
+            ("map-has-key", 2) if plain => Quick::MapHasKey,
+            ("type-of", 1) if plain => Quick::TypeOf,
+            _ => Quick::No,
+        };
         let module = self.module;
         let slot = self.e.function_slot(module, sym);
         let call =
-            self.push_call(Call { name, sym, slot, namespaced: false, args, content: NONE, dynamic_name: NO_TPL });
+            self.push_call(Call { name, sym, slot, namespaced: false, args, content: NONE, dynamic_name: NO_TPL, quick });
         Ok(self.push(Expr::Call(call)))
     }
 
