@@ -3,9 +3,10 @@ set -euo pipefail
 
 # Profile-guided optimization build of the Node addon for the host platform.
 #
-# The profile is collected through the addon itself, in Node. A profile from
-# the same compiler in a plain Rust program was worth only a quarter as much,
-# so don't reuse the CLI's (../../build-pgo.sh).
+# The profile is collected through the addon itself, in Node. In a trial, a
+# profile from the same compiler in a plain Rust program gave the addon only
+# 2%, so don't reuse the CLI's (../../build-pgo.sh). That script also has to
+# drop mimalloc while training; the addon trains with it and has not faulted.
 #
 # Like the CLI, this trains on Bootstrap alone. On the 14 pinned projects that
 # beat adding USWDS, and beat adding USWDS, Vuetify, compileString and a custom
@@ -28,7 +29,8 @@ if [ ! -x "$PROFDATA" ]; then
     exit 1
 fi
 
-BOOTSTRAP="$(resolve_fixture_root bootstrap)"
+ENTRY="$(resolve_fixture_root bootstrap)/scss/bootstrap.scss"
+[ -f "$ENTRY" ] || { echo "Error: training entry is missing: $ENTRY" >&2; exit 1; }
 
 # Usage: build <RUSTFLAGS> <output dir>
 # The explicit target keeps RUSTFLAGS away from build scripts and proc macros.
@@ -49,7 +51,7 @@ echo "=== Step 1/4: Building instrumented addon ==="
 build "-Cprofile-generate=$WORK/profiles" "$WORK/instrumented"
 
 echo "=== Step 2/4: Collecting profile data ==="
-node pgo-train.cjs "$WORK"/instrumented/*.node "$BOOTSTRAP/scss/bootstrap.scss"
+node pgo-train.cjs "$WORK"/instrumented/*.node "$ENTRY"
 
 echo "=== Step 3/4: Merging profile data ==="
 # With no profiles the glob stays literal and llvm-profdata fails.

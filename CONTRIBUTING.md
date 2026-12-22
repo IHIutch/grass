@@ -216,7 +216,10 @@ bash bench/fixtures/fetch.sh pgo
 
 Train the addon through the addon, as `pgo-train.cjs` does. A profile
 collected by running the same compiler in a plain Rust program gave the
-addon only about 2%. Every build retrains; never commit profile data.
+addon only 2%. Every build retrains; never commit profile data.
+
+The script replaces the local `grass.<platform>.node` that the benchmarks
+load. Run `npm run build` again before measuring compiler changes.
 
 ## Code Conventions
 

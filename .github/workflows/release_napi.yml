@@ -45,8 +45,8 @@ jobs:
       - name: Fetch pinned PGO training project
         run: bash bench/fixtures/fetch.sh pgo
 
-      # Only arm64 uses PGO: x64 is cross-built, so training it would need
-      # Rosetta 2 (#28).
+      # Only arm64 uses PGO so far (#28). x64 is cross-built, so it would have
+      # to be trained under Rosetta 2, which hasn't been tried.
       - name: Build native modules
         working-directory: crates/napi
         shell: bash
