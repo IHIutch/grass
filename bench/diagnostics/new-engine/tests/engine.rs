@@ -26,6 +26,7 @@ fn refuses_what_it_does_not_support() {
         "@use 'pkg:x';",
         "@forward 'sass:math';",
         "@use 'sass:meta'; @include meta.load-css('x');",
+        "@use 'sass:meta'; @include meta.apply(meta.get-mixin('x'));",
         // Statements.
         "@at-root (without: media) { a { b: c } }",
         "a { @mixin m { b: c } }",
@@ -39,6 +40,14 @@ fn refuses_what_it_does_not_support() {
         "@-moz-document url(x) { a { b: c } }",
         // Selectors.
         "a|b { c: d }",
+        ".a, .a { b: c } .d { @extend .a }",
+        ":is(.a,\n.b) { c: d } .e { @extend .a }",
+        ".c { x: y } .a.b { @extend .c } .a.b.d { @extend .c } .a { @extend .b }",
+        // Errors that Dart Sass reports only if the code runs.
+        "@if false { a { b: calc(1px+2px) } }",
+        "@if false { a { b: if(1, 2) } }",
+        // Comments.
+        "a { b { c: d } /* x */ e: f }",
         // Values.
         "a { b: if(media(print): 1; else: 2) }",
         "a { b: if(sass(true): 1) }",
@@ -55,6 +64,7 @@ fn refuses_what_it_does_not_support() {
         "a { b: oklch(50% 0 0) }",
         "a { b: color(srgb 1 0 0) }",
         "a { b: hwb(0 0% 0%) }",
+        "a { b: rgb(none 0 0) }",
         "a { b: rgb(from red r g b) }",
         "a { b: mix(red, blue, $method: oklch) }",
         "a { b: selector-append('a', 'b') }",
@@ -107,6 +117,41 @@ fn numeric_loops_agree_with_the_interpreter() {
 fn numeric_loops_write_every_variable_back() {
     let source = "@function f($to) { $last: 7px; $i: 1; @while $i <= $to { $last: $i; $new: $i; $i: $i + 1 } @return $last }";
     assert_eq!(css(&format!("{source} a {{ b: f(3); c: f(0) }}")), "a {\n  b: 3;\n  c: 7px;\n}\n");
+}
+
+/// Each result was checked against Dart Sass 1.101.0. Grass differs in all
+/// but the last two.
+#[test]
+fn follows_dart_sass_where_grass_does_not() {
+    let cases = [
+        // Something that prints nothing still splits the rule.
+        ("a { b: c; d { } f: g }", "a {\n  b: c;\n}\na {\n  f: g;\n}\n"),
+        ("@media print { @media (x) { a { b: c } } @foo; }", "@media print and (x) {\n  a {\n    b: c;\n  }\n}\n@media print {\n  @foo;\n}\n"),
+        (".nav > %btn, %btn { b: c } .d { @extend %btn; }", ".d {\n  b: c;\n}\n"),
+        ("a { b: adjust-color(hsl(10, 20%, 30%), $red: 27) }", "a {\n  b: hsl(5.3125, 32%, 35.2941176471%);\n}\n"),
+        ("a { b: inspect(1/3) inspect(rgba(1, 2, 3, 1/3)) }", "a {\n  b: 0.3333333333333333 rgba(1, 2, 3, 0.3333333333333333);\n}\n"),
+        ("a { b: red(adjust-color(#cde, $lightness: 40%)) }", "a {\n  b: 357;\n}\n"),
+        ("a { b: 1702531.44580078125 }", "a {\n  b: 1702531.4458007812;\n}\n"),
+    ];
+    for (source, expected) in cases {
+        assert_eq!(css(source), expected, "{source}");
+    }
+}
+
+/// Errors in code that never runs count too.
+#[test]
+fn rejects_invalid_code_anywhere() {
+    for source in [
+        "@if false { b: c; }",
+        "@if false { @extend .x; }",
+        "@media print { @media screen { b: c } }",
+        "@mixin m { a {{ b: c } } }",
+        "a { b: 1 --2.5 }",
+        ".a { b: c; @extend .zz; @extend .zz; }",
+    ] {
+        let error = run(&[("a.scss", source)]).expect_err(source);
+        assert!(!error.starts_with("unsupported"), "{source}: {error}");
+    }
 }
 
 /// A remembered result must not survive a change of what the function read.

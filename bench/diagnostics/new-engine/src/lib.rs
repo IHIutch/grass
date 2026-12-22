@@ -88,7 +88,7 @@ pub struct Engine<'a> {
     pub sels: sel::Sels,
     pub media: media::MediaTable,
     slots: eval::Slots,
-    run: eval::Run,
+    run: eval::Run<'a>,
     memo: eval::Memo,
     modules: modules::Modules,
     loops: Vec<loops::Loop>,

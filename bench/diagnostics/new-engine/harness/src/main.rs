@@ -45,29 +45,24 @@ impl grass_compiler::Fs for MemFs {
     }
 }
 
-/// (instructions, cycles) used by this process so far.
-fn counters() -> (u64, u64) {
+/// What macOS has counted for this process so far.
+fn usage() -> libc::rusage_info_v4 {
+    // SAFETY: the struct is plain data that the call fills in.
     unsafe {
         let mut info: libc::rusage_info_v4 = std::mem::zeroed();
-        libc::proc_pid_rusage(
-            libc::getpid(),
-            libc::RUSAGE_INFO_V4,
-            (&mut info as *mut libc::rusage_info_v4).cast(),
-        );
-        (info.ri_instructions, info.ri_cycles)
+        let out = (&mut info as *mut libc::rusage_info_v4).cast();
+        assert_eq!(libc::proc_pid_rusage(libc::getpid(), libc::RUSAGE_INFO_V4, out), 0, "no counters");
+        info
     }
 }
 
+fn counters() -> (u64, u64) {
+    let info = usage();
+    (info.ri_instructions, info.ri_cycles)
+}
+
 fn peak_footprint() -> u64 {
-    unsafe {
-        let mut info: libc::rusage_info_v4 = std::mem::zeroed();
-        libc::proc_pid_rusage(
-            libc::getpid(),
-            libc::RUSAGE_INFO_V4,
-            (&mut info as *mut libc::rusage_info_v4).cast(),
-        );
-        info.ri_lifetime_max_phys_footprint
-    }
+    usage().ri_lifetime_max_phys_footprint
 }
 
 struct Input {

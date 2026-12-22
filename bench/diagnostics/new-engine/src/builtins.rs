@@ -1000,7 +1000,7 @@ fn with_alpha(e: &mut Engine, c: &Color, alpha: f64) -> V {
 
 fn channel(e: &mut Engine, a: &[V], i: usize) -> R<V> {
     let v = color(e, a[0], "color")?.rgb()[i];
-    Ok(V::Num(0, fuzzy_round(v)))
+    Ok(V::Num(0, v.round()))
 }
 
 fn mix_colors(a: &Color, b: &Color, weight: f64) -> Color {

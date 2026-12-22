@@ -125,7 +125,7 @@ struct Content {
 }
 
 /// Everything about the point the program has reached.
-pub struct Run {
+pub struct Run<'a> {
     stack: Vec<V>,
     base: usize,
     ret: V,
@@ -153,10 +153,10 @@ pub struct Run {
     /// Files by path and module: statements and slots.
     parsed: Vec<(u32, u32, Block, u32)>,
     /// Source text of every file, by its offset in the whole program.
-    sources: Vec<(u32, &'static str)>,
+    sources: Vec<(u32, &'a str)>,
 }
 
-impl Run {
+impl Run<'_> {
     pub fn new() -> Self {
         Run {
             stack: Vec::with_capacity(4096),
@@ -278,82 +278,52 @@ const MAX_DEPTH: u32 = 400;
 impl<'a> Engine<'a> {
     // ---- slots ----------------------------------------------------------
 
-    #[inline]
     pub fn global_slot(&mut self, module: u32, sym: u32) -> u32 {
-        if module == 0 {
-            let slot = self.slots.direct[Member::Var as usize].get(sym);
-            if slot != NONE {
-                return slot;
-            }
-        }
-        self.global_slot_in(module, sym)
+        self.slot_of(module, Member::Var, sym)
     }
 
-    fn global_slot_in(&mut self, module: u32, sym: u32) -> u32 {
-        let key = Slots::key(module, Member::Var, sym);
-        match self.slots.find(key) {
-            Ok(slot) => slot,
-            Err(at) => {
-                let slot = self.slots.globals.len() as u32;
-                self.slots.globals.push(V::Undef);
-                self.slots.versions.push(0);
-                self.slots.variable_names.push((module, sym));
-                self.memo.seen.push(NONE);
-                self.slots.insert(at, key, slot);
-                self.slots.add_member(module, Member::Var, sym, slot);
-                slot
-            }
-        }
-    }
-
-    #[inline]
     pub fn function_slot(&mut self, module: u32, sym: u32) -> u32 {
-        if module == 0 {
-            let slot = self.slots.direct[Member::Function as usize].get(sym);
-            if slot != NONE {
-                return slot;
-            }
-        }
-        self.function_slot_in(module, sym)
+        self.slot_of(module, Member::Function, sym)
     }
 
-    fn function_slot_in(&mut self, module: u32, sym: u32) -> u32 {
-        let key = Slots::key(module, Member::Function, sym);
-        match self.slots.find(key) {
-            Ok(slot) => slot,
-            Err(at) => {
-                let slot = self.slots.functions.len() as u32;
-                self.slots.functions.push(NONE);
-                self.slots.insert(at, key, slot);
-                self.slots.add_member(module, Member::Function, sym, slot);
-                slot
-            }
-        }
-    }
-
-    #[inline]
     pub fn mixin_slot(&mut self, module: u32, sym: u32) -> u32 {
+        self.slot_of(module, Member::Mixin, sym)
+    }
+
+    /// The slot of a name. A new name gets a new slot.
+    #[inline]
+    fn slot_of(&mut self, module: u32, member: Member, sym: u32) -> u32 {
         if module == 0 {
-            let slot = self.slots.direct[Member::Mixin as usize].get(sym);
+            let slot = self.slots.direct[member as usize].get(sym);
             if slot != NONE {
                 return slot;
             }
         }
-        self.mixin_slot_in(module, sym)
-    }
-
-    fn mixin_slot_in(&mut self, module: u32, sym: u32) -> u32 {
-        let key = Slots::key(module, Member::Mixin, sym);
-        match self.slots.find(key) {
-            Ok(slot) => slot,
-            Err(at) => {
-                let slot = self.slots.mixins.len() as u32;
-                self.slots.mixins.push(NONE);
-                self.slots.insert(at, key, slot);
-                self.slots.add_member(module, Member::Mixin, sym, slot);
-                slot
-            }
-        }
+        let key = Slots::key(module, member, sym);
+        self.slots.find(key).unwrap_or_else(|at| {
+            let slots = &mut self.slots;
+            let count = match member {
+                Member::Var => {
+                    slots.globals.push(V::Undef);
+                    slots.versions.push(0);
+                    slots.variable_names.push((module, sym));
+                    self.memo.seen.push(NONE);
+                    slots.globals.len()
+                }
+                Member::Function => {
+                    slots.functions.push(NONE);
+                    slots.functions.len()
+                }
+                Member::Mixin => {
+                    slots.mixins.push(NONE);
+                    slots.mixins.len()
+                }
+            };
+            let slot = count as u32 - 1;
+            slots.insert(at, key, slot);
+            slots.add_member(module, member, sym, slot);
+            slot
+        })
     }
 
     #[inline]
@@ -370,7 +340,10 @@ impl<'a> Engine<'a> {
 
     #[inline]
     fn read_global(&mut self, slot: u32) -> V {
-        if self.run.in_function > 0 && self.memo.seen[slot as usize] != self.memo.stamp {
+        if cfg!(not(feature = "no-memo"))
+            && self.run.in_function > 0
+            && self.memo.seen[slot as usize] != self.memo.stamp
+        {
             self.memo.seen[slot as usize] = self.memo.stamp;
             self.memo.reads.push(slot);
         }
@@ -411,10 +384,7 @@ impl<'a> Engine<'a> {
                     };
                 };
                 let base = self.run.sources.last().map_or(0, |s| s.0 + s.1.len() as u32 + 1);
-                // SAFETY: the text lives in `self.tree`, which outlives the
-                // engine; `sources` never leaves it.
-                let kept: &'static str = unsafe { std::mem::transmute::<&str, &'static str>(src) };
-                self.run.sources.push((base, kept));
+                self.run.sources.push((base, src));
                 let (block, slots) = Parser::new(self, src, module, base).file().map_err(|mut e| {
                     e.message = format!("{path}: {}", e.message);
                     e
@@ -1912,7 +1882,10 @@ impl<'a> Engine<'a> {
             Expr::Lit(l) => Ok(self.ast.lits[l as usize]),
             Expr::Local(slot) => match self.local(slot) {
                 V::Undef => error("Undefined variable."),
-                v => Ok(v),
+                v => {
+                    self.price_of_a_name(slot);
+                    Ok(v)
+                }
             },
             Expr::Global(slot) => match self.variable(slot)? {
                 V::Undef => error("Undefined variable."),
@@ -1923,7 +1896,10 @@ impl<'a> Engine<'a> {
                     V::Undef => error("Undefined variable."),
                     v => Ok(v),
                 },
-                v => Ok(v),
+                v => {
+                    self.price_of_a_name(slot);
+                    Ok(v)
+                }
             },
             Expr::Call(c) => match self.call(c) {
                 Ok(v) => Ok(v),

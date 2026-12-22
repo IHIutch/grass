@@ -368,6 +368,9 @@ impl<'e, 'a> Parser<'e, 'a> {
                 }
             }
         }
+        if brackets > 0 {
+            return self.todo("unbalanced brackets");
+        }
         let mut to = self.at;
         while to > from && is_space(self.s[to - 1]) {
             to -= 1;
@@ -648,7 +651,7 @@ impl<'e, 'a> Parser<'e, 'a> {
         let sel = self.raw_until_block()?;
         if self.peek() != b'{' {
             // Old property hacks such as `*width: 1px` also come here.
-            if self.src[start..self.at].contains(':') {
+            if self.declares && self.src[start..self.at].contains(':') {
                 return self.todo("this statement");
             }
             return self.err("expected \"{\".");
@@ -684,6 +687,10 @@ impl<'e, 'a> Parser<'e, 'a> {
             } else {
                 plain = Some(name);
             }
+        }
+        if !self.declares {
+            self.at = start;
+            return self.style_rule();
         }
         let name = match plain {
             Some(name) => {
@@ -724,9 +731,6 @@ impl<'e, 'a> Parser<'e, 'a> {
             return self.style_rule();
         }
         self.ws()?;
-        if !self.declares {
-            return self.err("expected \"{\".");
-        }
         let mut value = NONE;
         if self.peek() != b'{' {
             value = self.expression()?;
@@ -1013,8 +1017,12 @@ impl<'e, 'a> Parser<'e, 'a> {
                 if self.peek() == b'(' {
                     return self.todo("@at-root queries");
                 }
-                let sel = if self.peek() == b'{' { NO_TPL } else { self.raw_until_block()? };
-                Stmt::AtRoot(sel, self.block(false)?)
+                if self.peek() == b'{' {
+                    Stmt::AtRoot(NO_TPL, self.block(false)?)
+                } else {
+                    let sel = self.raw_until_block()?;
+                    Stmt::AtRoot(sel, self.declaring(true, |p| p.block(false))?)
+                }
             }
             "supports" => {
                 let cond = self.supports_condition()?;
