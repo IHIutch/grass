@@ -1,11 +1,15 @@
 #!/bin/bash
-# Changes one setting of Bootstrap at a time and compares the new engine with
+# Changes one setting of a project at a time and compares the new engine with
 # Grass, and with Dart Sass. usage: changes.sh SCSS_DIR [settings file]
-B=$1 list=${2:-gates/changes.txt} root=$(git rev-parse --show-toplevel)
+# Bootstrap's settings go before its entry; Bulma's go into `@use ... with`.
+B=$1 list=${2:-gates/changes.txt}
+export ENTRY=bootstrap.scss
+case $list in *bulma*) ENTRY=bulma.scss ;; esac
+root=$(git rev-parse --show-toplevel)
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 one() {
-  n=$1 line=$2 entry="$3/bootstrap.scss" t="$4/$1"
-  { echo "$line"; cat "$entry"; } > "$t.scss"
+  n=$1 line=$2 entry="$3/$ENTRY" t="$4/$1"
+  if [ "$ENTRY" = bulma.scss ]; then echo "@use \"sass\" with ($line);"; else echo "$line"; cat "$entry"; fi > "$t.scss"
   new=$(./target/release/compare check --root "$3" --entry "$entry" --entry-text "$t.scss" 2>&1 | head -c 300)
   ./target/release/compare css --root "$3" --entry "$entry" --entry-text "$t.scss" --a new > "$t.new" 2>/dev/null
   (cd "$5" && npx --no-install sass@1.101.0 -q --no-source-map --load-path="$3" "$t.scss" > "$t.dart" 2>/dev/null)

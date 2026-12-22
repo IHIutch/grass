@@ -388,6 +388,9 @@ impl<'a> Engine<'a> {
         if !self.tree.files.contains_key(entry) {
             return error(format!("no such file: {entry}"));
         }
+        if !entry.ends_with(".scss") {
+            return unsupported(format!("compiling {entry}"));
+        }
         self.enter_root(entry);
         self.run_file(entry, 0)?;
         self.finish()

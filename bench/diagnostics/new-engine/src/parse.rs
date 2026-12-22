@@ -2561,6 +2561,10 @@ impl<'e, 'a> Parser<'e, 'a> {
     /// Sass's `if()`. It evaluates only the branch it needs.
     fn if_function(&mut self) -> R<u32> {
         let back = self.at;
+        if self.s[self.at + 1..].trim_ascii_start().starts_with(b"sass(") {
+            self.at += 1;
+            return self.if_clauses();
+        }
         let args = self.arguments();
         if args.is_err() || self.peek() == b':' {
             self.at = back;
@@ -2594,6 +2598,53 @@ impl<'e, 'a> Parser<'e, 'a> {
             return self.err("Missing argument in if().");
         }
         let t = self.tpl(&parts);
+        Ok(self.push(Expr::If(t.start)))
+    }
+
+    /// `sass(condition): value; else: value)`. Other conditions are for the
+    /// browser and are not supported.
+    fn if_clauses(&mut self) -> R<u32> {
+        self.ws()?;
+        if !self.s[self.at..].starts_with(b"sass(") {
+            return self.todo("this form of if()");
+        }
+        self.at += 5;
+        self.ws()?;
+        let was_parens = std::mem::replace(&mut self.in_parens, true);
+        let cond = self.expression()?;
+        self.in_parens = was_parens;
+        self.ws()?;
+        self.expect(b')')?;
+        self.ws()?;
+        if self.peek() != b':' {
+            return self.todo("this form of if()");
+        }
+        let was_calc = std::mem::replace(&mut self.in_calc, false);
+        self.at += 1;
+        self.ws()?;
+        let yes = self.expression()?;
+        self.ws()?;
+        if self.peek() != b';' {
+            return self.todo("if() without an else");
+        }
+        self.at += 1;
+        self.ws()?;
+        let no = if self.scan_word("else") {
+            self.ws()?;
+            self.expect(b':')?;
+            self.ws()?;
+            let no = self.expression()?;
+            self.ws()?;
+            if self.peek() != b')' {
+                return self.todo("this form of if()");
+            }
+            self.at += 1;
+            no
+        } else {
+            self.if_clauses()?
+        };
+        self.in_calc = was_calc;
+        let t = self.tpl(&[cond, yes, no]);
         Ok(self.push(Expr::If(t.start)))
     }
 
