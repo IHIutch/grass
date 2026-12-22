@@ -156,12 +156,12 @@ impl Vars {
     }
 
     /// Lets the running module use another one; `ns` is NONE for `as *`.
-    pub fn use_module(&mut self, v: &Values, ns: u32, module: u32) -> R<()> {
+    pub fn use_module(&mut self, v: &Values, ns: u32, module: u32, at: Span) -> R<()> {
         if ns == NONE {
             self.results.impure();
             self.results.forget();
         }
-        self.modules.uses(&self.slots, v, ns, module)
+        self.modules.uses(&self.slots, v, ns, module, at)
     }
 
     /// Lets the running module use a built-in one. `imported` is whether a
@@ -202,8 +202,8 @@ impl Vars {
     }
 
     /// The configuration that `with` gives.
-    pub fn configure(&mut self, values: Vec<(u32, V)>) -> Config {
-        self.modules.configure(values)
+    pub fn configure(&mut self, values: Vec<(u32, V, Span)>, at: Span) -> Config {
+        self.modules.configure(values, at)
     }
 
     /// Lets `with` set a variable.
@@ -224,12 +224,12 @@ impl Vars {
     }
 
     /// Whether `@forward` has to give a value to a variable in its `with`.
-    pub fn needs_value(&mut self, passed: &mut Passed, sym: u32, default: bool) -> bool {
-        self.modules.needs_value(passed, sym, default)
+    pub fn needs_value(&mut self, passed: &mut Passed, sym: u32, default: bool, at: Span) -> bool {
+        self.modules.needs_value(passed, sym, default, at)
     }
 
     /// Makes the running module forward another one.
-    pub fn forward(&mut self, v: &mut Values, rule: Forward, module: u32, passed: &Passed, left: &Config) -> R<()> {
+    pub fn forward(&mut self, v: &mut Values, rule: Forward, module: u32, passed: &Passed, left: Config) -> R<()> {
         self.modules.forward(&mut self.slots, v, rule, module, passed, left)
     }
 }

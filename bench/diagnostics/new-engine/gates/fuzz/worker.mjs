@@ -48,12 +48,19 @@ function dart(files) {
   for (const name of fs.readdirSync(dir)) fs.rmSync(path.join(dir, name));
   for (const [name, text] of Object.entries(files)) fs.writeFileSync(path.join(dir, name), text);
   try {
-    const {css} = sass.compile(path.join(dir, 'a.scss'), {logger: sass.Logger.silent});
+    const {css} = sass.compile(path.join(dir, 'a.scss'),
+      {logger: sass.Logger.silent, alertAscii: true, alertColor: false});
     return {status: 'css', text: css && css + '\n'};
   } catch (error) {
-    return {status: 'error', text: error.message};
+    return {status: 'error', text: `Error: ${error.message}`};
   }
 }
+
+// Paths without their directory, which the two show in different ways. Dart
+// Sass draws a snippet inside a message with Unicode even in ASCII.
+const glyphs = {'╷': ',', '│': '|', '╵': "'"};
+const plain = text => text.replace(/[^\s"(]*\/([^\/\s]+\.s?css)/g, '$1').replace(/[╷│╵]/g, c => glyphs[c])
+  .replace(/^(  \S+ \d+:\d+) +/gm, '$1  ').trim();
 
 // Capitals mean that something is wrong.
 function judge(ours, theirs) {
@@ -62,12 +69,24 @@ function judge(ours, theirs) {
   if (ours.status === 'hangs') return 'HANGS';
   if (ours.status === 'css' && theirs.status === 'css') return ours.text === theirs.text ? 'same' : 'DIFFERENT CSS';
   if (ours.status === 'css') return 'ACCEPTS';
-  return theirs.status === 'css' ? 'REJECTS' : 'both error';
+  if (theirs.status === 'css') return 'REJECTS';
+  return plain(ours.text) === plain(theirs.text) ? 'same error' : 'OTHER ERROR';
 }
 
-const kindOf = async files => {
+// What is wrong with a case, so that a smaller one can show the same.
+function problem(ours, theirs) {
+  const kind = judge(ours, theirs);
+  if (kind !== 'OTHER ERROR') return kind;
+  const place = text => text.match(/\S+ \d+:\d+ /)?.[0];
+  const [a, b] = [plain(theirs.text), plain(ours.text)].map(t => t.replace(/line \d+, column \d+ of \S+/, 'line N'));
+  return a.split('\n')[0] === b.split('\n')[0]
+    ? `${kind}, ${place(a) === place(b) ? 'same place' : 'another place'}: ${a.split('\n')[0]}`
+    : `${kind}: ${a.split('\n')[0]} | ${b.split('\n')[0]}`;
+}
+
+const problemOf = async files => {
   const theirs = dart(files);
-  return judge(await run('new', files), theirs);
+  return problem(await run('new', files), theirs);
 };
 
 // Everything that can be taken out of a stylesheet: blocks, their braces, and
@@ -89,8 +108,8 @@ function* smaller(text) {
   for (let n = 8; n >= 1; n--) for (let i = 0; i + n <= tokens.length; i++) yield without(i, i + n);
 }
 
-async function shrink(files, kind) {
-  const until = Date.now() + 8000;
+async function shrink(files) {
+  const until = Date.now() + 8000, first = await problemOf(files);
   for (let again = true; again;) {
     again = false;
     for (const name of Object.keys(files)) {
@@ -98,7 +117,7 @@ async function shrink(files, kind) {
         if (Date.now() > until) return;
         const candidate = {...files, [name]: text};
         parentPort.postMessage({busy: true});
-        if (await kindOf(candidate) !== kind) continue;
+        if (await problemOf(candidate) !== first) continue;
         files = candidate;
         parentPort.postMessage({smaller: files});
         again = true;
@@ -108,12 +127,12 @@ async function shrink(files, kind) {
   }
 }
 
-parentPort.on('message', async ({files, shrinkTo}) => {
-  if (shrinkTo) {
-    await shrink(files, shrinkTo);
+parentPort.on('message', async ({files, smaller}) => {
+  if (smaller) {
+    await shrink(files);
     return parentPort.postMessage({done: true});
   }
   const theirs = dart(files), ours = await run('new', files), kind = judge(ours, theirs);
   const grass = /^[A-Z]/.test(kind) ? judge(await run('grass', files), theirs) : undefined;
-  parentPort.postMessage({done: true, kind, valid: theirs.status === 'css', ours, theirs, grass});
+  parentPort.postMessage({done: true, kind, problem: problem(ours, theirs), valid: theirs.status === 'css', ours, theirs, grass});
 });

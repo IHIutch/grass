@@ -28,7 +28,7 @@ pub fn truthy(v: V) -> bool {
 impl<'a> Values<'a> {
     pub fn prefixed(&mut self, op: u8, v: V) -> R<V> {
         if matches!(v.k(), K::Calc(_)) {
-            return error(format!("Undefined operation \"{}{}\".", op as char, self.inspect(v)));
+            return error(format!("Undefined operation \"{}{}\".", op as char, self.show(v)));
         }
         let mut out = vec![op];
         self.write(&mut out, v, false, true)?;
@@ -50,11 +50,11 @@ impl<'a> Values<'a> {
     }
 
     pub fn undefined_op(&self, op: &str, a: V, b: V) -> R<V> {
-        error(format!("Undefined operation \"{} {op} {}\".", self.inspect(a), self.inspect(b)))
+        error(format!("Undefined operation \"{} {op} {}\".", self.show(a), self.show(b)))
     }
 
     /// Converts `b` to the unit of `a`. Returns the result's unit and `b`.
-    pub fn coerce(&self, (u1, _): (u32, f64), (u2, b): (u32, f64)) -> R<(u32, f64)> {
+    pub fn coerce(&self, (u1, a): (u32, f64), (u2, b): (u32, f64)) -> R<(u32, f64)> {
         if u1 == u2 || u2 == 0 {
             return Ok((u1, b));
         }
@@ -63,8 +63,34 @@ impl<'a> Values<'a> {
         }
         match self.unit_factor(u2, u1) {
             Some(f) => Ok((u1, b * f)),
-            None => error(format!("{} and {} have incompatible units.", self.unit_string(u1), self.unit_string(u2))),
+            None => self.incompatible(V::Num(u1, a), V::Num(u2, b)),
         }
+    }
+
+    #[cold]
+    pub fn incompatible<T>(&self, a: V, b: V) -> R<T> {
+        error(format!("{} and {} have incompatible units.", self.show(a), self.show(b)))
+    }
+
+    /// Why a number cannot be converted to `unit`.
+    #[cold]
+    pub fn not_convertible<T>(&self, v: V, unit: u32) -> R<T> {
+        let kinds = [
+            ("a length", &["in", "cm", "pc", "mm", "q", "pt", "px"][..]),
+            ("an angle", &["deg", "grad", "rad", "turn"]),
+            ("a time", &["s", "ms"]),
+            ("a frequency", &["Hz", "kHz"]),
+            ("a pixel density", &["dpi", "dpcm", "dppx"]),
+        ];
+        let to = self.unit_string(unit);
+        let wanted = match kinds.iter().find(|k| k.1.contains(&&to[..])) {
+            Some((kind, units)) => format!("{kind} unit ({})", units.join(", ")),
+            None => {
+                let parts = self.unit_parts(unit);
+                format!("{} {to}", plural("unit", parts.num.len() + parts.den.len()))
+            }
+        };
+        error(format!("Expected {} to have {wanted}.", self.show(v)))
     }
 
     pub fn binary(&mut self, op: Op, a: V, b: V) -> R<V> {
@@ -143,7 +169,7 @@ impl<'a> Values<'a> {
     pub fn number(&self, v: V, name: &str) -> R<(u32, f64)> {
         match self.unslash(v).k() {
             K::Num(u, n) => Ok((u, n)),
-            _ => error(format!("{name}{} is not a number.", self.inspect(v))),
+            _ => error(format!("{name}{} is not a number.", self.show(v))),
         }
     }
 }

@@ -14,7 +14,7 @@ mod out;
 mod print;
 mod sel;
 
-use crate::files::{Sources, Span};
+use crate::files::Sources;
 use crate::values::*;
 use extend::{Extends, Site};
 use media::{Media, MediaTable};
@@ -47,6 +47,8 @@ pub struct Sheet {
     at: Place,
     /// Where the blocks around it are, outermost first.
     outside: Vec<Place>,
+    /// Fail at this step.
+    pub stop: Option<Step>,
 }
 
 impl Sheet {
@@ -67,6 +69,15 @@ impl Sheet {
                 in_at_rule: false,
             },
             outside: Vec::with_capacity(16),
+            stop: None,
+        }
+    }
+
+    /// Where a step is. A rule starts at its `{` here.
+    pub fn place_of(&self, step: Step) -> Span {
+        match step {
+            Step::Extend(i) => self.extends.span(i),
+            Step::Rule(node) => self.out.nodes[node as usize].span,
         }
     }
 
@@ -92,7 +103,7 @@ impl Sheet {
         let rule = self.sels.resolve_selector(v, parsed, self.at.outer_rule, implicit)?;
         let node = self.add_block(Kind::Rule, rule, NONE, None, span)?;
         self.enter(Place { parent: node, rule, rule_node: node, outer_rule: rule, ..self.at });
-        Ok(())
+        if self.stop == Some(Step::Rule(node)) { error("") } else { Ok(()) }
     }
 
     /// Closes a style rule. An empty line follows the outermost ones.
@@ -126,7 +137,8 @@ impl Sheet {
             return error("Style rules may not be used within keyframe blocks.");
         }
         let mut names = Vec::new();
-        for part in v.text(text).split(',') {
+        let whole = v.text(text);
+        for part in whole.split(',') {
             let part = part.trim();
             let lower = part.to_ascii_lowercase();
             if lower == "from" || lower == "to" {
@@ -137,7 +149,8 @@ impl Sheet {
                 }
                 names.push(part.to_owned());
             } else {
-                return error("Expected \"to\" or \"from\".");
+                let at = part.as_ptr() as usize - whole.as_ptr() as usize;
+                return error_in(whole, at, at, "Expected \"to\" or \"from\".");
             }
         }
         let text = v.intern(&names.join(", "));
@@ -280,6 +293,11 @@ impl Sheet {
         self.out.declaration(self.at.parent, name, colon, value, span);
     }
 
+    /// Notes that the declaration printed last has a value that CSS cannot hold.
+    pub fn invalidate(&mut self, e: Box<Error>) {
+        self.out.invalid.push((self.out.text.len() as u32, e));
+    }
+
     /// Prints an at-rule without a block.
     pub fn statement(&mut self, text: u32, span: Span) {
         self.at.parent = self.out.leaf_parent(self.at.parent);
@@ -313,14 +331,19 @@ impl Sheet {
         self.modules.import(node, !here);
     }
 
-    pub fn extend(&mut self, v: &mut Values, text: u32, optional: bool) -> R<()> {
+    pub fn extend(&mut self, v: &mut Values, text: u32, optional: bool, span: Span) -> R<()> {
         let node = self.at.rule_node;
         if node == NONE || self.at.rule == NONE {
             return error("@extend may only be used within style rules.");
         }
         let media = self.at.media.map_or(NONE, |m| self.media.text(m.list));
-        let site = Site { node, media, module: self.modules.now() };
-        self.extends.add(v, &mut self.sels, &self.out, text, optional, site)
+        let site = Site { node, media, module: self.modules.now(), span };
+        let before = self.extends.len();
+        self.extends.add(v, &mut self.sels, &self.out, text, optional, site)?;
+        match self.stop {
+            Some(Step::Extend(i)) if (before..self.extends.len()).contains(&i) => error(""),
+            _ => Ok(()),
+        }
     }
 
     /// The value of `&`.

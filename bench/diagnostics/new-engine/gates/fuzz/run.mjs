@@ -1,8 +1,8 @@
 // Compares the engine with Dart Sass on random stylesheets.
 // usage: run.mjs ENGINE SEED [cases per area] [area] [case number]
 // SASS names the directory of the sass package. With a case number it runs
-// and prints that case only. Fails if anything is wrong. A refusal is not
-// wrong, and neither is a different message for the same error.
+// and prints that case only. SHOW is how many problems of an area it prints. Fails if anything is wrong. A refusal is not
+// wrong.
 import {createHash} from 'node:crypto';
 import {execSync} from 'node:child_process';
 import fs from 'node:fs';
@@ -12,11 +12,12 @@ import {Worker} from 'node:worker_threads';
 import {random} from './random.mjs';
 import {extendModules, extendOneFile} from './extend.mjs';
 import {features, syntax} from './features.mjs';
+import {mistakes} from './mistakes.mjs';
 import {nest} from './nest.mjs';
 import {globals, loops, scopes} from './state.mjs';
 import {colors, numbers} from './values.mjs';
 
-const areas = {extendOneFile, extendModules, nest, colors, numbers, loops, globals, scopes, features, syntax};
+const areas = {extendOneFile, extendModules, nest, colors, numbers, loops, globals, scopes, features, syntax, mistakes};
 const [binary, seed, count = '1000', only, number] = process.argv.slice(2);
 if (!seed) throw new Error('usage: run.mjs ENGINE SEED [cases per area] [area] [case number]');
 const sass = process.env.SASS
@@ -35,6 +36,8 @@ function fixed() {
   });
 }
 
+// How many problems of an area to show in full.
+const most = +(process.env.SHOW ?? 3);
 const queue = [], tally = {};
 function plan(area, index, files) {
   tally[area] ??= {made: 0, distinct: new Set(), valid: 0, kinds: {}, reasons: {}, wrong: []};
@@ -109,12 +112,16 @@ async function work(runner) {
     if (number) console.log(`${print(files)}Dart Sass: ${show(result.theirs)}\nengine:    ${show(result.ours)}`);
     if (!/^[A-Z]/.test(result.kind)) continue;
     let small = files, answers = result;
-    if (seen.wrong.length < 2) {
-      small = (await runner.ask({files, shrinkTo: result.kind})).best;
+    const shown = seen.wrong.filter(w => w.small).map(w => w.problem);
+    if (shown.length < most && !shown.includes(result.problem)) {
+      small = (await runner.ask({files, smaller: true})).best;
       answers = await runner.ask({files: small});
     }
-    seen.wrong.push(`${area} ${index}: ${result.kind} (Grass: ${result.grass})\n${print(small)}`
-      + `Dart Sass: ${show(answers.theirs)}\nengine:    ${show(answers.ours)}\n`);
+    seen.wrong.push({
+      problem: result.problem, small: small !== files,
+      text: `${area} ${index}: ${result.kind} (Grass: ${result.grass})\n${print(small)}`
+        + `Dart Sass: ${show(answers.theirs)}\nengine:    ${show(answers.ours)}\n`,
+    });
   }
   runner.stop();
 }
@@ -136,13 +143,18 @@ for (const [area, seen] of Object.entries(tally)) {
 }
 row('all', total);
 for (const [area, {made, valid, wrong, reasons}] of Object.entries(tally)) {
-  for (const text of wrong.slice(0, 2)) console.log(`\n${text}`);
-  if (wrong.length > 2) console.log(`${area}: ${wrong.length - 2} more: ${wrong.slice(2, 12).map(w => w.split('\n')[0]).join('; ')}`);
+  wrong.sort((a, b) => b.small - a.small);
+  for (const {text} of wrong.slice(0, most)) console.log(`\n${text}`);
+  // How often each problem occurs, and one case that shows it.
+  const problems = Map.groupBy(wrong, w => w.problem);
+  for (const [problem, cases] of problems) console.log(`${cases.length} x ${problem} (${cases[0].text.split(':')[0]})`);
   // What the engine refuses and what Dart Sass rejects.
   if (process.env.REASONS) console.log(area, Object.entries(reasons).sort((a, b) => b[1] - a[1]).slice(0, 12));
-  // A fuzzer says little if Dart Sass rejects most of what it makes.
-  if (!number && valid * 2 <= made) console.log(`${area}: only ${valid} of ${made} cases are valid`);
-  failed ||= wrong.length > 0 || (!number && valid * 2 <= made);
+  // A fuzzer says little if Dart Sass rejects most of what it makes, unless
+  // it is about mistakes.
+  const poor = !number && area !== 'mistakes' && valid * 2 <= made;
+  if (poor) console.log(`${area}: only ${valid} of ${made} cases are valid`);
+  failed ||= wrong.length > 0 || poor;
 }
 console.log(`${total.made} cases, ${total.wrong} wrong, ${((Date.now() - start) / 1000).toFixed(0)} s`);
 process.exit(failed ? 1 : 0);

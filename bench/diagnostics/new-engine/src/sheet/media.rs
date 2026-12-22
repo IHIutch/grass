@@ -185,7 +185,7 @@ impl MediaTable {
                     match b.get(i) {
                         Some(b'(') => depth += 1,
                         Some(b')') => depth -= 1,
-                        None => return error("expected \")\"."),
+                        None => return unsupported("a media query that interpolation makes invalid"),
                         _ => {}
                     }
                     i += 1;
@@ -198,7 +198,7 @@ impl MediaTable {
                     i += 1;
                 }
             } else {
-                return error(format!("Expected media query, was \"{s}\"."));
+                return unsupported("a media query that interpolation makes invalid");
             }
             words.push(&s[start..i]);
         }
@@ -208,7 +208,7 @@ impl MediaTable {
         let condition = |w: &str| w.starts_with('(');
         let is = |w: &str, k: &str| w.eq_ignore_ascii_case(k);
         if rest.is_empty() {
-            return error("Expected media query.");
+            return unsupported("a media query that interpolation makes invalid");
         }
         if !condition(rest[0]) {
             if is(rest[0], "not") && rest.get(1).is_some_and(|w| condition(w)) {
@@ -225,7 +225,7 @@ impl MediaTable {
                 return Ok(q);
             }
             if !is(rest[0], "and") {
-                return error("expected \"and\".");
+                return unsupported("a media query that interpolation makes invalid");
             }
             rest = &rest[1..];
         }
@@ -242,11 +242,11 @@ impl MediaTable {
             } else if is(w, "or") && (i == 1 || !q.all) && q.kind.is_empty() {
                 q.all = false;
             } else if !is(w, "and") || !q.all {
-                return error("expected \"and\" or \"or\".");
+                return unsupported("a media query that interpolation makes invalid");
             }
         }
         if rest.len() % 2 == 0 {
-            return error("expected media condition in parentheses.");
+            return unsupported("a media query that interpolation makes invalid");
         }
         q.text = v.intern(&q.print());
         Ok(q)

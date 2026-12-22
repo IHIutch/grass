@@ -2,9 +2,11 @@
 //! only code that knows them all.
 //!
 //! `eval` runs statements and expressions, which contain each other. `call`
-//! arranges arguments and `loops` runs loops of arithmetic for it.
+//! arranges arguments and `loops` runs loops of arithmetic for it. `errors` finds out where an
+//! error happened.
 
 mod call;
+mod errors;
 mod eval;
 mod loops;
 

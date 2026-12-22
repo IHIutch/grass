@@ -5,11 +5,73 @@ use std::cell::{Cell, RefCell};
 /// "No id" for every 32-bit id in the engine.
 pub const NONE: u32 = u32::MAX;
 
+/// A piece of source: the offsets of its start and its end in the text of the
+/// whole program.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct Span(pub u32, pub u32);
+
+/// What a message points at.
+#[derive(Clone)]
+pub enum Place {
+    Source(Span),
+    /// Part of a text that is in no file, and the name it goes by.
+    Text { name: Option<&'static str>, text: String, start: usize, end: usize },
+}
+
+/// A place with others that matter to the message, each with a label.
+#[derive(Clone)]
+pub struct Marks {
+    pub place: Place,
+    /// None unless there are others.
+    pub label: Option<String>,
+    pub others: Vec<(Place, String)>,
+}
+
+impl Marks {
+    pub fn at(span: Span) -> Self {
+        Marks { place: Place::Source(span), label: None, others: Vec::new() }
+    }
+
+    pub fn with(span: Span, label: &str, others: Vec<(Place, String)>) -> Self {
+        Marks { place: Place::Source(span), label: Some(label.to_owned()), others }
+    }
+}
+
 pub struct Error {
     pub message: String,
     /// The engine does not implement something the input needs. This is not a
     /// statement about the input being wrong.
     pub unsupported: bool,
+    /// Unknown until the error reaches code that knows where it happened.
+    pub marks: Option<Marks>,
+    /// Comes from `@error`, so the call that led to it matters instead.
+    pub thrown: bool,
+    /// The place is that of a call which the trace has already.
+    pub in_trace: bool,
+    /// For the place once it is known: its label, and the others.
+    pub others: Option<(&'static str, Vec<(Place, String)>)>,
+    /// The rule that the message is also about.
+    pub from: Option<Span>,
+    /// How to find the places of a clash between an `@extend` and a rule.
+    pub clash: Option<Clash>,
+}
+
+/// An `@extend` or a rule, by its number in the output.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Step {
+    Extend(u32),
+    Rule(u32),
+}
+
+/// An error that Dart Sass reports while the program runs, but that only turns
+/// up here once it has ended. A second run up to `at` finds the calls that led
+/// there.
+#[derive(Clone, Copy)]
+pub struct Clash {
+    pub at: Step,
+    /// What the message is about, and the other place in it.
+    pub about: Step,
+    pub from: Step,
 }
 
 pub type R<T> = Result<T, Box<Error>>;
@@ -17,13 +79,97 @@ pub type R<T> = Result<T, Box<Error>>;
 #[cold]
 #[inline(never)]
 pub fn error<T>(message: impl Into<String>) -> R<T> {
-    Err(Box::new(Error { message: message.into(), unsupported: false }))
+    Err(Box::new(Error {
+        message: message.into(),
+        unsupported: false,
+        marks: None,
+        thrown: false,
+        in_trace: false,
+        others: None,
+        from: None,
+        clash: None,
+    }))
+}
+
+/// An error in a text that the program put together. `Engine` finds out which
+/// source that text comes from.
+#[cold]
+#[inline(never)]
+pub fn error_in<T>(text: &str, start: usize, end: usize, message: impl Into<String>) -> R<T> {
+    let message = message.into();
+    let (mut start, mut end) = (start.min(text.len()), end.min(text.len()));
+    if start == end && expects(&message) {
+        start = before_newlines(text.as_bytes(), start);
+        end = start;
+    }
+    let place = Place::Text { name: None, text: text.to_owned(), start, end };
+    error_at(message, Marks { place, label: None, others: Vec::new() })
+}
+
+/// An error that waits for its place, which gets a label then.
+#[cold]
+#[inline(never)]
+pub fn error_with<T>(message: impl Into<String>, label: &'static str, others: Vec<(Place, String)>) -> R<T> {
+    error(message).map_err(|mut e: Box<Error>| {
+        e.others = Some((label, others));
+        e
+    })
+}
+
+/// Whether a message is about something that is missing.
+pub fn expects(message: &str) -> bool {
+    message.get(..8).is_some_and(|m| m.eq_ignore_ascii_case("expected"))
+}
+
+/// The end of the line before `at` if only white space is in between. What is
+/// missing was missing there.
+pub fn before_newlines(s: &[u8], at: usize) -> usize {
+    let mut found = at;
+    for i in (0..at).rev() {
+        match s[i] {
+            b'\n' | b'\r' | 0x0c => found = i,
+            b' ' | b'\t' => {}
+            _ => return found,
+        }
+    }
+    at
+}
+
+/// An error that knows where it happened.
+#[cold]
+#[inline(never)]
+pub fn error_at<T>(message: impl Into<String>, marks: Marks) -> R<T> {
+    error(message).map_err(|mut e: Box<Error>| {
+        e.marks = Some(marks);
+        e
+    })
 }
 
 #[cold]
 #[inline(never)]
 pub fn unsupported<T>(what: impl Into<String>) -> R<T> {
-    Err(Box::new(Error { message: what.into(), unsupported: true }))
+    error(what).map_err(|mut e: Box<Error>| {
+        e.unsupported = true;
+        e
+    })
+}
+
+/// `noun` for `count` of them.
+pub fn plural(noun: &str, count: usize) -> String {
+    if count == 1 { noun.to_owned() } else { format!("{noun}s") }
+}
+
+/// Adds a place to an error that has none yet.
+#[cold]
+#[inline(never)]
+pub fn located(mut e: Box<Error>, span: Span) -> Box<Error> {
+    if e.marks.is_none() {
+        e.marks = Some(match e.others.take() {
+            Some((label, others)) => Marks::with(span, label, others),
+            None => Marks::at(span),
+        });
+    }
+    e
 }
 
 /// Bump arena. Everything allocated here is plain data, freed at once.
@@ -346,7 +492,7 @@ static CLASS: [u8; 256] = {
             | (matches!(c, b' ' | b'\t' | b'\n' | b'\r' | 0x0c) as u8) << 2
             | (matches!(c, b'=' | b'!' | b'<' | b'>' | b'+' | b'-' | b'*' | b'/' | b'%' | b'a' | b'o') as u8) << 3
             | (matches!(c, b';' | b'}' | b')' | b']' | b'{' | b':' | b',') as u8) << 4
-            | (matches!(c, b'{' | b'}' | b';' | b'(' | b')' | b'[' | b']' | b'#' | b'/' | b'"' | b'\'' | b'\\') as u8) << 5;
+            | (matches!(c, b'{' | b'}' | b';' | b'(' | b')' | b'[' | b']' | b'#' | b'/' | b'"' | b'\'' | b'\\' | b'!') as u8) << 5;
         i += 1;
     }
     t

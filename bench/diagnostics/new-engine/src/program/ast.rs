@@ -1,7 +1,6 @@
 //! The syntax tree: flat arrays of small `Copy` nodes with 32-bit ids.
 
-use crate::files::Span;
-use crate::values::{Op, Sep, NONE, V};
+use crate::values::{Op, Sep, Span, NONE, V};
 use crate::vars::NsRef;
 
 /// Text with interpolation: a run of `Ast::extra`. Each part is a string id,
@@ -89,6 +88,8 @@ pub struct Call {
     pub slot: u32,
     pub namespaced: bool,
     pub args: Args,
+    /// The call as written, without a content block.
+    pub span: Span,
     /// Content block passed by `@include`, or NONE.
     pub content: u32,
     /// Text for a function whose name has interpolation.
@@ -119,6 +120,9 @@ pub struct Param {
 #[derive(Clone, Copy)]
 pub struct Callable {
     pub name: u32,
+    /// Its parameters, and the whole rule.
+    pub params_span: Span,
+    pub span: Span,
     pub params: u32,
     pub params_len: u32,
     pub rest: bool,
@@ -243,13 +247,16 @@ pub enum Stmt {
     Forward(u32),
 }
 
+pub const WITH: u32 = 5;
+
 /// `@use` or `@forward`.
 #[derive(Clone, Copy)]
 pub struct Use {
     pub url: u32,
     /// Namespace, `NONE` for `as *`. For `@forward`, the prefix or `NONE`.
     pub name: u32,
-    /// (variable, expression, is default) triples in `extra`.
+    /// `WITH` numbers for each variable in `extra`: the variable, the
+    /// expression, whether it is a default, and the span.
     pub with: u32,
     pub with_len: u32,
     /// `show`/`hide` names in `extra`; variables have `VARIABLE` set.
@@ -261,9 +268,16 @@ pub struct Use {
 
 pub struct Ast {
     pub exprs: Vec<Expr>,
+    /// Where each expression is, for messages and source maps. Nothing else
+    /// reads this or the other columns of spans.
+    pub expr_spans: Vec<Span>,
+    /// Expressions in parentheses, which have no node, with where those are.
+    /// Ordered by expression, inner parentheses first.
+    pub in_parens: Vec<(u32, Span)>,
     pub lits: Vec<V>,
     pub extra: Vec<u32>,
     pub stmts: Vec<Stmt>,
+    pub stmt_spans: Vec<Span>,
     pub calls: Vec<Call>,
     pub ns_refs: Vec<NsRef>,
     pub lists: Vec<ListExpr>,
@@ -283,9 +297,12 @@ impl Ast {
     pub fn new() -> Self {
         Ast {
             exprs: Vec::with_capacity(1 << 16),
+            expr_spans: Vec::with_capacity(1 << 16),
+            in_parens: Vec::with_capacity(1 << 10),
             lits: Vec::with_capacity(1 << 15),
             extra: Vec::with_capacity(1 << 16),
             stmts: Vec::with_capacity(1 << 15),
+            stmt_spans: Vec::with_capacity(1 << 15),
             calls: Vec::with_capacity(1 << 13),
             ns_refs: Vec::new(),
             lists: Vec::with_capacity(1 << 12),
@@ -298,6 +315,15 @@ impl Ast {
             decls: Vec::with_capacity(1 << 13),
             at_rules: Vec::new(),
             uses: Vec::new(),
+        }
+    }
+
+    /// Where an expression is, with any parentheses around it.
+    pub fn outer_span(&self, e: u32) -> Span {
+        let after = self.in_parens.partition_point(|p| p.0 <= e);
+        match self.in_parens[..after].last() {
+            Some(&(of, span)) if of == e => span,
+            _ => self.expr_spans[e as usize],
         }
     }
 

@@ -10,6 +10,18 @@ pub enum Member {
     Mixin,
 }
 
+impl Member {
+    /// What messages call it.
+    pub fn name(self) -> &'static str {
+        ["variable", "function", "mixin"][self as usize]
+    }
+
+    /// The label of a place that uses one.
+    pub fn used(self) -> &'static str {
+        ["variable use", "function use", "mixin use"][self as usize]
+    }
+}
+
 struct Global {
     value: V,
     /// Goes up when the value changes.

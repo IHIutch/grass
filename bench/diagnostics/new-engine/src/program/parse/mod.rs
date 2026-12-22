@@ -89,13 +89,19 @@ pub struct Parser<'e, 'a> {
     in_calc: bool,
     has_content: bool,
     tmp: Vec<Stmt>,
+    tmp_spans: Vec<Span>,
+    /// Where the last operand of an expression ended.
+    operand_end: usize,
+    /// The last `#{` or `...`.
+    matched: (usize, usize),
     pool: Vec<Vec<u32>>,
     depth: u32,
     seen_non_use: bool,
     /// Inside the braces of `font: { ... }`.
     in_declaration: bool,
-    /// Namespaces so far, with the name of the module if it is built in.
-    namespaces: Vec<(u32, Option<&'static str>)>,
+    /// Namespaces so far, with the name of the module if it is built in, and
+    /// the rule each comes from.
+    namespaces: Vec<(u32, Option<&'static str>, Span)>,
     /// Modules used with `as *`: the built-in ones, and whether there are others.
     star_builtins: Vec<&'static str>,
     stars: bool,
@@ -132,6 +138,9 @@ impl<'e, 'a> Parser<'e, 'a> {
             in_calc: false,
             has_content: false,
             tmp: Vec::with_capacity(64),
+            tmp_spans: Vec::with_capacity(64),
+            operand_end: 0,
+            matched: (0, 0),
             pool: Vec::new(),
             depth: 0,
             seen_non_use: false,

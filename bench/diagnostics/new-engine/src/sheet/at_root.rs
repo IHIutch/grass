@@ -17,13 +17,36 @@ impl Query {
         if text.contains(['\\', '/']) {
             return unsupported("escapes and comments in an @at-root query");
         }
-        let bad = || error(format!("This is not a query for @at-root: {text}"));
-        let Some(inner) = text.strip_prefix('(').and_then(|t| t.strip_suffix(')')) else { return bad() };
-        let Some((word, names)) = inner.split_once(':') else { return bad() };
-        let word = word.trim_ascii().to_ascii_lowercase();
-        let names: Vec<_> = names.split_ascii_whitespace().map(str::to_ascii_lowercase).collect();
-        if !matches!(&word[..], "with" | "without") || names.is_empty() || !names.iter().all(|n| is_identifier(n)) {
-            return bad();
+        let mut at = 0;
+        let space = |at: usize| at + text[at..].len() - text[at..].trim_ascii_start().len();
+        // The parser put the first bracket there.
+        at = space(at + 1);
+        let word = identifier(&text[at..]).to_ascii_lowercase();
+        if !matches!(&word[..], "with" | "without") {
+            return error_in(text, at, at, "Expected \"with\" or \"without\".");
+        }
+        at = space(at + word.len());
+        if !text[at..].starts_with(':') {
+            return error_in(text, at, at, "expected \":\".");
+        }
+        at = space(at + 1);
+        let mut names = Vec::new();
+        loop {
+            let name = identifier(&text[at..]);
+            if name.is_empty() && names.is_empty() {
+                return error_in(text, at, at, "Expected identifier.");
+            }
+            if name.is_empty() {
+                break;
+            }
+            names.push(name.to_ascii_lowercase());
+            at = space(at + name.len());
+        }
+        if &text[at..] != ")" {
+            if text[at..].starts_with(')') {
+                return unsupported("text after an @at-root query");
+            }
+            return error_in(text, at, at, "expected \")\".");
         }
         Ok(Query { with: word == "with", names })
     }
@@ -49,11 +72,12 @@ impl Query {
     }
 }
 
-fn is_identifier(name: &str) -> bool {
+/// The identifier that a text starts with, or nothing.
+fn identifier(text: &str) -> &str {
+    let name = &text[..text.bytes().position(|c| !is_name(c)).unwrap_or(text.len())];
     let start = name.strip_prefix('-').unwrap_or(name);
-    let letter = |c: char| c == '_' || c.is_ascii_alphabetic() || !c.is_ascii();
-    (start.starts_with(letter) || name.starts_with("--"))
-        && name.chars().all(|c| letter(c) || c == '-' || c.is_ascii_digit())
+    let valid = start.bytes().next().is_some_and(is_name_start) || name.starts_with("--");
+    if valid { name } else { "" }
 }
 
 impl Sheet {

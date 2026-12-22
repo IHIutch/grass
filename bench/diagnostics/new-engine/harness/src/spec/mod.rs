@@ -39,6 +39,20 @@ fn normalize(css: &str) -> String {
     if out.trim().is_empty() { String::new() } else { out + "\n" }
 }
 
+/// A message as sass-spec compares it: without the directory of its input.
+fn normalize_message(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = &normalize(text)[..];
+    while let Some(at) = rest.find("input.s") {
+        let (before, name) = rest.split_at(at);
+        let path = |c: char| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '/');
+        out.push_str(before.trim_end_matches(path));
+        out.push_str(&name[..7]);
+        rest = &name[7..];
+    }
+    (out + rest).trim_end_matches('\n').to_owned()
+}
+
 fn first_line(text: &str) -> String {
     text.lines().next().unwrap_or("").to_owned()
 }
@@ -70,13 +84,16 @@ fn judge(input: &Input, cases: &Cases, root: &Path, case: &Path) -> Outcome {
         }
         (Ok(Err(e)), Some(_)) => outcome(false, "REJECTS VALID INPUT", first_line(&e)),
         (Ok(Err(e)), None) => {
-            let wanted = cases.expected(case, "error").unwrap();
-            let wanted = wanted.lines().find_map(|l| l.strip_prefix("Error: ")).unwrap_or("");
-            let e = first_line(&e);
-            if e.split(" (line").next() == Some(wanted) {
-                outcome(true, "same error", e)
+            let wanted = normalize_message(cases.expected(case, "error").unwrap());
+            // Warnings come first.
+            let wanted = &wanted[wanted.find("Error: ").unwrap_or(0)..];
+            let e = normalize_message(&e);
+            if e == wanted {
+                outcome(true, "same error", first_line(&e))
+            } else if first_line(&e) == first_line(wanted) {
+                outcome(true, "same error elsewhere", format!("\n--- wanted\n{wanted}\n--- got\n{e}"))
             } else {
-                outcome(true, "other error", format!("{e} | {wanted}"))
+                outcome(true, "other error", format!("\n--- wanted\n{wanted}\n--- got\n{e}"))
             }
         }
     };

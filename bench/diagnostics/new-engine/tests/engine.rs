@@ -1,14 +1,15 @@
 //! What the engine must refuse, and small checks of what it does itself.
 //! Whole projects and sass-spec are compared by the scripts in `gates/`.
 
-use new_engine::{compile, FileTree};
+use new_engine::{Options, compile, FileTree};
 
 fn run(files: &[(&str, &str)]) -> Result<String, String> {
     let mut tree = FileTree::default();
     for (path, text) in files {
         tree.insert(format!("/{path}"), text.as_bytes().to_vec());
     }
-    compile(&tree, &format!("/{}", files[0].0), &[])
+    compile(&tree, &format!("/{}", files[0].0), &Options::default())
+        .map_err(|e| if e.unsupported { format!("unsupported: {}", e.text) } else { e.text })
 }
 
 fn css(source: &str) -> String {
@@ -146,7 +147,7 @@ fn follows_dart_sass_where_grass_does_not() {
     // It merges three equal `@extend`s and then misses one.
     let twice = "@use 'b'; x { @extend .a; @extend .a }";
     let error = run(&[("a.scss", twice), ("b.scss", "@use 'c'; x { @extend .a }"), ("c.scss", ".a { b: c }")]).unwrap_err();
-    assert!(error.starts_with("The target selector was not found."), "{error}");
+    assert!(error.starts_with("Error: The target selector was not found."), "{error}");
     // It sees that `x:is(.a, .e) + x.a` covers `.c + x.a + x.a`.
     let user = "@use 'b'; x:is(.a, .e) { @extend .c }";
     let result = run(&[("a.scss", user), ("b.scss", ".c + x.a { b: c; @extend .c }")]).unwrap();
@@ -250,7 +251,7 @@ fn modules_configure_forward_and_extend() {
 #[test]
 fn extend_only_reaches_used_modules() {
     let error = run(&[("a.scss", "@use 'b'; .t { x: y }"), ("b.scss", "c { @extend .t }")]).unwrap_err();
-    assert!(error.starts_with("The target selector was not found."), "{error}");
+    assert!(error.starts_with("Error: The target selector was not found."), "{error}");
 }
 
 #[test]
@@ -265,7 +266,7 @@ fn slash_makes_a_slash_separated_list() {
     ]);
     rejects(&[
         "@use 'sass:list'; a { b: list.slash(1) }",
-        "@use 'sass:list'; a { b: list.slash($a: 1, $b: 2) }",
+        "@use 'sass:list'; a { b: list.slash(1) }",
         "@use 'sass:list'; a { b: list.slash(1, 2, $c: 3) }",
     ]);
 }

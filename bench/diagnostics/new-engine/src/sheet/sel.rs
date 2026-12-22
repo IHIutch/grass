@@ -153,6 +153,10 @@ struct P<'s> {
 }
 
 impl P<'_> {
+    #[cold]
+    fn err<T>(&self, message: &str) -> R<T> {
+        error_in(self.text, self.at, self.at, message)
+    }
     fn peek(&self) -> u8 {
         self.s.get(self.at).copied().unwrap_or(0)
     }
@@ -277,7 +281,7 @@ impl Sels {
             let mut p = P { text: s, s: b, at: 0 };
             let sel = self.selector_list(v, &mut p)?;
             if p.at < b.len() {
-                return error(format!("expected selector in \"{s}\"."));
+                return p.err("expected selector.");
             }
             sel
         };
@@ -372,7 +376,7 @@ impl Sels {
                 }
                 b'&' => {
                     if start != first {
-                        return error("\"&\" may only used at the beginning of a compound selector.");
+                        return p.err("\"&\" may only used at the beginning of a compound selector.");
                     }
                     p.at += 1;
                     while is_name(p.peek()) || p.peek() == b'\\' {
@@ -396,7 +400,8 @@ impl Sels {
                     }
                     self.simple_static(v, &p.text[start..p.at], SimpleKind::Type, NONE)
                 }
-                b'*' | b'|' => return error("expected selector."),
+                b'*' => return unsupported("`*` right after another selector"),
+                b'|' => return p.err("expected selector."),
                 _ if is_name(c) => return unsupported("this selector"),
                 _ => break,
             };
@@ -418,13 +423,13 @@ impl Sels {
         if p.peek() != b']' {
             if p.peek() != b'=' {
                 if !matches!(p.peek(), b'~' | b'|' | b'^' | b'$' | b'*') {
-                    return error("expected \"]\".");
+                    return p.err("Expected \"]\".");
                 }
                 out.push(p.peek());
                 p.at += 1;
             }
             if p.peek() != b'=' {
-                return error("expected \"=\".");
+                return p.err("expected \"=\".");
             }
             out.push(b'=');
             p.at += 1;
@@ -435,7 +440,7 @@ impl Sels {
                 let start = p.at;
                 while p.peek() != quote {
                     if p.at >= p.s.len() {
-                        return error("Expected quote.");
+                        return p.err(&format!("Expected {}.", quote as char));
                     }
                     if p.peek() == b'\\' {
                         return unsupported("escapes in attribute selectors");
@@ -464,7 +469,7 @@ impl Sels {
             }
         }
         if p.peek() != b']' {
-            return error("expected \"]\".");
+            return p.err("expected \"]\".");
         }
         p.at += 1;
         out.push(b']');
@@ -520,7 +525,7 @@ impl Sels {
                     continue;
                 }
                 if !c.is_ascii_alphanumeric() && c != b'+' && c != b'-' {
-                    return error("Expected \"n\".");
+                    return p.err("Expected \"n\".");
                 }
                 text.push(c as char);
                 p.at += 1;
@@ -555,7 +560,7 @@ impl Sels {
         }
         p.space();
         if p.peek() != b')' {
-            return error("expected \")\".");
+            return p.err("expected \")\".");
         }
         p.at += 1;
         text.push(')');
@@ -706,7 +711,7 @@ impl Sels {
         let simple = self.simples[last as usize];
         let text = v.text(simple.text);
         if matches!(simple.kind, SimpleKind::Universal | SimpleKind::Attr) || text.ends_with(')') {
-            return error(format!("Parent \"{text}\" is incompatible with this selector."));
+            return unsupported("a suffix for a parent selector that cannot take it");
         }
         let id = self.simple(v, &format!("{text}{suffix}"), simple.kind, NONE);
         *self.tokens.last_mut().unwrap() = id;

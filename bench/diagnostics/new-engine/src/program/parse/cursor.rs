@@ -16,9 +16,32 @@ impl<'a> Parser<'_, 'a> {
     pub(super) fn peek_at(&self, n: usize) -> u8 {
         self.s.get(self.at + n).copied().unwrap_or(0)
     }
+    /// Fails at the next character.
+    #[cold]
     pub(super) fn err<T>(&self, message: &str) -> R<T> {
-        let line = 1 + self.s[..self.at.min(self.s.len())].iter().filter(|&&b| b == b'\n').count();
-        error(format!("{message} (line {line})"))
+        let mut at = self.at.min(self.s.len());
+        if self.matched.1 == at && at > 0 {
+            // Dart Sass points at the last token of some kinds, if there was
+            // nothing after it.
+            return self.err_at(message, self.matched.0, at);
+        }
+        if expects(message) {
+            at = before_newlines(self.s, at);
+        }
+        self.err_at(message, at, at)
+    }
+    /// Fails on a piece of source.
+    #[cold]
+    pub(super) fn err_at<T>(&self, message: &str, start: usize, end: usize) -> R<T> {
+        error_at(message, Marks::at(self.span(start, end)))
+    }
+    /// Fails on what was read since `start`.
+    #[cold]
+    pub(super) fn err_from<T>(&self, message: &str, start: usize) -> R<T> {
+        self.err_at(message, start, self.at)
+    }
+    pub(super) fn span(&self, start: usize, end: usize) -> Span {
+        Span(self.base + start as u32, self.base + end as u32)
     }
     pub(super) fn todo<T>(&self, message: &str) -> R<T> {
         let line = 1 + self.s[..self.at.min(self.s.len())].iter().filter(|&&b| b == b'\n').count();
@@ -60,6 +83,7 @@ impl<'a> Parser<'_, 'a> {
 
     pub(super) fn comment(&mut self) -> R<()> {
         if self.peek_at(1) == b'/' {
+            self.matched = (self.at, self.at + 2);
             self.at += memchr(b'\n', &self.s[self.at..]);
             return Ok(());
         }
@@ -115,6 +139,32 @@ impl<'a> Parser<'_, 'a> {
                 return self.todo("this escape in an identifier");
             }
             self.at += 2;
+        }
+    }
+
+    /// Takes a word in any case, or fails where it should start.
+    pub(super) fn expect_word(&mut self, word: &str) -> R<()> {
+        let start = self.at;
+        if !self.s[start..].get(..word.len()).is_some_and(|w| w.eq_ignore_ascii_case(word.as_bytes())) {
+            return self.err(&format!("Expected \"{word}\"."));
+        }
+        self.at += word.len();
+        if is_name(self.peek()) || self.peek() == b'\\' {
+            return self.err_at(&format!("Expected \"{word}\""), start, start);
+        }
+        Ok(())
+    }
+
+    /// Whether an expression may start here.
+    pub(super) fn starts_expression(&self) -> bool {
+        match self.peek() {
+            b'.' => self.peek_at(1) != b'.',
+            b'!' => {
+                let next = self.peek_at(1);
+                matches!(next, b'i' | b'I') || is_space(next) || self.at + 1 >= self.s.len()
+            }
+            b'(' | b'/' | b'[' | b'\'' | b'"' | b'#' | b'+' | b'-' | b'\\' | b'$' | b'&' | b'%' => true,
+            c => is_name_start(c) || c.is_ascii_digit(),
         }
     }
 

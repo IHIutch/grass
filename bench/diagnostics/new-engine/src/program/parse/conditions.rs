@@ -61,7 +61,7 @@ impl<'a> Parser<'_, 'a> {
             return self.media_joined(parts);
         }
         if !self.starts_interp_ident() {
-            return self.err("Expected media query.");
+            return self.err("Expected identifier.");
         }
         let first = self.name(parts)?;
         if first.is_some_and(|name| name.eq_ignore_ascii_case("not")) {
@@ -135,7 +135,10 @@ impl<'a> Parser<'_, 'a> {
     }
 
     fn media_in_parens(&mut self, parts: &mut Vec<u32>) -> R<()> {
-        self.expect(b'(')?;
+        if self.peek() != b'(' {
+            return self.err("expected media condition in parentheses.");
+        }
+        self.at += 1;
         self.word(parts, "(");
         self.ws()?;
         if self.peek() == b'(' {
@@ -224,7 +227,10 @@ impl<'a> Parser<'_, 'a> {
                 None if self.scan_word("or") => "or",
                 None if self.scan_word("and") => "and",
                 Some(word) if self.scan_word(word) => word,
-                _ => return self.err(&format!("Expected \"{}\".", joined.unwrap_or("and"))),
+                _ => {
+                    self.expect_word(joined.unwrap_or("and"))?;
+                    return self.todo("this @supports condition");
+                }
             };
             joined = Some(word);
             self.ws()?;
@@ -264,14 +270,15 @@ impl<'a> Parser<'_, 'a> {
     fn supports_in_parens(&mut self) -> R<(Supports, Vec<u32>)> {
         let mut parts = self.vec();
         if self.starts_interp_ident() {
+            let start = self.at;
             let name = self.name(&mut parts)?;
             if name.is_some_and(|name| name.eq_ignore_ascii_case("not")) {
-                return self.err("\"not\" is not a valid identifier here.");
+                return self.err_from("\"not\" is not a valid identifier here.", start);
             }
             if self.peek() == b'(' {
                 self.any_arguments(&mut parts)?;
             } else if parts.len() != 1 || parts[0] & EXPR == 0 {
-                return self.err("Expected @supports condition.");
+                return self.err_from("Expected @supports condition.", start);
             }
             return Ok((Supports::Other, parts));
         }
@@ -308,7 +315,7 @@ impl<'a> Parser<'_, 'a> {
         }
         self.at += 1;
         self.word(&mut parts, "(");
-        parts.push(self.push(Expr::Css(name)) | EXPR);
+        parts.push(self.css(name));
         if self.s[from..].starts_with(b"--") {
             self.word(&mut parts, ":");
             let from = self.at;
@@ -326,7 +333,7 @@ impl<'a> Parser<'_, 'a> {
             }) {
                 return self.todo("this @supports condition");
             }
-            parts.push(self.push(Expr::Css(e)) | EXPR);
+            parts.push(self.css(e));
             self.ws()?;
         }
         self.expect(b')')?;
@@ -463,6 +470,13 @@ impl<'a> Parser<'_, 'a> {
             self.word(parts, ")");
         }
         Ok(())
+    }
+
+    /// An expression as a part of a text, printed as CSS.
+    fn css(&mut self, e: u32) -> u32 {
+        let css = self.push(Expr::Css(e));
+        self.ast.expr_spans[css as usize] = self.ast.outer_span(e);
+        css | EXPR
     }
 
     /// Adds text that prints as an unquoted string does, so with a space for

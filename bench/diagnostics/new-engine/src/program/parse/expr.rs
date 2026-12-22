@@ -7,6 +7,14 @@ use crate::values::sass_modules::{behaves_as, builtin_function, builtin_variable
 use crate::values::*;
 use crate::vars::{Member, NsRef};
 
+/// What a piece of raw text is for.
+#[derive(Clone, Copy, PartialEq)]
+enum Raw {
+    Any,
+    Selector,
+    AtRule,
+}
+
 impl<'a> Parser<'_, 'a> {
     // ---- templates ------------------------------------------------------
 
@@ -39,6 +47,7 @@ impl<'a> Parser<'_, 'a> {
     /// At `#{`: parses to the matching brace.
     pub(super) fn interpolation(&mut self) -> R<u32> {
         self.at += 2;
+        self.matched = (self.at - 2, self.at);
         let (parens, calc) = (self.in_parens, self.in_calc);
         self.in_parens = false;
         self.in_calc = false;
@@ -74,6 +83,21 @@ impl<'a> Parser<'_, 'a> {
 
     /// Text up to `{`, `;` or `}`, with interpolation. Trims the end.
     pub(super) fn raw_until_block(&mut self) -> R<Tpl> {
+        self.raw_text(Raw::Any)
+    }
+
+    /// The same for the value of an unknown at-rule, where one space stands for
+    /// several.
+    pub(super) fn raw_at_rule(&mut self) -> R<Tpl> {
+        self.raw_text(Raw::AtRule)
+    }
+
+    /// The same, but it also ends at `!`.
+    pub(super) fn raw_selector(&mut self) -> R<Tpl> {
+        self.raw_text(Raw::Selector)
+    }
+
+    fn raw_text(&mut self, what: Raw) -> R<Tpl> {
         let mut parts = self.vec();
         let mut from = self.at;
         let mut brackets = 0;
@@ -83,6 +107,12 @@ impl<'a> Parser<'_, 'a> {
             match self.peek() {
                 0 if self.at >= self.s.len() => break,
                 b'{' | b'}' | b';' if brackets == 0 => break,
+                b'!' if what == Raw::Selector => break,
+                b' ' | b'\t' if what == Raw::AtRule && self.blank_before_blank(self.at) => {
+                    self.part(&mut parts, from, self.at);
+                    self.at += 1;
+                    from = self.at;
+                }
                 c @ (b'(' | b'[') => {
                     brackets += 1;
                     kinds = kinds << 1 | u64::from(c == b'[');
@@ -119,9 +149,15 @@ impl<'a> Parser<'_, 'a> {
                 b'\\' => self.at += 2,
                 _ => {
                     self.at += 1;
-                    while self.at < self.s.len() && !stops_raw(self.s[self.at]) {
-                        self.at += 1;
+                    let more = |at: usize, c: u8| {
+                        let extra = what == Raw::AtRule && matches!(c, b' ' | b'\t') && self.blank_before_blank(at);
+                        !stops_raw(c) && !extra
+                    };
+                    let mut at = self.at;
+                    while at < self.s.len() && more(at, self.s[at]) {
+                        at += 1;
                     }
+                    self.at = at;
                 }
             }
         }
@@ -140,6 +176,13 @@ impl<'a> Parser<'_, 'a> {
         Ok(self.tpl_of(parts))
     }
 
+    /// Whether more white space follows the space at `at`, which does not
+    /// indent a line.
+    fn blank_before_blank(&self, at: usize) -> bool {
+        let before = self.s[..at].iter().rev().find(|c| !matches!(c, b' ' | b'\t'));
+        self.s.get(at + 1).is_some_and(|&next| is_space(next)) && !matches!(before, Some(b'\n' | b'\r' | 0x0c))
+    }
+
     /// A string copied as written, quotes and escapes included.
     pub(super) fn raw_string(&mut self, parts: &mut Vec<u32>) -> R<()> {
         let quote = self.peek();
@@ -152,7 +195,8 @@ impl<'a> Parser<'_, 'a> {
                     self.part(parts, from, self.at);
                     return Ok(());
                 }
-                0 | b'\n' => return self.err("Expected quote."),
+                b'\n' | b'\r' | 0x0c => return self.unclosed(quote),
+                0 if self.at >= self.s.len() => return self.unclosed(quote),
                 b'\\' => self.at += 2,
                 b'#' if self.peek_at(1) == b'{' => {
                     self.part(parts, from, self.at);
@@ -170,7 +214,14 @@ impl<'a> Parser<'_, 'a> {
     #[inline]
     pub(super) fn push(&mut self, e: Expr) -> u32 {
         self.ast.exprs.push(e);
+        self.ast.expr_spans.push(Span(0, 0));
         self.ast.exprs.len() as u32 - 1
+    }
+
+    /// Notes where an expression is.
+    #[inline]
+    pub(super) fn is_at(&mut self, e: u32, start: usize, end: usize) {
+        self.ast.expr_spans[e as usize] = self.span(start, end);
     }
 
     pub(super) fn lit(&mut self, v: V) -> u32 {
@@ -206,6 +257,7 @@ impl<'a> Parser<'_, 'a> {
     }
 
     pub(super) fn expression_until(&mut self, stop_at_to: bool) -> R<u32> {
+        let start = self.at;
         let first = self.space_list(stop_at_to, false)?;
         if self.peek() == b';' {
             return Ok(first);
@@ -219,13 +271,15 @@ impl<'a> Parser<'_, 'a> {
         while self.peek() == b',' {
             self.at += 1;
             self.ws()?;
-            if self.ends_expression() {
+            if !self.starts_expression() && !self.stray_operator()? {
                 break;
             }
             items.push(self.space_list(stop_at_to, false)?);
             self.ws()?;
         }
-        Ok(self.list_of(items, Sep::Comma))
+        let e = self.list_of(items, Sep::Comma);
+        self.is_at(e, start, self.at);
+        Ok(e)
     }
 
     /// One argument: everything up to a comma.
@@ -248,24 +302,22 @@ impl<'a> Parser<'_, 'a> {
         self.push(Expr::List(self.ast.lists.len() as u32 - 1))
     }
 
-    fn ends_expression(&self) -> bool {
-        let c = self.peek();
-        ends_value(c)
-            || self.at >= self.s.len()
-            || c == b'!' && matches!(self.word_after_bang(), "default" | "global")
-            || c == b'.' && self.s[self.at..].starts_with(b"...")
+    /// Fails if an operator comes next, which has nothing on its left.
+    #[cold]
+    fn stray_operator(&self) -> R<bool> {
+        let len = match (self.peek(), self.peek_at(1)) {
+            (b'=' | b'!' | b'<' | b'>', b'=') => 2,
+            (b'=', _) => return self.err_at("expected \"=\".", self.at + 1, self.at + 1),
+            (b'<' | b'>' | b'*', _) => 1,
+            _ => return Ok(false),
+        };
+        self.err_at("Expected expression.", self.at, self.at + len)
     }
 
-    fn word_after_bang(&self) -> &'a str {
-        let mut i = self.at + 1;
-        while i < self.s.len() && is_space(self.s[i]) {
-            i += 1;
-        }
-        let from = i;
-        while i < self.s.len() && self.s[i].is_ascii_alphabetic() {
-            i += 1;
-        }
-        &self.src[from..i]
+    /// Fails because a string has no end.
+    #[cold]
+    pub(super) fn unclosed<T>(&self, quote: u8) -> R<T> {
+        self.err(&format!("Expected {}.", quote as char))
     }
 
     fn space_list(&mut self, stop_at_to: bool, media: bool) -> R<u32> {
@@ -282,8 +334,8 @@ impl<'a> Parser<'_, 'a> {
         let mut items = Vec::new();
         loop {
             self.ws()?;
-            if self.ends_expression()
-                || media && matches!(self.peek(), b'<' | b'>' | b'=')
+            if ends_value(self.peek())
+                || !self.starts_expression()
                 || stop_at_to && (self.at_word("to") || self.at_word("through"))
             {
                 break;
@@ -308,7 +360,9 @@ impl<'a> Parser<'_, 'a> {
         if items.is_empty() {
             Ok(first)
         } else {
-            Ok(self.list_of(items, Sep::Space))
+            let e = self.list_of(items, Sep::Space);
+            self.is_at(e, start, self.operand_end);
+            Ok(e)
         }
     }
 
@@ -318,6 +372,7 @@ impl<'a> Parser<'_, 'a> {
 
     /// Binary operators by precedence climbing.
     fn binary(&mut self, min: u8, media: bool) -> R<u32> {
+        let start = self.at;
         let mut left = self.unary()?;
         if ends_value(self.peek()) {
             return Ok(left);
@@ -363,7 +418,7 @@ impl<'a> Parser<'_, 'a> {
                 return self.err_if_run("\"+\" and \"-\" must be surrounded by whitespace in calculations.");
             }
             self.ws()?;
-            if op == b'%' && (self.ends_expression() || self.peek() == b'!') {
+            if op == b'%' && !self.starts_expression() {
                 return self.todo("% as a value");
             }
             let right = self.binary(level, media)?;
@@ -406,6 +461,7 @@ impl<'a> Parser<'_, 'a> {
                     }
                 }
             };
+            self.is_at(left, start, self.operand_end);
             left_slash = matches!(self.ast.exprs[left as usize], Expr::Slash(..))
                 || self.in_parens && op == b'/' && left_slash && right_slash;
         }
@@ -432,7 +488,23 @@ impl<'a> Parser<'_, 'a> {
         }
     }
 
+    /// An operand with the operators before it.
     fn unary(&mut self) -> R<u32> {
+        let start = self.at;
+        if self.peek() == b'(' {
+            let e = self.parenthesized()?;
+            let span = self.span(start, self.at);
+            self.ast.in_parens.push((e, span));
+            self.operand_end = self.at;
+            return Ok(e);
+        }
+        let e = self.operand()?;
+        self.is_at(e, start, self.at);
+        self.operand_end = self.at;
+        Ok(e)
+    }
+
+    fn operand(&mut self) -> R<u32> {
         match self.peek() {
             b'$' => {
                 self.at += 1;
@@ -443,7 +515,6 @@ impl<'a> Parser<'_, 'a> {
             b'"' | b'\'' => self.string(),
             b'0'..=b'9' => self.number(),
             b'.' if self.peek_at(1).is_ascii_digit() => self.number(),
-            b'(' => self.parenthesized(),
             b'#' if self.peek_at(1) == b'{' => self.identifier_like(),
             b'#' => self.hex_color(),
             b'+' | b'-' if self.peek_at(1).is_ascii_digit()
@@ -463,12 +534,11 @@ impl<'a> Parser<'_, 'a> {
                 self.at += 1;
                 Ok(self.push(Expr::Parent))
             }
+            b'.' => self.err_at("Expected digit.", self.at + 1, self.at + 1),
             b'!' => {
                 self.at += 1;
                 self.ws()?;
-                if !self.ident()?.eq_ignore_ascii_case("important") {
-                    return self.err("Expected \"important\".");
-                }
+                self.expect_word("important")?;
                 let v = self.v.str(false, "!important");
                 Ok(self.lit(v))
             }
@@ -570,6 +640,9 @@ impl<'a> Parser<'_, 'a> {
                 self.at += 1;
             }
         }
+        if self.peek() == b'.' && scale == 0 && matches!(self.s[start], b'-' | b'+') {
+            return self.err_at("Expected digit.", self.at + 1, self.at + 1);
+        }
         let mut exact = digits <= 15 && scale <= 22;
         if matches!(self.peek(), b'e' | b'E') {
             let sign = usize::from(matches!(self.peek_at(1), b'+' | b'-'));
@@ -579,6 +652,9 @@ impl<'a> Parser<'_, 'a> {
                     self.at += 1;
                 }
                 exact = false;
+            } else if sign == 1 {
+                self.at += 2;
+                return self.err("Expected digit.");
             }
         }
         const POWERS: [f64; 23] = [
@@ -700,15 +776,15 @@ impl<'a> Parser<'_, 'a> {
                 continue;
             }
             match c {
-                0 if self.at >= self.s.len() => return self.err("Expected quote."),
-                b'\n' => return self.err("Expected quote."),
+                0 if self.at >= self.s.len() => return self.unclosed(quote),
+                b'\n' | b'\r' | 0x0c => return self.unclosed(quote),
                 b'\\' => {
                     let d = decoded.get_or_insert_with(String::new);
                     d.push_str(&self.src[from..self.at]);
                     self.at += 1;
                     let next = self.peek();
-                    if next == b'\n' {
-                        self.at += 1;
+                    if matches!(next, b'\n' | b'\r' | 0x0c) {
+                        self.at += 1 + usize::from(next == b'\r' && self.peek_at(1) == b'\n');
                     } else if next.is_ascii_hexdigit() {
                         let start = self.at;
                         while self.at - start < 6 && self.peek().is_ascii_hexdigit() {
@@ -721,7 +797,7 @@ impl<'a> Parser<'_, 'a> {
                         d.push(char::from_u32(n).filter(|&c| c != '\0').unwrap_or('\u{fffd}'));
                     } else {
                         let c = self.src[self.at..].chars().next();
-                        let Some(c) = c else { return self.err("Expected quote.") };
+                        let Some(c) = c else { return self.unclosed(quote) };
                         d.push(c);
                         self.at += c.len_utf8();
                     }
@@ -733,37 +809,50 @@ impl<'a> Parser<'_, 'a> {
     }
 
     fn parenthesized(&mut self) -> R<u32> {
+        let start = self.at;
         self.expect(b'(')?;
         let was = std::mem::replace(&mut self.in_parens, true);
         self.ws()?;
         if self.peek() == b')' {
             self.at += 1;
             self.in_parens = was;
-            return Ok(self.list(&[], Sep::Undecided, false));
+            let e = self.list(&[], Sep::Undecided, false);
+            self.is_at(e, start, self.at);
+            return Ok(e);
         }
+        if !self.starts_expression() {
+            return self.err("expected \")\".");
+        }
+        let inside = self.at;
         let first = self.space_expression()?;
         self.ws()?;
-        let e = if self.peek() == b':' {
+        let map = self.peek() == b':';
+        let e = if map {
             self.map(first)?
         } else if self.peek() == b',' {
             let mut items = self.vec();
-        items.push(first);
+            items.push(first);
             while self.peek() == b',' {
                 self.at += 1;
                 self.ws()?;
-                if self.peek() == b')' {
+                if !self.starts_expression() && !self.stray_operator()? {
                     break;
                 }
                 items.push(self.space_expression()?);
                 self.ws()?;
             }
-            self.list_of(items, Sep::Comma)
+            let e = self.list_of(items, Sep::Comma);
+            self.is_at(e, inside, self.at);
+            e
         } else if self.in_calc {
             self.push(Expr::Paren(first))
         } else {
             first
         };
         self.expect(b')')?;
+        if map || self.in_calc && e != first {
+            self.is_at(e, start, self.at);
+        }
         self.in_parens = was;
         Ok(e)
     }
@@ -782,7 +871,7 @@ impl<'a> Parser<'_, 'a> {
             }
             self.at += 1;
             self.ws()?;
-            if self.peek() == b')' {
+            if !self.starts_expression() && !self.stray_operator()? {
                 break;
             }
             key = self.space_expression()?;
@@ -814,8 +903,12 @@ impl<'a> Parser<'_, 'a> {
                 if c == b'(' && text != "not" {
                     return self.function(text);
                 }
-                if c == b'.' && self.peek_at(1) != b'.' {
-                    return self.namespaced(text);
+                // A name with a meaning of its own is no namespace.
+                if c == b'.' && self.peek_at(1) != b'.' && !matches!(text, "null" | "true" | "false" | "not") {
+                    let id = self.v.intern_static(text);
+                    if self.v.named_color(id).is_none() {
+                        return self.namespaced(text);
+                    }
                 }
                 match text {
                     "u" | "U" if c == b'+' => return self.todo("unicode ranges"),
@@ -836,6 +929,9 @@ impl<'a> Parser<'_, 'a> {
             self.at = start;
         }
         let name = self.interp_ident()?;
+        if self.peek() == b'.' && self.peek_at(1) != b'.' {
+            return self.err_from("Interpolation isn't allowed in namespaces.", start);
+        }
         if self.peek() == b'(' {
             let was_calc = std::mem::replace(&mut self.in_calc, false);
             let args = self.arguments()?;
@@ -848,13 +944,14 @@ impl<'a> Parser<'_, 'a> {
     }
 
     fn namespaced(&mut self, ns: &'a str) -> R<u32> {
+        let start = self.at - ns.len();
         let ns = self.v.intern_static(ns);
         let builtin = self.namespace(ns).flatten();
         self.at += 1;
         if self.peek() == b'$' {
             self.at += 1;
             let name = self.ident()?;
-            self.public(name)?;
+            self.public(name, start)?;
             let sym = self.v.symbol(name);
             if let Some(n) = builtin.and_then(|m| builtin_variable(m, self.v.text(sym))) {
                 return Ok(self.lit(V::Num(0, n)));
@@ -862,8 +959,9 @@ impl<'a> Parser<'_, 'a> {
             let r = self.ns_ref(ns, sym);
             return Ok(self.push(Expr::NsVar(r)));
         }
+        let start = self.at;
         let name = self.ident()?;
-        self.public(name)?;
+        self.public(name, start)?;
         let sym = self.v.symbol(name);
         if self.peek() != b'(' {
             return self.err("expected \"(\".");
@@ -901,6 +999,7 @@ impl<'a> Parser<'_, 'a> {
             if self.peek() != b'\\' {
                 break;
             }
+            let start = self.at;
             self.at += 1;
             let digits = self.s[self.at..].iter().take(6).take_while(|c| c.is_ascii_hexdigit()).count();
             let c = if digits > 0 {
@@ -912,7 +1011,7 @@ impl<'a> Parser<'_, 'a> {
                 self.at += usize::from(is_space(self.peek()));
                 match char::from_u32(value) {
                     Some(c) => c,
-                    None => return self.err("Invalid Unicode code point."),
+                    None => return self.err_from("Invalid Unicode code point.", start),
                 }
             } else {
                 match self.src[self.at..].chars().next() {
@@ -1151,13 +1250,14 @@ impl<'a> Parser<'_, 'a> {
 
     /// `url(...)` of an `@import`, as a part of a template.
     pub(super) fn url(&mut self) -> R<u32> {
-        if !self.ident()?.eq_ignore_ascii_case("url") {
-            return self.err("Expected \"url\".");
-        }
+        let start = self.at;
+        self.expect_word("url")?;
         if self.peek() != b'(' {
             return self.err("expected \"(\".");
         }
-        Ok(self.function("url")? | EXPR)
+        let e = self.function("url")?;
+        self.is_at(e, start, self.at);
+        Ok(e | EXPR)
     }
 
     pub(super) fn arguments(&mut self) -> R<Args> {
@@ -1167,24 +1267,22 @@ impl<'a> Parser<'_, 'a> {
         let (mut rest, mut keyword_rest) = (NONE, NONE);
         loop {
             self.ws()?;
-            if self.peek() == b')' {
+            if self.peek() == b')' || !self.starts_expression() {
                 break;
-            }
-            if self.peek() == b',' {
-                return self.err("Expected expression.");
             }
             if self.peek() == b'$' {
                 // `$name: value`, unless it is just a variable.
                 let back = self.at;
                 self.at += 1;
                 let name = self.ident()?;
+                let end = self.at;
                 self.ws()?;
                 if self.peek() == b':' {
                     self.at += 1;
                     self.ws()?;
                     let sym = self.v.symbol(name);
                     if named.chunks(2).any(|p: &[u32]| p[0] == sym) {
-                        return self.err("Duplicate argument.");
+                        return self.err_at("Duplicate argument.", back, end);
                     }
                     let e = self.space_expression()?;
                     named.extend([sym, e]);
@@ -1239,10 +1337,11 @@ impl<'a> Parser<'_, 'a> {
         self.namespaces.iter().find(|n| n.0 == ns).map(|n| n.1)
     }
 
-    /// Checks the name of a member that belongs to another module.
-    pub(super) fn public(&self, name: &str) -> R<()> {
+    /// Checks the name of a member that belongs to another module. The message
+    /// is about everything from `start`.
+    pub(super) fn public(&self, name: &str, start: usize) -> R<()> {
         if name.starts_with(['-', '_']) {
-            return self.err("Private members can't be accessed from outside their modules.");
+            return self.err_from("Private members can't be accessed from outside their modules.", start);
         }
         Ok(())
     }
@@ -1260,6 +1359,7 @@ impl<'a> Parser<'_, 'a> {
             slot,
             namespaced: false,
             args,
+            span: Span(0, 0),
             content: NONE,
             dynamic_name: NO_TPL,
             quick: Quick::No,

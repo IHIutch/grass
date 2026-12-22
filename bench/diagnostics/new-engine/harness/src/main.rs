@@ -89,7 +89,15 @@ impl Input {
                 }
                 grass_compiler::from_path(entry, &options).map_err(|e| e.to_string())
             }
-            "new" => new_engine::compile(&self.new, entry, load_paths),
+            "new" => {
+                let directory = Path::new(entry).parent().unwrap().to_str().unwrap().to_owned();
+                let style = new_engine::Style { ascii: true, directory };
+                let options = new_engine::Options { load_paths, style };
+                new_engine::compile(&self.new, entry, &options).map_err(|e| {
+                    let refused = if e.unsupported { "unsupported: " } else { "" };
+                    format!("{refused}{}", e.text)
+                })
+            }
             _ => panic!("unknown engine {engine}"),
         }
     }

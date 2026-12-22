@@ -81,7 +81,7 @@ impl<'a> Values<'a> {
     pub fn calc_verify(&self, args: &[V]) -> R<()> {
         for &v in args {
             if matches!(v.k(), K::Num(u, _) if u >= UNIT_COMPLEX) {
-                return error(format!("Number {} isn't compatible with CSS calculations.", self.inspect(v)));
+                return error(format!("Number {} isn't compatible with CSS calculations.", self.show(v)));
             }
         }
         for (i, &a) in args.iter().enumerate() {
@@ -89,11 +89,15 @@ impl<'a> Values<'a> {
             for &b in &args[i + 1..] {
                 let K::Num(u2, _) = b.k() else { continue };
                 if self.never_compatible(u1, u2) {
-                    return error(format!("{} and {} are incompatible.", self.inspect(a), self.inspect(b)));
+                    return error(format!("{} and {} are incompatible.", self.show(a), self.show(b)));
                 }
             }
         }
         Ok(())
+    }
+
+    pub fn never_compatible_values(&self, a: V, b: V) -> bool {
+        matches!((a.k(), b.k()), (K::Num(a, _), K::Num(b, _)) if self.never_compatible(a, b))
     }
 
     pub fn never_compatible(&self, a: u32, b: u32) -> bool {
@@ -132,7 +136,7 @@ impl<'a> Values<'a> {
             _ => usize::MAX,
         };
         if values.len() > max_args {
-            return error(format!("Only {max_args} arguments allowed, but {} were passed.", values.len()));
+            return error(super::signatures::too_many(max_args, values.len(), false));
         }
         let plain = self.intern(&self.text(name).to_ascii_lowercase());
         let whole = |e: &mut Self, values: &[V]| {
@@ -177,7 +181,8 @@ impl<'a> Values<'a> {
                         }
                     }
                 } else if !values.iter().any(|v| matches!(v.k(), K::Str(..) | K::Calc(_))) {
-                    return error("3 arguments required.");
+                    let were = if values.len() == 1 { "was" } else { "were" };
+                    return error(format!("3 arguments required, but only {} {were} passed.", values.len()));
                 }
                 whole(self, values)
             }

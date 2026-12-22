@@ -1,0 +1,254 @@
+//! Finds out where errors happened and what led there. None of this runs in a
+//! compile that succeeds.
+
+use super::eval::*;
+use crate::program::*;
+use crate::report::Style;
+use crate::values::builtins::{self, Builtin};
+use crate::values::signatures::{self, foreign_channel};
+use crate::values::*;
+
+/// How much white space and comments `s` starts with.
+fn space(s: &str) -> usize {
+    let mut at = 0;
+    loop {
+        let rest = &s[at..];
+        at += match rest.as_bytes() {
+            [b'/', b'/', ..] => rest.find('\n').unwrap_or(rest.len()),
+            [b'/', b'*', ..] => rest[2..].find("*/").map_or(rest.len(), |i| i + 4),
+            [c, ..] if is_space(*c) => 1,
+            _ => return at,
+        }
+    }
+}
+
+impl<'a> Engine<'a> {
+    /// An error as people read it, with the calls that led to it.
+    pub fn describe(&self, e: &Error, style: &Style) -> String {
+        let inner = e.marks.as_ref().filter(|_| !e.in_trace).map(|marks| &marks.place);
+        style.error(&self.v, &self.run.sources, e, &self.trace(inner))
+    }
+
+    /// The calls running now, innermost first, after a place in the last one.
+    pub(super) fn trace(&self, inner: Option<&Place>) -> Vec<(Place, String)> {
+        let frames = &self.run.frames;
+        let member = |i: usize| match i.checked_sub(1).map(|i| frames[i].runs) {
+            None => "root stylesheet".to_owned(),
+            Some(Member::Callable(name)) => format!("{}()", self.v.text(name)),
+            Some(Member::Content) => "@content".to_owned(),
+            Some(Member::Use) => "@use".to_owned(),
+            Some(Member::Forward) => "@forward".to_owned(),
+            Some(Member::Import) => "@import".to_owned(),
+        };
+        let mut trace: Vec<_> = inner.map(|place| (place.clone(), member(frames.len()))).into_iter().collect();
+        trace.extend((0..frames.len()).rev().map(|i| (Place::Source(frames[i].at), member(i))));
+        trace
+    }
+
+    /// Places an error at the last load.
+    #[cold]
+    pub(super) fn at_load(&self, mut e: Box<Error>) -> Box<Error> {
+        if let (None, Some(frame)) = (&e.marks, self.run.frames.last()) {
+            e = located(e, frame.at);
+            e.in_trace = true;
+        }
+        e
+    }
+
+    /// The same for a clash with an earlier load of the same file.
+    #[cold]
+    pub(super) fn at_loads(&self, e: Box<Error>, others: Vec<(Place, String)>) -> Box<Error> {
+        let mut e = self.at_load(e);
+        if let (false, Some(marks)) = (others.is_empty(), &mut e.marks) {
+            marks.label = Some("new load".to_owned());
+            marks.others = others;
+        }
+        e
+    }
+
+    /// Finds where the text of an error comes from: the template `t` of the
+    /// statement `i`. It evaluates the template again, piece by piece.
+    #[cold]
+    #[inline(never)]
+    pub(super) fn in_template(&mut self, mut e: Box<Error>, t: Tpl, i: u32) -> Box<Error> {
+        let (start, end) = match &e.marks {
+            Some(Marks { place: Place::Text { name: None, start, end, .. }, .. }) => (*start, *end),
+            _ => return e,
+        };
+        struct Piece {
+            /// Where its text ends in the text of the template.
+            end: usize,
+            source: Span,
+            /// The expression, if it comes from one. `source` is then `#{...}`.
+            expr: Option<Span>,
+        }
+        let whole = self.ast.stmt_spans[i as usize];
+        let text = self.run.sources.text(whole);
+        let mut at = 0;
+        if let Some(rest) = text.strip_prefix('@') {
+            at = 1 + rest.bytes().take_while(|&c| is_name(c)).count();
+        }
+        at += space(&text[at..]);
+        let mut pieces: Vec<Piece> = Vec::new();
+        let mut done = 0;
+        for k in t.start..t.start + t.len {
+            let part = self.ast.extra[k as usize];
+            if part & EXPR == 0 {
+                let piece = self.v.text(part);
+                // Comments and the space around them are not in the template.
+                while at < text.len() && !text[at..].starts_with(piece) {
+                    let comment = text[at..].starts_with("//");
+                    at += if comment { text[at..].find('\n').unwrap_or(1) } else { 1 };
+                    at += (at..=text.len()).position(|i| text.is_char_boundary(i)).unwrap_or(0);
+                }
+                done += piece.len();
+                let from = whole.0 + at as u32;
+                at += piece.len();
+                pieces.push(Piece { end: done, source: Span(from, whole.0 + at as u32), expr: None });
+            } else {
+                let span = self.ast.outer_span(part & !EXPR);
+                let mark = self.v.draft();
+                let _ = self.append_template(Tpl { start: k, len: 1 }, false);
+                done += self.v.draft() - mark;
+                self.v.cut_draft(mark);
+                let open = text[..(span.0 - whole.0) as usize].rfind("#{").unwrap_or(0);
+                at = (span.1 - whole.0) as usize;
+                at += space(&text[at..]) + 1;
+                let source = Span(whole.0 + open as u32, whole.0 + at as u32);
+                pieces.push(Piece { end: done, source, expr: Some(span) });
+            }
+        }
+        let piece = |offset: usize| pieces.iter().position(|p| offset < p.end).unwrap_or(pieces.len() - 1);
+        let (from, to) = (piece(start), piece(end));
+        let offset = |i: usize, offset: usize| {
+            let start = i.checked_sub(1).map_or(0, |i| pieces[i].end);
+            pieces[i].source.0 + (offset - start) as u32
+        };
+        let (a, b) = (&pieces[from], &pieces[to]);
+        let span = match (a.expr, b.expr) {
+            (Some(a), Some(b)) => Span(a.0, b.1),
+            (Some(_), None) => Span(a.source.0, offset(to, end)),
+            (None, Some(_)) => Span(offset(from, start), b.source.1),
+            (None, None) => Span(offset(from, start), offset(to, end)),
+        };
+        // Dart Sass shows the text too where its parser stopped.
+        let show = start == end && a.expr.is_some();
+        let text = e.marks.take().map(|marks| marks.place).filter(|_| show);
+        e.marks = Some(match text {
+            Some(text) => Marks::with(span, "", vec![(text, "error in interpolated output".to_owned())]),
+            None => Marks::at(span),
+        });
+        e
+    }
+
+    /// Prints a declaration without the value, which is not valid in CSS. That
+    /// only matters if the declaration turns out to be part of the output.
+    #[cold]
+    pub(super) fn unprintable(&mut self, e: Box<Error>, d: Decl, mark: usize, name_end: usize) -> R<()> {
+        let invalid = e.marks.is_none() && !e.unsupported && e.message.ends_with("isn't a valid CSS value.");
+        let e = located(e, self.ast.outer_span(d.value));
+        if !invalid {
+            return Err(e);
+        }
+        self.v.cut_draft(name_end);
+        self.print_declaration(mark, name_end, b": ", d.span);
+        self.sheet.invalidate(e);
+        Ok(())
+    }
+
+    /// Places the error of an `@error` at the call that led to it.
+    #[cold]
+    pub(super) fn thrown_by(&self, mut e: Box<Error>, call: Span) -> Box<Error> {
+        if std::mem::take(&mut e.thrown) {
+            e.marks = Some(Marks::at(call));
+            e.in_trace = true;
+        }
+        e
+    }
+
+    /// An error about a call that does not fit what it calls.
+    #[cold]
+    pub(super) fn misfit<T>(&self, message: impl Into<String>, call: Span, id: u32) -> R<T> {
+        let decl = &self.ast.callables[id as usize];
+        let (params, whole) = (decl.params_span, self.run.sources.before(decl.params_span));
+        // The name belongs to it if there is one right before.
+        let name = whole.trim_end().rsplit(|c: char| c.is_ascii() && !is_name(c as u8)).next().unwrap();
+        let mut from = params.0;
+        if name.starts_with(|c: char| !c.is_ascii_digit() && c != '-') {
+            from -= (whole.len() - whole.trim_end().len() + name.len()) as u32;
+        }
+        let to = from + self.run.sources.text(Span(from, params.1)).trim_end().len() as u32;
+        let others = vec![(Place::Source(Span(from, to)), "declaration".to_owned())];
+        error_at(message, Marks::with(call, "invocation", others))
+    }
+
+    /// The name of a parameter as its declaration spells it.
+    #[cold]
+    pub(super) fn parameter_name(&self, id: u32, sym: u32) -> &'a str {
+        let params = self.run.sources.text(self.ast.callables[id as usize].params_span);
+        let end = |p: &str| p.bytes().position(|c| !is_name(c)).unwrap_or(p.len());
+        let mut names = params.split('$').skip(1).map(|p| &p[..end(p)]);
+        names.find(|name| name.replace('_', "-") == self.v.text(sym)).unwrap_or("")
+    }
+
+    /// Places the error of a built-in function at its call. Arguments that do
+    /// not fit matter more than what the function found, because Dart Sass
+    /// checks them first.
+    #[cold]
+    pub(super) fn builtin_failed(&self, mut e: Box<Error>, b: &Builtin, count: usize, names: &[u32], at: Span) -> Box<Error> {
+        if e.marks.is_some() {
+            return e;
+        }
+        let names: Vec<&str> = names.iter().map(|&n| self.v.text(n)).collect();
+        if let Some(misfit) = signatures::misfit(b.name, count, &names) {
+            e.unsupported = false;
+            e.message = misfit.message;
+            e.marks = misfit.declaration.map(|(module, text)| {
+                let start = "@function ".len();
+                let place = Place::Text {
+                    name: Some(module).filter(|m| !m.is_empty()),
+                    text: format!("@function {text} {{"),
+                    start,
+                    end: start + text.len(),
+                };
+                Marks::with(at, "invocation", vec![(place, "declaration".to_owned())])
+            });
+        } else if !e.unsupported && b.params.len() == builtins::UPDATE.len() {
+            if let Some(message) = foreign_channel(&names, b.name == "scale-color") {
+                e.message = message;
+            }
+        }
+        located(e, at)
+    }
+
+    /// Places an error about numbers that do not go together at those numbers.
+    #[cold]
+    pub(super) fn calculation_failed(&self, mut e: Box<Error>, args: &Args, values: &[V]) -> Box<Error> {
+        let at = |i: usize| self.ast.outer_span(self.ast.extra[args.start as usize + i]);
+        if e.message.ends_with("isn't compatible with CSS calculations.") {
+            let i = values.iter().position(|v| matches!(v.k(), K::Num(u, _) if u >= UNIT_COMPLEX));
+            e.marks = i.map(|i| Marks::at(at(i)));
+        }
+        if e.message.ends_with(" are incompatible.") {
+            let pair = |i: usize| Some((i, (i + 1..values.len()).find(|&j| self.v.never_compatible_values(values[i], values[j]))?));
+            e.marks = (0..values.len()).find_map(pair).map(|(i, j)| {
+                let other = (Place::Source(at(j)), self.v.show(values[j]));
+                Marks::with(at(i), &self.v.show(values[i]), vec![other])
+            });
+        }
+        e
+    }
+
+    /// Places an error about a map whose keys start at `start` in `extra`.
+    #[cold]
+    pub(super) fn duplicate_key(&self, mut e: Box<Error>, start: u32, values: &[V]) -> Box<Error> {
+        let keys: Vec<V> = values.iter().step_by(2).copied().collect();
+        let at = |i: usize| self.ast.outer_span(self.ast.extra[start as usize + i * 2]);
+        let pair = (0..keys.len()).find_map(|i| Some((i, keys[..i].iter().position(|&k| self.v.eq(k, keys[i]))?)));
+        if let Some((second, first)) = pair {
+            let others = vec![(Place::Source(at(first)), "first key".to_owned())];
+            e.marks = Some(Marks::with(at(second), "second key", others));
+        }
+        e
+    }
+}

@@ -19,10 +19,23 @@ impl<'a> Values<'a> {
         }
     }
 
-    pub fn inspect(&self, v: V) -> String {
+    /// How messages show a value.
+    pub fn show(&self, v: V) -> String {
         let mut out = Vec::new();
+        let parens = matches!(v.k(), K::List(l) if {
+            let l = self.list_at(l);
+            !l.brackets && l.len > 0 && !(l.len == 1 && l.sep == Sep::Comma)
+        });
+        if parens {
+            out.push(b'(');
+        }
         match self.write(&mut out, v, true, true) {
-            Ok(()) => String::from_utf8_lossy(&out).into_owned(),
+            Ok(()) => {
+                if parens {
+                    out.push(b')');
+                }
+                String::from_utf8_lossy(&out).into_owned()
+            }
             Err(e) => e.message,
         }
     }
@@ -61,7 +74,7 @@ impl<'a> Values<'a> {
             K::Bool(b) => out.extend_from_slice(if b { b"true" } else { b"false" }),
             K::Num(u, n) => {
                 put(out, b"calc(");
-                self.write_calc_num(out, u, n, inspect)?;
+                self.write_calc_num(out, u, n, inspect);
                 out.push(b')');
             }
             K::Slash(s) => {
@@ -73,7 +86,7 @@ impl<'a> Values<'a> {
             K::List(l) => return self.write_list(out, self.list_at(l), inspect, quote),
             K::Map(m) => {
                 if !inspect {
-                    return error(format!("{} isn't a valid CSS value.", self.inspect(v)));
+                    return error(format!("{} isn't a valid CSS value.", self.show(v)));
                 }
                 out.push(b'(');
                 for (i, e) in self.map_at(m).entries().iter().enumerate() {
@@ -101,7 +114,7 @@ impl<'a> Values<'a> {
             K::CalcOp(_) => self.write_calc_arg(out, v, inspect)?,
             K::Func(f) => {
                 if !inspect {
-                    return error(format!("{} isn't a valid CSS value.", self.inspect(v)));
+                    return error(format!("{} isn't a valid CSS value.", self.show(v)));
                 }
                 put(out, b"get-function(");
                 write_quoted(out, self.function_name(f));
@@ -194,32 +207,33 @@ impl<'a> Values<'a> {
 
     // ---- calculations ---------------------------------------------------
 
-    pub fn write_calc_num(&self, out: &mut Vec<u8>, unit: u32, n: f64, inspect: bool) -> R<()> {
-        if unit >= UNIT_COMPLEX {
-            return unsupported("writing a number with several units");
-        }
-        if n.is_finite() {
+    pub fn write_calc_num(&self, out: &mut Vec<u8>, unit: u32, n: f64, inspect: bool) {
+        let finite = n.is_finite();
+        if finite {
             if inspect { write_exact(out, n) } else { write_f64(out, n) }
-            self.write_unit(out, unit);
-            return Ok(());
-        }
-        out.extend_from_slice(if n.is_nan() {
-            b"NaN"
-        } else if n < 0.0 {
-            b"-infinity"
         } else {
-            b"infinity"
-        });
-        if unit != 0 {
-            out.extend_from_slice(b" * 1");
-            self.write_unit(out, unit);
+            put(out, if n.is_nan() { b"NaN" } else if n < 0.0 { b"-infinity" } else { b"infinity" });
         }
-        Ok(())
+        if finite && unit < UNIT_COMPLEX {
+            return self.write_unit(out, unit);
+        }
+        let ComplexUnit { num, den } = self.unit_parts(unit);
+        for (i, &u) in num.iter().enumerate() {
+            put(out, if finite && i == 0 { b"" } else { b" * 1" });
+            self.write_unit(out, u);
+        }
+        for &u in &den {
+            put(out, b" / 1");
+            self.write_unit(out, u);
+        }
     }
 
     pub fn write_calc_arg(&self, out: &mut Vec<u8>, v: V, inspect: bool) -> R<()> {
         match v.k() {
-            K::Num(u, n) => self.write_calc_num(out, u, n, inspect),
+            K::Num(u, n) => {
+                self.write_calc_num(out, u, n, inspect);
+                Ok(())
+            }
             K::CalcOp(id) => {
                 let op = self.calc_ops[id as usize];
                 let level = |o: u8| if matches!(o, b'+' | b'-') { 1 } else { 2 };
@@ -236,7 +250,7 @@ impl<'a> Values<'a> {
                     (Some(_), b'/') => true,
                     (Some(_), b'+') => false,
                     (Some(o), _) => level(o) == 1,
-                    (None, b'/') => matches!(op.right.k(), K::Num(u, n) if !n.is_finite() && u != 0),
+                    (None, b'/') => matches!(op.right.k(), K::Num(u, n) if u >= UNIT_COMPLEX || !n.is_finite() && u != 0),
                     _ => false,
                 };
                 self.write_parens(out, op.right, right, inspect)
@@ -295,9 +309,9 @@ impl<'a> Values<'a> {
     #[inline]
     pub fn draft_value(&mut self, v: V, quote: bool) -> R<()> {
         let mut out = std::mem::take(&mut self.scratch);
-        self.write(&mut out, v, false, quote)?;
+        let written = self.write(&mut out, v, false, quote);
         self.scratch = out;
-        Ok(())
+        written
     }
 
     /// Turns the text after `mark` into what an unquoted string prints.

@@ -1,7 +1,7 @@
 //! The source files of a compile, already in memory, the rules by which
 //! `@use` and `@import` find them, and where in them a piece of code is.
 
-use crate::values::{error, hash_bytes, mix, unsupported, R};
+use crate::values::{error, hash_bytes, mix, unsupported, Span, R};
 use std::collections::HashMap;
 use std::hash::{BuildHasherDefault, Hasher};
 
@@ -48,12 +48,12 @@ impl FileTree {
                 return Ok(found);
             }
         }
-        error(format!("Can't find stylesheet to import: {url}"))
+        error("Can't find stylesheet to import.")
     }
 
     fn resolve_in(&self, dir: &str, url: &str, import: bool) -> R<Option<String>> {
         // Nothing to normalize: the directory of a known file and plain names.
-        if dir.len() > 1 && !url.is_empty() && !url.starts_with('/') && !url.contains("//") && !url.contains("./") {
+        if dir.len() > 1 && !url.is_empty() && !url.starts_with('/') && !url.ends_with('/') && !url.contains("//") && !url.contains("./") {
             let mut path = String::with_capacity(dir.len() + url.len() + 8);
             for part in [dir, "/", url] {
                 path.push_str(part);
@@ -62,6 +62,7 @@ impl FileTree {
                 return Ok(Some(found));
             }
         }
+        let dir = if url.starts_with('/') { "/" } else { dir };
         let mut parts: Vec<&str> = dir.split('/').filter(|p| !p.is_empty() && *p != ".").collect();
         for part in url.split('/') {
             match part {
@@ -78,8 +79,10 @@ impl FileTree {
         }
         let root = if dir.starts_with('/') { "/" } else { "" };
         let path = format!("{root}{}", parts.join("/"));
-        if let Some(found) = self.resolve_partial(&path, import)? {
-            return Ok(Some(found));
+        if !url.ends_with('/') {
+            if let Some(found) = self.resolve_partial(&path, import)? {
+                return Ok(Some(found));
+            }
         }
         if [".scss", ".sass", ".css"].iter().any(|e| path.ends_with(e)) {
             return Ok(None);
@@ -101,35 +104,28 @@ impl FileTree {
         }
         let exact = [".scss", ".sass", ".css"].iter().any(|e| name.ends_with(e));
         let mut buf = String::with_capacity(path.len() + 8);
-        let mut find = |ext: &str| -> R<Option<String>> {
-            let mut found = None;
+        let mut found: Vec<String> = Vec::new();
+        for ext in if exact { &[""][..] } else { &[".sass", ".scss", ".css"] } {
+            if *ext == ".css" && !found.is_empty() {
+                break;
+            }
             for prefix in ["_", ""] {
                 buf.clear();
                 for part in [dir, prefix, name, ext] {
                     buf.push_str(part);
                 }
                 if self.has(&buf) {
-                    if found.is_some() {
-                        return error("It's not clear which file to import.");
-                    }
-                    found = Some(buf.clone());
+                    found.push(buf.clone());
                 }
             }
-            Ok(found)
-        };
-        let found = if exact {
-            find("")?
-        } else {
-            let scss = find(".scss")?;
-            if find(".sass")?.is_some() {
-                return unsupported(format!("the indented syntax ({path}.sass)"));
-            }
-            match scss {
-                Some(f) => Some(f),
-                None => find(".css")?,
-            }
-        };
+        }
+        if found.len() > 1 {
+            let files = found.join("\n  ");
+            return error(format!("It's not clear which file to import. Found:\n  {files}"));
+        }
+        let found = found.pop();
         match &found {
+            Some(f) if f.ends_with(".sass") => unsupported(format!("the indented syntax ({f})")),
             Some(f) if !f.ends_with(".scss") => unsupported(format!("importing {f}")),
             _ => Ok(found),
         }
@@ -150,10 +146,6 @@ struct Source<'a> {
     text: &'a str,
 }
 
-/// A piece of source: the offsets of its start and its end.
-#[derive(Clone, Copy)]
-pub struct Span(pub u32, pub u32);
-
 impl<'a> Sources<'a> {
     /// Adds a file. Returns the offset where it starts.
     pub(crate) fn add(&mut self, path: u32, text: &'a str) -> u32 {
@@ -165,6 +157,25 @@ impl<'a> Sources<'a> {
     /// The file that holds an offset.
     fn at(&self, offset: u32) -> &Source<'a> {
         &self.all[self.all.partition_point(|s| s.start <= offset) - 1]
+    }
+
+    /// The file that holds an offset: its path, its text and where the offset
+    /// is in it.
+    pub(crate) fn find(&self, offset: u32) -> (u32, &'a str, usize) {
+        let source = self.at(offset);
+        (source.path, source.text, (offset - source.start) as usize)
+    }
+
+    /// The source a span covers.
+    pub(crate) fn text(&self, span: Span) -> &'a str {
+        let (_, text, start) = self.find(span.0);
+        &text[start..start + (span.1 - span.0) as usize]
+    }
+
+    /// The source of the same file before a span.
+    pub(crate) fn before(&self, span: Span) -> &'a str {
+        let (_, text, start) = self.find(span.0);
+        &text[..start]
     }
 
     /// Whether a comment stays on the line of what is printed before it, or

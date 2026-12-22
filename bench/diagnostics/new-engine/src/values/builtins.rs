@@ -93,7 +93,7 @@ pub static BUILTINS: &[Builtin] = &[
     f("percentage", NUMBER, 1, |e, a| {
         let (u, n) = e.number(a[0], "$number: ")?;
         if u != 0 {
-            return error(format!("$number: Expected {} to have no units.", e.inspect(a[0])));
+            return error(format!("$number: Expected {} to have no units.", e.show(a[0])));
         }
         Ok(V::Num(PERCENT, n * 100.0))
     }),
@@ -278,9 +278,10 @@ pub static BUILTINS: &[Builtin] = &[
     f("keywords", &["args"], 1, |e, a| match a[0].k() {
         K::List(l) if e.list_at(l).is_args() => {
             let k = e.list_at(l).keywords;
+            e.keywords_read.push(k);
             Ok(if k == NO_KEYWORDS { e.map(&[]) } else { V::Map(k) })
         }
-        _ => error(format!("$args: {} is not an argument list.", e.inspect(a[0]))),
+        _ => error(format!("$args: {} is not an argument list.", e.show(a[0]))),
     }),
     ask("variable-exists", &["name"], Ask::Variable),
     ask("global-variable-exists", &["name", "module"], Ask::Variable),
@@ -348,7 +349,7 @@ pub static BUILTINS: &[Builtin] = &[
             return unsupported("mix() with a $method");
         }
         let (x, y) = (color(e, a[0], "color1")?, color(e, a[1], "color2")?);
-        let weight = if a[2].is_undef() { 50.0 } else { bounded(e, a[2], "weight", 0.0, 100.0)? };
+        let weight = if a[2].is_undef() { 50.0 } else { bounded(e, a[2], "weight", 0.0, 100.0, Some("%"))? };
         let c = mix_colors(&x, &y, weight / 100.0);
         Ok(e.color(c))
     }),
@@ -397,7 +398,7 @@ pub static BUILTINS: &[Builtin] = &[
             }
             return css_call(e, "invert", &a[..1]);
         }
-        let weight = if a[1].is_undef() { 100.0 } else { bounded(e, a[1], "weight", 0.0, 100.0)? };
+        let weight = if a[1].is_undef() { 100.0 } else { bounded(e, a[1], "weight", 0.0, 100.0, Some("%"))? };
         let c = color(e, a[0], "color")?;
         let [red, green, blue] = c.rgb().map(|v| 255.0 - v);
         let inverse = Color::from_rgb(red, green, blue, c.alpha);
@@ -447,8 +448,8 @@ pub static BUILTINS: &[Builtin] = &[
     }),
     f("color.channel", &["color", "channel", "space"], 2, |e, a| {
         let c = color(e, a[0], "color")?;
-        let K::Str(true, name) = a[1].k() else {
-            return error(format!("$channel: Expected {} to be a quoted string.", e.inspect(a[1])));
+        let (true, name) = string(e, a[1], "channel")? else {
+            return error(format!("$channel: Expected {} to be a quoted string.", e.show(a[1])));
         };
         let space = match a[2].k() {
             K::Undef | K::Null => c.space,
@@ -458,7 +459,10 @@ pub static BUILTINS: &[Builtin] = &[
                 "hwb" => Space::Hwb,
                 _ => return unsupported("this color space"),
             },
-            _ => return error(format!("$space: Expected {} to be an unquoted string.", e.inspect(a[2]))),
+            _ => {
+                string(e, a[2], "space")?;
+                return error(format!("$space: Expected {} to be an unquoted string.", e.show(a[2])));
+            }
         };
         let name = e.text(name);
         if name == "alpha" {
@@ -470,7 +474,11 @@ pub static BUILTINS: &[Builtin] = &[
             Space::Hwb => ["hue", "whiteness", "blackness"],
         };
         let Some(i) = names.iter().position(|n| *n == name) else {
-            return error(format!("$channel: Color {} doesn't have a channel named \"{name}\".", e.inspect(a[0])));
+            let c = if space == c.space { c } else { c.to(space) };
+            let mut color = Vec::new();
+            c.write(&mut color, true);
+            let color = String::from_utf8_lossy(&color);
+            return error(format!("$channel: Color {color} has no channel named {name}."));
         };
         let v = if space == c.space { c.ch[i] } else { c.to(space).ch[i] };
         Ok(match (space, i) {
@@ -520,7 +528,7 @@ pub fn calc_only(f: u32) -> bool {
 pub fn string(e: &Values, v: V, name: &str) -> R<(bool, u32)> {
     match v.k() {
         K::Str(q, id) => Ok((q, id)),
-        _ => error(format!("${name}: {} is not a string.", e.inspect(v))),
+        _ => error(format!("${name}: {} is not a string.", e.show(v))),
     }
 }
 
@@ -533,7 +541,7 @@ pub fn name_of(e: &mut Values, v: V) -> R<u32> {
 fn color(e: &Values, v: V, name: &str) -> R<Color> {
     match v.k() {
         K::Color(c) => Ok(e.color_at(c)),
-        _ => error(format!("${name}: {} is not a color.", e.inspect(v))),
+        _ => error(format!("${name}: {} is not a color.", e.show(v))),
     }
 }
 
@@ -548,17 +556,20 @@ fn number_named(e: &Values, v: V, name: &str) -> R<(u32, f64)> {
 fn integer(e: &Values, v: V, name: &str) -> R<i64> {
     let (u, n) = number_named(e, v, name)?;
     if u != 0 {
-        return error(format!("${name}: Expected {} to have no units.", e.inspect(v)));
+        return error(format!("${name}: Expected {} to have no units.", e.show(v)));
     }
     match fuzzy_int(n) {
         Some(i) => Ok(i),
-        None => error(format!("${name}: {} is not an int.", e.inspect(v))),
+        // Dart Sass forgets which argument these are.
+        None if matches!(name, "start-at" | "end-at") => error(format!("{} is not an int.", e.show(v))),
+        None => error(format!("${name}: {} is not an int.", e.show(v))),
     }
 }
 
-/// A number within bounds, whatever its unit.
-fn bounded(e: &Values, v: V, name: &str, min: f64, max: f64) -> R<f64> {
-    let (_, n) = number_named(e, v, name)?;
+/// A number within bounds, whatever its unit. A message gives the bounds in
+/// `unit`, or in that of the number.
+fn bounded(e: &Values, v: V, name: &str, min: f64, max: f64, unit: Option<&str>) -> R<f64> {
+    let (u, n) = number_named(e, v, name)?;
     if fuzzy_eq(n, min) {
         return Ok(min);
     }
@@ -566,7 +577,9 @@ fn bounded(e: &Values, v: V, name: &str, min: f64, max: f64) -> R<f64> {
         return Ok(max);
     }
     if !(min..=max).contains(&n) {
-        return error(format!("${name}: Expected {} to be within {min} and {max}.", e.inspect(v)));
+        let own = e.unit_string(u);
+        let unit = unit.unwrap_or(&own);
+        return error(format!("${name}: Expected {} to be within {min}{unit} and {max}{unit}.", e.show(v)));
     }
     Ok(n)
 }
@@ -588,13 +601,13 @@ fn length(e: &Values, v: V) -> u32 {
 fn list_index(e: &Values, n: V, len: u32) -> R<usize> {
     let (_, value) = e.number(n, "$n: ")?;
     let Some(i) = fuzzy_int(value) else {
-        return error(format!("$n: {} is not an int.", e.inspect(n)));
+        return error(format!("$n: {} is not an int.", e.show(n)));
     };
     if i == 0 {
         return error("$n: List index may not be 0.");
     }
     if i.unsigned_abs() > u64::from(len) {
-        return error(format!("$n: Invalid index {} for a list with {len} elements.", e.inspect(n)));
+        return error(format!("$n: Invalid index {} for a list with {len} elements.", e.show(n)));
     }
     Ok(if i > 0 { i - 1 } else { i + i64::from(len) } as usize)
 }
@@ -603,7 +616,7 @@ fn separator(e: &Values, v: V, auto: Sep) -> R<Sep> {
     let K::Str(_, id) = v.k() else {
         return match v.k() {
             K::Undef => Ok(auto),
-            _ => error(format!("$separator: {} is not a string.", e.inspect(v))),
+            _ => error(format!("$separator: {} is not a string.", e.show(v))),
         };
     };
     match e.text(id) {
@@ -618,7 +631,7 @@ fn separator(e: &Values, v: V, auto: Sep) -> R<Sep> {
 pub fn the_map(e: &Values, v: V, name: &str) -> R<Map> {
     match e.as_map(v) {
         Some(m) => Ok(m),
-        None => error(format!("${name}: {} is not a map.", e.inspect(v))),
+        None => error(format!("${name}: {} is not a map.", e.show(v))),
     }
 }
 
@@ -663,7 +676,7 @@ fn extreme(e: &mut Values, a: &[V], min: bool) -> R<V> {
     for &v in &a[1..] {
         let (u, n) = e.number(v, "")?;
         if !e.unit_compatible(best.0, u) {
-            return error(format!("Incompatible units {} and {}.", e.unit_string(u), e.unit_string(best.0)));
+            return e.incompatible(V::Num(best.0, best.1), v);
         }
         let other = if best.0 == 0 || u == 0 { n } else { n * e.unit_factor(u, best.0).unwrap() };
         if if min { fuzzy_lt(other, best.1) } else { fuzzy_lt(best.1, other) } {
@@ -725,12 +738,27 @@ fn unit_or_percent(e: &Values, v: V, name: &str, max: f64) -> R<f64> {
     match u {
         0 => Ok(n),
         PERCENT => Ok(n * max / 100.0),
-        _ => error(format!("${name}: Expected {} to have unit \"%\" or no units.", e.inspect(v))),
+        _ => error(format!("${name}: Expected {} to have unit \"%\" or no units.", e.show(v))),
     }
 }
 
 fn clamp(n: f64, max: f64) -> f64 {
     if n.is_nan() { 0.0 } else { n.clamp(0.0, max) }
+}
+
+/// Fails unless a list separates its items as CSS functions do.
+fn css_list(e: &mut Values, v: V, slash: bool) -> R<()> {
+    let l = e.as_list(v);
+    let separator = l.sep == Sep::Comma || !slash && l.sep == Sep::Slash;
+    if !separator && !l.brackets {
+        return Ok(());
+    }
+    let or_slash = if slash { " or slash-" } else { "" };
+    error(match (separator, l.brackets) {
+        (true, true) => format!("$channels: Expected an unbracketed, space-{or_slash}separated list, was {}", e.show(v)),
+        (true, _) => format!("$channels: Expected a space-{or_slash}separated list, was {}", e.show(v)),
+        _ => format!("$channels: Expected an unbracketed list, was {}", e.show(v)),
+    })
 }
 
 /// Splits `rgb(1 2 3 / 4)` into arguments, or finds that it stays CSS.
@@ -741,31 +769,44 @@ fn channels(e: &mut Values, v: V, name: &str) -> R<Result<Vec<V>, V>> {
     }
     let mut list = e.as_list(v);
     let mut alpha = None;
+    css_list(e, v, true)?;
     if list.sep == Sep::Slash {
         if list.len != 2 {
-            return error("Only 2 slash-separated elements allowed.");
+            let were = if list.len == 1 { "was" } else { "were" };
+            return error(format!("$channels: Only 2 slash-separated elements allowed, but {} {were} passed.", list.len));
         }
         alpha = Some(list.items()[1]);
         if is_var(e, list.items()[0]) {
             return css(e);
         }
+        css_list(e, list.items()[0], false)?;
         list = e.as_list(list.items()[0]);
     }
-    if list.sep == Sep::Comma || list.brackets {
-        return error("$channels must be an unbracketed, space-separated list.");
+    if list.len == 0 {
+        return error("$channels: Color component list may not be empty.");
     }
     let mut out = list.items().to_vec();
     if out.iter().chain(&alpha).any(|&v| matches!(v.k(), K::Str(false, id) if e.text(id).contains('/') || ["none", "from"].iter().any(|w| e.text(id).eq_ignore_ascii_case(w)))) {
         return unsupported(format!("this form of {name}()"));
     }
-    if out.len() > 3 {
-        return error("Only 3 elements allowed.");
+    let hsl = name.starts_with("hsl");
+    for (i, &item) in out.iter().enumerate() {
+        if !is_special(e, item) && !matches!(e.unslash(item).k(), K::Num(..)) {
+            let names = if hsl { ["hue", "saturation", "lightness"] } else { ["red", "green", "blue"] };
+            let which = names.get(i).map_or(format!("channel {}", i + 1), |n| format!("{n} channel"));
+            return error(format!("$channels: Expected {which} to be a number, was {}.", e.show(item)));
+        }
     }
-    if out.len() < 3 {
+    if out.len() != 3 {
         if out.iter().any(|&v| is_special(e, v)) {
             return css(e);
         }
-        return error("Missing channel.");
+        let space = if hsl { "hsl" } else { "rgb" };
+        return error(format!(
+            "$channels: The {space} color space has 3 channels but {} has {}.",
+            e.show(v),
+            out.len()
+        ));
     }
     if let K::Slash(s) = out[2].k() {
         let (left, right) = e.slash_parts(s);
@@ -873,7 +914,7 @@ fn mix_colors(a: &Color, b: &Color, weight: f64) -> Color {
 /// Adds to saturation (1) or lightness (2). The result is an HSL color.
 fn shift(e: &mut Values, a: &[V], i: usize, sign: f64) -> R<V> {
     let c = color(e, a[0], "color")?;
-    let amount = bounded(e, a[1], "amount", 0.0, 100.0)?;
+    let amount = bounded(e, a[1], "amount", 0.0, 100.0, None)?;
     let mut hsl = c.to(Space::Hsl);
     hsl.ch[i] = (hsl.ch[i] + amount * sign).clamp(0.0, 100.0);
     Ok(e.color(hsl.to(c.space)))
@@ -881,7 +922,7 @@ fn shift(e: &mut Values, a: &[V], i: usize, sign: f64) -> R<V> {
 
 fn fade(e: &mut Values, a: &[V], sign: f64) -> R<V> {
     let c = color(e, a[0], "color")?;
-    let amount = bounded(e, a[1], "amount", 0.0, 1.0)?;
+    let amount = bounded(e, a[1], "amount", 0.0, 1.0, Some(""))?;
     Ok(e.color(Color { alpha: (c.alpha + amount * sign).clamp(0.0, 1.0), format: NONE, ..c }))
 }
 
@@ -921,20 +962,23 @@ fn update(e: &mut Values, a: &[V], how: Update) -> R<V> {
         if matches!(a[i].k(), K::Str(false, _)) {
             return unsupported("a missing color channel");
         }
+        if how == Update::Change && !matches!(a[i].k(), K::Num(..)) {
+            return error(format!("${name}: {} is not a number or unquoted \"none\".", e.show(a[i])));
+        }
         p[i] = Some(if how == Update::Scale {
             let (u, _) = e.number(a[i], &format!("${name}: "))?;
             if u != PERCENT {
-                return error(format!("${name}: Expected {} to have unit \"%\".", e.inspect(a[i])));
+                return error(format!("${name}: Expected {} to have unit \"%\".", e.show(a[i])));
             }
-            bounded(e, a[i], name, -100.0, 100.0)? / 100.0
+            bounded(e, a[i], name, -100.0, 100.0, Some("%"))? / 100.0
         } else if i == 4 {
             angle(e, a[i], name)?
         } else if i == 9 && how == Update::Change {
             let (u, _) = e.number(a[i], "$alpha: ")?;
             if u == PERCENT {
-                bounded(e, a[i], name, 0.0, 100.0)? / 100.0
+                bounded(e, a[i], name, 0.0, 100.0, Some("%"))? / 100.0
             } else {
-                bounded(e, a[i], name, 0.0, 1.0)?
+                bounded(e, a[i], name, 0.0, 1.0, None)?
             }
         } else {
             e.number(a[i], &format!("${name}: "))?.1

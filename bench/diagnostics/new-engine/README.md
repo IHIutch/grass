@@ -14,8 +14,7 @@ Dart Sass 1.101.0.
 "Memory added" is how far one compile raises the peak above the loaded files.
 
 **Grass does work that the new engine skips.** The engine evaluates `@warn` and
-`@debug` but does not deliver them. It has no deprecation warnings, no source
-positions or stack traces in errors, no source maps and no plain CSS imports. We
+`@debug` but does not deliver them. It has no deprecation warnings and no source maps. We
 did not measure what these would cost. The [full list](#what-it-leaves-out) is
 below.
 
@@ -29,6 +28,24 @@ for remembered results (#152), and the four small features added since:
 | Bootstrap | 17.07 ms | 3.61 ms | 4.73× | 227.4 → 46.6 |
 | Bulma | 41.41 ms | 8.90 ms | 4.65× | 558.4 → 129.1 |
 | Grafana (never tuned for) | 3.25 ms | 0.91 ms | 3.58× | 44.9 → 12.0 |
+
+## What plan 009 added
+
+**Errors** have the text, the marked source and the stack trace of Dart Sass.
+All 1,202 sass-spec cases where the engine reports an error match the expected
+text in full.
+
+| M instructions | Bootstrap | Bulma | Grafana |
+|---|---:|---:|---:|
+| before | 46.65 | 129.15 | 12.03 |
+| positions and traces in errors | 47.97 (+2.8%) | 134.72 (+4.3%) | 12.24 (+1.8%) |
+
+Messages differ from Dart Sass in these known cases, which only random
+stylesheets found:
+
+- A color whose channels are not whole numbers can differ in the last digit.
+- If a program breaks two rules, one of them an `@extend` across media queries,
+  the engine may report the other one.
 
 ## Recommendation
 
@@ -244,7 +261,6 @@ corpus cache did not have, and fail in both engines.
 
 - deprecation warnings
 - the text of `@warn` and `@debug` (the values are evaluated)
-- source positions and stack traces in errors
 - source maps
 
 **Refused with an "unsupported" error**, so that the engine does not guess:

@@ -88,6 +88,9 @@ impl Printer<'_, '_> {
     fn write_node(&self, out: &mut Vec<u8>, n: &Node, trails: bool) -> R<()> {
         match n.kind {
             Kind::Text => {
+                if let Some((_, e)) = self.out.invalid.iter().find(|i| n.a < i.0 && i.0 <= n.b) {
+                    return error_at(e.message.clone(), e.marks.clone().expect("a place"));
+                }
                 out.extend_from_slice(&self.out.text[n.a as usize..n.b as usize]);
                 return Ok(());
             }

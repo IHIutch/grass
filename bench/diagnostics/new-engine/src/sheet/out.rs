@@ -3,7 +3,7 @@
 //! nested rule relative to its siblings, not in the order text is produced.
 //! Selectors stay as ids until the end, when every `@extend` is known.
 
-use crate::files::Span;
+
 use crate::values::*;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -57,6 +57,9 @@ pub const ROOT: u32 = 0;
 pub struct Out {
     pub text: Vec<u8>,
     pub nodes: Vec<Node>,
+    /// Declarations without a valid value: where each ends in the text, and
+    /// the error if it is printed.
+    pub invalid: Vec<(u32, Box<Error>)>,
 }
 
 impl Out {
@@ -74,7 +77,7 @@ impl Out {
             b: 0,
             span: Span(0, 0),
         });
-        Out { text: Vec::with_capacity(256 * 1024), nodes }
+        Out { text: Vec::with_capacity(256 * 1024), nodes, invalid: Vec::new() }
     }
 
     pub fn add(&mut self, parent: u32, kind: Kind, a: u32, b: u32, span: Span) -> u32 {

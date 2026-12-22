@@ -269,6 +269,8 @@ pub struct Values<'a> {
     pub(super) callable_names: Vec<u32>,
     /// Text under construction. Users append and cut back to where they began.
     pub(super) scratch: Vec<u8>,
+    /// Keyword arguments that something looked at. Others are an error.
+    pub keywords_read: Vec<u32>,
 }
 
 impl<'a> Values<'a> {
@@ -289,6 +291,7 @@ impl<'a> Values<'a> {
             units: Vec::new(),
             callable_names: Vec::new(),
             scratch: Vec::with_capacity(4096),
+            keywords_read: Vec::new(),
         };
         let strs = &mut values.strs;
         strs.intern_static("");
@@ -547,28 +550,29 @@ impl<'a> Values<'a> {
         UNIT_COMPLEX + at as u32
     }
 
-    /// (dimension, size of one unit in the dimension's base unit)
+    /// The dimension, and how many of the unit are as much as one of the
+    /// largest one. The quotients of these are exactly the factors of Dart Sass.
     fn unit_scale(&self, unit: u32) -> Option<(u8, f64)> {
         use std::f64::consts::PI;
         Some(match self.strs.get(unit) {
-            "px" => (0, 1.0),
-            "in" => (0, 96.0),
-            "cm" => (0, 96.0 / 2.54),
-            "mm" => (0, 96.0 / 25.4),
-            "q" | "Q" => (0, 96.0 / 101.6),
-            "pt" => (0, 4.0 / 3.0),
-            "pc" => (0, 16.0),
-            "deg" => (1, 1.0),
-            "grad" => (1, 0.9),
-            "rad" => (1, 180.0 / PI),
-            "turn" => (1, 360.0),
+            "px" => (0, 96.0),
+            "in" => (0, 1.0),
+            "cm" => (0, 2.54),
+            "mm" => (0, 25.4),
+            "q" | "Q" => (0, 101.6),
+            "pt" => (0, 72.0),
+            "pc" => (0, 6.0),
+            "deg" => (1, 360.0),
+            "grad" => (1, 400.0),
+            "rad" => (1, 2.0 * PI),
+            "turn" => (1, 1.0),
             "s" => (2, 1.0),
-            "ms" => (2, 0.001),
-            "Hz" => (3, 1.0),
-            "kHz" => (3, 1000.0),
+            "ms" => (2, 1000.0),
+            "Hz" => (3, 1000.0),
+            "kHz" => (3, 1.0),
             "dpi" => (4, 1.0),
-            "dpcm" => (4, 2.54),
-            "dppx" => (4, 96.0),
+            "dpcm" => (4, 1.0 / 2.54),
+            "dppx" => (4, 1.0 / 96.0),
             _ => return None,
         })
     }
@@ -600,7 +604,7 @@ impl<'a> Values<'a> {
         }
         let (d1, s1) = self.unit_scale(from)?;
         let (d2, s2) = self.unit_scale(to)?;
-        (d1 == d2).then(|| s1 / s2)
+        (d1 == d2).then(|| s2 / s1)
     }
 
     /// Whether two numbers can be compared or added.

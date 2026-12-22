@@ -17,13 +17,14 @@ impl ArgList {
     /// Adds the values of `$rest...`.
     pub fn spread(&mut self, v: &mut Values, rest: V) -> R<()> {
         match rest.k() {
-            K::Map(m) => self.spread_map(v, v.map_at(m)),
+            K::Map(m) => self.spread_map(v, v.map_at(m), rest),
             K::List(l) => {
                 let l = v.list_at(l);
                 self.sep = (l.sep != Sep::Undecided).then_some(l.sep);
                 self.pos.extend(l.items().iter().map(|&item| v.unslash(item)));
                 if l.is_args() && l.keywords != NO_KEYWORDS {
-                    self.spread_map(v, v.map_at(l.keywords))?;
+                    v.keywords_read.push(l.keywords);
+                    self.spread_map(v, v.map_at(l.keywords), rest)?;
                 }
                 Ok(())
             }
@@ -34,31 +35,31 @@ impl ArgList {
         }
     }
 
-    /// Adds a map of keyword arguments.
-    pub fn spread_map(&mut self, v: &mut Values, map: Map) -> R<()> {
+    /// Adds a map of keyword arguments, which is the value `whole`.
+    pub fn spread_map(&mut self, v: &mut Values, map: Map, whole: V) -> R<()> {
         for e in map.entries() {
             let K::Str(_, key) = e.key.k() else {
-                return error(format!("Variable keyword argument map must have string keys: {}", v.inspect(e.key)));
+                let (key, map) = (v.show(e.key), v.show(whole));
+                return error(format!(
+                    "Variable keyword argument map must have string keys.\n{key} is not a string in {map}."
+                ));
             };
             let sym = v.symbol_of(key);
-            if self.named.iter().any(|n| n.0 == sym) {
-                return error("Duplicate argument.");
+            let value = v.unslash(e.value);
+            match self.named.iter_mut().find(|n| n.0 == sym) {
+                Some(named) => named.1 = value,
+                None => self.named.push((sym, value)),
             }
-            self.named.push((sym, v.unslash(e.value)));
         }
         Ok(())
     }
 }
 
-/// Why a built-in function cannot be called with `count` arguments.
-pub fn wrong_count<T>(b: &Builtin, count: usize) -> R<T> {
-    if matches!(b.does, Does::Nothing) {
-        return unsupported(format!("{}()", b.name));
-    }
-    if count < b.min {
-        return error(format!("Missing argument in {}().", b.name));
-    }
-    error(format!("Only {} arguments allowed, but {count} were passed.", b.params.len()))
+/// Fails because the arguments do not fit a built-in function. Only the
+/// caller knows enough to say why.
+#[cold]
+pub fn misfit<T>(b: &Builtin) -> R<T> {
+    unsupported(format!("these arguments of {}()", b.name))
 }
 
 /// Where the arguments called `names` go, after `count` others: the usual form
@@ -100,7 +101,7 @@ pub fn place(v: &Values, b: &Builtin, mut list: ArgList) -> R<Vec<V>> {
         given = 2;
     }
     if given > b.params.len() && !b.rest {
-        return wrong_count(b, given);
+        return misfit(b);
     }
     if values.len() < b.params.len() {
         values.resize(b.params.len(), V::Undef);
@@ -112,10 +113,10 @@ pub fn place(v: &Values, b: &Builtin, mut list: ArgList) -> R<Vec<V>> {
             if color || b.name == "map-merge" || b.calc.is_some() || b.rest && !b.params.is_empty() {
                 return unsupported(format!("{}() with an argument named ${name}", b.name));
             }
-            return error(format!("No parameter named ${name}."));
+            return misfit(b);
         };
         if at < given {
-            return error(format!("Argument ${name} was passed both by position and by name."));
+            return misfit(b);
         }
         values[at] = value;
     }
@@ -125,7 +126,7 @@ pub fn place(v: &Values, b: &Builtin, mut list: ArgList) -> R<Vec<V>> {
         if b.name == "saturate" {
             return unsupported("saturate() with a named argument");
         }
-        return wrong_count(b, 0);
+        return misfit(b);
     }
     check_positional(b, given)?;
     Ok(values)

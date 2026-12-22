@@ -46,6 +46,7 @@ struct Extend {
     optional: bool,
     /// Text of the media queries around it, or NONE.
     media: u32,
+    span: Span,
 }
 
 /// A complex selector with what the algorithm needs to know about its origin.
@@ -66,6 +67,8 @@ struct Ext {
     /// index into `origins`, or NONE. Two merged rules count as optional, but
     /// each must still match by itself.
     origin: u32,
+    /// The `@extend` it comes from.
+    by: u32,
     /// Stands for the selector being extended itself.
     itself: bool,
 }
@@ -118,6 +121,8 @@ struct Extender<'e, 'a> {
     out: &'e mut Out,
     /// The modules each module uses.
     upstream: &'e [Vec<u32>],
+    /// Where each `@extend` is.
+    spans: Vec<Span>,
     compounds: Slices,
     complexes: Slices,
     /// Lowest and highest specificity by complex id.
@@ -131,8 +136,10 @@ struct Extender<'e, 'a> {
     /// The rules and extensions of the module at hand, and of the others.
     store: Store,
     stores: Vec<Store>,
-    /// One `@extend` as `(NONE, NONE)`, or two of these that were merged.
+    /// One `@extend` as `(NONE, its number)`, or two of these that were merged.
     origins: Vec<(u32, u32)>,
+    /// What runs now, and the rule it changes, for the message about a clash.
+    step: Option<(Step, u32)>,
     module: usize,
     /// A compound that nothing else equals.
     base: [u32; 1],
@@ -276,10 +283,6 @@ fn chunks(
         (false, true) => vec![a],
         (false, false) => vec![[&a[..], &b[..]].concat(), [&b[..], &a[..]].concat()],
     }
-}
-
-fn media_clash<T>() -> R<T> {
-    error("You may not @extend selectors across media queries.")
 }
 
 impl<'a> Extender<'_, 'a> {
@@ -912,6 +915,7 @@ impl<'a> Extender<'_, 'a> {
             media: NONE,
             optional: true,
             origin: NONE,
+            by: NONE,
             itself: true,
         })
     }
@@ -1026,10 +1030,10 @@ impl<'a> Extender<'_, 'a> {
             }
         }
         let Some(options) = options else { return Ok(None) };
-        let fits_media = |e: &Ext| e.media == NONE || e.media == media;
+        let other_media = |e: &&Ext| e.media != NONE && e.media != media;
         if let [only] = &options[..] {
-            if !only.iter().all(fits_media) {
-                return media_clash();
+            if let Some(ext) = only.iter().find(other_media) {
+                return self.media_clash(ext);
             }
             return Ok(Some(only.iter().map(|e| e.extender).collect()));
         }
@@ -1049,8 +1053,8 @@ impl<'a> Extender<'_, 'a> {
                 others.insert(0, vec![self.compound(&own)?]);
             }
             let Some(complexes) = self.unify_complex(others) else { continue };
-            if !path.iter().all(fits_media) {
-                return media_clash();
+            if let Some(ext) = path.iter().find(other_media) {
+                return self.media_clash(ext);
             }
             let line_break = path.iter().any(|e| e.extender.line_break);
             for tokens in complexes {
@@ -1254,7 +1258,19 @@ impl<'a> Extender<'_, 'a> {
         }
     }
 
+    #[cold]
+    fn media_clash<T>(&self, ext: &Ext) -> R<T> {
+        let about = Step::Extend(ext.by);
+        let clash = match self.step {
+            None => return unsupported("an @extend across media queries that others lead to"),
+            Some((at @ Step::Rule(_), _)) => Clash { at, about, from: about },
+            Some((at, rule)) => Clash { at, about, from: Step::Rule(rule) },
+        };
+        error("You may not @extend selectors across media queries.").map_err(|e| with_clash(e, clash))
+    }
+
     fn add_rule(&mut self, node: u32) -> R<()> {
+        self.step = Some((Step::Rule(node), node));
         let n = self.out.nodes[node as usize];
         let mut selector = self.top_list(n.a)?;
         let mut media = NONE;
@@ -1291,7 +1307,9 @@ impl<'a> Extender<'_, 'a> {
     /// it forgets one that counts as optional, and with it the rules behind it.
     fn merge(origins: &mut Vec<(u32, u32)>, old: Ext, new: Ext) -> R<Ext> {
         if old.media != NONE && new.media != NONE && old.media != new.media {
-            return error("You may not @extend the same selector from within different media queries.");
+            let clash = Clash { at: Step::Extend(new.by), about: Step::Extend(new.by), from: Step::Extend(old.by) };
+            return error("You may not @extend the same selector from within different media queries.")
+                .map_err(|e| with_clash(e, clash));
         }
         Ok(if new.optional && new.media == NONE {
             old
@@ -1314,11 +1332,11 @@ impl<'a> Extender<'_, 'a> {
         })
     }
 
-    fn new_origin(&mut self, optional: bool) -> u32 {
+    fn new_origin(&mut self, optional: bool, by: u32) -> u32 {
         if optional {
             return NONE;
         }
-        self.origins.push((NONE, NONE));
+        self.origins.push((NONE, by));
         self.origins.len() as u32 - 1
     }
 
@@ -1332,7 +1350,7 @@ impl<'a> Extender<'_, 'a> {
                     continue;
                 }
                 match self.origins[origin as usize] {
-                    (NONE, NONE) => found.push(origin),
+                    (NONE, _) => found.push(origin),
                     (one, other) => open.extend([other, one]),
                 }
             }
@@ -1340,14 +1358,14 @@ impl<'a> Extender<'_, 'a> {
         found
     }
 
-    fn add_extension(&mut self, extend: Extend, extenders: &[Cx]) -> R<()> {
+    fn add_extension(&mut self, extend: Extend, by: u32, extenders: &[Cx]) -> R<()> {
         let target = extend.target;
         let rules = self.store.containing.get(&target).cloned();
         let had_extensions = self.store.by_extender.contains_key(&target);
         let mut new: Vec<Ext> = Vec::new();
         for &extender in extenders {
-            let origin = self.new_origin(extend.optional);
-            let ext = Ext { extender, media: extend.media, optional: extend.optional, origin, itself: false };
+            let origin = self.new_origin(extend.optional, by);
+            let ext = Ext { extender, media: extend.media, optional: extend.optional, origin, by, itself: false };
             let sources = self.store.sources(target);
             if let Some(old) = sources.iter_mut().find(|e| e.extender.id == extender.id) {
                 *old = Self::merge(&mut self.origins, *old, ext)?;
@@ -1377,6 +1395,7 @@ impl<'a> Extender<'_, 'a> {
             if list.iter().any(|(of, e)| *of != target && itself(e.extender.id)) {
                 return unsupported("a rule that extends itself and something else");
             }
+            self.step = None;
             for (of, ext) in self.extend_extensions(list, New::One(target, &new))? {
                 if of != target {
                     continue;
@@ -1387,12 +1406,14 @@ impl<'a> Extender<'_, 'a> {
                 }
             }
         }
-        self.extend_rules(&rules.unwrap_or_default(), New::One(target, &new))
+        self.extend_rules(&rules.unwrap_or_default(), New::One(target, &new), Some(by))
     }
 
-    fn extend_rules(&mut self, rules: &[u32], new: New) -> R<()> {
+    /// `by` is the `@extend` that runs now, if any.
+    fn extend_rules(&mut self, rules: &[u32], new: New, by: Option<u32>) -> R<()> {
         for &rule in rules {
             let r = &self.store.rules[rule as usize];
+            self.step = by.map(|by| (Step::Extend(by), r.nodes));
             let (selector, media) = (r.selector.clone(), r.media);
             let Some(extended) = self.extend_list(&selector, new, media)? else { continue };
             if extended.iter().map(|c| c.id).eq(selector.iter().map(|c| c.id)) {
@@ -1417,7 +1438,7 @@ impl<'a> Extender<'_, 'a> {
             };
             let skip = usize::from(selectors.first().is_some_and(|c| c.id == ext.extender.id));
             for &extender in &selectors[skip..] {
-                let ext = Ext { extender, origin: self.new_origin(ext.optional), ..ext };
+                let ext = Ext { extender, origin: self.new_origin(ext.optional, ext.by), ..ext };
                 let sources = self.store.sources(of);
                 if let Some(old) = sources.iter_mut().find(|e| e.extender.id == extender.id) {
                     *old = Self::merge(&mut self.origins, *old, ext)?;
@@ -1491,7 +1512,7 @@ impl<'a> Extender<'_, 'a> {
             return Ok(());
         }
         self.extend_extensions(extenders, New::Many(&new))?;
-        self.extend_rules(&rules, New::Many(&new))
+        self.extend_rules(&rules, New::Many(&new), None)
     }
 
     /// Carries every extension to the modules it reaches. `order` lists the
@@ -1519,11 +1540,12 @@ impl<'a> Extender<'_, 'a> {
                 }
             }
         }
-        if let Some((target, _)) = unmatched.first() {
-            let target = self.sels.simple_text(self.v, *target);
-            return error(format!(
+        if let Some(&(target, origin)) = unmatched.first() {
+            let target = self.sels.simple_text(self.v, target);
+            let message = format!(
                 "The target selector was not found.\nUse \"@extend {target} !optional\" to avoid this error."
-            ));
+            );
+            return error_at(message, Marks::at(self.spans[self.origins[origin as usize].1 as usize]));
         }
         Ok(())
     }
@@ -1565,6 +1587,13 @@ pub struct Site {
     /// Text of the media queries around it, or NONE.
     pub media: u32,
     pub module: u32,
+    pub span: Span,
+}
+
+#[cold]
+fn with_clash(mut e: Box<Error>, clash: Clash) -> Box<Error> {
+    e.clash = Some(clash);
+    e
 }
 
 /// The `@extend`s of a compile, in the order they ran.
@@ -1576,23 +1605,57 @@ impl Extends {
         self.0.is_empty()
     }
 
+    pub fn len(&self) -> u32 {
+        self.0.len() as u32
+    }
+
+    pub fn span(&self, i: u32) -> Span {
+        self.0[i as usize].span
+    }
+
     pub fn add(&mut self, v: &mut Values, sels: &mut Sels, out: &Out, text: u32, optional: bool, site: Site) -> R<()> {
-        let Site { node, media, module } = site;
+        let Site { node, media, module, span } = site;
         let n = &out.nodes[node as usize];
         let rule = if n.b == NONE { node } else { n.b };
         let list = sels.parse_selector(v, text)?;
-        for &c in sels.complexes_of(list) {
+        // Where the n-th selector is, with the white space after it.
+        let at = |n: usize| {
+            let text = v.text(text);
+            let mut depth = 0;
+            let mut part = text.split(|c| {
+                depth += i32::from(matches!(c, '(' | '[')) - i32::from(matches!(c, ')' | ']'));
+                c == ',' && depth == 0
+            });
+            let part = part.nth(n).unwrap_or(text).trim_start();
+            let start = part.as_ptr() as usize - text.as_ptr() as usize;
+            (text, start, start + part.len(), start + part.trim_end().len())
+        };
+        for (n, &c) in sels.complexes_of(list).iter().enumerate() {
+            let parent = sels.tokens_of(c).iter().find(|&&t| !is_comb(t) && sels.simple_at(t).kind == SimpleKind::Parent);
+            if let Some(&parent) = parent {
+                let (text, start, end, _) = at(n);
+                let start = start + text[start..end].find('&').unwrap_or(0);
+                let end = start + sels.simple_text(v, parent).len();
+                return error_in(text, start, end, "Parent selectors aren't allowed here.");
+            }
+        }
+        for (n, &c) in sels.complexes_of(list).iter().enumerate() {
             let tokens = sels.tokens_of(c);
             if tokens.iter().any(|&t| is_comb(t)) {
-                return error("complex selectors may not be extended.");
+                let (text, start, end, _) = at(n);
+                return error_in(text, start, end, "complex selectors may not be extended.");
             }
             let &[target] = tokens else {
-                return error("compound selectors may no longer be extended.");
+                let (text, start, _, end) = at(n);
+                let simples: Vec<&str> = tokens.iter().map(|&t| sels.simple_text(v, t)).collect();
+                let message = format!(
+                    "compound selectors may no longer be extended.\nConsider `@extend {}` instead.\nSee \
+                     https://sass-lang.com/d/extend-compound for details.\n",
+                    simples.join(", ")
+                );
+                return error_in(text, start, end, message);
             };
-            if sels.simple_at(target).kind == SimpleKind::Parent {
-                return error("Parent selectors aren't allowed here.");
-            }
-            self.0.push(Extend { at: out.nodes.len() as u32, module, rule, target, optional, media });
+            self.0.push(Extend { at: out.nodes.len() as u32, module, rule, target, optional, media, span });
         }
         Ok(())
     }
@@ -1609,6 +1672,8 @@ impl Extends {
             sels,
             out,
             upstream: &modules.upstream,
+            spans: extends.iter().map(|e| e.span).collect(),
+            step: None,
             compounds: Slices::default(),
             complexes: Slices::default(),
             specificity: Vec::new(),
@@ -1656,8 +1721,9 @@ impl Extends {
                     x.top_list(sel)?
                 }
             };
-            x.add_extension(extend, &extenders)?;
+            x.add_extension(extend, i as u32, &extenders)?;
         }
+        x.step = None;
         x.cross_modules(&modules.users_first)?;
         x.switch(0);
         let mut changed: Ids<u32> = Ids::default();
