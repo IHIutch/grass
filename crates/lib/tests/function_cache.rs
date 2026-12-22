@@ -394,6 +394,91 @@ a {
 "#
 );
 
+// A variable on its own is read in another way than the operand of an operation.
+#[test]
+fn variables_read_on_their_own() {
+    let css = compile_with_files(
+        r#"@use "m";
+@use "n" as *;
+@function f($x) { @return $v; }
+@function g($x) { @return m.$v; }
+a { b: f(1); c: f(1); d: f(1); }
+a { b: g(1); c: g(1); d: g(1); }
+$v: 100;
+m.$v: 200;
+a { b: f(1); c: g(1); }
+"#,
+        &[("_m.scss", "$v: 2;\n"), ("_n.scss", "$v: 1;\n")],
+    );
+    assert_eq!(
+        css,
+        r#"a {
+  b: 1;
+  c: 1;
+  d: 1;
+}
+
+a {
+  b: 2;
+  c: 2;
+  d: 2;
+}
+
+a {
+  b: 100;
+  c: 200;
+}
+"#
+    );
+}
+
+// A `!default` assignment reads the variable to find out whether it is set.
+test!(
+    default_assignment_reads_global,
+    r#"@function f($x) { $later: 1 !default; @return $later + $x; }
+a { b: f(1); c: f(1); d: f(1); }
+$later: 100;
+a { b: f(1); }
+"#,
+    r#"a {
+  b: 2;
+  c: 2;
+  d: 2;
+}
+
+a {
+  b: 101;
+}
+"#
+);
+
+#[test]
+fn default_assignment_reads_module_variable() {
+    let css = compile_with_files(
+        r#"@use "m";
+@function f($x) { m.$v: 100 !default; @return $x; }
+a { b: f(1); c: f(1); d: f(1); }
+m.$v: null;
+a { b: f(1); c: m.$v; }
+"#,
+        &[("_m.scss", "$v: 1;\n")],
+    );
+    assert_eq!(
+        css,
+        r#"a {
+  b: 1;
+  c: 1;
+  d: 1;
+}
+
+a {
+  b: 1;
+  c: 100;
+}
+"#
+    );
+}
+
 // Functions the function calls
 
 test!(
@@ -730,6 +815,53 @@ a {
 "#
 );
 
+test!(
+    only_a_mixin_starts_to_exist,
+    r#"@use "sass:meta";
+@function f($x) { @return meta.mixin-exists("later"); }
+a { b: f(1); c: f(1); d: f(1); }
+@mixin later { b: c; }
+a { b: f(1); }
+"#,
+    r#"a {
+  b: false;
+  c: false;
+  d: false;
+}
+
+a {
+  b: true;
+}
+"#
+);
+
+#[test]
+fn module_variables_change() {
+    let css = compile_with_files(
+        r#"@use "sass:meta";
+@use "m";
+@function f($x) { @return meta.inspect(meta.module-variables("m")); }
+a { b: f(1); c: f(1); d: f(1); }
+m.$v: 100;
+a { b: f(1); }
+"#,
+        &[("_m.scss", "$v: 1;\n")],
+    );
+    assert_eq!(
+        css,
+        r#"a {
+  b: ("v": 1);
+  c: ("v": 1);
+  d: ("v": 1);
+}
+
+a {
+  b: ("v": 100);
+}
+"#
+    );
+}
+
 #[test]
 fn module_members_change() {
     let css = compile_with_files(
@@ -785,6 +917,30 @@ a {
 }
 "#
     );
+}
+
+// `$late` only starts to exist when the mixin runs, because the file that
+// declares it is imported and has a `@use` of its own. In dart-sass it exists
+// all along, so `$before` differs, but not the CSS.
+#[test]
+fn module_variable_starts_to_exist() {
+    let css = compile_with_files(
+        r#"@use "sass:meta";
+@use "m";
+@function f($x) { @return meta.global-variable-exists("late", "m"); }
+$before: f(1) f(1) f(1);
+@include m.declare;
+a { b: f(1); }
+"#,
+        &[
+            ("_m.scss", "@import \"inner\";\n"),
+            (
+                "_inner.scss",
+                "@use \"sass:meta\";\n@mixin declare { $late: 1 !global; }\n",
+            ),
+        ],
+    );
+    assert_eq!(css, "a {\n  b: true;\n}\n");
 }
 
 #[test]
@@ -865,6 +1021,39 @@ a {
 a {
   b: 1101;
   c: true true;
+}
+"#
+    );
+}
+
+// The forwarded names only arrive at the end of the import, after the imported
+// file has called the function.
+#[test]
+fn function_called_while_forwarded_names_are_imported() {
+    let css = compile_with_files(
+        r#"@use "sass:meta";
+@function f($x) { @return meta.variable-exists("late-var"); }
+@import "late";
+a { b: f(1); }
+"#,
+        &[
+            (
+                "_late.scss",
+                "@forward \"m\";\na { b: f(1); c: f(1); d: f(1); }\n",
+            ),
+            ("_m.scss", "$late-var: 1;\n"),
+        ],
+    );
+    assert_eq!(
+        css,
+        r#"a {
+  b: false;
+  c: false;
+  d: false;
+}
+
+a {
+  b: true;
 }
 "#
     );

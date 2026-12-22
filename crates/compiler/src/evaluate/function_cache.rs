@@ -20,6 +20,29 @@
 //!   [`Tracker::members_prefixed`] if that renames their members;
 //! - anything else it does that can be observed, or reads that can change:
 //!   [`Tracker::effect`].
+//!
+//! Three sets of tests guard this rule. `random_programs` compares the output
+//! of generated programs with the cache on and off. `builtin/purity.rs` fails
+//! for any builtin nobody has classified. `crates/lib/tests/function_cache.rs`
+//! has one small program for each kind of report.
+//!
+//! When these tests were written, leaving out any one report made one of them
+//! fail, except for a few reports that make no difference today. Those keep the
+//! rule simple, and correct if what makes them redundant changes:
+//!
+//! - `@forward` and `@use ... as *` change the modules. Other files see a
+//!   forwarded member through an `@import`, which reports that itself, or a
+//!   `@use`, which comes before any function that could see the member.
+//! - `function-exists()` and `mixin-exists()` with a module, `module-functions()`
+//!   and `module-mixins()` read a module, which never gains functions or mixins
+//!   once it is loaded.
+//! - `content-exists()` is always an error inside a function, and a function
+//!   can't include `load-css()`.
+//! - Warnings, including those for deprecations, have an effect. The same one
+//!   is only emitted once, so a second run would not repeat it. (dart-sass
+//!   repeats `@warn`.)
+//! - Calling a host function with a signature has an effect. Looking it up, or
+//!   passing a reference to it to `call()`, has reported one already.
 
 use std::{
     cell::{Cell, RefCell},
@@ -601,6 +624,11 @@ impl FunctionCache {
         context: u64,
         depth_left: usize,
     ) -> Lookup {
+        #[cfg(test)]
+        if test_support::is_off() {
+            return Lookup::Uncacheable;
+        }
+
         let tracker = env.scopes.tracker();
         let index = self.function_index(&closure.cache_slot);
         let cached = &mut self.functions[index];
@@ -631,6 +659,8 @@ impl FunctionCache {
             if result.depth <= depth_left && tracker.is_current(&result.dependencies) {
                 if let Some(value) = &result.value {
                     cached.hits += 1;
+                    #[cfg(test)]
+                    test_support::count_hit();
                     tracker.read_all(&result.dependencies);
                     return Lookup::Known(value.clone(), result.depth);
                 }
@@ -689,11 +719,6 @@ impl FunctionCache {
         );
     }
 
-    #[cfg(test)]
-    fn hits(&self) -> u32 {
-        self.functions.iter().map(|function| function.hits).sum()
-    }
-
     fn function_index(&mut self, slot: &CacheSlot) -> usize {
         if let Some(number) = slot.0.get() {
             return number.get() as usize - 1;
@@ -704,41 +729,54 @@ impl FunctionCache {
     }
 }
 
+/// Lets tests turn the cache off and count its hits.
+#[cfg(test)]
+mod test_support {
+    use std::cell::Cell;
+
+    thread_local! {
+        static OFF: Cell<bool> = const { Cell::new(false) };
+        static HITS: Cell<u32> = const { Cell::new(0) };
+    }
+
+    pub fn is_off() -> bool {
+        OFF.get()
+    }
+
+    pub fn count_hit() {
+        HITS.set(HITS.get() + 1);
+    }
+
+    /// Runs `compile` and returns how many calls reused a result.
+    pub fn count_hits<T>(compile: impl FnOnce() -> T) -> (T, u32) {
+        HITS.set(0);
+        let result = compile();
+        (result, HITS.get())
+    }
+
+    /// Runs `compile`, during which every call runs its function.
+    pub fn without_cache<T>(compile: impl FnOnce() -> T) -> T {
+        OFF.set(true);
+        let result = compile();
+        OFF.set(false);
+        result
+    }
+}
+
+#[cfg(test)]
+mod random_programs;
+
 #[cfg(test)]
 mod tests {
-    use std::path::Path;
-
-    use codemap::CodeMap;
-
-    use super::*;
-    use crate::{
-        evaluate::Visitor, fs::FsCache, lexer::Lexer, parse::StylesheetParser, Options, ScssParser,
-    };
+    use super::test_support::count_hits;
+    use crate::Options;
 
     /// Compiles `input` and returns how many calls reused a result.
     fn hits(input: &str) -> u32 {
         let options = Options::default().quiet(true);
-        let path = Path::new("input.scss");
-        let arena = Rc::new(bumpalo::Bump::new());
-        let mut map = CodeMap::new();
-        let file = map.add_file("input.scss".to_owned(), input.to_owned());
-        let empty_span = file.span.subspan(0, 0);
-        let lexer = Lexer::new_from_file(&file);
-        let stylesheet = ScssParser::new(lexer, &options, empty_span, path, &arena)
-            .__parse(None)
-            .unwrap();
-        // SAFETY: the arena outlives the visitor and the stylesheet.
-        let stylesheet = unsafe { crate::ast::erase_stylesheet_lifetime(stylesheet) };
-        let mut visitor = Visitor::for_compile(
-            path,
-            &options,
-            &mut map,
-            &arena,
-            empty_span,
-            FsCache::default(),
-        );
-        visitor.visit_stylesheet(&stylesheet).unwrap();
-        visitor.function_cache.hits()
+        let (result, hits) = count_hits(|| crate::from_string(input, &options));
+        result.unwrap();
+        hits
     }
 
     #[test]
