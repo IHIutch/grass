@@ -97,6 +97,7 @@ export function markdown({ builds, records, summary, counter }) {
   for (const r of records) {
     let name = r.synthetic ? r.name + " (synthetic)" : r.name;
     if (r.error) name += " **ERROR**";
+    if (r.diagnosticsDiffer) name += " (diagnostics differ)";
     if (r.partialPairs) name += ` (${r.partialPairs} measured ${r.partialPairs === 1 ? "pair" : "pairs"})`;
     lines.push(row(name, ({ key }) => pair(key, r.metrics?.[key])));
   }
@@ -116,6 +117,12 @@ export function markdown({ builds, records, summary, counter }) {
       const amount = signed(key, worst) + (unit ? " " + unit : "");
       lines.push(`- ${label} — ${project} (${amount})`);
     }
+  }
+  const lineCount = text => text.split("\n").length - 1;
+  for (const { name, checks } of records.filter(r => r.diagnosticsDiffer)) {
+    const [before, after] = [checks.base, checks.candidate].map(check => lineCount(check.stderr));
+    lines.push("", `**Diagnostics differ** — ${name} printed ${before} → ${after} lines. ` +
+      "Compare its `checks.base.stderr` and `checks.candidate.stderr` in `results.json`.");
   }
   for (const r of regressions(records)) {
     lines.push("", `**Review required** — ${r.name} exceeded the 1% instruction threshold.`);

@@ -6,5 +6,6 @@ mod bin_op;
 mod css_tree;
 mod env;
 mod function_cache;
+mod numeric_loop;
 mod scope;
 mod visitor;

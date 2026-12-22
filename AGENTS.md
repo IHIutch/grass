@@ -20,8 +20,9 @@ profiling. These additional rules apply to performance work.
    one session, using the same toolchain, build profile and pinned inputs.
    Rebuild both revisions. Record both SHAs and the exact command.
 2. Follow the [benchmark guide](bench/README.md). Include USWDS, Bootstrap,
-   Bulma and Tabler, plus synthetic extensions as a separate control. Check the
-   affected surface too, such as maps, watch edits, warm Node or forced WASM.
+   Bulma, Tabler and Vuetify, plus synthetic extensions as a separate control.
+   Check the affected surface too, such as maps, watch edits, warm Node or
+   forced WASM.
 3. Report per-project instruction counts, wall time and peak RSS, including the
    worst regression. Investigate any project with over 1% more instructions.
    Repeat noisy results and resolve or explicitly review regressions before
@@ -50,8 +51,8 @@ node bench/real-world/compare.mjs --routine \
 ```
 
 On branches without that runner, follow the [performance gate](CONTRIBUTING.md#performance-gate)
-on macOS. If `--workload all` omits Bulma and Tabler, keep the rebuilt
-candidate and run both extra comparisons with the same base. The following
+on macOS. If `--workload all` omits Bulma, Tabler or Vuetify, keep the rebuilt
+candidate and run the missing comparisons with the same base. The following
 Bash commands fetch the manifest pins into new directories.
 
 ```bash
@@ -61,7 +62,7 @@ Bash commands fetch the manifest pins into new directories.
   work=$(mktemp -d)
   trap 'rm -rf "$work"' EXIT
   result=0
-  for name in bulma tabler; do
+  for name in bulma tabler vuetify; do
     read -r url pin entry < <(node -e '
       const p = require("./bench/real-world/manifest.json").projects
         .find(p => p.name === process.argv[1])

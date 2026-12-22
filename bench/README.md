@@ -55,9 +55,11 @@ bash bench/scripts/perf.sh compare --base "$(git merge-base HEAD origin/HEAD)" -
 ```
 
 The default comparison and `--workload all` include USWDS, Bootstrap, Bulma,
-Tabler and synthetic extensions. Bulma exercises collection and argument
+Tabler, Vuetify and synthetic extensions. Bulma exercises collection and argument
 binding costs. Tabler catches module extension costs that the synthetic
-fixture misses. Select a subset with `--workload bulma,tabler`.
+fixture misses. Vuetify had the largest instruction increase of the pinned
+projects when function results began to be reused (#139). Select a subset
+with `--workload bulma,tabler`.
 
 The [selector experiments](diagnostics/selectors/) measure lazy hashing
 and cached invisibility separately, with project and invisible-sibling
@@ -190,15 +192,15 @@ ordering, instruction-primary result, and cold-pair discard:
 bash bench/scripts/perf.sh compare \
   --base /path/to/plain-release/grass \
   --candidate /path/to/pgo/grass \
-  --entry bench/real-world/.cache/vuetify/packages/vuetify/src/styles/main.sass \
-  --load-path bench/real-world/.cache/vuetify/packages/vuetify/src/styles \
-  --label vuetify
+  --entry bench/real-world/.cache/mastodon/app/javascript/styles/application.scss \
+  --load-path bench/real-world/.cache/mastodon/app/javascript/styles \
+  --label mastodon
 ```
 
 The `--entry`/`--load-path` form is intentionally an escape hatch for corpus
-entries that are not one of the three built-in synthetic workloads. Record the
-raw `perf.sh` `RAW:`, `SUMMARY:`, `PERF:`, and `WALL:` lines for each regime;
-do not substitute standalone shell timing.
+entries that are not built-in workloads. Record the raw `perf.sh` `RAW:`,
+`SUMMARY:`, `PERF:`, and `WALL:` lines for each regime; do not substitute
+standalone shell timing.
 
 The 2026-07-14 measurement used the pinned plain-release reference binary and
 the same default rustc fingerprint on a loaded machine. Values below are the
@@ -298,8 +300,9 @@ node bench/real-world/compare.mjs --base "$base" --routine --output /tmp/grass-p
 node bench/real-world/compare.mjs --base "$base" --candidate HEAD --output /tmp/grass-full
 ```
 
-- **Routine** runs the release CLI on USWDS, Bootstrap, Bulma and Tabler, then
-  synthetic extensions. The control is excluded from project aggregates.
+- **Routine** runs the release CLI on USWDS, Bootstrap, Bulma, Tabler and
+  Vuetify, then synthetic extensions. The control is excluded from project
+  aggregates.
 - **Full** runs the CLI and two long-lived Node processes, each loading its own
   freshly built `release-napi` addon, on every pinned project. It shares
   fixture preparation, load paths and locked npm installs with the parity
@@ -310,15 +313,19 @@ node bench/real-world/compare.mjs --base "$base" --candidate HEAD --output /tmp/
   `--base aabb4279 --candidate aa225151` and inspect Tabler alongside
   Bootstrap. Record the actual results rather than assuming a fixed speedup.
 
-Each real project must match Dart Sass 1.101.0. Both CLIs must exit successfully
-with identical diagnostics. The JSON report records each CLI's preflight
-status, stderr and CSS hash even when the base fails. Timing starts only after
-both checks pass. Timed and Cachegrind calls use quiet mode and check every
-output. A failed invocation identifies its revision and stage in the error
-message. The preflight results stay unchanged. The native API omits the CLI's
-final newline. Each pair alternates order, with two warmups followed by
-eight measured pairs. CLI wall time includes process
-startup and output capture. Warm Node time covers the synchronous compile call.
+Each real project must match Dart Sass 1.101.0 and both CLIs must exit
+successfully. A routine run also fails if the two CLIs print different
+diagnostics. A full run compares revisions that may include an intended
+warning change, so it marks the project in `summary.md`, keeps measuring and
+can still pass. Read both versions in `results.json` and confirm the change
+was intended. The JSON report records each CLI's preflight status, stderr and
+CSS hash even when the base fails. Timing starts only after these checks.
+Timed and Cachegrind calls use quiet mode and check every output. A failed
+invocation identifies its revision and stage in the error message. The
+preflight results stay unchanged. The native API omits the CLI's final
+newline. Each pair alternates order, with two warmups followed by eight
+measured pairs. CLI wall time includes process startup and output capture.
+Warm Node time covers the synchronous compile call.
 
 macOS reports retired instructions and peak RSS. On Linux, install GNU time
 and add `--cachegrind` with Valgrind installed to count executed instructions
@@ -363,7 +370,7 @@ node bench/real-world/compare.mjs --routine --source-maps \
   --base "$(git merge-base HEAD origin/master)" --output /tmp/grass-maps
 ```
 
-This CLI comparison gives the four real projects separate maps-off and
+This CLI comparison gives the five real projects separate maps-off and
 maps-on tables and instruction gates. Each invocation writes the same file
 names in a fresh sibling directory, keeping relative URLs stable without
 reusing another invocation's files. The fixture is removed after both modes.

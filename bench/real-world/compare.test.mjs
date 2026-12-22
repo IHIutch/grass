@@ -8,7 +8,7 @@ import test from "node:test";
 import { cachegrindInstructions, measure } from "./measure.mjs";
 import { sha256 } from "./build.mjs";
 import { aggregate, finishReport, markdown, regressions, summarize, validateMetric } from "./report.mjs";
-import { compare, projectRecord } from "./suite.mjs";
+import { compare, projectRecord, ROUTINE_PROJECTS } from "./suite.mjs";
 
 function pair(base, candidate) {
   return { base: { instructions: base }, candidate: { instructions: candidate } };
@@ -137,7 +137,7 @@ test("check diagnostics, exit status and every timed output", async t => {
   async function run(body) {
     const candidate = script("candidate", body);
     return measure({ synthetic: true, samples: [] }, { repo: dir, paths: [], entry: "entry" },
-      dir, { base, candidate }, null, { warmups: 1, runs: 1 });
+      dir, { base, candidate }, null, { routine: true, warmups: 1, runs: 1 });
   }
   for (const code of [0, 3]) {
     const record = { samples: [] };
@@ -162,6 +162,48 @@ test("check diagnostics, exit status and every timed output", async t => {
   await assert.rejects(run("echo css; echo warning >&2"), /diagnostics/);
   await assert.rejects(run("exit 2"), /exit 2/);
   await assert.rejects(run('case " $* " in *" --quiet "*) echo changed;; *) echo css;; esac'), /CSS differs/);
+});
+
+test("changed diagnostics fail a PR run, while a full run reports them and keeps measuring", async t => {
+  const { dir, script } = fakeCommands(t);
+  const warn = text => `case " $* " in *" --quiet "*) ;; *) printf '${text}' >&2;; esac`;
+  async function run(routine, body = "echo css") {
+    const config = { routine, warmups: 0, runs: 1 };
+    const builds = { base: script("abc", warn("old\\n") + "; echo css"),
+      candidate: script("def", warn("new\\ntext\\n") + "; " + body) };
+    // Both CLIs share one Node result because only their stderr differs.
+    const worker = { compile: () => ({ hash: sha256("css"), nodeMs: 1 }) };
+    const record = projectRecord({ name: "project" }, config);
+    try {
+      await measure(record, { repo: dir, paths: [], entry: "entry" }, dir, builds,
+        routine ? null : { base: worker, candidate: worker }, config);
+    } catch (error) {
+      record.error = error.message;
+    }
+    return { record, ...finishReport({ config, builds, records: [record] }) };
+  }
+
+  const pr = await run(true);
+  assert.equal(pr.failed, true);
+  assert.match(pr.record.error, /preflight diagnostics differ between base abc and candidate def/);
+  assert.deepEqual(pr.record.samples, []);
+  assert.match(pr.text, /project \*\*ERROR\*\* \| n\/a/);
+
+  const full = await run(false);
+  assert.equal(full.record.error, undefined);
+  assert.equal(full.record.samples.length, 1);
+  assert.equal(full.record.checks.base.stderr, "old\n");
+  assert.equal(full.record.checks.candidate.stderr, "new\ntext\n");
+  assert.match(full.text, /\| project \(diagnostics differ\) \| .* → /);
+  assert.match(full.text, /\*\*Diagnostics differ\*\* — project printed 1 → 2 lines/);
+  assert.match(full.text, /Project totals/);
+  assert.doesNotMatch(full.text, /ERROR|Incomplete/);
+
+  for (const routine of [true, false]) {
+    const css = await run(routine, "echo wrong");
+    assert.equal(css.failed, true);
+    assert.match(css.record.error, /candidate def preflight failed: CSS differs/);
+  }
 });
 
 test("dirty, staged and untracked files cannot change a pinned fixture", t => {
@@ -259,6 +301,14 @@ test("retrying a failed initial fetch completes checkout and preserves later edi
   assert.equal(readFileSync(cached, "utf8"), "local edit");
 });
 
+test("the PR template and the local gate cover every routine project", () => {
+  const read = path => readFileSync(new URL("../../" + path, import.meta.url), "utf8");
+  const rows = [...read(".github/pull_request_template.md").matchAll(/^\| (\w+) \| \| /gm)];
+  assert.deepEqual(rows.map(row => row[1].toLowerCase()), ROUTINE_PROJECTS);
+  const all = read("bench/scripts/perf.sh").match(/WORKLOAD_ARG" = all \]; then\s+kinds=\((.+)\)/)[1];
+  assert.deepEqual(all.split(" "), [...ROUTINE_PROJECTS, "extend"]);
+});
+
 test("only real projects in a source map comparison get a second measurement", () => {
   const project = { name: "project" };
   assert.equal(projectRecord(project, { sourceMaps: false }).mapped, undefined);
@@ -293,7 +343,7 @@ else
 fi`);
   }
   async function run({ baseMapsOn, candidateMapsOn, candidateMapsOff, cachegrind = false } = {}) {
-    const config = { sourceMaps: true, warmups: 0, runs: 2, cachegrind };
+    const config = { routine: true, sourceMaps: true, warmups: 0, runs: 2, cachegrind };
     const record = projectRecord({ name: "project" }, config);
     const builds = {
       base: cli("abc", { mapsOn: baseMapsOn }),

@@ -87,7 +87,7 @@ echo "a { b: c }" | ./target/release/grass --stdin --style=expanded
 
 For a compiler performance comparison, build the candidate with the default
 toolchain and compare it with the merge base. The gate uses pinned USWDS,
-Bootstrap, Bulma and Tabler fixtures plus the synthetic extension case:
+Bootstrap, Bulma, Tabler and Vuetify fixtures plus the synthetic extension case:
 
 ```bash
 bash bench/fixtures/fetch.sh all
@@ -157,7 +157,7 @@ when comparing runs. The existing `fuzz/src/bin/leak_probe.rs` reports
 teardown allocation deltas; dhat complements it with call-site attribution.
 
 Follow the measurement rules from the performance gate: compare a same-moment
-control, use all five workloads, and never compare absolute milliseconds across
+control, use all six workloads, and never compare absolute milliseconds across
 separate sessions. Profiling ranks where to investigate; `perf.sh compare`
 remains the authoritative acceptance check.
 
@@ -203,6 +203,23 @@ checks:
 on a representative workload. CI builds PGO binaries automatically for
 `v*` tags (see `.github/workflows/release_cli.yml`) — you don't need to run
 this locally unless you're benchmarking a PGO build yourself.
+
+The Node addon has its own script. The release workflow uses it for
+darwin-arm64 only; the other npm targets are plain `release-napi` builds.
+To build a PGO addon for your machine:
+
+```bash
+rustup component add llvm-tools-preview
+bash bench/fixtures/fetch.sh pgo
+(cd crates/napi && npm ci && ./build-pgo.sh && node test.mjs)
+```
+
+Train the addon through the addon, as `pgo-train.cjs` does. A profile
+collected by running the same compiler in a plain Rust program gave the
+addon only 2%. Every build retrains; never commit profile data.
+
+The script replaces the local `grass.<platform>.node` that the benchmarks
+load. Run `npm run build` again before measuring compiler changes.
 
 ## Code Conventions
 

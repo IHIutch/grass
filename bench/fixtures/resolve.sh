@@ -13,6 +13,7 @@ find_fixture_root() {
   case "$kind" in
     bulma) entry=bulma.scss ;;
     tabler) entry=core/scss/tabler.scss ;;
+    vuetify) entry=packages/vuetify/src/styles/main.sass ;;
     *) entry="" ;;
   esac
   if [ -n "$entry" ]; then
