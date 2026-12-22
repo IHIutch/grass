@@ -34,6 +34,8 @@ struct Frame {
     hid: Vec<u32>,
     /// Variables that `!global` set in sight of a local of that name.
     passed: Vec<u32>,
+    /// How many locals existed where the innermost content block starts.
+    outside: usize,
 }
 
 /// A loop has one scope for all its rounds, so a variable set in the body can
@@ -886,7 +888,10 @@ impl<'e, 'a> Parser<'e, 'a> {
         let module = self.module;
         if global || self.at_top() {
             let g = self.e.slots.of(module, Member::Var, sym);
-            if self.local(sym).is_some() {
+            if let Some(at) = self.frame.locals.iter().rposition(|l| l.sym == sym) {
+                if at < self.frame.outside {
+                    return self.todo("!global in a content block for a variable that is local outside it");
+                }
                 self.frame.passed.push(sym);
                 self.check_hidden(sym)?;
             }
@@ -1151,6 +1156,7 @@ impl<'e, 'a> Parser<'e, 'a> {
                 has_content: false,
             };
             let mut first = 0;
+            let outside = std::mem::replace(&mut self.frame.outside, self.frame.locals.len());
             let body = self.declaring(true, |p| {
                 p.scoped(false, |p| {
                     first = p.frame.next;
@@ -1164,6 +1170,7 @@ impl<'e, 'a> Parser<'e, 'a> {
                     Ok(block)
                 })
             })?;
+            self.frame.outside = outside;
             decl.body = body;
             decl.slots = first;
             self.e.ast.callables.push(decl);

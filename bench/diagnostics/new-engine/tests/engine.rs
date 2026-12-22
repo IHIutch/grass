@@ -47,6 +47,7 @@ fn refuses_what_it_does_not_support() {
         "a { @each $i in 1 2 { @each $q in b { c: inspect($z); $z: 1 } $z: null } }",
         "$w: 6; a { @each $i in 1 2 { @each $q in a { b: $w; $w: 1 !default } $w: 3 } }",
         "a { @each $z in a b { @each $z in c { b: $z } $z: 8 !global; c: $z } }",
+        "@mixin m { @content } a { $z: 1; @include m { $z: 2 !global; b: $z } }",
         // Errors that Dart Sass reports only if the code runs.
         "@if false { a { b: calc(1px+2px) } }",
         "@if false { a { b: if(1, 2) } }",
@@ -129,6 +130,14 @@ fn numeric_loops_write_every_variable_back() {
 /// but the last two.
 #[test]
 fn follows_dart_sass_where_grass_does_not() {
+    // It merges three equal `@extend`s and then misses one.
+    let twice = "@use 'b'; x { @extend .a; @extend .a }";
+    let error = run(&[("a.scss", twice), ("b.scss", "@use 'c'; x { @extend .a }"), ("c.scss", ".a { b: c }")]).unwrap_err();
+    assert!(error.starts_with("The target selector was not found."), "{error}");
+    // It sees that `x:is(.a, .e) + x.a` covers `.c + x.a + x.a`.
+    let user = "@use 'b'; x:is(.a, .e) { @extend .c }";
+    let result = run(&[("a.scss", user), ("b.scss", ".c + x.a { b: c; @extend .c }")]).unwrap();
+    assert_eq!(result, ".c + x.a, x:is(.a, .e) + x.a, x:is(.a, .e) + x.a + x.a {\n  b: c;\n}\n");
     let cases = [
         // Something that prints nothing still splits the rule.
         ("a { b: c; d { } f: g }", "a {\n  b: c;\n}\na {\n  f: g;\n}\n"),

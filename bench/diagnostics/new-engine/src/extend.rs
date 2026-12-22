@@ -62,9 +62,10 @@ struct Ext {
     extender: Cx,
     media: u32,
     optional: bool,
-    /// One of the `@extend` rules behind this must find its target. Two merged
-    /// rules count as optional, but each must still match by itself.
-    needed: bool,
+    /// The `@extend` rules behind this that must find their target, as an
+    /// index into `origins`, or NONE. Two merged rules count as optional, but
+    /// each must still match by itself.
+    origin: u32,
     /// Stands for the selector being extended itself.
     itself: bool,
 }
@@ -126,6 +127,8 @@ struct Extender<'e, 'a> {
     /// The rules and extensions of the module at hand, and of the others.
     store: Store,
     stores: Vec<Store>,
+    /// One `@extend` as `(NONE, NONE)`, or two of these that were merged.
+    origins: Vec<(u32, u32)>,
     module: usize,
     /// A compound that nothing else equals.
     base: [u32; 1],
@@ -140,6 +143,8 @@ struct Store {
     targets: Vec<u32>,
     /// Simple selector to the extensions whose extender contains it.
     by_extender: Ids<Vec<(u32, Ext)>>,
+    /// The highest specificity of an extender that contains a simple selector.
+    /// Dart Sass knows it for each place a simple selector was written.
     source_specificity: Ids<i32>,
     /// Extended simple selectors, and the rules that contain each.
     containing: Ids<Vec<u32>>,
@@ -858,7 +863,7 @@ impl<'a> Extender<'_, 'a> {
                     return false;
                 }
                 let t = two[end - 1];
-                let parents = two.get(j + 1..end - 1).unwrap_or(&[]);
+                let parents = &two[j..end - 1];
                 if !is_comb(t) && self.compound_super(compound, self.compounds.get(t), parents) {
                     break;
                 }
@@ -903,7 +908,7 @@ impl<'a> Extender<'_, 'a> {
             extender: Cx { id, line_break: false, original: false },
             media: NONE,
             optional: true,
-            needed: false,
+            origin: NONE,
             itself: true,
         })
     }
@@ -1260,7 +1265,9 @@ impl<'a> Extender<'_, 'a> {
         if repeats { unsupported("extending a rule that names a selector twice") } else { Ok(()) }
     }
 
-    fn merge(old: Ext, new: Ext) -> R<Ext> {
+    /// Merges two extensions with the same extender and target. Like Dart Sass,
+    /// it forgets one that counts as optional, and with it the rules behind it.
+    fn merge(origins: &mut Vec<(u32, u32)>, old: Ext, new: Ext) -> R<Ext> {
         if old.media != NONE && new.media != NONE && old.media != new.media {
             return error("You may not @extend the same selector from within different media queries.");
         }
@@ -1272,10 +1279,43 @@ impl<'a> Extender<'_, 'a> {
             Ext {
                 media: if old.media == NONE { new.media } else { old.media },
                 optional: true,
-                needed: old.needed || new.needed,
+                origin: match (old.origin, new.origin) {
+                    (one, NONE) | (NONE, one) => one,
+                    (one, other) if one == other => one,
+                    pair => {
+                        origins.push(pair);
+                        origins.len() as u32 - 1
+                    }
+                },
                 ..old
             }
         })
+    }
+
+    fn new_origin(&mut self, optional: bool) -> u32 {
+        if optional {
+            return NONE;
+        }
+        self.origins.push((NONE, NONE));
+        self.origins.len() as u32 - 1
+    }
+
+    /// The single rules behind the extensions of a target.
+    fn origins_of(&self, target: u32) -> Vec<u32> {
+        let mut found = Vec::new();
+        for ext in self.store.extensions.get(&target).map_or(&[][..], |s| s) {
+            let mut open = vec![ext.origin];
+            while let Some(origin) = open.pop() {
+                if origin == NONE {
+                    continue;
+                }
+                match self.origins[origin as usize] {
+                    (NONE, NONE) => found.push(origin),
+                    (one, other) => open.extend([other, one]),
+                }
+            }
+        }
+        found
     }
 
     fn add_extension(&mut self, extend: Extend, extenders: &[Cx]) -> R<()> {
@@ -1284,10 +1324,11 @@ impl<'a> Extender<'_, 'a> {
         let had_extensions = self.store.by_extender.contains_key(&target);
         let mut new: Vec<Ext> = Vec::new();
         for &extender in extenders {
-            let ext = Ext { extender, media: extend.media, optional: extend.optional, needed: !extend.optional, itself: false };
+            let origin = self.new_origin(extend.optional);
+            let ext = Ext { extender, media: extend.media, optional: extend.optional, origin, itself: false };
             let sources = self.store.sources(target);
             if let Some(old) = sources.iter_mut().find(|e| e.extender.id == extender.id) {
-                *old = Self::merge(*old, ext)?;
+                *old = Self::merge(&mut self.origins, *old, ext)?;
                 continue;
             }
             sources.push(ext);
@@ -1348,10 +1389,10 @@ impl<'a> Extender<'_, 'a> {
             };
             let skip = usize::from(selectors.first().is_some_and(|c| c.id == ext.extender.id));
             for &extender in &selectors[skip..] {
-                let ext = Ext { extender, ..ext };
+                let ext = Ext { extender, origin: self.new_origin(ext.optional), ..ext };
                 let sources = self.store.sources(of);
                 if let Some(old) = sources.iter_mut().find(|e| e.extender.id == extender.id) {
-                    *old = Self::merge(*old, ext)?;
+                    *old = Self::merge(&mut self.origins, *old, ext)?;
                     continue;
                 }
                 sources.push(ext);
@@ -1403,7 +1444,7 @@ impl<'a> Extender<'_, 'a> {
                     let mut ext = Ext { extender: Cx { original: false, ..ext.extender }, ..ext };
                     match sources.iter_mut().find(|e| e.extender.id == ext.extender.id) {
                         Some(old) => {
-                            ext = Self::merge(*old, ext)?;
+                            ext = Self::merge(&mut self.origins, *old, ext)?;
                             *old = ext;
                         }
                         None => sources.push(ext),
@@ -1434,17 +1475,16 @@ impl<'a> Extender<'_, 'a> {
             self.switch(module);
             for &target in &self.store.targets {
                 if !self.store.contains(target) {
-                    let needed = self.store.extensions[&target].iter().filter(|e| e.needed);
-                    unmatched.extend(needed.map(|e| (target, e.extender.id)));
+                    unmatched.extend(self.origins_of(target).iter().map(|&o| (target, o)));
                 }
             }
-            let own: Vec<u32> = unmatched.iter().map(|u| u.0).filter(|&t| self.store.contains(t)).collect();
+            let mut own: Vec<u32> = unmatched.iter().map(|u| u.0).filter(|&t| self.store.contains(t)).collect();
+            own.dedup();
             self.add_extensions(&users[module])?;
-            let extensions = &self.store.extensions;
-            unmatched.retain(|(target, extender)| {
-                !(own.contains(target)
-                    && extensions.get(target).is_some_and(|s| s.iter().any(|e| e.extender.id == *extender)))
-            });
+            for target in own {
+                let found = self.origins_of(target);
+                unmatched.retain(|(_, origin)| !found.contains(origin));
+            }
             if !self.store.extensions.is_empty() {
                 for &up in &self.e.modules.all[module].upstream {
                     users[up as usize].push(module);
@@ -1539,6 +1579,7 @@ impl<'a> Engine<'a> {
             targets: extends.iter().map(|e| e.target).collect(),
             store: Store::default(),
             stores,
+            origins: Vec::new(),
             module: 0,
             base: [base],
         };
