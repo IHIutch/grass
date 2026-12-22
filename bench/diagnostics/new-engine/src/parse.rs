@@ -2060,7 +2060,7 @@ impl<'e, 'a> Parser<'e, 'a> {
     fn slash_operand(&self, e: u32) -> bool {
         match self.e.ast.exprs[e as usize] {
             Expr::Lit(l) => {
-                matches!(self.e.ast.lits[l as usize], V::Num(..)) && self.s.get(self.at.wrapping_sub(1)) != Some(&b')')
+                matches!(self.e.ast.lits[l as usize].k(), K::Num(..)) && self.s.get(self.at.wrapping_sub(1)) != Some(&b')')
             }
             Expr::Slash(..) => true,
             Expr::Call(c) => is_calc_name(self.e.strs.get(self.e.ast.calls[c as usize].sym)),
@@ -2137,13 +2137,13 @@ impl<'e, 'a> Parser<'e, 'a> {
                         self.e.ast.lists[l as usize].brackets = true;
                         Ok(inner)
                     }
-                    Expr::Lit(l) => match self.e.ast.lits[l as usize] {
-                        V::List(v) if self.s[..self.at - 1].last() != Some(&b')') && !self.e.lists[v as usize].brackets => {
+                    Expr::Lit(l) => match self.e.ast.lits[l as usize].k() {
+                        K::List(v) if self.s[..self.at - 1].last() != Some(&b')') && !self.e.lists[v as usize].brackets => {
                             let list = self.e.lists[v as usize];
                             let v = self.e.list(list.items(), list.sep, true);
                             Ok(self.lit(v))
                         }
-                        V::List(_) => self.todo("a list nested in a bracketed list"),
+                        K::List(_) => self.todo("a list nested in a bracketed list"),
                         _ => Ok(self.list(&[inner], Sep::Undecided, true)),
                     },
                     _ => Ok(self.list(&[inner], Sep::Undecided, true)),
@@ -2589,8 +2589,8 @@ impl<'e, 'a> Parser<'e, 'a> {
         }
         // Locals have no names when the program runs.
         let name = (args.len == 1).then(|| self.literal(self.e.ast.extra[args.start as usize])).flatten();
-        match name {
-            Some(V::Str(_, id)) if self.local(id).is_none() && !self.e.strs.get(id).contains('_') => Ok(()),
+        match name.map(V::k) {
+            Some(K::Str(_, id)) if self.local(id).is_none() && !self.e.strs.get(id).contains('_') => Ok(()),
             _ => self.todo("variable-exists() where a local variable may match"),
         }
     }

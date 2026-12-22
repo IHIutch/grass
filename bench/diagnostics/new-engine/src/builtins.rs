@@ -90,7 +90,7 @@ pub static BUILTINS: &[Builtin] = &[
     f("length", &["list"], 1, |e, a| Ok(V::Num(0, f64::from(length(e, a[0]))))),
     f("nth", &["list", "n"], 2, |e, a| {
         let i = list_index(e, a[1], length(e, a[0]))?;
-        if let V::Map(m) = a[0] {
+        if let K::Map(m) = a[0].k() {
             let entry = e.maps[m as usize].entries()[i];
             return Ok(e.list(&[entry.key, entry.value], Sep::Space, false));
         }
@@ -117,10 +117,10 @@ pub static BUILTINS: &[Builtin] = &[
             (Sep::Undecided, s) | (s, _) => s,
         };
         let sep = separator(e, a[2], auto)?;
-        let brackets = match a[3] {
-            V::Undef => x.brackets,
-            V::Str(_, id) if e.strs.get(id) == "auto" => x.brackets,
-            v => truthy(v),
+        let brackets = match a[3].k() {
+            K::Undef => x.brackets,
+            K::Str(_, id) if e.strs.get(id) == "auto" => x.brackets,
+            _ => truthy(a[3]),
         };
         let items = [x.items(), y.items()].concat();
         Ok(e.list(&items, sep, brackets))
@@ -195,7 +195,7 @@ pub static BUILTINS: &[Builtin] = &[
         let ascii = s.is_ascii();
         let len = if ascii { s.len() } else { s.chars().count() } as i64;
         let start = integer(e, a[1], "start-at")?;
-        let mut end = if matches!(a[2], V::Undef) { -1 } else { integer(e, a[2], "end-at")? };
+        let mut end = if a[2].is_undef() { -1 } else { integer(e, a[2], "end-at")? };
         let start = match start {
             0 => 1,
             n if n > 0 => n.min(len + 1),
@@ -250,22 +250,22 @@ pub static BUILTINS: &[Builtin] = &[
         let text = String::from_utf8(out).unwrap();
         Ok(e.str(false, &text))
     }),
-    f("keywords", &["args"], 1, |e, a| match a[0] {
-        V::List(l) if e.lists[l as usize].is_args() => {
+    f("keywords", &["args"], 1, |e, a| match a[0].k() {
+        K::List(l) if e.lists[l as usize].is_args() => {
             let k = e.lists[l as usize].keywords;
             Ok(if k == NO_KEYWORDS { e.map(&[]) } else { V::Map(k) })
         }
-        v => error(format!("$args: {} is not an argument list.", e.inspect(v))),
+        _ => error(format!("$args: {} is not an argument list.", e.inspect(a[0]))),
     }),
     f("variable-exists", &["name"], 1, exists_variable),
     f("global-variable-exists", &["name", "module"], 1, |e, a| {
-        if !matches!(a[1], V::Undef | V::Null) {
+        if !a[1].is_unset() {
             return unsupported("the $module argument");
         }
         exists_variable(e, a)
     }),
     f("function-exists", &["name", "module"], 1, |e, a| {
-        if !matches!(a[1], V::Undef | V::Null) {
+        if !a[1].is_unset() {
             return unsupported("the $module argument");
         }
         e.memo_impure();
@@ -273,7 +273,7 @@ pub static BUILTINS: &[Builtin] = &[
         Ok(V::Bool(e.find_function(sym)?.is_some_and(|f| !calc_only(f))))
     }),
     f("mixin-exists", &["name", "module"], 1, |e, a| {
-        if !matches!(a[1], V::Undef | V::Null) {
+        if !a[1].is_unset() {
             return unsupported("the $module argument");
         }
         e.memo_impure();
@@ -281,11 +281,11 @@ pub static BUILTINS: &[Builtin] = &[
         Ok(V::Bool(e.mixin_exists(sym)?))
     }),
     f("get-function", &["name", "css", "module"], 1, |e, a| {
-        if !matches!(a[2], V::Undef | V::Null) {
+        if !a[2].is_unset() {
             return unsupported("the $module argument");
         }
         let (_, id) = string(e, a[0], "name")?;
-        if !matches!(a[1], V::Undef) && truthy(a[1]) {
+        if !a[1].is_undef() && truthy(a[1]) {
             return Ok(V::Func(PLAIN | id));
         }
         let sym = name_of(e, a[0])?;
@@ -330,7 +330,7 @@ pub static BUILTINS: &[Builtin] = &[
     f("whiteness", COLOR, 1, |e, a| Ok(V::Num(crate::syms::PERCENT, color(e, a[0], "color")?.hwb()[1]))),
     f("blackness", COLOR, 1, |e, a| Ok(V::Num(crate::syms::PERCENT, color(e, a[0], "color")?.hwb()[2]))),
     f("alpha", COLOR, 1, |e, a| {
-        if let V::Str(false, id) = a[0] {
+        if let K::Str(false, id) = a[0].k() {
             let s = e.strs.get(id);
             let name = s.trim_start_matches(|c: char| c.is_ascii_alphabetic());
             if name.len() < s.len() && name.trim_start().starts_with('=') {
@@ -340,24 +340,24 @@ pub static BUILTINS: &[Builtin] = &[
         }
         Ok(V::Num(0, color(e, a[0], "color")?.alpha))
     }),
-    f("opacity", COLOR, 1, |e, a| match a[0] {
-        V::Num(..) => css_call(e, "opacity", a),
-        v if is_special(e, v) => css_call(e, "opacity", a),
-        v => Ok(V::Num(0, color(e, v, "color")?.alpha)),
+    f("opacity", COLOR, 1, |e, a| match a[0].k() {
+        K::Num(..) => css_call(e, "opacity", a),
+        _ if is_special(e, a[0]) => css_call(e, "opacity", a),
+        _ => Ok(V::Num(0, color(e, a[0], "color")?.alpha)),
     }),
     f("mix", &["color1", "color2", "weight", "method"], 2, |e, a| {
-        if !matches!(a[3], V::Undef | V::Null) {
+        if !a[3].is_unset() {
             return unsupported("mix() with a $method");
         }
         let (x, y) = (color(e, a[0], "color1")?, color(e, a[1], "color2")?);
-        let weight = if matches!(a[2], V::Undef) { 50.0 } else { bounded(e, a[2], "weight", 0.0, 100.0)? };
+        let weight = if a[2].is_undef() { 50.0 } else { bounded(e, a[2], "weight", 0.0, 100.0)? };
         let c = mix_colors(&x, &y, weight / 100.0);
         Ok(e.color(c))
     }),
     f("lighten", AMOUNT, 2, |e, a| shift(e, a, 2, 1.0)),
     f("darken", AMOUNT, 2, |e, a| shift(e, a, 2, -1.0)),
     f("saturate", AMOUNT, 1, |e, a| {
-        if matches!(a[1], V::Undef) {
+        if a[1].is_undef() {
             if !is_special(e, a[0]) {
                 e.number(a[0], "$amount: ")?;
             }
@@ -373,7 +373,7 @@ pub static BUILTINS: &[Builtin] = &[
         Ok(e.color(Color::from_hsl([h + degrees, s, l], c.alpha, NONE).to(c.space)))
     }),
     f("complement", &["color", "space"], 1, |e, a| {
-        if !matches!(a[1], V::Undef | V::Null) {
+        if !a[1].is_unset() {
             return unsupported("complement() with a $space");
         }
         let c = color(e, a[0], "color")?;
@@ -381,7 +381,7 @@ pub static BUILTINS: &[Builtin] = &[
         Ok(e.color(Color::from_hsl([h + 180.0, s, l], c.alpha, NONE).to(c.space)))
     }),
     f("grayscale", COLOR, 1, |e, a| {
-        if matches!(a[0], V::Num(..)) || is_special(e, a[0]) {
+        if matches!(a[0].k(), K::Num(..)) || is_special(e, a[0]) {
             return css_call(e, "grayscale", a);
         }
         let c = color(e, a[0], "color")?;
@@ -390,16 +390,16 @@ pub static BUILTINS: &[Builtin] = &[
         Ok(e.color(hsl.to(c.space)))
     }),
     f("invert", &["color", "weight", "space"], 1, |e, a| {
-        if !matches!(a[2], V::Undef | V::Null) {
+        if !a[2].is_unset() {
             return unsupported("invert() with a $space");
         }
-        if matches!(a[0], V::Num(..)) || is_special(e, a[0]) {
-            if !matches!(a[1], V::Undef) {
+        if matches!(a[0].k(), K::Num(..)) || is_special(e, a[0]) {
+            if !a[1].is_undef() {
                 return error("Only one argument may be passed to the plain-CSS invert() function.");
             }
             return css_call(e, "invert", &a[..1]);
         }
-        let weight = if matches!(a[1], V::Undef) { 100.0 } else { bounded(e, a[1], "weight", 0.0, 100.0)? };
+        let weight = if a[1].is_undef() { 100.0 } else { bounded(e, a[1], "weight", 0.0, 100.0)? };
         let c = color(e, a[0], "color")?;
         let [red, green, blue] = c.rgb().map(|v| 255.0 - v);
         let inverse = Color::from_rgb(red, green, blue, c.alpha);
@@ -422,7 +422,7 @@ pub static BUILTINS: &[Builtin] = &[
     // Members of `sass:` modules that differ from the global function. The dot
     // keeps their names apart from anything a stylesheet can define.
     f("math.div", &["number1", "number2"], 2, |e, a| {
-        if !matches!((a[0], a[1]), (V::Num(..), V::Num(..))) {
+        if !matches!((a[0].k(), a[1].k()), (K::Num(..), K::Num(..))) {
             return unsupported("math.div() with something other than numbers");
         }
         e.binary(crate::ast::Op::Div, a[0], a[1])
@@ -437,24 +437,24 @@ pub static BUILTINS: &[Builtin] = &[
         if a.len() == 3 {
             return Ok(e.map_merge(map, &[entry]));
         }
-        let V::Map(last) = e.map(&[entry]) else { unreachable!() };
+        let K::Map(last) = e.map(&[entry]).k() else { unreachable!() };
         let last = e.maps[last as usize];
         merge_at(e, map, &a[1..a.len() - 2], last)
     }),
     f("color.channel", &["color", "channel", "space"], 2, |e, a| {
         let c = color(e, a[0], "color")?;
-        let V::Str(true, name) = a[1] else {
+        let K::Str(true, name) = a[1].k() else {
             return error(format!("$channel: Expected {} to be a quoted string.", e.inspect(a[1])));
         };
-        let space = match a[2] {
-            V::Undef | V::Null => c.space,
-            V::Str(false, id) => match e.strs.get(id).to_ascii_lowercase().as_str() {
+        let space = match a[2].k() {
+            K::Undef | K::Null => c.space,
+            K::Str(false, id) => match e.strs.get(id).to_ascii_lowercase().as_str() {
                 "rgb" => Space::Rgb,
                 "hsl" => Space::Hsl,
                 "hwb" => Space::Hwb,
                 _ => return unsupported("this color space"),
             },
-            v => return error(format!("$space: Expected {} to be an unquoted string.", e.inspect(v))),
+            _ => return error(format!("$space: Expected {} to be an unquoted string.", e.inspect(a[2]))),
         };
         let name = e.strs.get(name);
         if name == "alpha" {
@@ -476,16 +476,16 @@ pub static BUILTINS: &[Builtin] = &[
             _ => V::Num(crate::syms::PERCENT, v * 100.0 / 100.0),
         })
     }),
-    f("color.alpha", COLOR, 1, |e, a| match a[0] {
-        V::Color(c) => Ok(V::Num(0, e.colors[c as usize].alpha)),
+    f("color.alpha", COLOR, 1, |e, a| match a[0].k() {
+        K::Color(c) => Ok(V::Num(0, e.colors[c as usize].alpha)),
         _ => unsupported("color.alpha() without a color"),
     }),
-    f("color.grayscale", COLOR, 1, |e, a| match a[0] {
-        V::Color(_) => named(e, "grayscale", a),
+    f("color.grayscale", COLOR, 1, |e, a| match a[0].k() {
+        K::Color(_) => named(e, "grayscale", a),
         _ => unsupported("color.grayscale() without a color"),
     }),
-    f("color.invert", &["color", "weight", "space"], 1, |e, a| match a[0] {
-        V::Color(_) => named(e, "invert", a),
+    f("color.invert", &["color", "weight", "space"], 1, |e, a| match a[0].k() {
+        K::Color(_) => named(e, "invert", a),
         _ => unsupported("color.invert() without a color"),
     }),
 ];
@@ -584,9 +584,10 @@ impl<'a> Engine<'a> {
             if list.pos.is_empty() {
                 return unsupported("call() with a named function argument");
             }
-            return match list.pos.remove(0) {
-                V::Func(f) => self.call_value(f, list),
-                v => unsupported(format!("call() with {}", self.inspect(v))),
+            let f = list.pos.remove(0);
+            return match f.k() {
+                K::Func(f) => self.call_value(f, list),
+                _ => unsupported(format!("call() with {}", self.inspect(f))),
             };
         }
         let Some(f) = b.f else { return unsupported(format!("{}()", b.name)) };
@@ -617,7 +618,7 @@ impl<'a> Engine<'a> {
             }
             values[at] = v;
         }
-        if b.params[..b.min.min(b.params.len())].iter().zip(&values).any(|(_, v)| matches!(v, V::Undef))
+        if b.params[..b.min.min(b.params.len())].iter().zip(&values).any(|(_, v)| v.is_undef())
             || values.len() < b.min
         {
             if b.name == "saturate" {
@@ -635,9 +636,9 @@ impl<'a> Engine<'a> {
 // ---- argument helpers ----------------------------------------------------
 
 fn string(e: &Engine, v: V, name: &str) -> R<(bool, u32)> {
-    match v {
-        V::Str(q, id) => Ok((q, id)),
-        v => error(format!("${name}: {} is not a string.", e.inspect(v))),
+    match v.k() {
+        K::Str(q, id) => Ok((q, id)),
+        _ => error(format!("${name}: {} is not a string.", e.inspect(v))),
     }
 }
 
@@ -655,17 +656,17 @@ fn exists_variable(e: &mut Engine, a: &[V]) -> R<V> {
 }
 
 fn color(e: &Engine, v: V, name: &str) -> R<Color> {
-    match v {
-        V::Color(c) => Ok(e.colors[c as usize]),
-        v => error(format!("${name}: {} is not a color.", e.inspect(v))),
+    match v.k() {
+        K::Color(c) => Ok(e.colors[c as usize]),
+        _ => error(format!("${name}: {} is not a color.", e.inspect(v))),
     }
 }
 
 /// The unit and value of a number argument.
 fn number_named(e: &Engine, v: V, name: &str) -> R<(u32, f64)> {
-    match v {
-        V::Num(u, n) => Ok((u, n)),
-        v => e.number(v, &format!("${name}: ")),
+    match v.k() {
+        K::Num(u, n) => Ok((u, n)),
+        _ => e.number(v, &format!("${name}: ")),
     }
 }
 
@@ -702,9 +703,9 @@ fn angle(e: &mut Engine, v: V, name: &str) -> R<f64> {
 }
 
 fn length(e: &Engine, v: V) -> u32 {
-    match v {
-        V::List(l) => e.lists[l as usize].len,
-        V::Map(m) => e.maps[m as usize].len,
+    match v.k() {
+        K::List(l) => e.lists[l as usize].len,
+        K::Map(m) => e.maps[m as usize].len,
         _ => 1,
     }
 }
@@ -724,10 +725,10 @@ fn list_index(e: &Engine, n: V, len: u32) -> R<usize> {
 }
 
 fn separator(e: &Engine, v: V, auto: Sep) -> R<Sep> {
-    let V::Str(_, id) = v else {
-        return match v {
-            V::Undef => Ok(auto),
-            v => error(format!("$separator: {} is not a string.", e.inspect(v))),
+    let K::Str(_, id) = v.k() else {
+        return match v.k() {
+            K::Undef => Ok(auto),
+            _ => error(format!("$separator: {} is not a string.", e.inspect(v))),
         };
     };
     match e.strs.get(id) {
@@ -744,18 +745,18 @@ pub const TYPES: [&str; 11] =
 
 /// Which of `TYPES` a value has.
 pub fn type_index(e: &Engine, v: V) -> usize {
-    match v {
-        V::Undef | V::Null => 0,
-        V::Bool(_) => 1,
-        V::Num(..) | V::Slash(_) => 2,
-        V::Str(..) => 3,
-        V::Color(_) => 4,
-        V::List(l) if e.lists[l as usize].is_args() => 5,
-        V::List(_) => 6,
-        V::Map(_) => 7,
-        V::Calc(_) | V::CalcOp(_) => 8,
-        V::Func(_) => 9,
-        V::Mixin(_) => 10,
+    match v.k() {
+        K::Undef | K::Null => 0,
+        K::Bool(_) => 1,
+        K::Num(..) | K::Slash(_) => 2,
+        K::Str(..) => 3,
+        K::Color(_) => 4,
+        K::List(l) if e.lists[l as usize].is_args() => 5,
+        K::List(_) => 6,
+        K::Map(_) => 7,
+        K::Calc(_) | K::CalcOp(_) => 8,
+        K::Func(_) => 9,
+        K::Mixin(_) => 10,
     }
 }
 
@@ -845,7 +846,7 @@ fn css_call(e: &mut Engine, name: &str, args: &[V]) -> R<V> {
 }
 
 fn is_var(e: &Engine, v: V) -> bool {
-    matches!(v, V::Str(false, id) if starts(e.strs.get(id), "var("))
+    matches!(v.k(), K::Str(false, id) if starts(e.strs.get(id), "var("))
 }
 
 fn starts(s: &str, prefix: &str) -> bool {
@@ -854,9 +855,9 @@ fn starts(s: &str, prefix: &str) -> bool {
 
 /// Text or a calculation that only the browser can resolve to a number.
 fn is_special(e: &Engine, v: V) -> bool {
-    match v {
-        V::Calc(_) => true,
-        V::Str(false, id) => {
+    match v.k() {
+        K::Calc(_) => true,
+        K::Str(false, id) => {
             let s = e.strs.get(id);
             ["calc(", "var(", "env(", "min(", "max(", "clamp(", "attr(", "if("].iter().any(|p| starts(s, p))
         }
@@ -899,7 +900,7 @@ fn channels(e: &mut Engine, v: V, name: &str) -> R<Result<Vec<V>, V>> {
         return error("$channels must be an unbracketed, space-separated list.");
     }
     let mut out = list.items().to_vec();
-    if out.iter().any(|&v| matches!(v, V::Str(false, id) if e.strs.get(id).contains('/') || ["none", "from"].iter().any(|w| e.strs.get(id).eq_ignore_ascii_case(w)))) {
+    if out.iter().any(|&v| matches!(v.k(), K::Str(false, id) if e.strs.get(id).contains('/') || ["none", "from"].iter().any(|w| e.strs.get(id).eq_ignore_ascii_case(w)))) {
         return unsupported(format!("this form of {name}()"));
     }
     if out.len() > 3 {
@@ -911,7 +912,7 @@ fn channels(e: &mut Engine, v: V, name: &str) -> R<Result<Vec<V>, V>> {
         }
         return error("Missing channel.");
     }
-    if let V::Slash(s) = out[2] {
+    if let K::Slash(s) = out[2].k() {
         let (left, right) = (e.slashes[s as usize].left, e.slashes[s as usize].right);
         out[2] = left;
         out.push(right);
@@ -922,12 +923,12 @@ fn channels(e: &mut Engine, v: V, name: &str) -> R<Result<Vec<V>, V>> {
 }
 
 fn given(a: &[V]) -> usize {
-    a.iter().position(|v| matches!(v, V::Undef)).unwrap_or(a.len())
+    a.iter().position(|v| v.is_undef()).unwrap_or(a.len())
 }
 
 fn rgb(e: &mut Engine, a: &[V], name: &str) -> R<V> {
     let count = given(a);
-    if a[count..].iter().any(|v| !matches!(v, V::Undef)) {
+    if a[count..].iter().any(|v| !v.is_undef()) {
         return error(format!("Missing argument in {name}()."));
     }
     let list;
@@ -942,7 +943,7 @@ fn rgb(e: &mut Engine, a: &[V], name: &str) -> R<V> {
         _ => &a[..count],
     };
     if a.len() == 2 {
-        if is_var(e, a[0]) || is_var(e, a[1]) && !matches!(a[0], V::Color(_)) {
+        if is_var(e, a[0]) || is_var(e, a[1]) && !matches!(a[0].k(), K::Color(_)) {
             return css_call(e, name, a);
         }
         let c = color(e, a[0], "color")?;
@@ -966,7 +967,7 @@ fn rgb(e: &mut Engine, a: &[V], name: &str) -> R<V> {
 
 fn hsl(e: &mut Engine, a: &[V], name: &str) -> R<V> {
     let count = given(a);
-    if a[count..].iter().any(|v| !matches!(v, V::Undef)) {
+    if a[count..].iter().any(|v| !v.is_undef()) {
         return error(format!("Missing argument in {name}()."));
     }
     let list;
@@ -1038,13 +1039,13 @@ enum Update {
 
 fn update(e: &mut Engine, a: &[V], how: Update) -> R<V> {
     let c = color(e, a[0], "color")?;
-    let set = |i: usize| !matches!(a[i], V::Undef);
+    let set = |i: usize| !a[i].is_undef();
     let (rgb, mut hsl, hwb) = (set(1) || set(2) || set(3), set(5) || set(6), set(7) || set(8));
-    if !matches!(a[10], V::Undef | V::Null) {
+    if !a[10].is_unset() {
         // Only where it names the space that the channels imply anyway.
-        match a[10] {
-            V::Str(false, id) if e.strs.get(id).eq_ignore_ascii_case("rgb") && rgb && !hsl && !hwb && !set(4) => {}
-            V::Str(false, id) if e.strs.get(id).eq_ignore_ascii_case("hsl") && (hsl || set(4)) && !rgb && !hwb => {
+        match a[10].k() {
+            K::Str(false, id) if e.strs.get(id).eq_ignore_ascii_case("rgb") && rgb && !hsl && !hwb && !set(4) => {}
+            K::Str(false, id) if e.strs.get(id).eq_ignore_ascii_case("hsl") && (hsl || set(4)) && !rgb && !hwb => {
                 if set(4) && c.hsl()[1] < 1e-9 {
                     return unsupported("changing the hue of a gray with $space");
                 }
@@ -1062,7 +1063,7 @@ fn update(e: &mut Engine, a: &[V], how: Update) -> R<V> {
     let mut p = [None; 11];
     for i in (1..10).filter(|&i| set(i)) {
         let name = UPDATE[i];
-        if matches!(a[i], V::Str(false, _)) {
+        if matches!(a[i].k(), K::Str(false, _)) {
             return unsupported("a missing color channel");
         }
         p[i] = Some(if how == Update::Scale {

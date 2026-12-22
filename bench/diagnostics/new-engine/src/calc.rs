@@ -33,7 +33,7 @@ impl<'a> Engine<'a> {
         if kind == CalcKind::Abs && simple && args.len == 1 {
             // A number in a variable, by far the commonest argument.
             if let Expr::Local(slot) = self.ast.exprs[self.ast.extra[args.start as usize] as usize] {
-                if let V::Num(u, n) = self.local(slot) {
+                if let K::Num(u, n) = self.local(slot).k() {
                     return Ok(Some(V::Num(u, n.abs())));
                 }
             }
@@ -74,14 +74,14 @@ impl<'a> Engine<'a> {
             Ok(Some(e.new_calc(plain, values)))
         };
         match kind {
-            CalcKind::Calc => match values[0] {
-                v @ (V::Num(..) | V::Calc(_)) => Ok(Some(v)),
-                v => Ok(Some(self.new_calc(plain, &[v]))),
+            CalcKind::Calc => match values[0].k() {
+                K::Num(..) | K::Calc(_) => Ok(Some(values[0])),
+                _ => Ok(Some(self.new_calc(plain, &[values[0]]))),
             },
             CalcKind::Min | CalcKind::Max => {
                 let mut best: Option<(u32, f64)> = None;
                 for &v in &values {
-                    let V::Num(u, n) = v else { return whole(self, &values) };
+                    let K::Num(u, n) = v.k() else { return whole(self, &values) };
                     let Some((bu, bn)) = best else {
                         best = Some((u, n));
                         continue;
@@ -99,7 +99,7 @@ impl<'a> Engine<'a> {
             }
             CalcKind::Clamp => {
                 if values.len() == 3 {
-                    if let (V::Num(lu, l), V::Num(vu, v), V::Num(hu, h)) = (values[0], values[1], values[2]) {
+                    if let (K::Num(lu, l), K::Num(vu, v), K::Num(hu, h)) = (values[0].k(), values[1].k(), values[2].k()) {
                         if let (Some(fl), Some(fh)) = (self.unit_factor(lu, vu), self.unit_factor(hu, vu)) {
                             return Ok(Some(if fuzzy_le(v, l * fl) {
                                 values[0]
@@ -110,17 +110,17 @@ impl<'a> Engine<'a> {
                             }));
                         }
                     }
-                } else if !values.iter().any(|v| matches!(v, V::Str(..) | V::Calc(_))) {
+                } else if !values.iter().any(|v| matches!(v.k(), K::Str(..) | K::Calc(_))) {
                     return error("3 arguments required.");
                 }
                 whole(self, &values)
             }
-            CalcKind::Round => match values[0] {
-                V::Num(u, n) => Ok(Some(V::Num(u, n.round()))),
+            CalcKind::Round => match values[0].k() {
+                K::Num(u, n) => Ok(Some(V::Num(u, n.round()))),
                 _ => whole(self, &values),
             },
-            CalcKind::Abs => match values[0] {
-                V::Num(u, n) => Ok(Some(V::Num(u, n.abs()))),
+            CalcKind::Abs => match values[0].k() {
+                K::Num(u, n) => Ok(Some(V::Num(u, n.abs()))),
                 _ => whole(self, &values),
             },
             CalcKind::Other => unreachable!(),
@@ -141,9 +141,9 @@ impl<'a> Engine<'a> {
     /// Whether an expression could be part of a calculation.
     fn calc_safe(&self, e: u32) -> bool {
         match self.ast.exprs[e as usize] {
-            Expr::Lit(l) => match self.ast.lits[l as usize] {
-                V::Num(..) => true,
-                V::Str(false, id) => !self.strs.get(id).starts_with(['!', '#']),
+            Expr::Lit(l) => match self.ast.lits[l as usize].k() {
+                K::Num(..) => true,
+                K::Str(false, id) => !self.strs.get(id).starts_with(['!', '#']),
                 _ => false,
             },
             Expr::Local(_)
@@ -169,13 +169,15 @@ impl<'a> Engine<'a> {
 
     fn calc_operand(&mut self, e: u32, legacy: bool) -> R<V> {
         let v = match self.ast.exprs[e as usize] {
-            Expr::Paren(inner) => match self.calc_operand(inner, legacy)? {
-                V::Str(false, id) => {
+            Expr::Paren(inner) => {
+                let v = self.calc_operand(inner, legacy)?;
+                if let K::Str(false, id) = v.k() {
                     let text = format!("({})", self.strs.get(id));
                     self.str(false, &text)
+                } else {
+                    v
                 }
-                v => v,
-            },
+            }
             Expr::Bin(op @ (Op::Add | Op::Sub | Op::Mul | Op::Div), a, b) => {
                 let a = self.calc_operand(a, legacy)?;
                 let b = self.calc_operand(b, legacy)?;
@@ -186,8 +188,8 @@ impl<'a> Engine<'a> {
                 let b = self.calc_operand(b, legacy)?;
                 return self.calc_operate(Op::Div, a, b, legacy);
             }
-            Expr::Lit(l) => match self.ast.lits[l as usize] {
-                V::Str(false, id) => match self.strs.get(id).to_ascii_lowercase().as_str() {
+            Expr::Lit(l) => match self.ast.lits[l as usize].k() {
+                K::Str(false, id) => match self.strs.get(id).to_ascii_lowercase().as_str() {
                     "pi" => V::Num(0, std::f64::consts::PI),
                     "e" => V::Num(0, std::f64::consts::E),
                     "infinity" => V::Num(0, f64::INFINITY),
@@ -195,8 +197,8 @@ impl<'a> Engine<'a> {
                     "nan" => V::Num(0, f64::NAN),
                     _ => V::Str(false, id),
                 },
-                V::List(_) => return unsupported("a list in a calculation"),
-                v => v,
+                K::List(_) => return unsupported("a list in a calculation"),
+                _ => self.ast.lits[l as usize],
             },
             Expr::Local(_)
             | Expr::Maybe(..)
@@ -208,19 +210,20 @@ impl<'a> Engine<'a> {
             Expr::List(_) => return unsupported("a list in a calculation"),
             _ => return error("This expression can't be used in a calculation."),
         };
-        match self.unslash(v) {
-            v @ (V::Num(..) | V::Calc(_) | V::Str(false, _) | V::CalcOp(_)) => Ok(v),
-            v => error(format!("Value {} can't be used in a calculation.", self.inspect(v))),
+        let v = self.unslash(v);
+        match v.k() {
+            K::Num(..) | K::Calc(_) | K::Str(false, _) | K::CalcOp(_) => Ok(v),
+            _ => error(format!("Value {} can't be used in a calculation.", self.inspect(v))),
         }
     }
 
     fn calc_simplify(&mut self, v: V) -> R<V> {
-        let V::Calc(c) = v else { return Ok(v) };
+        let K::Calc(c) = v.k() else { return Ok(v) };
         let (name, arg) = (self.calcs[c as usize].name, self.calcs[c as usize].args[0]);
         if self.strs.get(name) != "calc" {
             return Ok(v);
         }
-        if let V::Str(false, id) = arg {
+        if let K::Str(false, id) = arg.k() {
             let s = self.strs.get(id);
             let var = s.get(..4).is_some_and(|p| p.eq_ignore_ascii_case("var("));
             let parens = var
@@ -242,7 +245,7 @@ impl<'a> Engine<'a> {
             Op::Mul => b'*',
             _ => b'/',
         };
-        if let (V::Num(u1, _), V::Num(u2, _)) = (a, b) {
+        if let (K::Num(u1, _), K::Num(u2, _)) = (a.k(), b.k()) {
             let compute = match op {
                 Op::Mul | Op::Div => true,
                 _ if legacy => self.unit_compatible(u1, u2),
@@ -254,7 +257,7 @@ impl<'a> Engine<'a> {
         }
         if matches!(op, Op::Add | Op::Sub) {
             self.calc_verify(&[a, b])?;
-            if let V::Num(u, n) = b {
+            if let K::Num(u, n) = b.k() {
                 if fuzzy_lt(n, 0.0) {
                     b = V::Num(u, -n);
                     symbol = if symbol == b'+' { b'-' } else { b'+' };
@@ -268,14 +271,14 @@ impl<'a> Engine<'a> {
     /// Rejects numbers whose units can never combine, such as `1px + 1s`.
     fn calc_verify(&self, args: &[V]) -> R<()> {
         for &v in args {
-            if matches!(v, V::Num(u, _) if u >= UNIT_COMPLEX) {
+            if matches!(v.k(), K::Num(u, _) if u >= UNIT_COMPLEX) {
                 return error(format!("Number {} isn't compatible with CSS calculations.", self.inspect(v)));
             }
         }
         for (i, &a) in args.iter().enumerate() {
-            let V::Num(u1, _) = a else { continue };
+            let K::Num(u1, _) = a.k() else { continue };
             for &b in &args[i + 1..] {
-                let V::Num(u2, _) = b else { continue };
+                let K::Num(u2, _) = b.k() else { continue };
                 if self.never_compatible(u1, u2) {
                     return error(format!("{} and {} are incompatible.", self.inspect(a), self.inspect(b)));
                 }
@@ -336,13 +339,13 @@ impl<'a> Engine<'a> {
     }
 
     pub fn write_calc_arg(&self, out: &mut Vec<u8>, v: V, inspect: bool) -> R<()> {
-        match v {
-            V::Num(u, n) => self.write_calc_num(out, u, n, inspect),
-            V::CalcOp(id) => {
+        match v.k() {
+            K::Num(u, n) => self.write_calc_num(out, u, n, inspect),
+            K::CalcOp(id) => {
                 let op = self.calc_ops[id as usize];
                 let level = |o: u8| if matches!(o, b'+' | b'-') { 1 } else { 2 };
-                let inner = |v: V| match v {
-                    V::CalcOp(i) => Some(self.calc_ops[i as usize].op),
+                let inner = |v: V| match v.k() {
+                    K::CalcOp(i) => Some(self.calc_ops[i as usize].op),
                     _ => None,
                 };
                 let left = inner(op.left).is_some_and(|o| level(o) < level(op.op));
@@ -354,12 +357,12 @@ impl<'a> Engine<'a> {
                     (Some(_), b'/') => true,
                     (Some(_), b'+') => false,
                     (Some(o), _) => level(o) == 1,
-                    (None, b'/') => matches!(op.right, V::Num(u, n) if !n.is_finite() && u != 0),
+                    (None, b'/') => matches!(op.right.k(), K::Num(u, n) if !n.is_finite() && u != 0),
                     _ => false,
                 };
                 self.write_parens(out, op.right, right, inspect)
             }
-            v => self.write(out, v, inspect, true),
+            _ => self.write(out, v, inspect, true),
         }
     }
 
