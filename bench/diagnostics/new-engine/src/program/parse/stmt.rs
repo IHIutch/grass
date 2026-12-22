@@ -662,11 +662,13 @@ impl Parser<'_, '_> {
             "forward" => self.forward_rule()?,
             "at-root" => {
                 if self.peek() == b'(' {
-                    return self.todo("@at-root queries");
+                    let query = self.at_root_query()?;
+                    Stmt::AtRootQuery(query, self.block(false)?)
+                } else {
+                    let sel = if self.peek() == b'{' { NO_TPL } else { self.raw_until_block()? };
+                    let (body, span) = self.block_with_span((sel.len > 0).then_some(true))?;
+                    Stmt::AtRoot(sel, body, span)
                 }
-                let sel = if self.peek() == b'{' { NO_TPL } else { self.raw_until_block()? };
-                let (body, span) = self.block_with_span((sel.len > 0).then_some(true))?;
-                Stmt::AtRoot(sel, body, span)
             }
             "supports" => {
                 let cond = self.supports_condition()?;

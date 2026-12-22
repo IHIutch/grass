@@ -1,10 +1,12 @@
 //! The stylesheet being built. It knows text, but not the program: whoever
 //! runs that says which block opens and closes, and what is printed in it.
 //!
-//! `sel` and `media` are the selectors and queries, `out` the tree of what was
-//! printed and `modules` who printed it. `extend` changes the tree at the
-//! end, and `print` turns it into CSS. This file puts the pieces together.
+//! `sel` and `media` are the selectors and queries, `at_root` says which blocks
+//! `@at-root` leaves, `out` is the tree of what was printed and `modules` who
+//! printed it. `extend` changes the tree at the end, and `print` turns it into
+//! CSS. This file puts the pieces together.
 
+mod at_root;
 mod extend;
 mod media;
 mod modules;
@@ -180,20 +182,6 @@ impl Sheet {
         Ok(())
     }
 
-    /// Leaves all rules, for `@at-root`.
-    pub fn open_root(&mut self) -> R<()> {
-        let mut at = self.at.parent;
-        while at != ROOT {
-            let n = &self.out.nodes[at as usize];
-            if n.kind != Kind::Rule {
-                return unsupported("@at-root inside an at-rule");
-            }
-            at = n.parent;
-        }
-        self.enter(Place { parent: ROOT, rule: NONE, rule_node: NONE, ..self.at });
-        Ok(())
-    }
-
     /// Goes into `node`, where a copy of the current rule goes around what is
     /// printed.
     fn enter_below_rule(&mut self, node: u32) {
@@ -225,7 +213,7 @@ impl Sheet {
             let p = self.out.nodes[parent as usize];
             let last = self.out.last_child(p.parent);
             let l = &self.out.nodes[last as usize];
-            parent = if l.kind == Kind::Media && p.kind == Kind::Media && l.a == p.a {
+            parent = if l.kind == p.kind && l.a == p.a {
                 last
             } else {
                 self.out.copy(parent)

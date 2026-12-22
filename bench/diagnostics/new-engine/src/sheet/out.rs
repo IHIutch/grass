@@ -110,11 +110,14 @@ impl Out {
 
     /// An empty copy of `node`, placed last in the same parent.
     pub fn copy(&mut self, node: u32) -> u32 {
+        self.copy_into(self.nodes[node as usize].parent, node)
+    }
+
+    /// An empty copy of `node`, placed last in `parent`.
+    pub fn copy_into(&mut self, parent: u32, node: u32) -> u32 {
         let n = self.nodes[node as usize];
         let origin = if n.kind == Kind::Rule && n.b == NONE { node } else { n.b };
-        let id = self.add(n.parent, n.kind, n.a, origin, n.span);
-        self.nodes[id as usize].group_end = n.group_end;
-        id
+        self.add(parent, n.kind, n.a, origin, n.span)
     }
 
     pub fn last_child(&self, node: u32) -> u32 {

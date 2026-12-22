@@ -364,6 +364,30 @@ impl<'a> Parser<'_, 'a> {
         Ok((Supports::Other, parts))
     }
 
+    // ---- @at-root -------------------------------------------------------
+
+    /// `(name: value)`. Which names there are is checked when it runs.
+    pub(super) fn at_root_query(&mut self) -> R<Tpl> {
+        let mut parts = self.vec();
+        self.expect(b'(')?;
+        self.word(&mut parts, "(");
+        self.ws()?;
+        let e = self.expression()?;
+        parts.push(e | EXPR);
+        self.ws()?;
+        if self.peek() == b':' {
+            self.at += 1;
+            self.ws()?;
+            self.word(&mut parts, ": ");
+            let e = self.expression()?;
+            parts.push(e | EXPR);
+            self.ws()?;
+        }
+        self.expect(b')')?;
+        self.word(&mut parts, ")");
+        Ok(self.tpl_of(parts))
+    }
+
     // ---- @import --------------------------------------------------------
 
     /// Adds what follows the URL of an `@import`. Reports whether there is

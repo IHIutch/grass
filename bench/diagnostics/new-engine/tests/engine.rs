@@ -42,7 +42,6 @@ fn refuses_what_it_does_not_support() {
         "@use 'sass:meta'; @include meta.load-css('x');",
         "@use 'sass:meta'; @include meta.apply(meta.get-mixin('x'));",
         // Statements.
-        "@at-root (without: media) { a { b: c } }",
         "a { @mixin m { b: c } }",
         "a { @function f() { @return 1 } }",
         "a { *width: 1px }",
@@ -350,4 +349,41 @@ fn refuses_modules_mixed_by_an_import() {
     let user = "@use 'sass:map'; @import 'b'; a { b: function-exists(get, map) }";
     let error = run(&[("a.scss", user), ("b.scss", "@use 'sass:list'; c { d: list.nth(1, 1) }")]).unwrap_err();
     assert!(error.starts_with("unsupported"), "{error}");
+}
+
+#[test]
+fn leaves_the_blocks_that_at_root_names() {
+    gives(&[
+        // Without a query only the rules go.
+        ("@media x { a { @at-root { b { c: d } } } }", "@media x {\n  b {\n    c: d;\n  }\n}\n"),
+        ("@supports (x) { @foo { a { @at-root &-b { c: d } } } }", "@supports (x) {\n  @foo {\n    a-b {\n      c: d;\n    }\n  }\n}\n"),
+        // With one, the other blocks go around what is in it.
+        ("@media x { a { b: c; @at-root (without: media) { d: e } f: g } }", "@media x {\n  a {\n    b: c;\n    f: g;\n  }\n}\na {\n  d: e;\n}\n"),
+        ("@media x { @supports (y) { a { @at-root (without: media rule) { b { c: d } } } } }", "@supports (y) {\n  b {\n    c: d;\n  }\n}\n"),
+        ("@media x { @foo y { a { @at-root (with: foo) { b { c: d } } } } }", "@media x {\n  @foo y {}\n}\n@foo y {\n  b {\n    c: d;\n  }\n}\n"),
+        ("@media x { a { @at-root (without: all) { &:hover { b: c } } } }", "a:hover {\n  b: c;\n}\n"),
+        ("$q: media; @media x { a { @at-root (WITHOUT: #{$q}) { b: c } } }", "a {\n  b: c;\n}\n"),
+        // What is outside all that goes is not opened again.
+        ("@foo { @media x { a { @at-root (without: media) { b: c } } } }", "@foo {\n  a {\n    b: c;\n  }\n}\n"),
+        ("@media x { a { @at-root (without: media) { @media y { b: c } } } }", "@media y {\n  a {\n    b: c;\n  }\n}\n"),
+        // Nothing goes.
+        ("a { b { c: d } @at-root (without: media) { e: f } g: h }", "a b {\n  c: d;\n}\na {\n  e: f;\n  g: h;\n}\n"),
+        // A block that is left and goes on opens again, once.
+        ("@supports (x) { @at-root (without: supports) { a { b: c } } d { e: f } g { h: i } }", "a {\n  b: c;\n}\n\n@supports (x) {\n  d {\n    e: f;\n  }\n  g {\n    h: i;\n  }\n}\n"),
+        ("@keyframes k { from { a: b; @at-root (without: all) { c { d: e } } f: g } }", "@keyframes k {\n  from {\n    a: b;\n    f: g;\n  }\n}\nc {\n  d: e;\n}\n"),
+        // Copies of a rule are extended with it.
+        ("@media x { .a { @at-root (without: media) { b: c } } .d { @extend .a } }", ".a, .d {\n  b: c;\n}\n"),
+    ]);
+    rejects(&[
+        // Declarations need a rule, or an at-rule that opens again.
+        "a { @at-root { b: c } }",
+        "@foo { a { @at-root { b: c } } }",
+        "a { @at-root (without: rule) { @extend .b } } .b { c: d }",
+        "a { @keyframes k { @at-root .b { c: d } } }",
+        "a { @at-root (without media) { b: c } }",
+        "a { @at-root (without: media, rule) { b: c } }",
+        "a { @at-root (outside: media) { b: c } }",
+        "a { @at-root (without: 1) { b: c } }",
+        "a { @at-root (without: media) d { b: c } }",
+    ]);
 }
