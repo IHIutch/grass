@@ -3,6 +3,7 @@
 //! nested rule relative to its siblings, not in the order text is produced.
 //! Selectors stay as ids until the end, when every `@extend` is known.
 
+use crate::files::Span;
 use crate::values::*;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -23,8 +24,17 @@ pub enum Kind {
     At,
     /// An at-rule that ends with a semicolon.
     AtLeaf,
+    /// The same for `@import`, which goes to the top.
+    Import,
     /// `a` is the string id of the keyframe selector.
     Keyframe,
+}
+
+impl Kind {
+    /// Whether a semicolon follows it if anything else does.
+    pub fn takes_semicolon(self) -> bool {
+        matches!(self, Kind::AtLeaf | Kind::Import)
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -32,14 +42,14 @@ pub struct Node {
     pub kind: Kind,
     pub depth: u8,
     pub group_end: bool,
-    /// For comments: starts on the line where the previous node ended.
-    pub trailing: bool,
     pub parent: u32,
     pub next: u32,
     pub first: u32,
     pub last: u32,
     pub a: u32,
     pub b: u32,
+    /// Where it was written. For Text, only the end of the last one counts.
+    pub span: Span,
 }
 
 pub const ROOT: u32 = 0;
@@ -56,38 +66,44 @@ impl Out {
             kind: Kind::Root,
             depth: 0,
             group_end: false,
-            trailing: false,
             parent: NONE,
             next: NONE,
             first: NONE,
             last: NONE,
             a: 0,
             b: 0,
+            span: Span(0, 0),
         });
         Out { text: Vec::with_capacity(256 * 1024), nodes }
     }
 
-    pub fn add(&mut self, parent: u32, kind: Kind, a: u32, b: u32) -> u32 {
-        let id = self.nodes.len() as u32;
+    pub fn add(&mut self, parent: u32, kind: Kind, a: u32, b: u32, span: Span) -> u32 {
+        let id = self.add_aside(parent, kind, a, b, span);
         let p = &mut self.nodes[parent as usize];
-        let depth = if parent == ROOT { 0 } else { p.depth + 1 };
         let last = std::mem::replace(&mut p.last, id);
         if last == NONE {
             p.first = id;
         } else {
             self.nodes[last as usize].next = id;
         }
+        id
+    }
+
+    /// Makes a node below `parent` without giving it a place there.
+    pub fn add_aside(&mut self, parent: u32, kind: Kind, a: u32, b: u32, span: Span) -> u32 {
+        let id = self.nodes.len() as u32;
+        let depth = if parent == ROOT { 0 } else { self.nodes[parent as usize].depth + 1 };
         self.nodes.push(Node {
             kind,
             depth,
             group_end: false,
-            trailing: false,
             parent,
             next: NONE,
             first: NONE,
             last: NONE,
             a,
             b,
+            span,
         });
         id
     }
@@ -96,13 +112,30 @@ impl Out {
     pub fn copy(&mut self, node: u32) -> u32 {
         let n = self.nodes[node as usize];
         let origin = if n.kind == Kind::Rule && n.b == NONE { node } else { n.b };
-        let id = self.add(n.parent, n.kind, n.a, origin);
+        let id = self.add(n.parent, n.kind, n.a, origin, n.span);
         self.nodes[id as usize].group_end = n.group_end;
         id
     }
 
     pub fn last_child(&self, node: u32) -> u32 {
         self.nodes[node as usize].last
+    }
+
+    /// Puts the nodes at the top level into this order.
+    pub fn arrange(&mut self, order: &[u32]) {
+        let mut next = NONE;
+        for &id in order.iter().rev() {
+            self.nodes[id as usize].next = next;
+            next = id;
+        }
+        self.nodes[ROOT as usize].first = next;
+        self.nodes[ROOT as usize].last = order.last().copied().unwrap_or(NONE);
+    }
+
+    /// The nodes at the top level, in order.
+    pub fn top_level(&self) -> impl Iterator<Item = u32> + '_ {
+        let id = |id: u32| Some(id).filter(|&id| id != NONE);
+        std::iter::successors(id(self.nodes[ROOT as usize].first), move |&at| id(self.nodes[at as usize].next))
     }
 
     /// The node that declarations in `parent` go to, which is a fresh copy
@@ -118,16 +151,17 @@ impl Out {
 
     /// Prints a declaration below `parent`, in the text node before it if
     /// nothing was written since.
-    pub fn declaration(&mut self, parent: u32, name: [&[u8]; 2], colon: &[u8], value: &[u8]) {
+    pub fn declaration(&mut self, parent: u32, name: [&[u8]; 2], colon: &[u8], value: &[u8], span: Span) {
         let last = self.nodes[parent as usize].last;
         let here = self.text.len() as u32;
         let open = |n: &Node| n.kind == Kind::Text && n.b == here;
         let node = if last != NONE && open(&self.nodes[last as usize]) {
             last
         } else {
-            self.add(parent, Kind::Text, here, here)
+            self.add(parent, Kind::Text, here, here, span)
         };
         let n = &mut self.nodes[node as usize];
+        n.span = span;
         let out = &mut self.text;
         if n.a != n.b {
             out.push(b'\n');
@@ -142,11 +176,10 @@ impl Out {
     }
 
     /// Prints a comment that began at `column` below `parent`.
-    pub fn comment(&mut self, parent: u32, text: &str, column: usize, trailing: bool) -> u32 {
+    pub fn comment(&mut self, parent: u32, text: &str, column: usize, span: Span) -> u32 {
         let start = self.text.len() as u32;
-        let node = self.add(parent, Kind::Comment, start, start);
+        let node = self.add(parent, Kind::Comment, start, start, span);
         let n = &mut self.nodes[node as usize];
-        n.trailing = trailing;
         let depth = n.depth as usize;
         let out = &mut self.text;
         indent(out, depth);

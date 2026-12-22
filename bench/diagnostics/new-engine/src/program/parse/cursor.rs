@@ -51,6 +51,13 @@ impl<'a> Parser<'_, 'a> {
         }
     }
 
+    /// `ws` where there must be some.
+    pub(super) fn some_ws(&mut self) -> R<()> {
+        let from = self.at;
+        self.ws()?;
+        if self.at == from { self.err("Expected whitespace.") } else { Ok(()) }
+    }
+
     pub(super) fn comment(&mut self) -> R<()> {
         if self.peek_at(1) == b'/' {
             self.at += memchr(b'\n', &self.s[self.at..]);

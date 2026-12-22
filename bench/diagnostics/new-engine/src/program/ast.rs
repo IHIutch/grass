@@ -1,5 +1,6 @@
 //! The syntax tree: flat arrays of small `Copy` nodes with 32-bit ids.
 
+use crate::files::Span;
 use crate::values::{Op, Sep, NONE, V};
 use crate::vars::NsRef;
 
@@ -163,18 +164,27 @@ pub struct Comment {
     pub text: Tpl,
     /// Column of `/*` in its source line.
     pub column: u32,
-    pub start: u32,
-    /// Something precedes it on its source line.
-    pub same_line: bool,
+    pub span: Span,
 }
 
 #[derive(Clone, Copy)]
 pub struct Decl {
     pub name: Tpl,
     pub value: u32,
-    pub end: u32,
+    /// From its block if it has one. Otherwise only the end counts.
+    pub span: Span,
 }
 
+/// An at-rule that means nothing to Sass.
+#[derive(Clone, Copy)]
+pub struct AtRule {
+    pub name: Tpl,
+    pub value: Tpl,
+    pub body: Option<Block>,
+    pub span: Span,
+}
+
+/// The span of a statement with a block starts at its `{`.
 #[derive(Clone, Copy)]
 pub enum Stmt {
     /// Index into `decls`.
@@ -196,8 +206,8 @@ pub enum Stmt {
     SetNs(u32, u32, bool),
     /// Forget a slot left over from an earlier iteration.
     Clear(u32),
-    /// Selector text, body, offsets of `{` and of the end.
-    Rule(Tpl, Block, u32, u32),
+    /// Selector text and body.
+    Rule(Tpl, Block, Span),
     /// Run of (condition or NONE, body start, body length) in `extra`.
     If(u32, u32),
     Each(u32),
@@ -206,14 +216,15 @@ pub enum Stmt {
     Include(u32),
     Content(u32),
     Return(u32),
-    Media(Tpl, Block),
-    Supports(Tpl, Block),
-    /// Name and value text, body.
-    At(Tpl, Tpl, Block),
-    AtLeaf(Tpl, Tpl),
-    AtRoot(Tpl, Block),
+    Media(Tpl, Block, Span),
+    Supports(Tpl, Block, Span),
+    /// Index into `at_rules`.
+    At(u32),
+    AtRoot(Tpl, Block, Span),
     /// The name of a Sass file.
     Import(u32),
+    /// An `@import` for the browser: its URL with what follows.
+    CssImport(Tpl, Span),
     Extend(Tpl, bool),
     Comment(u32),
     Warn(u32),
@@ -258,6 +269,7 @@ pub struct Ast {
     pub maybes: Vec<SetMaybe>,
     pub comments: Vec<Comment>,
     pub decls: Vec<Decl>,
+    pub at_rules: Vec<AtRule>,
     pub uses: Vec<Use>,
 }
 
@@ -279,6 +291,7 @@ impl Ast {
             maybes: Vec::with_capacity(256),
             comments: Vec::with_capacity(256),
             decls: Vec::with_capacity(1 << 13),
+            at_rules: Vec::new(),
             uses: Vec::new(),
         }
     }

@@ -2,16 +2,18 @@
 
 use super::out::{Kind, Node, Out};
 use super::sel::Sels;
+use crate::files::Sources;
 use crate::values::*;
 
-pub fn print(v: &Values, sels: &Sels, out: &Out) -> R<String> {
-    Printer { v, sels, out }.print()
+pub fn print(v: &Values, sels: &Sels, out: &Out, sources: &Sources) -> R<String> {
+    Printer { v, sels, out, sources }.print()
 }
 
 struct Printer<'e, 'a> {
     v: &'e Values<'a>,
     sels: &'e Sels,
     out: &'e Out,
+    sources: &'e Sources<'a>,
 }
 
 impl Printer<'_, '_> {
@@ -25,11 +27,12 @@ impl Printer<'_, '_> {
             if !self.visible(&node) {
                 continue;
             }
+            let trails = previous.is_some_and(|p| self.trails(&node, &p));
             if let Some(p) = previous {
-                if p.kind == Kind::AtLeaf {
+                if p.kind.takes_semicolon() {
                     out.push(b';');
                 }
-                if node.trailing {
+                if trails {
                     out.push(b' ');
                 } else {
                     out.push(b'\n');
@@ -38,11 +41,11 @@ impl Printer<'_, '_> {
                     }
                 }
             }
-            self.write_node(&mut out, &node)?;
+            self.write_node(&mut out, &node, trails)?;
             previous = Some(node);
         }
         if let Some(p) = previous {
-            if p.kind == Kind::AtLeaf {
+            if p.kind.takes_semicolon() {
                 out.push(b';');
             }
             out.push(b'\n');
@@ -75,7 +78,14 @@ impl Printer<'_, '_> {
         }
     }
 
-    fn write_node(&self, out: &mut Vec<u8>, n: &Node) -> R<()> {
+    /// Whether `n` is a comment on the line of what is printed before it, or
+    /// of the block that it is the first thing in.
+    #[inline]
+    fn trails(&self, n: &Node, before: &Node) -> bool {
+        n.kind == Kind::Comment && self.sources.trails(n.span, before.span)
+    }
+
+    fn write_node(&self, out: &mut Vec<u8>, n: &Node, trails: bool) -> R<()> {
         match n.kind {
             Kind::Text => {
                 out.extend_from_slice(&self.out.text[n.a as usize..n.b as usize]);
@@ -83,7 +93,7 @@ impl Printer<'_, '_> {
             }
             Kind::Comment => {
                 let text = &self.out.text[n.a as usize..n.b as usize];
-                let skip = if n.trailing { n.depth as usize * 2 } else { 0 };
+                let skip = if trails { n.depth as usize * 2 } else { 0 };
                 out.extend_from_slice(&text[skip..]);
                 return Ok(());
             }
@@ -101,11 +111,13 @@ impl Printer<'_, '_> {
             }
             _ => put(out, self.v.text(n.a).as_bytes()),
         }
-        if n.kind == Kind::AtLeaf {
+        if n.kind.takes_semicolon() {
             return Ok(());
         }
         put(out, b" {");
-        let (mut previous, mut count) = (None::<Node>, 0);
+        let mut previous = None::<Node>;
+        // Whether all there is so far is a comment on the line of the brace.
+        let mut only = false;
         let mut at = n.first;
         while at != NONE {
             let child = self.out.nodes[at as usize];
@@ -113,19 +125,20 @@ impl Printer<'_, '_> {
             if child.kind != Kind::Text && !self.visible(&child) {
                 continue;
             }
-            if previous.is_some_and(|p| p.kind == Kind::AtLeaf) {
+            let trails = self.trails(&child, previous.as_ref().unwrap_or(n));
+            if previous.is_some_and(|p| p.kind.takes_semicolon()) {
                 out.push(b';');
             }
-            out.push(if child.trailing { b' ' } else { b'\n' });
-            self.write_node(out, &child)?;
+            out.push(if trails { b' ' } else { b'\n' });
+            self.write_node(out, &child, trails)?;
+            only = trails && previous.is_none();
             previous = Some(child);
-            count += 1;
         }
         if let Some(p) = previous {
-            if p.kind == Kind::AtLeaf {
+            if p.kind.takes_semicolon() {
                 out.push(b';');
             }
-            if count == 1 && p.trailing {
+            if only {
                 out.push(b' ');
             } else {
                 out.push(b'\n');

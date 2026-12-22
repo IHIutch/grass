@@ -1,7 +1,8 @@
 //! Which module printed what. Sass prints the comments before a `@use` along
 //! with the module it loads, and an `@extend` only reaches the modules that
-//! its own uses.
+//! its own uses. The imports of all modules come before everything else.
 
+use super::out::{Kind, Out};
 use crate::values::*;
 
 /// How modules use each other, which decides how far an `@extend` reaches.
@@ -22,6 +23,20 @@ struct Module {
     upstream: Vec<u32>,
 }
 
+/// What a module prints at the top level itself, so without the comments that
+/// go along with a `@use`.
+#[derive(Default)]
+struct Own {
+    /// Its nodes start with this one,
+    from: u32,
+    /// and end before this one, which is known when the module has run.
+    to: u32,
+    /// The last node that has only comments and imports before it, or the one
+    /// before all of its own. Later imports move behind it.
+    front: u32,
+    late: Vec<u32>,
+}
+
 pub struct Modules {
     all: Vec<Module>,
     /// The module whose top level is running.
@@ -37,6 +52,11 @@ pub struct Modules {
     /// starts to load after it was created.
     lead: Vec<Vec<(u32, Vec<u32>)>>,
     waiting: Vec<Waiting>,
+    /// Of the running module, and of those that ended.
+    own: Own,
+    ended: Vec<Own>,
+    /// Whether anything has to move to the top.
+    any_imports: bool,
 }
 
 /// A module that waits while another one loads.
@@ -44,6 +64,7 @@ struct Waiting {
     now: u32,
     lead_of: u32,
     pending: Vec<u32>,
+    own: Own,
 }
 
 impl Modules {
@@ -57,6 +78,9 @@ impl Modules {
             lead_of: NONE,
             lead: Vec::new(),
             waiting: Vec::new(),
+            own: Own { from: 0, to: NONE, front: NONE, late: Vec::new() },
+            ended: Vec::new(),
+            any_imports: false,
         }
     }
 
@@ -64,8 +88,9 @@ impl Modules {
         self.now
     }
 
-    /// Starts the next module. Its output starts at node `at`.
-    pub fn enter(&mut self, at: u32) {
+    /// Starts the next module. Its output starts at node `at`; `last` is the
+    /// last node at the top level.
+    pub fn enter(&mut self, at: u32, last: u32) {
         self.all.push(Module::default());
         let module = self.all.len() as u32 - 1;
         self.mark(at, module);
@@ -73,6 +98,7 @@ impl Modules {
             now: std::mem::replace(&mut self.now, module),
             lead_of: self.lead_of,
             pending: std::mem::take(&mut self.pending),
+            own: std::mem::replace(&mut self.own, Own { from: at, to: NONE, front: last, late: Vec::new() }),
         });
     }
 
@@ -98,6 +124,18 @@ impl Modules {
         }
         self.now = waiting.now;
         self.mark(at, self.now);
+        let own = std::mem::replace(&mut self.own, waiting.own);
+        if prints {
+            self.ended.push(Own { to: at, ..own });
+            self.starts_after(at, last);
+        }
+    }
+
+    /// Whatever the running module printed so far went to the module it uses.
+    /// Its own nodes start with `at`, after `last`.
+    pub fn starts_after(&mut self, at: u32, last: u32) {
+        self.own.from = at;
+        self.own.front = last;
     }
 
     /// Notes that the running module uses `module`.
@@ -108,10 +146,65 @@ impl Modules {
         }
     }
 
-    /// Notes a comment at the top level.
-    pub fn comment(&mut self, node: u32) {
+    /// Notes a comment at the top level, where `before` was the last node.
+    pub fn comment(&mut self, node: u32, before: u32) {
         self.pending.push(node);
+        if self.takes_import(before) {
+            self.own.front = node;
+        }
     }
+
+    // ---- imports --------------------------------------------------------
+
+    /// Whether an import can still go to the end of the top level, after
+    /// `last`.
+    pub fn takes_import(&self, last: u32) -> bool {
+        self.own.front == last
+    }
+
+    /// Notes an import at the top level. A late one has no place in the tree.
+    pub fn import(&mut self, node: u32, late: bool) {
+        self.any_imports = true;
+        if late {
+            self.own.late.push(node);
+        } else {
+            self.own.front = node;
+        }
+    }
+
+    pub fn any_imports(&self) -> bool {
+        self.any_imports
+    }
+
+    /// The nodes at the top level with every import before anything else but
+    /// comments. A module's comments move along if an import follows them.
+    pub fn imports_first(&self, out: &Out) -> Vec<u32> {
+        let (mut top, mut rest) = (Vec::new(), Vec::new());
+        let mut nodes = out.top_level().peekable();
+        for own in self.ended.iter().chain([&self.own]) {
+            // Comments that stand before a module.
+            while let Some(node) = nodes.next_if(|&node| node < own.from) {
+                if rest.is_empty() { &mut top } else { &mut rest }.push(node);
+            }
+            let (mut all, mut front) = (Vec::new(), 0);
+            while let Some(node) = nodes.next_if(|&node| node < own.to) {
+                all.push(node);
+                if node == own.front {
+                    front = all.len();
+                }
+            }
+            all.splice(front..front, own.late.iter().copied());
+            let kind = |node: u32| out.nodes[node as usize].kind;
+            let front = all.iter().position(|&n| !matches!(kind(n), Kind::Import | Kind::Comment)).unwrap_or(all.len());
+            let imports = all[..front].iter().rposition(|&n| kind(n) == Kind::Import).map_or(0, |i| i + 1);
+            top.extend(&all[..imports]);
+            rest.extend(&all[imports..]);
+        }
+        top.append(&mut rest);
+        top
+    }
+
+    // ---- extensions -----------------------------------------------------
 
     /// The comments that stand before a module that already ran.
     pub fn comments_before(&self, module: u32) -> R<Vec<u32>> {

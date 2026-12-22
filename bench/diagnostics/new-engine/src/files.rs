@@ -1,5 +1,5 @@
-//! The source files of a compile, already in memory, and the rules by which
-//! `@use` and `@import` find them.
+//! The source files of a compile, already in memory, the rules by which
+//! `@use` and `@import` find them, and where in them a piece of code is.
 
 use crate::values::{error, hash_bytes, mix, unsupported, R};
 use std::collections::HashMap;
@@ -133,5 +133,57 @@ impl FileTree {
             Some(f) if !f.ends_with(".scss") => unsupported(format!("importing {f}")),
             _ => Ok(found),
         }
+    }
+}
+
+/// The files that were loaded, one after the other. A position anywhere in the
+/// program is one offset in this text.
+#[derive(Default)]
+pub struct Sources<'a> {
+    all: Vec<Source<'a>>,
+}
+
+struct Source<'a> {
+    start: u32,
+    /// String id of its path. Each module that loads a file has its own copy.
+    path: u32,
+    text: &'a str,
+}
+
+/// A piece of source: the offsets of its start and its end.
+#[derive(Clone, Copy)]
+pub struct Span(pub u32, pub u32);
+
+impl<'a> Sources<'a> {
+    /// Adds a file. Returns the offset where it starts.
+    pub(crate) fn add(&mut self, path: u32, text: &'a str) -> u32 {
+        let start = self.all.last().map_or(0, |s| s.start + s.text.len() as u32 + 1);
+        self.all.push(Source { start, path, text });
+        start
+    }
+
+    /// The file that holds an offset.
+    fn at(&self, offset: u32) -> &Source<'a> {
+        &self.all[self.all.partition_point(|s| s.start <= offset) - 1]
+    }
+
+    /// Whether a comment stays on the line of what is printed before it, or
+    /// of the block that it is the first thing in. The same place in two
+    /// copies of a file counts as one.
+    pub(crate) fn trails(&self, comment: Span, before: Span) -> bool {
+        let (a, b) = (self.at(before.1), self.at(comment.0));
+        if a.path != b.path {
+            return false;
+        }
+        let (start, end) = ((before.0 - a.start) as usize, (before.1 - a.start) as usize);
+        let (from, to) = ((comment.0 - b.start) as usize, (comment.1 - b.start) as usize);
+        let text = a.text.as_bytes();
+        if start > from || to > end {
+            return !text[end.min(from)..end.max(from)].contains(&b'\n');
+        }
+        // It is inside, so the last brace before it counts instead. The same
+        // comment twice in a row is no such case.
+        let since = text[start..from].iter().rev().take_while(|&&b| b != b'{');
+        start != from && !since.into_iter().any(|&b| b == b'\n')
     }
 }

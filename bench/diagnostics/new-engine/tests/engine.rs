@@ -35,9 +35,8 @@ fn rejects(sources: &[&str]) {
 fn refuses_what_it_does_not_support() {
     let cases = [
         // Loading files.
-        "@import 'x.css';",
-        "@import url(x);",
         "a { @import 'x'; }",
+        "@import 'x\\y.css';",
         "@use 'pkg:x';",
         "@forward 'sass:math';",
         "@use 'sass:meta'; @include meta.load-css('x');",
@@ -49,7 +48,6 @@ fn refuses_what_it_does_not_support() {
         "a { *width: 1px }",
         "a { --x:; }",
         "a { --x: 1\n2; }",
-        "@supports (a: b) or (selector(c)) { a { b: c } }",
         "@#{media} print { a { b: c } }",
         "@IF true { a { b: c } }",
         "@-moz-document url(x) { a { b: c } }",
@@ -67,8 +65,6 @@ fn refuses_what_it_does_not_support() {
         // Errors that Dart Sass reports only if the code runs.
         "@if false { a { b: calc(1px+2px) } }",
         "@if false { a { b: if(1, 2) } }",
-        // Comments.
-        "a { b { c: d } /* x */ e: f }",
         // Values.
         "a { b: if(media(print): 1; else: 2) }",
         "a { b: if(sass(true): 1) }",
@@ -242,5 +238,51 @@ fn slash_makes_a_slash_separated_list() {
         "@use 'sass:list'; a { b: list.slash(1) }",
         "@use 'sass:list'; a { b: list.slash($a: 1, $b: 2) }",
         "@use 'sass:list'; a { b: list.slash(1, 2, $c: 3) }",
+    ]);
+}
+
+#[test]
+fn prints_plain_css_imports() {
+    gives(&[
+        // Every kind of URL. Interpolation counts only in an unquoted one.
+        ("@import 'x.css', '//x.y', \"http://x\", 'https://x';", "@import 'x.css';\n@import '//x.y';\n@import \"http://x\";\n@import 'https://x';\n"),
+        ("@import url(x), url('y z'), url(a#{1 + 1}b), 'x#{1}.css';", "@import url(x);\n@import url(\"y z\");\n@import url(a2b);\n@import 'x#{1}.css';\n"),
+        // What may follow it.
+        ("$w: 3px; @import 'x' screen and (min-width: $w), print;", "@import 'x' screen and (min-width: 3px), print;\n"),
+        ("@import 'x' #{print} and (1px < width <= 2px), a;", "@import 'x' print and (1px < width <= 2px), a;\n"),
+        ("@import 'x' supports(a: 1 + 1) layer(b) screen;", "@import 'x' supports(a: 2) layer(b) screen;\n"),
+        ("@import 'x' supports(not (c: d)), 'y' supports(selector(a > b));", "@import 'x' supports(not (c: d));\n@import 'y' supports(selector(a > b));\n"),
+        // In a block it stays where it is.
+        ("a { b: c; @import 'x.css'; @media print { @import url(y) } }", "a {\n  b: c;\n  @import 'x.css';\n}\n@media print {\n  a {\n    @import url(y);\n  }\n}\n"),
+        ("@mixin m { @import 'x.css' } a { @include m } @include m;", "@import 'x.css';\na {\n  @import 'x.css';\n}\n"),
+        // At the top level it goes before all but the comments above it.
+        ("/* 1 */ @import 'x.css'; /* 2 */\na { b: c }\n/* 3 */\n@import 'y.css';\n/* 4 */", "/* 1 */\n@import 'x.css'; /* 2 */\n@import 'y.css';\na {\n  b: c;\n}\n\n/* 3 */\n/* 4 */\n"),
+    ]);
+    rejects(&["@import 'x.css' (a: );", "@import 'x.css' supports(a);", "@import 'x.css", "@import url(x) 'y';", "@import x;"]);
+}
+
+/// Each module's imports go to the top, with the comments before them.
+#[test]
+fn moves_imports_of_modules_to_the_top() {
+    let out = run(&[
+        ("a.scss", "/* 1 */\n@use 'b';\n/* 2 */\n@import 'x.css';\na { b: c }"),
+        ("b.scss", "/* 3 */\n@use 'c';\nb { c: d }\n@import 'y.css';\n/* 4 */"),
+        ("c.scss", "/* 5 */\n@import 'z.css';\n/* 6 */"),
+    ]);
+    let expected = "/* 1 */\n/* 3 */\n/* 5 */\n@import 'z.css';\n@import 'y.css';\n/* 2 */\n@import 'x.css';\n/* 6 */\nb {\n  c: d;\n}\n\n/* 4 */\na {\n  b: c;\n}\n";
+    assert_eq!(out.unwrap(), expected);
+}
+
+/// A comment stays on the line of what Dart Sass prints before it.
+#[test]
+fn keeps_comments_on_their_line() {
+    gives(&[
+        ("a { b: c } /* 1 */\nd { /* 2 */ e: f; /* 3 */\n  /* 4 */ }", "a {\n  b: c;\n} /* 1 */\nd { /* 2 */\n  e: f; /* 3 */\n  /* 4 */\n}\n"),
+        ("a { b { c: d } /* 1 */ e: f }", "a b {\n  c: d;\n}\na { /* 1 */\n  e: f;\n}\n"),
+        // What was written before it may have moved, or print nothing.
+        ("a {\n  b { c: d }\n} /* 1 */", "a b {\n  c: d;\n}\n\n/* 1 */\n"),
+        ("a {\n  @media print { b: c }\n} /* 1 */", "@media print {\n  a {\n    b: c;\n  }\n}\n\n/* 1 */\n"),
+        ("a { b: c }\n%d { e: f } /* 1 */", "a {\n  b: c;\n}\n\n/* 1 */\n"),
+        ("a { b: c;\n  @at-root { /* 1 */ } }", "a {\n  b: c;\n} /* 1 */\n"),
     ]);
 }

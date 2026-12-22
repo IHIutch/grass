@@ -1144,6 +1144,17 @@ impl<'a> Parser<'_, 'a> {
         Ok(None)
     }
 
+    /// `url(...)` of an `@import`, as a part of a template.
+    pub(super) fn url(&mut self) -> R<u32> {
+        if !self.ident()?.eq_ignore_ascii_case("url") {
+            return self.err("Expected \"url\".");
+        }
+        if self.peek() != b'(' {
+            return self.err("expected \"(\".");
+        }
+        Ok(self.function("url")? | EXPR)
+    }
+
     pub(super) fn arguments(&mut self) -> R<Args> {
         self.expect(b'(')?;
         let was = std::mem::replace(&mut self.in_parens, false);
