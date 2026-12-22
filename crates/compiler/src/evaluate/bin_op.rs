@@ -14,6 +14,10 @@ use crate::{
 
 /// `+` on two numbers. Shared by [`add`] and [`apply_borrowed`] so the owned
 /// and borrowed paths cannot drift apart.
+///
+/// [`numeric_loop`](super::numeric_loop) has its own version of `+`, `-` and
+/// `*`, for operands whose units need no conversion. A change to these
+/// operators on numbers has to be made there too.
 fn add_numbers(n1: &SassNumber, n2: &SassNumber, span: Span) -> SassResult<Value> {
     let (unit, unit2) = (&n1.unit, &n2.unit);
     if !unit.comparable(unit2) {

@@ -366,6 +366,8 @@ impl Value {
         }
     }
 
+    /// Compares the operands of `<`, `<=`, `>` or `>=`. A change to how numbers
+    /// compare has to be made in `evaluate::numeric_loop` too.
     pub fn cmp(&self, other: &Self, span: Span, op: BinaryOp) -> SassResult<Option<Ordering>> {
         Ok(match self {
             Value::Dimension(SassNumber { num, unit, .. }) => match &other {
