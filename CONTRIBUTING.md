@@ -204,6 +204,23 @@ on a representative workload. CI builds PGO binaries automatically for
 `v*` tags (see `.github/workflows/release_cli.yml`) — you don't need to run
 this locally unless you're benchmarking a PGO build yourself.
 
+The Node addon has its own script. The release workflow uses it for
+darwin-arm64 only; the other npm targets are plain `release-napi` builds.
+To build a PGO addon for your machine:
+
+```bash
+rustup component add llvm-tools-preview
+bash bench/fixtures/fetch.sh pgo
+(cd crates/napi && npm ci && ./build-pgo.sh && node test.mjs)
+```
+
+Train the addon through the addon, as `pgo-train.cjs` does. A profile
+collected by running the same compiler in a plain Rust program gave the
+addon only 2%. Every build retrains; never commit profile data.
+
+The script replaces the local `grass.<platform>.node` that the benchmarks
+load. Run `npm run build` again before measuring compiler changes.
+
 ## Code Conventions
 
 - Tests use a `test!` macro comparing Sass input to expected CSS output

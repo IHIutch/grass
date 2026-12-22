@@ -124,6 +124,8 @@ called out explicitly where relevant.
   13% fewer instructions on Bootstrap. Among the 14 projects we test, only those derived from
   Bootstrap gain anything
 - release CLI binaries are now PGO-trained on a multi-project corpus, rather than a single project
+- npm: the macOS arm64 addon is now built with profile-guided optimization. The 14 benchmark projects
+  compile about 13% faster in total than with a plain build of the same code, with identical CSS
 - npm: `compileAsync`/`compileStringAsync` parallelize across concurrent calls on libuv's
   threadpool. Raise `UV_THREADPOOL_SIZE` before the first async call for multi-entry builds — on 8
   concurrent Bootstrap compiles, 3.76x vs sequential at the default pool of 4, and 6.63x at 8
