@@ -64,6 +64,7 @@ use super::{
     css_tree::{CssTree, CssTreeIdx},
     env::Environment,
     function_cache::{FunctionCache, Lookup},
+    numeric_loop,
     scope::DrainedScopes,
 };
 
@@ -4847,6 +4848,14 @@ impl<'a> Visitor<'a> {
     }
 
     fn visit_while_stmt(&mut self, while_stmt: &AstWhile<'static>) -> SassResult<Option<Value>> {
+        // Source maps also need the span of each variable's last assignment.
+        if !self.options.source_map
+            && !self.env.at_root()
+            && numeric_loop::run(&mut self.env, while_stmt)
+        {
+            return Ok(None);
+        }
+
         self.with_scope(true, true, |visitor| {
             let mut result = None;
 
