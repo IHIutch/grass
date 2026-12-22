@@ -123,7 +123,8 @@ called out explicitly where relevant.
   Bootstrap's `divide()` has such a loop: on top of the change above, the release CLI executes
   13% fewer instructions on Bootstrap. Among the 14 projects we test, only those derived from
   Bootstrap gain anything
-- release CLI binaries are now PGO-trained on a multi-project corpus, rather than a single project
+- release CLI binaries are now built with profile-guided optimization (PGO), trained on Bootstrap.
+  Training on four projects gave no measurable benefit (see `bench/README.md`)
 - npm: the macOS arm64 addon is now built with profile-guided optimization. The 14 benchmark projects
   compile about 13% faster in total than with a plain build of the same code, with identical CSS
 - npm: `compileAsync`/`compileStringAsync` parallelize across concurrent calls on libuv's
