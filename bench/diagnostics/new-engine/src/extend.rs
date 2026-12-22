@@ -62,6 +62,9 @@ struct Ext {
     extender: Cx,
     media: u32,
     optional: bool,
+    /// One of the `@extend` rules behind this must find its target. Two merged
+    /// rules count as optional, but each must still match by itself.
+    needed: bool,
     /// Stands for the selector being extended itself.
     itself: bool,
 }
@@ -709,6 +712,12 @@ impl<'a> Extender<'_, 'a> {
     fn compound_super(&self, one: &[u32], two: &[u32], parents: &[u32]) -> bool {
         let element = |c: &[u32]| c.iter().position(|&s| self.kind(s) == SimpleKind::PseudoElement);
         match (element(one), element(two)) {
+            // Dart Sass compares lengths first, so `.a.a` does not match `.a`.
+            (None, None)
+                if one.len() > two.len() && !one.iter().chain(two).any(|&s| self.has_argument_list(s)) =>
+            {
+                false
+            }
             (None, None) => one.iter().all(|&s| {
                 if self.has_argument_list(s) {
                     self.pseudo_super(s, two, parents)
@@ -894,6 +903,7 @@ impl<'a> Extender<'_, 'a> {
             extender: Cx { id, line_break: false, original: false },
             media: NONE,
             optional: true,
+            needed: false,
             itself: true,
         })
     }
@@ -912,7 +922,7 @@ impl<'a> Extender<'_, 'a> {
                 (None, None) => {}
             }
         }
-        Ok(extended.map(|all| self.trim(all, |c| c.original)))
+        extended.map(|all| self.trim(all, |c| c.original)).transpose()
     }
 
     fn hidden(&self, complex: u32) -> bool {
@@ -945,14 +955,13 @@ impl<'a> Extender<'_, 'a> {
             }
         }
         let Some(options) = options else { return Ok(None) };
-        let hidden = !complex.original && self.hidden(complex.id);
         let mut result = Vec::new();
         let mut first = true;
         for path in paths(&options) {
             let line_break = complex.line_break || path.iter().any(|p| p.1);
-            let keeps = path.iter().any(|(tokens, _, original)| {
-                *original && (hidden || matches!(new, New::All) && self.has_pseudo(tokens))
-            });
+            // A lone part goes into the result as it is, so what was written in
+            // the source stays that way, unless it needs another line break.
+            let keeps = matches!(&path[..], [(_, broken, true)] if *broken || !complex.line_break);
             for tokens in self.weave(path.into_iter().map(|p| p.0).collect()) {
                 let original = keeps || first && complex.original;
                 if first || !adjacent_combinators(&tokens) {
@@ -974,10 +983,6 @@ impl<'a> Extender<'_, 'a> {
                     New::All => self.store.extensions.contains_key(&s),
                 }
         })
-    }
-
-    fn has_pseudo(&self, tokens: &[u32]) -> bool {
-        tokens.iter().any(|&t| !is_comb(t) && self.compounds.get(t).iter().any(|&s| self.is_pseudo(s)))
     }
 
     fn extend_compound(&mut self, compound: u32, new: New, media: u32, in_original: bool) -> R<Option<Vec<Cx>>> {
@@ -1032,7 +1037,7 @@ impl<'a> Extender<'_, 'a> {
             }
         }
         let first = unified.first().map(|c| c.id);
-        Ok(Some(self.trim(unified, |c| in_original && Some(c.id) == first)))
+        self.trim(unified, |c| in_original && Some(c.id) == first).map(Some)
     }
 
     /// The alternatives for one simple selector, or nothing if it has none.
@@ -1157,9 +1162,9 @@ impl<'a> Extender<'_, 'a> {
     }
 
     /// Drops selectors that another one in the list makes redundant.
-    fn trim(&self, list: Vec<Cx>, original: impl Fn(&Cx) -> bool) -> Vec<Cx> {
+    fn trim(&self, list: Vec<Cx>, original: impl Fn(&Cx) -> bool) -> R<Vec<Cx>> {
         if list.len() > 100 {
-            return list;
+            return Ok(list);
         }
         let mut result: VecDeque<Cx> = VecDeque::with_capacity(list.len());
         let mut originals = 0;
@@ -1180,11 +1185,17 @@ impl<'a> Extender<'_, 'a> {
             let compounds = self.complexes.get(c.id).iter().filter(|&&t| !is_comb(t));
             let source = compounds.map(|&t| self.compound_source(t)).max().unwrap_or(0);
             let covers = |other: &Cx| self.specificity[other.id as usize].1 >= source && self.super_ids(other.id, c.id);
-            if !result.iter().any(covers) && !list[..i].iter().any(covers) {
-                result.push_front(c);
+            if result.iter().any(covers) || list[..i].iter().any(covers) {
+                continue;
             }
+            // Dart Sass knows this specificity for each place a simple selector
+            // was written, so it can be lower there than what is known here.
+            if result.iter().chain(&list[..i]).any(|other| self.super_ids(other.id, c.id)) {
+                return unsupported("an @extend result that depends on where a selector was written");
+            }
+            result.push_front(c);
         }
-        result.into()
+        Ok(result.into())
     }
 
     // ---- replay ---------------------------------------------------------
@@ -1258,7 +1269,12 @@ impl<'a> Extender<'_, 'a> {
         } else if old.optional && old.media == NONE {
             new
         } else {
-            Ext { media: if old.media == NONE { new.media } else { old.media }, optional: true, ..old }
+            Ext {
+                media: if old.media == NONE { new.media } else { old.media },
+                optional: true,
+                needed: old.needed || new.needed,
+                ..old
+            }
         })
     }
 
@@ -1268,7 +1284,7 @@ impl<'a> Extender<'_, 'a> {
         let had_extensions = self.store.by_extender.contains_key(&target);
         let mut new: Vec<Ext> = Vec::new();
         for &extender in extenders {
-            let ext = Ext { extender, media: extend.media, optional: extend.optional, itself: false };
+            let ext = Ext { extender, media: extend.media, optional: extend.optional, needed: !extend.optional, itself: false };
             let sources = self.store.sources(target);
             if let Some(old) = sources.iter_mut().find(|e| e.extender.id == extender.id) {
                 *old = Self::merge(*old, ext)?;
@@ -1280,7 +1296,8 @@ impl<'a> Extender<'_, 'a> {
             let specificity = self.specificity[extender.id as usize].0;
             for s in simples {
                 self.store.by_extender.entry(s).or_default().push((target, ext));
-                self.store.source_specificity.entry(s).or_insert(specificity);
+                let known = self.store.source_specificity.entry(s).or_insert(specificity);
+                *known = specificity.max(*known);
             }
             if rules.is_some() || had_extensions {
                 new.push(ext);
@@ -1364,7 +1381,8 @@ impl<'a> Extender<'_, 'a> {
         for &user in users {
             let from = std::mem::take(&mut self.stores[user]);
             for (&s, &specificity) in &from.source_specificity {
-                self.store.source_specificity.insert(s, specificity);
+                let known = self.store.source_specificity.entry(s).or_insert(specificity);
+                *known = specificity.max(*known);
             }
             for &target in &from.targets {
                 if self.kind(target) == SimpleKind::Placeholder && self.name(target).trim_start_matches('%').starts_with(['-', '_']) {
@@ -1416,7 +1434,7 @@ impl<'a> Extender<'_, 'a> {
             self.switch(module);
             for &target in &self.store.targets {
                 if !self.store.contains(target) {
-                    let needed = self.store.extensions[&target].iter().filter(|e| !e.optional);
+                    let needed = self.store.extensions[&target].iter().filter(|e| e.needed);
                     unmatched.extend(needed.map(|e| (target, e.extender.id)));
                 }
             }

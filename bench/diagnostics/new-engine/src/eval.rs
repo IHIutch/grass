@@ -404,7 +404,11 @@ impl<'a> Engine<'a> {
             None => {
                 let bytes: &'a [u8] = &self.tree.files[path];
                 let Ok(src) = std::str::from_utf8(bytes) else {
-                    return error(format!("{path}: Invalid UTF-8."));
+                    return if bytes.starts_with(&[0xfe, 0xff]) || bytes.starts_with(&[0xff, 0xfe]) {
+                        unsupported("UTF-16")
+                    } else {
+                        error(format!("{path}: Invalid UTF-8."))
+                    };
                 };
                 let base = self.run.sources.last().map_or(0, |s| s.0 + s.1.len() as u32 + 1);
                 // SAFETY: the text lives in `self.tree`, which outlives the

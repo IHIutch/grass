@@ -1,13 +1,60 @@
-//! Runs every sass-spec case through both engines. What matters is that the
-//! new engine never guesses: a case may give the same CSS, fail where Grass
-//! fails, or be reported as unsupported. Anything else is a bug.
+//! Runs every sass-spec case and compares it with what sass-spec expects of
+//! Dart Sass. What matters is that the new engine never guesses: a case may
+//! give the expected CSS, fail where an error is expected, or be reported as
+//! unsupported. Anything else is a bug.
+//!
+//! Like sass-spec's own runner this ignores blank lines in CSS. Where Grass
+//! gives the expected CSS, its blank lines are compared too.
 
-use std::{collections::BTreeMap, panic::AssertUnwindSafe, path::Path, sync::{atomic::Ordering::Relaxed, Mutex}, time::Instant};
+use std::{
+    collections::{BTreeMap, HashMap},
+    panic::AssertUnwindSafe,
+    path::{Path, PathBuf},
+    sync::{atomic::Ordering::Relaxed, Mutex},
+    time::Instant,
+};
 
 use crate::{add, load, Input};
 
+/// The text of every file that says what a case must give.
+type Expected = HashMap<PathBuf, String>;
+
+const OPTIONS: &str = "options.yml";
+const EXPECTED: [&str; 4] = ["output-dart-sass.css", "error-dart-sass", "output.css", "error"];
+
+/// The CSS, or the first line of the error, that a case must give.
+fn expected(all: &Expected, case: &str) -> Option<Result<String, String>> {
+    EXPECTED.iter().find_map(|name| {
+        let text = all.get(&Path::new(case).with_file_name(name))?;
+        Some(if name.starts_with("output") {
+            Ok(squeeze(text))
+        } else {
+            Err(text.lines().find_map(|l| l.strip_prefix("Error: ")).unwrap_or("").to_owned())
+        })
+    })
+}
+
+/// Whether sass-spec says that Dart Sass does not pass the case.
+fn not_yet(all: &Expected, root: &Path, case: &str) -> bool {
+    let above = Path::new(case).ancestors().skip(1).take_while(|p| p.starts_with(root));
+    above.filter_map(|dir| all.get(&dir.join(OPTIONS))).any(|text| {
+        let mut key = "";
+        text.lines().any(|line| {
+            if !line.trim_start().starts_with('-') {
+                key = line.trim_end();
+            }
+            matches!(key, ":todo:" | ":ignore_for:") && line.trim() == "- dart-sass"
+        })
+    })
+}
+
+/// Drops blank lines.
+fn squeeze(css: &str) -> String {
+    css.lines().filter(|l| !l.is_empty()).flat_map(|l| [l, "\n"]).collect()
+}
+
 /// Adds the files of an archive under the directory it stands for.
-fn unpack(input: &mut Input, file: &Path, cases: &mut Vec<String>) {
+fn unpack(input: &mut Input, file: &Path, cases: &mut Vec<String>, expected: &mut Expected) {
     let dir = file.with_extension("");
     let text = std::fs::read_to_string(file).unwrap();
     let mut parts = Vec::new();
@@ -29,6 +76,9 @@ fn unpack(input: &mut Input, file: &Path, cases: &mut Vec<String>) {
         for parent in path.ancestors().skip(1).take_while(|p| p.starts_with(&dir)) {
             input.grass.dirs.insert(parent.to_path_buf());
         }
+        if path.file_name().is_some_and(|n| n == OPTIONS || EXPECTED.iter().any(|e| n == *e)) {
+            expected.insert(path.clone(), body.to_owned());
+        }
         if [".scss", ".sass", ".css"].iter().any(|e| name.ends_with(e)) {
             add(input, &path, body.as_bytes().to_vec());
         }
@@ -42,6 +92,7 @@ fn unpack(input: &mut Input, file: &Path, cases: &mut Vec<String>) {
 /// whether the new engine was never wrong.
 pub fn run(root: &Path, mut input: Input, filter: &str, verbose: bool) -> bool {
     let mut cases = Vec::new();
+    let mut results = Expected::new();
     let mut stack = vec![root.to_path_buf()];
     while let Some(dir) = stack.pop() {
         for entry in std::fs::read_dir(&dir).unwrap() {
@@ -49,12 +100,15 @@ pub fn run(root: &Path, mut input: Input, filter: &str, verbose: bool) -> bool {
             if path.is_dir() {
                 stack.push(path);
             } else if path.extension().is_some_and(|e| e == "hrx") {
-                unpack(&mut input, &path, &mut cases);
+                unpack(&mut input, &path, &mut cases, &mut results);
             } else if path.ends_with("input.scss") {
                 cases.push(path.to_str().unwrap().to_owned());
+            } else if path.file_name().is_some_and(|n| n == OPTIONS || EXPECTED.iter().any(|e| n == *e)) {
+                results.insert(path.clone(), std::fs::read_to_string(&path).unwrap());
             }
         }
     }
+    let wanted = results;
     load(root, &mut input);
     cases.retain(|c| c.contains(filter));
     cases.sort();
@@ -76,6 +130,7 @@ pub fn run(root: &Path, mut input: Input, filter: &str, verbose: bool) -> bool {
         });
         for worker in 0..6 {
             let (next, current, results, left, input) = (&next, &current, &results, &left, &input);
+            let wanted = &wanted;
             let work = move || loop {
                 let Some(case) = next.lock().unwrap().next() else {
                     current.lock().unwrap()[worker] = None;
@@ -87,22 +142,27 @@ pub fn run(root: &Path, mut input: Input, filter: &str, verbose: bool) -> bool {
                 let short = case.strip_prefix(root.to_str().unwrap()).unwrap().trim_end_matches("/input.scss");
                 let new = std::panic::catch_unwind(AssertUnwindSafe(|| input.compile_entry("new", case, &paths)));
                 let grass = std::panic::catch_unwind(AssertUnwindSafe(|| input.compile_entry("grass", case, &paths)));
+                let grass = grass.unwrap_or_else(|_| Err("panics".to_owned()));
                 let first = |e: &str| e.lines().next().unwrap_or("").to_owned();
-                let (kind, note) = match (new, grass) {
+                let (kind, note) = match (new, expected(wanted, case)) {
                     (Err(p), _) => {
                         let text = p.downcast_ref::<String>().cloned();
                         ("PANIC", text.or(p.downcast_ref::<&str>().map(|s| s.to_string())).unwrap_or_default())
                     }
-                    (_, Err(_)) => ("grass panics", String::new()),
+                    (_, None) => ("nothing expected", String::new()),
+                    _ if not_yet(wanted, root, case) => ("Dart Sass fails", String::new()),
                     (Ok(Err(e)), _) if e.starts_with("unsupported") => ("unsupported", first(&e)),
-                    (Ok(Ok(a)), Ok(Ok(b))) if a == b => ("same", String::new()),
-                    (Ok(Ok(a)), Ok(Ok(b))) => ("DIFFERENT CSS", crate::first_difference(&b, &a)),
-                    (Ok(Err(a)), Ok(Err(b))) => {
-                        let (a, b) = (first(&a), first(&b).trim_start_matches("Error: ").to_owned());
+                    (Ok(Ok(a)), Some(Ok(b))) if squeeze(&a) == b => match grass {
+                        Ok(g) if g != a && squeeze(&g) == b => ("DIFFERENT BLANK LINES", crate::first_difference(&g, &a)),
+                        _ => ("same", String::new()),
+                    },
+                    (Ok(Ok(a)), Some(Ok(b))) => ("DIFFERENT CSS", crate::first_difference(&b, &squeeze(&a))),
+                    (Ok(Err(a)), Some(Err(b))) => {
+                        let a = first(&a);
                         if a.split(" (line").next() == Some(&b) { ("same error", a) } else { ("other error", format!("{a} | {b}")) }
                     }
-                    (Ok(Ok(_)), Ok(Err(e))) => ("ACCEPTS INVALID INPUT", first(&e)),
-                    (Ok(Err(e)), Ok(Ok(_))) => ("REJECTS VALID INPUT", first(&e)),
+                    (Ok(Ok(_)), Some(Err(e))) => ("ACCEPTS INVALID INPUT", e),
+                    (Ok(Err(e)), Some(Ok(_))) => ("REJECTS VALID INPUT", first(&e)),
                 };
                 results.lock().unwrap().entry(kind).or_default().push(format!("{short}: {note}"));
             };
