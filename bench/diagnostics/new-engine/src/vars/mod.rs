@@ -166,8 +166,8 @@ impl Vars {
 
     /// Lets the running module use a built-in one. `imported` is whether a
     /// file that it imports does.
-    pub fn use_built_in(&mut self, ns: u32, name: &'static str, imported: bool) {
-        self.modules.use_built_in(ns, name, imported);
+    pub fn use_built_in(&mut self, v: &mut Values, ns: u32, name: &'static str, imported: bool) -> R<()> {
+        self.modules.use_built_in(&self.slots, v, ns, name, imported)
     }
 
     /// The module that a namespace stands for in `module`.

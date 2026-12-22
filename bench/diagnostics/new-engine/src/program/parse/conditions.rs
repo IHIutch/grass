@@ -428,7 +428,7 @@ impl<'a> Parser<'_, 'a> {
     fn import_supports(&mut self, parts: &mut Vec<u32>) -> R<()> {
         self.expect(b'(')?;
         self.ws()?;
-        let (kind, mut text) = if self.scan_word("not") {
+        let (kind, text) = if self.scan_word("not") {
             self.supports_not()?
         } else if self.peek() == b'(' {
             self.supports()?
@@ -447,9 +447,8 @@ impl<'a> Parser<'_, 'a> {
                 self.at = from;
                 // This takes the closing parenthesis too.
                 let empty = self.vec();
-                let (_, mut text) = self.supports_declaration(empty, false)?;
-                parts.append(&mut text);
-                self.pool.push(text);
+                let (_, text) = self.supports_declaration(empty, false)?;
+                self.unquoted(parts, text);
                 return Ok(());
             }
         };
@@ -459,12 +458,18 @@ impl<'a> Parser<'_, 'a> {
         if parens {
             self.word(parts, "(");
         }
-        parts.append(&mut text);
-        self.pool.push(text);
+        self.unquoted(parts, text);
         if parens {
             self.word(parts, ")");
         }
         Ok(())
+    }
+
+    /// Adds text that prints as an unquoted string does, so with a space for
+    /// each line break.
+    fn unquoted(&mut self, parts: &mut Vec<u32>, text: Vec<u32>) {
+        let text = self.tpl_of(text);
+        parts.push(self.push(Expr::Text(false, text)) | EXPR);
     }
 
     // ---- any CSS --------------------------------------------------------

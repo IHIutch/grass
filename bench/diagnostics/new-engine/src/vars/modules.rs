@@ -6,6 +6,7 @@
 //! global of the same file.
 
 use super::slots::{Member, Slots};
+use crate::values::sass_modules::{builtin_variable, builtin_variables};
 use crate::values::*;
 
 /// Name lookups of what a module forwards use this id space.
@@ -207,14 +208,21 @@ impl Modules {
         Ok(())
     }
 
-    pub fn use_built_in(&mut self, ns: u32, name: &'static str, imported: bool) {
+    pub fn use_built_in(&mut self, slots: &Slots, v: &mut Values, ns: u32, name: &'static str, imported: bool) -> R<()> {
         let m = &mut self.all[self.now as usize];
         m.mixed |= imported;
-        if ns == NONE {
-            m.star_built_ins.push(name);
-        } else {
+        if ns != NONE {
             m.uses.push((ns, Used::BuiltIn(name)));
+            return Ok(());
         }
+        m.star_built_ins.push(name);
+        for variable in builtin_variables(name) {
+            let sym = v.intern_static(variable);
+            if slots.known(self.now, Member::Var, sym).is_some_and(|own| slots.defined(Member::Var, own)) {
+                return error(format!("This module and the new module both define a variable named \"${variable}\"."));
+            }
+        }
+        Ok(())
     }
 
     pub fn star_built_in<T>(&self, module: u32, has: impl Fn(&'static str) -> Option<T>) -> R<Option<T>> {
@@ -379,6 +387,13 @@ impl Modules {
     /// to the module it forwards the name from, even if it has such a variable
     /// itself.
     pub fn named_assigned(&self, slots: &Slots, v: &Values, r: NsRef) -> R<u32> {
+        if let Used::BuiltIn(module) = self.used_as(v, r.module, r.ns)? {
+            // The parser knows those that it has.
+            return match builtin_variable(module, v.text(r.sym)) {
+                Some(_) => unsupported(MIXED),
+                None => error("Undefined variable."),
+            };
+        }
         let slot = self.named(slots, v, r, Member::Var)?;
         let forwarded = match self.used_as(v, r.module, r.ns)? {
             Used::Module(m) => slots.known(FORWARDED | m, Member::Var, r.sym),

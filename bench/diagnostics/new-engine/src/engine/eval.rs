@@ -165,8 +165,7 @@ impl<'a> Engine<'a> {
     fn use_module(&mut self, id: u32) -> R<()> {
         let u = self.ast.uses[id as usize];
         if let Some(name) = self.v.text(u.url).strip_prefix("sass:").and_then(builtin_module) {
-            self.vars.use_built_in(u.name, name, self.run.importing > 0);
-            return Ok(());
+            return self.vars.use_built_in(&mut self.v, u.name, name, self.run.importing > 0);
         }
         self.not_imported()?;
         let mut config = Config::default();
@@ -407,6 +406,12 @@ impl<'a> Engine<'a> {
                         let v = self.operand(e)?;
                         let v = self.v.unslash(v);
                         self.vars.set(slot, v);
+                    }
+                }
+                Stmt::SetBuiltIn(e, default) => {
+                    if !default {
+                        self.operand(e)?;
+                        return error("Cannot modify built-in variable.");
                     }
                 }
                 Stmt::Use(id) => self.use_module(id)?,

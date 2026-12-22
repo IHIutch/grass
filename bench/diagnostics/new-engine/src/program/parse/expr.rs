@@ -529,9 +529,7 @@ impl<'a> Parser<'_, 'a> {
 
     fn variable_ref(&mut self, sym: u32) -> R<u32> {
         let found = self.local(sym).map(|l| (l.slot, l.global));
-        if found.is_none_or(|f| f.1 != NONE)
-            && self.star_builtins.iter().any(|m| builtin_variable(m, self.v.text(sym)).is_some())
-        {
+        if found.is_none_or(|f| f.1 != NONE) && self.star_builtin_variable(sym) {
             return self.todo("a variable of sass:math used with `as *`");
         }
         self.note_read(sym);
@@ -544,6 +542,11 @@ impl<'a> Parser<'_, 'a> {
             }
         };
         Ok(self.push(e))
+    }
+
+    /// Whether a built-in module used with `as *` has a variable of this name.
+    pub(super) fn star_builtin_variable(&self, sym: u32) -> bool {
+        self.star_builtins.iter().any(|m| builtin_variable(m, self.v.text(sym)).is_some())
     }
 
     fn number(&mut self) -> R<u32> {

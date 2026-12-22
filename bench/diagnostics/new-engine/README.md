@@ -19,6 +19,17 @@ positions or stack traces in errors, no source maps and no plain CSS imports. We
 did not measure what these would cost. The [full list](#what-it-leaves-out) is
 below.
 
+## Where plan 009 starts
+
+Plan 009 adds the skipped work. With Grass at `e4ecce89`, which has its own fix
+for remembered results (#152), and the four small features added since:
+
+| | Grass | New engine | Faster | M instructions |
+|---|---:|---:|---:|---:|
+| Bootstrap | 17.07 ms | 3.61 ms | 4.73× | 227.4 → 46.6 |
+| Bulma | 41.41 ms | 8.90 ms | 4.65× | 558.4 → 129.1 |
+| Grafana (never tuned for) | 3.25 ms | 0.91 ms | 3.58× | 44.9 → 12.0 |
+
 ## Recommendation
 
 **Grow this engine into a replacement for Grass's evaluator, in stages, and stop
@@ -29,7 +40,7 @@ if the first stage gives the speed back.**
   was 1.8× as fast as Grass (23.6 against 42.7 ms). Two changes made for Bulma,
   one id for equal colors and direct calls with named arguments, brought it to
   3.9×. A faster way to store values, which helps both projects, brought it to
-  4.8×. Expect other projects to start near 2× and need their own work.
+  4.8×. A third project, Grafana, started at 3.6× without any work for it.
 - **It cannot be moved over in pieces.** Grass already has the two ideas that are
   easiest to move, remembered function results and direct numeric loops. With all
   its reuse turned off, the new engine is still 2.6× as fast as Grass on

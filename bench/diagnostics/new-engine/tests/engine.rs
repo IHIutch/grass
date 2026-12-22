@@ -164,6 +164,30 @@ fn follows_dart_sass_where_grass_does_not() {
     gives(&cases);
 }
 
+/// Found with random stylesheets.
+#[test]
+fn keeps_known_bugs_fixed() {
+    gives(&[
+        // No line of a comment is indented if the first is not on its own line.
+        ("a{/* 4\n * 5 */}", "a { /* 4\n* 5 */ }\n"),
+        ("@media x {a{b: c; /* 4\n\n  * 5 */}}", "@media x {\n  a {\n    b: c; /* 4\n\n* 5 */\n  }\n}\n"),
+        ("a{b: c}/* 4\n  * 5\n 6 */", "a {\n  b: c;\n} /* 4\n * 5\n6 */\n"),
+        // The condition of an import prints as a string.
+        ("@import 'x' supports(selector(a\n  b));", "@import 'x' supports(selector(a b));\n"),
+        ("@import 'x' supports(--a: b\n c);", "@import 'x' supports(--a: b c);\n"),
+        // The names of functions have no underscore.
+        ("@function f_g() { @return 1 } a { b: inspect(get-function('f_g')) }", "a {\n  b: get-function(\"f-g\");\n}\n"),
+        ("@use 'sass:math' as *; $pi: 3 !default; a { b: c }", "a {\n  b: c;\n}\n"),
+        ("@use 'sass:math'; math.$pi: 3 !default; a { b: c }", "a {\n  b: c;\n}\n"),
+    ]);
+    rejects(&[
+        "@use 'sass:math' as *; $pi: 3;",
+        "@use 'sass:math' as *; @function f() { $pi: 3 !global; @return 1 } a { b: f() }",
+        "@use 'sass:math'; math.$pi: 3;",
+        "$pi: 3; @use 'sass:math' as *;",
+    ]);
+}
+
 /// Errors in code that never runs count too.
 #[test]
 fn rejects_invalid_code_anywhere() {

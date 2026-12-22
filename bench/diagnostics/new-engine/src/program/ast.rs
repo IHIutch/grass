@@ -204,6 +204,8 @@ pub enum Stmt {
     DefaultGlobalOver(u32, u32, u32),
     SetMaybe(u32),
     SetNs(u32, u32, bool),
+    /// An assignment to a variable of a built-in module, which fails. With `!default` it sees that there is a value and does nothing.
+    SetBuiltIn(u32, bool),
     /// Forget a slot left over from an earlier iteration.
     Clear(u32),
     /// Selector text and body.

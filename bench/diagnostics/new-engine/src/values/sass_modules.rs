@@ -187,18 +187,22 @@ pub fn builtin_module(name: &str) -> Option<&'static str> {
     MODULES.iter().map(|m| m.0).find(|m| *m == name)
 }
 
+/// The variables of `sass:math`. No other module has any.
+const VARIABLES: [(&str, f64); 7] = [
+    ("pi", std::f64::consts::PI),
+    ("e", std::f64::consts::E),
+    ("epsilon", f64::EPSILON),
+    ("max-safe-integer", 9007199254740991.0),
+    ("min-safe-integer", -9007199254740991.0),
+    ("max-number", f64::MAX),
+    ("min-number", 5e-324),
+];
+
+pub fn builtin_variables(module: &str) -> impl Iterator<Item = &'static str> {
+    let all: &[(&str, f64)] = if module == "math" { &VARIABLES } else { &[] };
+    all.iter().map(|v| v.0)
+}
+
 pub fn builtin_variable(module: &str, name: &str) -> Option<f64> {
-    if module != "math" {
-        return None;
-    }
-    Some(match name {
-        "pi" => std::f64::consts::PI,
-        "e" => std::f64::consts::E,
-        "epsilon" => f64::EPSILON,
-        "max-safe-integer" => 9007199254740991.0,
-        "min-safe-integer" => -9007199254740991.0,
-        "max-number" => f64::MAX,
-        "min-number" => 5e-324,
-        _ => return None,
-    })
+    VARIABLES.iter().find(|v| module == "math" && v.0 == name).map(|v| v.1)
 }

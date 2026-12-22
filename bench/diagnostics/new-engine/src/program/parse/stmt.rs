@@ -5,7 +5,7 @@ use super::expr::*;
 use super::{In, Local, OpenLoop, Parser};
 use crate::files::Span;
 use crate::program::ast::*;
-use crate::values::sass_modules::builtin_module;
+use crate::values::sass_modules::{builtin_module, builtin_variable};
 use crate::values::*;
 use crate::vars::{Member, VARIABLE};
 
@@ -498,11 +498,20 @@ impl Parser<'_, '_> {
             if global {
                 return self.err("!global isn't allowed for variables in other modules.");
             }
+            if self.namespace(ns).flatten().is_some_and(|m| builtin_variable(m, self.v.text(sym)).is_some()) {
+                return Ok(Stmt::SetBuiltIn(value, default));
+            }
             let r = self.ns_ref(ns, sym);
             return Ok(Stmt::SetNs(r, value, default));
         }
         let module = self.module;
         if global || self.at_top() {
+            if self.star_builtin_variable(sym) {
+                if default && self.local(sym).is_some() {
+                    return self.todo("a local variable named like one of sass:math used with `as *`");
+                }
+                return Ok(Stmt::SetBuiltIn(value, default));
+            }
             let g = self.vars.slot(module, Member::Var, sym);
             if let Some(at) = self.frame.locals.iter().rposition(|l| l.sym == sym) {
                 if at < self.frame.outside {
@@ -926,7 +935,7 @@ impl Parser<'_, '_> {
         let sym = self.v.symbol(name);
         self.ws()?;
         let mut decl = Callable {
-            name: self.v.intern_static(name),
+            name: sym,
             params: 0,
             params_len: 0,
             rest: false,

@@ -93,8 +93,17 @@ impl Printer<'_, '_> {
             }
             Kind::Comment => {
                 let text = &self.out.text[n.a as usize..n.b as usize];
-                let skip = if trails { n.depth as usize * 2 } else { 0 };
-                out.extend_from_slice(&text[skip..]);
+                if !trails {
+                    out.extend_from_slice(text);
+                    return Ok(());
+                }
+                // On the line of something else, none of its lines is indented.
+                for (i, line) in text.split(|&b| b == b'\n').enumerate() {
+                    if i > 0 {
+                        out.push(b'\n');
+                    }
+                    out.extend_from_slice(line.get(n.depth as usize * 2..).unwrap_or_default());
+                }
                 return Ok(());
             }
             _ => indent(out, n.depth as usize),
