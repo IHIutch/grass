@@ -1349,6 +1349,12 @@ impl<'a> Extender<'_, 'a> {
         }
         if had_extensions {
             let list = self.store.by_extender[&target].clone();
+            // `.b ~ .d { @extend .p; @extend .b }`: Dart Sass trims the results
+            // in an order that this does not reproduce.
+            let itself = |id: u32| new.iter().any(|e| e.extender.id == id) && self.complexes.get(id).len() > 1;
+            if list.iter().any(|(of, e)| *of != target && itself(e.extender.id)) {
+                return unsupported("a rule that extends itself and something else");
+            }
             for (of, ext) in self.extend_extensions(list, New::One(target, &new))? {
                 if of != target {
                     continue;

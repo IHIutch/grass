@@ -48,6 +48,7 @@ fn refuses_what_it_does_not_support() {
         "$w: 6; a { @each $i in 1 2 { @each $q in a { b: $w; $w: 1 !default } $w: 3 } }",
         "a { @each $z in a b { @each $z in c { b: $z } $z: 8 !global; c: $z } }",
         "@mixin m { @content } a { $z: 1; @include m { $z: 2 !global; b: $z } }",
+        ".p.b > .c { w: x } .b ~ .d { @extend .p; @extend .b }",
         // Errors that Dart Sass reports only if the code runs.
         "@if false { a { b: calc(1px+2px) } }",
         "@if false { a { b: if(1, 2) } }",
