@@ -19,6 +19,11 @@ pub use slots::Member;
 use slots::Slots;
 
 pub struct Vars {
+    /// Variables, by module and name, for which the program keeps what Dart
+    /// Sass would remember. See `program::REMEMBERED`.
+    pub remembered: Vec<(u32, u32)>,
+    /// One that turns out to be missing there, so everything has to run again.
+    pub forgotten: Option<(u32, u32)>,
     slots: Slots,
     results: Results,
     modules: Modules,
@@ -26,7 +31,13 @@ pub struct Vars {
 
 impl Vars {
     pub fn new() -> Self {
-        Vars { slots: Slots::new(), results: Results::new(), modules: Modules::new() }
+        Vars {
+            remembered: Vec::new(),
+            forgotten: None,
+            slots: Slots::new(),
+            results: Results::new(),
+            modules: Modules::new(),
+        }
     }
 
     /// The slot of a name at the top level of a module.
@@ -89,6 +100,22 @@ impl Vars {
             return self.modules.star_assigned(&self.slots, v, slot);
         }
         Ok(slot)
+    }
+
+    /// Stops the compile, which has to start again with `remembered` for this
+    /// variable.
+    #[cold]
+    pub fn must_remember<T>(&mut self, module: u32, sym: u32) -> R<T> {
+        debug_assert!(!self.remembered.contains(&(module, sym)));
+        self.forgotten = Some((module, sym));
+        unsupported("a variable that depends on what Dart Sass remembers")
+    }
+
+    /// The same for the variable of a slot.
+    #[cold]
+    pub fn must_remember_slot<T>(&mut self, slot: u32) -> R<T> {
+        let (module, sym) = self.slots.variable_name(slot);
+        self.must_remember(module, sym)
     }
 
     // ---- functions and mixins -------------------------------------------

@@ -67,7 +67,7 @@ pub(super) struct Run<'a> {
     pub loading: Vec<(u32, Option<Span>)>,
     /// The modules that were loaded, and what did it first.
     pub loads: Vec<(u32, Span)>,
-    /// The module that called the built-in function now running.
+    /// The call of the built-in function now running.
     pub caller: u32,
     /// Nested `@import`s now running.
     pub importing: u32,
@@ -108,14 +108,17 @@ fn global_function(name: u32) -> Option<u32> {
 const MAX_DEPTH: usize = 400;
 
 impl<'a> Engine<'a> {
-    pub fn new(tree: &'a FileTree, options: &'a Options<'a>, track: Track, bump: &'a Bump) -> Self {
+    /// `remembered` lists what earlier runs found in `forgotten`.
+    pub fn new(tree: &'a FileTree, options: &'a Options<'a>, track: Track, remembered: &[(u32, String)], bump: &'a Bump) -> Self {
         let mut v = Values::new(bump, BUILTINS.iter().map(|b| b.name));
         v.tell = options.messages != Messages::None;
+        let mut vars = Vars::new();
+        vars.remembered = remembered.iter().map(|(module, name)| (*module, v.intern(name))).collect();
         Engine {
             tree,
             load_paths: options.load_paths,
             v,
-            vars: Vars::new(),
+            vars,
             ast: Ast::new(),
             sheet: Sheet::new(options.source_map),
             loops: Loops::default(),
@@ -169,6 +172,12 @@ impl<'a> Engine<'a> {
         e.from = Some(place(clash.from));
         e.clash = None;
         Err(e)
+    }
+
+    /// A variable that must be among `remembered`, so the compile has to start
+    /// again.
+    pub fn forgotten(&self) -> Option<(u32, String)> {
+        self.vars.forgotten.map(|(module, sym)| (module, self.v.text(sym).to_owned()))
     }
 
     fn run(&mut self, entry: &str) -> R<(String, Option<Map>)> {
@@ -392,19 +401,6 @@ impl<'a> Engine<'a> {
                 self.note_global(slot, e);
                 self.vars.set(slot, v);
             }
-            Stmt::DefaultGlobalOver(slot, e, local) => {
-                let slot = self.vars.assigned(&self.v, slot)?;
-                let mut now = self.local(local);
-                if now.is_undef() {
-                    now = self.vars.read(slot);
-                }
-                if now.is_unset() {
-                    let v = self.operand(e)?;
-                    let v = self.plain(v, e);
-                    self.note_global(slot, e);
-                    self.vars.set(slot, v);
-                }
-            }
             Stmt::DefaultGlobal(mut slot, e, top) => {
                 if let Some((v, origin)) = top.then(|| self.vars.take_configured(slot)).flatten() {
                     let slot = self.vars.assigned(&self.v, slot)?;
@@ -421,12 +417,17 @@ impl<'a> Engine<'a> {
                 }
             }
             Stmt::SetMaybe(id) => self.set_maybe(id)?,
-            Stmt::NewGlobal(slot, hides, top) => {
-                let set = hides != NONE && !self.local(hides).is_unset() 
-                    || matches!(self.ast.stmts[i as usize + 1], Stmt::DefaultGlobal(_, _, true))
+            Stmt::SetSight(id) => self.set_sight(id)?,
+            stmt @ (Stmt::Remember(..) | Stmt::RememberDefault(..) | Stmt::Forget(..)) => self.keep_up(stmt)?,
+            Stmt::NewGlobal(slot, sight, top) => {
+                let set = sight != NONE && !self.peek(sight)?.is_unset()
+                    || matches!(self.ast.stmts[i as usize + 1], Stmt::DefaultGlobal(_, _, true) | Stmt::RememberDefault(..))
                         && self.vars.is_configured(slot);
                 if !set && matches!(self.vars.variable(&self.v, slot), Ok(v) if v.is_undef()) {
-                    let at = self.ast.stmt_spans[i as usize + 1];
+                    let mut at = self.ast.stmt_spans[i as usize + 1];
+                    if at == Span(0, 0) {
+                        at = self.ast.stmt_spans[i as usize + 2];
+                    }
                     let source = self.run.sources.text(at);
                     let name = &source[..1 + source[1..].bytes().position(|c| !is_name(c)).unwrap_or(0)];
                     self.say_new_global(name, top, at);
@@ -601,12 +602,6 @@ impl<'a> Engine<'a> {
     fn set_maybe(&mut self, id: u32) -> R<()> {
         let m = self.ast.maybes[id as usize];
         let local = self.local(m.slot);
-        // Flow control at the top level sets globals that exist already.
-        let existed = m.flow && !self.vars.read(m.global).is_undef();
-        if m.flow && !existed && !self.vars.variable(&self.v, m.global)?.is_undef() {
-            // Dart Sass makes a local or a global one, depending on what ran.
-            return unsupported("assigning a variable of a module used with `as *` in a block");
-        }
         if m.default {
             let now = if local.is_undef() { self.variable(m.global)? } else { local };
             if !now.is_unset() {
@@ -615,6 +610,13 @@ impl<'a> Engine<'a> {
         }
         let v = self.expr(m.value)?;
         let v = self.plain(v, m.value);
+        // Flow control at the top level sets globals that exist already.
+        let existed = m.flow && !self.vars.read(m.global).is_undef();
+        if m.flow && !existed && !self.vars.variable(&self.v, m.global)?.is_undef() {
+            // It comes from a module used with `as *`. Dart Sass makes a local
+            // or a global one, depending on what ran.
+            return self.vars.must_remember_slot(m.global);
+        }
         if existed && local.is_undef() {
             self.note_global(m.global, m.value);
             self.vars.set(m.global, v);
@@ -624,6 +626,144 @@ impl<'a> Engine<'a> {
         }
         Ok(())
     }
+
+    // ---- variables that may not exist -----------------------------------
+
+    /// What Dart Sass remembers about a name: nothing, or whether it found the
+    /// global one.
+    #[cold]
+    #[inline(never)]
+    fn remembered(&mut self, state: u32) -> V {
+        if state & REMEMBERED != 0 { self.vars.read(state & !REMEMBERED) } else { self.local(state) }
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn remember(&mut self, state: u32, what: V) {
+        if state & REMEMBERED != 0 {
+            self.vars.set(state & !REMEMBERED, what);
+        } else {
+            self.set_local(state, what);
+        }
+    }
+
+    /// Runs one of the statements about what Dart Sass remembers.
+    #[cold]
+    #[inline(never)]
+    fn keep_up(&mut self, stmt: Stmt) -> R<()> {
+        match stmt {
+            Stmt::Remember(state, global) => {
+                if !global || self.remembered(state).is_undef() {
+                    self.remember(state, V::Bool(global));
+                }
+            }
+            Stmt::RememberDefault(state, slot) => {
+                let elsewhere = self.vars.read(slot).is_undef() && !self.vars.is_configured(slot);
+                if !elsewhere || self.vars.variable(&self.v, slot)?.is_unset() {
+                    self.remember(state, V::Bool(true));
+                }
+            }
+            Stmt::Forget(state, slot) => {
+                if !self.local(slot).is_undef() {
+                    self.remember(state, V::Undef);
+                }
+            }
+            _ => unreachable!(),
+        }
+        Ok(())
+    }
+
+    /// The first local variable of a sight that exists. None if there is none,
+    /// or if Dart Sass goes to the global one because it remembers that.
+    fn local_in_sight(&mut self, sight: Sight) -> Option<u32> {
+        if sight.state != NONE && matches!(self.remembered(sight.state).k(), K::Bool(true)) {
+            return None;
+        }
+        let slots = sight.slots as usize..(sight.slots + sight.len) as usize;
+        self.ast.extra[slots].iter().copied().find(|&slot| !self.local(slot).is_undef())
+    }
+
+    /// The local or the global slot of a sight that has the variable now.
+    #[cold]
+    #[inline(never)]
+    pub(super) fn found_in_sight(&mut self, sight: u32) -> (u32, u32) {
+        let sight = self.ast.sights[sight as usize];
+        (self.local_in_sight(sight).unwrap_or(NONE), sight.global)
+    }
+
+    /// The value of the variable in sight, or Undef.
+    #[cold]
+    #[inline(never)]
+    fn peek(&mut self, sight: u32) -> R<V> {
+        let sight = self.ast.sights[sight as usize];
+        match self.local_in_sight(sight) {
+            Some(slot) => Ok(self.local(slot)),
+            None if sight.global == NONE => Ok(V::Undef),
+            None => self.variable(sight.global),
+        }
+    }
+
+    /// The same, and remembers where it was.
+    #[cold]
+    #[inline(never)]
+    fn look(&mut self, id: u32) -> R<V> {
+        let v = self.peek(id)?;
+        let sight = self.ast.sights[id as usize];
+        if sight.state != NONE {
+            if self.local_in_sight(sight).is_some() {
+                self.remember(sight.state, V::Bool(false));
+            } else if !self.vars.read(sight.global).is_undef() {
+                self.remember(sight.state, V::Bool(true));
+            }
+        }
+        Ok(v)
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn set_sight(&mut self, id: u32) -> R<()> {
+        let set = self.ast.set_sights[id as usize];
+        if set.default && !self.look(set.sight)?.is_unset() {
+            return Ok(());
+        }
+        let v = self.expr(set.value)?;
+        let v = self.plain(v, set.value);
+        let sight = self.ast.sights[set.sight as usize];
+        if set.global {
+            let slot = self.vars.assigned(&self.v, set.own)?;
+            self.note_global(slot, set.value);
+            self.vars.set(slot, v);
+            if sight.state != NONE && self.remembered(sight.state).is_undef() {
+                self.remember(sight.state, V::Bool(true));
+            }
+            return Ok(());
+        }
+        let mut slot = self.local_in_sight(sight);
+        if slot.is_none() && set.flow && sight.global != NONE {
+            // Flow control at the top level sets globals that exist already.
+            let remembered = sight.state != NONE && matches!(self.remembered(sight.state).k(), K::Bool(true));
+            if remembered || !self.vars.read(sight.global).is_undef() {
+                self.note_global(sight.global, set.value);
+                self.vars.set(sight.global, v);
+                if sight.state != NONE {
+                    self.remember(sight.state, V::Bool(true));
+                }
+                return Ok(());
+            }
+            if sight.state == NONE && !self.vars.variable(&self.v, sight.global)?.is_undef() {
+                return self.vars.must_remember_slot(sight.global);
+            }
+        }
+        let slot = *slot.get_or_insert(set.own);
+        self.note_local(slot, set.value);
+        self.set_local(slot, v);
+        if sight.state != NONE {
+            self.remember(sight.state, V::Bool(false));
+        }
+        Ok(())
+    }
+
+    // ---- loops ----------------------------------------------------------
 
     fn each(&mut self, id: u32) -> R<bool> {
         let each = self.ast.eaches[id as usize];
@@ -1271,6 +1411,9 @@ impl<'a> Engine<'a> {
         let keywords = self.keywords(c.block, base);
         self.run.stack.truncate(base);
         let old_base = std::mem::replace(&mut self.run.base, c.base);
+        for i in 0..decl.states {
+            self.set_local(decl.slots - 1 - i, V::Undef);
+        }
         for i in 0..decl.params_len {
             let slot = decl.slots + i;
             if self.local(slot).is_undef() {
@@ -1460,7 +1603,8 @@ impl<'a> Engine<'a> {
         }
         self.vars.impure();
         Ok(V::Bool(match ask {
-            Ask::Variable => self.variable_exists(sym, module)?,
+            Ask::Variable => self.variable_exists(sym, module, false)?,
+            Ask::LocalVariable => self.variable_exists(sym, module, true)?,
             // The global functions count whatever `$module` is, but only under
             // their exact name.
             Ask::Function => {
@@ -1473,7 +1617,7 @@ impl<'a> Engine<'a> {
     /// Calls a built-in function. The expression `e` is the call `id`.
     fn call_builtin(&mut self, index: u32, call: &Call, id: u32, e: u32) -> R<V> {
         let b = &BUILTINS[index as usize];
-        let (args, module) = (&call.args, call.module);
+        let args = &call.args;
         let count = args.len as usize;
         let at = |engine: &Self| engine.ast.expr_spans[e as usize];
         if args.named_len > 0 && args.rest == NONE && count >= 1 && count >= b.min {
@@ -1490,7 +1634,7 @@ impl<'a> Engine<'a> {
         }
         if args.named_len > 0 || args.rest != NONE || count > 8 || b.params.len() > 8 || matches!(b.does, Does::Nothing) {
             let list = self.arg_list_of(args)?;
-            self.run.caller = module;
+            self.run.caller = id;
             if call.fresh {
                 // Checks the arguments before it warns.
                 self.ast.calls[id as usize].fresh = false;
@@ -1506,7 +1650,7 @@ impl<'a> Engine<'a> {
         if count > b.params.len() && !b.rest || count < b.min {
             return misfit(b).map_err(|error| self.builtin_failed(error, b, count, &[], at(self)));
         }
-        self.run.caller = module;
+        self.run.caller = id;
         self.v.global = call.global;
         if call.fresh {
             self.first_call(id, b, count, &[], at(self));
@@ -1538,7 +1682,7 @@ impl<'a> Engine<'a> {
             values[places[i]] = self.plain(v, e);
         }
         check_positional(b, count)?;
-        self.run.caller = call.module;
+        self.run.caller = id;
         self.v.global = call.global;
         if call.fresh {
             let names: Vec<u32> = (0..args.named_len as usize).map(|i| self.ast.extra[named + i * 2]).collect();
@@ -1701,14 +1845,35 @@ impl<'a> Engine<'a> {
         Ok(own != NONE || self.find_built_in(ns, |m| builtin_mixin(m, name).then_some(()))?.is_some())
     }
 
-    fn variable_exists(&mut self, sym: u32, ns: Option<u32>) -> R<bool> {
+    /// Where the caller of the built-in function that is running may have a
+    /// local variable of that name.
+    fn sight_of(&self, sym: u32) -> Option<u32> {
+        let at = self.ast.in_sight.binary_search_by_key(&self.run.caller, |s| s.0).ok()?;
+        let (_, start, len) = self.ast.in_sight[at];
+        let names = &self.ast.extra[start as usize..(start + len) as usize];
+        names.chunks(2).find(|n| n[0] == sym).map(|n| n[1])
+    }
+
+    fn global_exists(&mut self, sym: u32) -> R<bool> {
+        let slot = self.vars.slot(self.caller(), Kind::Var, sym);
+        Ok(!self.vars.variable(&self.v, slot)?.is_undef())
+    }
+
+    /// The module that called the built-in function now running.
+    fn caller(&self) -> u32 {
+        self.ast.calls[self.run.caller as usize].module
+    }
+
+    /// `local` if local variables count too.
+    fn variable_exists(&mut self, sym: u32, ns: Option<u32>, local: bool) -> R<bool> {
         let own = match self.module_named(ns)? {
             Some(module) => self.vars.has_variable(&self.v, module, sym),
             None if ns.is_some() => false,
-            None => {
-                let slot = self.vars.slot(self.run.caller, Kind::Var, sym);
-                !self.vars.variable(&self.v, slot)?.is_undef()
-            }
+            None if local => match self.sight_of(sym) {
+                Some(sight) => !self.look(sight)?.is_undef(),
+                None => self.global_exists(sym)?,
+            },
+            None => self.global_exists(sym)?,
         };
         let name = self.v.text(sym);
         Ok(own || self.find_built_in(ns, |m| builtin_variable(m, name))?.is_some())
@@ -1720,7 +1885,7 @@ impl<'a> Engine<'a> {
             Some(module) => Ok(self.vars.callable_of(&self.v, module, member, sym)),
             None if ns.is_some() => Ok(NONE),
             None => {
-                let module = self.run.caller;
+                let module = self.caller();
                 let slot = self.vars.slot(module, member, sym);
                 self.vars.callable(&self.v, member, module, sym, slot)
             }
@@ -1730,7 +1895,7 @@ impl<'a> Engine<'a> {
     /// The module a namespace stands for, unless it is a built-in one.
     fn module_named(&self, ns: Option<u32>) -> R<Option<u32>> {
         let Some(ns) = ns else { return Ok(None) };
-        Ok(match self.vars.used_as(&self.v, self.run.caller, ns)? {
+        Ok(match self.vars.used_as(&self.v, self.caller(), ns)? {
             Used::Module(module) => Some(module),
             Used::BuiltIn(_) => None,
         })
@@ -1739,7 +1904,7 @@ impl<'a> Engine<'a> {
     /// What `has` finds in the built-in module of that namespace, or in those
     /// used with `as *`.
     fn find_built_in<T>(&self, ns: Option<u32>, has: impl Fn(&'static str) -> Option<T>) -> R<Option<T>> {
-        let caller = self.run.caller;
+        let caller = self.caller();
         let Some(ns) = ns else {
             return self.vars.star_built_in(caller, has);
         };
@@ -1807,6 +1972,7 @@ impl<'a> Engine<'a> {
             },
             Expr::Local(_)
             | Expr::Maybe(..)
+            | Expr::Sight(_)
             | Expr::Global(_)
             | Expr::NsVar(_)
             | Expr::Call(_)
@@ -1870,6 +2036,7 @@ impl<'a> Engine<'a> {
             },
             Expr::Local(_)
             | Expr::Maybe(..)
+            | Expr::Sight(_)
             | Expr::Global(_)
             | Expr::NsVar(_)
             | Expr::Call(_)
@@ -1943,6 +2110,10 @@ impl<'a> Engine<'a> {
                 } else {
                     self.vars.price_of_a_name(slot);
                 }
+                defined(v)
+            }
+            Expr::Sight(id) => {
+                let v = self.look(id)?;
                 defined(v)
             }
             Expr::Call(c) => self.call(c, e),

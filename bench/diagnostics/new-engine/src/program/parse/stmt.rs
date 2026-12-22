@@ -2,7 +2,7 @@
 
 use super::cursor::*;
 use super::expr::*;
-use super::{In, Local, OpenLoop, Parser};
+use super::{In, Local, OpenLoop, Parser, ANY};
 use crate::program::ast::*;
 use crate::values::sass_modules::{builtin_module, builtin_variable};
 use crate::values::deprecated::Deprecation;
@@ -32,8 +32,36 @@ impl<'a> Parser<'_, 'a> {
         let global = self.vars.slot(self.module, Member::Var, sym);
         self.frame.next = self.frame.max;
         let slot = self.declare(sym, global);
-        self.frame.clears.last_mut().unwrap().push(slot);
+        self.frame.clears.last_mut().unwrap().push(Stmt::Clear(slot));
         (slot, global)
+    }
+
+    /// Where the program keeps what Dart Sass remembers about a name, if that
+    /// matters.
+    pub(super) fn state(&self, sym: u32) -> Option<u32> {
+        self.frame.states.iter().find(|s| s.0 == sym).map(|s| s.1)
+    }
+
+    /// A callable or a content block starts, for which Dart Sass remembers
+    /// nothing yet. Returns how many slots that takes.
+    fn forget_all(&mut self) -> u32 {
+        for i in 0..self.vars.remembered.len() {
+            let (module, sym) = self.vars.remembered[i];
+            if module == self.module {
+                let slot = self.new_slot();
+                self.frame.states.push((sym, slot));
+            }
+        }
+        self.frame.states.len() as u32
+    }
+
+    /// It remembers the parameters, which are the variables since `first`.
+    fn remember_params(&mut self, first: usize) {
+        for l in &self.frame.locals[first..] {
+            if let Some(state) = self.state(l.sym) {
+                self.frame.clears.last_mut().unwrap().push(Stmt::Remember(state, false));
+            }
+        }
     }
 
     /// Parses `{ ... }` in a new scope.
@@ -66,6 +94,11 @@ impl<'a> Parser<'_, 'a> {
         let span = self.span(start, end);
         self.tmp.push(stmt);
         self.tmp_spans.push(span);
+        if !self.after.is_empty() {
+            for stmt in std::mem::take(&mut self.after) {
+                self.add_hidden(stmt);
+            }
+        }
     }
 
     /// Adds a statement that is not in the source.
@@ -85,29 +118,36 @@ impl<'a> Parser<'_, 'a> {
     }
 
     fn scoped(&mut self, flow: bool, f: impl FnOnce(&mut Self) -> R<Block>) -> R<Block> {
-        let (block, clears) = self.scope(flow, f)?;
-        if clears.is_empty() {
-            return Ok(block);
+        let (block, before, after) = self.scope(flow, f)?;
+        Ok(self.wrapped(&before, block, &after))
+    }
+
+    /// A block with statements before and after it that are not in the source.
+    fn wrapped(&mut self, before: &[Stmt], block: Block, after: &[Stmt]) -> Block {
+        if before.is_empty() && after.is_empty() {
+            return block;
         }
-        let start = self.ast.stmts.len() as u32;
-        self.ast.stmts.extend(clears.iter().map(|&s| Stmt::Clear(s)));
+        let start = self.ast.stmts.len();
+        self.ast.stmts.extend(before);
         let all = block.start as usize..(block.start + block.len) as usize;
         self.ast.stmts.extend_from_within(all.clone());
-        self.ast.stmt_spans.resize(start as usize + clears.len(), Span(0, 0));
+        self.ast.stmts.extend(after);
+        self.ast.stmt_spans.resize(start + before.len(), Span(0, 0));
         self.ast.stmt_spans.extend_from_within(all);
-        Ok(Block { start, len: block.len + clears.len() as u32 })
+        self.ast.stmt_spans.resize(self.ast.stmts.len(), Span(0, 0));
+        Block { start: start as u32, len: (self.ast.stmts.len() - start) as u32 }
     }
 
     /// The rest of a loop: the condition of `@while`, then the body. `vars`
     /// are set by the loop itself. Returns the condition, their slots and the
     /// body.
     fn loop_scope(&mut self, vars: &[u32], has_condition: bool) -> R<(u32, Vec<u32>, Block)> {
-        let start = self.at;
+        let (start, notices) = (self.at, self.notices.len());
         let mut carried: Vec<u32> = Vec::new();
         loop {
             let (mut cond, mut slots) = (NONE, Vec::new());
             let mut more = Vec::new();
-            let (body, clears) = self.scope(true, |p| {
+            let (mut body, before, after) = self.scope(true, |p| {
                 let (scope, reads) = (p.frame.scope, p.frame.reads.len());
                 for &sym in &carried {
                     p.declare_maybe(sym);
@@ -129,16 +169,22 @@ impl<'a> Parser<'_, 'a> {
             })?;
             if more.is_empty() {
                 // The variables live through all rounds: clear them once.
-                clears.iter().for_each(|&s| self.add_hidden(Stmt::Clear(s)));
+                before.iter().for_each(|&s| self.add_hidden(s));
+                self.after.extend(after);
+                let known: Vec<Stmt> =
+                    vars.iter().filter_map(|&sym| Some(Stmt::Remember(self.state(sym)?, false))).collect();
+                body = self.wrapped(&known, body, &[]);
                 return Ok((cond, slots, body));
             }
             carried.extend(more);
             self.at = start;
+            self.notices.truncate(notices);
         }
     }
 
-    /// Runs `f` in a new scope. Also returns the slots to clear on entry.
-    fn scope(&mut self, flow: bool, f: impl FnOnce(&mut Self) -> R<Block>) -> R<(Block, Vec<u32>)> {
+    /// Runs `f` in a new scope. Also returns what to do before and after the
+    /// block.
+    fn scope(&mut self, flow: bool, f: impl FnOnce(&mut Self) -> R<Block>) -> R<(Block, Vec<Stmt>, Vec<Stmt>)> {
         let was_flow = self.flow_only;
         self.flow_only &= flow;
         self.depth += 1;
@@ -150,9 +196,11 @@ impl<'a> Parser<'_, 'a> {
         let next = self.frame.next;
         self.frame.clears.push(Vec::new());
         let block = f(self)?;
-        let clears = self.frame.clears.pop().unwrap();
+        let before = self.frame.clears.pop().unwrap();
+        let mut after = Vec::new();
         for i in mark..self.frame.locals.len() {
-            let sym = self.frame.locals[i].sym;
+            let Local { sym, slot, .. } = self.frame.locals[i];
+            after.extend(self.state(sym).map(|state| Stmt::Forget(state, slot)));
             if self.frame.locals[..mark].iter().any(|l| l.sym == sym) {
                 self.frame.hid.push(sym);
                 self.check_hidden(sym)?;
@@ -163,7 +211,7 @@ impl<'a> Parser<'_, 'a> {
         self.frame.scope -= 1;
         self.depth -= 1;
         self.flow_only = was_flow;
-        Ok((block, clears))
+        Ok((block, before, after))
     }
 
     fn at_top(&self) -> bool {
@@ -571,56 +619,101 @@ impl<'a> Parser<'_, 'a> {
             }
             let g = self.vars.slot(module, Member::Var, sym);
             if let Some(at) = self.frame.locals.iter().rposition(|l| l.sym == sym) {
-                if at < self.frame.outside {
-                    return self.todo("!global in a content block for a variable that is local outside it");
+                if self.state(sym).is_none() {
+                    if at < self.frame.outside {
+                        return self.vars.must_remember(module, sym);
+                    }
+                    self.frame.passed.push(sym);
+                    self.check_hidden(sym)?;
                 }
-                self.frame.passed.push(sym);
-                self.check_hidden(sym)?;
             }
             if !self.at_top() {
                 self.deep_globals.push(g);
             } else if default && module != 0 {
                 self.vars.allow_config(self.module, sym);
             }
+            let state = self.state(sym);
+            if default {
+                // It looks at the variable in sight, which may be a local one.
+                self.note_read(sym);
+            }
+            let sight = if default && (state.is_some() || self.local(sym).is_some()) {
+                self.sight(sym)
+            } else {
+                NONE
+            };
             if global && self.v.tell {
-                let hides = if default { self.local(sym).map_or(NONE, |l| l.slot) } else { NONE };
-                self.add_hidden(Stmt::NewGlobal(g, hides, self.at_top()));
+                self.add_hidden(Stmt::NewGlobal(g, sight, self.at_top()));
             }
             if !default {
+                self.after.extend(state.map(|state| Stmt::Remember(state, true)));
                 return Ok(Stmt::SetGlobal(g, value));
             }
-            // It looks at the variable in sight, which may be a local one.
-            self.note_read(sym);
-            if let Some(l) = self.local(sym) {
-                return Ok(Stmt::DefaultGlobalOver(g, value, l.slot));
+            if sight == NONE || self.at_top() {
+                if let Some(state) = state {
+                    self.add_hidden(Stmt::RememberDefault(state, g));
+                }
+                return Ok(Stmt::DefaultGlobal(g, value, self.at_top()));
             }
-            return Ok(Stmt::DefaultGlobal(g, value, self.at_top()));
+            return Ok(self.set_sight(SetSight { sight, own: g, value, default, flow: false, global: true }));
         }
         let scope = self.frame.scope;
+        let mut own = None;
         if let Some(l) = self.local(sym) {
             let (slot, global, declared_in) = (l.slot, l.global, l.scope);
-            if global == NONE {
-                return Ok(if default { Stmt::DefaultLocal(slot, value) } else { Stmt::SetLocal(slot, value) });
+            if self.state(sym).is_none() {
+                if global == NONE {
+                    return Ok(if default { Stmt::DefaultLocal(slot, value) } else { Stmt::SetLocal(slot, value) });
+                }
+                if scope == declared_in && self.frame.locals.iter().filter(|l| l.sym == sym).count() == 1 {
+                    self.note_read(sym);
+                    return Ok(self.set_maybe(slot, global, value, default));
+                }
             }
-            if !self.flow_only && scope != declared_in {
-                return self.todo("assigning a variable that may not exist from an inner block");
-            }
-            self.note_read(sym);
-            return Ok(self.set_maybe(slot, global, value, default));
+            own = (scope == declared_in).then_some(slot);
         }
         // An earlier round's value may have been read further up in this loop.
-        if let Some(l) = self.frame.loops.last_mut() {
-            if l.scope == scope && self.frame.reads[l.reads..].contains(&sym) && !l.carried.contains(&sym) {
+        if let Some(l) = self.frame.loops.last_mut().filter(|_| own.is_none()) {
+            let read = self.frame.reads[l.reads..].iter().any(|&r| r == sym || r == ANY);
+            if l.scope == scope && read && !l.carried.contains(&sym) {
                 l.carried.push(sym);
             }
         }
         self.note_read(sym);
-        if !default && !self.flow_only {
-            let slot = self.declare(sym, NONE);
-            return Ok(Stmt::SetLocal(slot, value));
+        if self.state(sym).is_none() && self.local(sym).is_none() {
+            if !default && !self.flow_only {
+                let slot = self.declare(sym, NONE);
+                return Ok(Stmt::SetLocal(slot, value));
+            }
+            let (slot, global) = self.declare_maybe(sym);
+            return Ok(self.set_maybe(slot, global, value, default));
         }
-        let (slot, global) = self.declare_maybe(sym);
-        Ok(self.set_maybe(slot, global, value, default))
+        let own = own.unwrap_or_else(|| self.declare_maybe(sym).0);
+        let (sight, flow) = (self.sight(sym), self.flow_only);
+        Ok(self.set_sight(SetSight { sight, own, value, default, flow, global: false }))
+    }
+
+    fn set_sight(&mut self, set: SetSight) -> Stmt {
+        self.ast.set_sights.push(set);
+        Stmt::SetSight(self.ast.set_sights.len() as u32 - 1)
+    }
+
+    /// The variables that a name may mean here, as an index into `sights`.
+    pub(super) fn sight(&mut self, sym: u32) -> u32 {
+        let mut slots = self.vec();
+        let mut sure = false;
+        for l in self.frame.locals.iter().rev().filter(|l| l.sym == sym) {
+            slots.push(l.slot);
+            if l.global == NONE {
+                sure = true;
+                break;
+            }
+        }
+        let state = self.state(sym);
+        let global = if sure && state.is_none() { NONE } else { self.vars.slot(self.module, Member::Var, sym) };
+        let slots = self.tpl_of(slots);
+        self.ast.sights.push(Sight { slots: slots.start, len: slots.len, global, state: state.unwrap_or(NONE) });
+        self.ast.sights.len() as u32 - 1
     }
 
     fn set_maybe(&mut self, slot: u32, global: u32, value: u32, default: bool) -> Stmt {
@@ -832,19 +925,24 @@ impl<'a> Parser<'_, 'a> {
                 rest: false,
                 body: Block { start: 0, len: 0 },
                 slots: 0,
+                states: 0,
                 module: self.module,
                 has_content: false,
             };
             let mut first = 0;
             let outside = std::mem::replace(&mut self.frame.outside, self.frame.locals.len());
+            let states = std::mem::take(&mut self.frame.states);
             let in_declaration = std::mem::take(&mut self.in_declaration);
             let body = self.declaring(true, |p| {
                 p.scoped(false, |p| {
+                    decl.states = p.forget_all();
                     first = p.frame.next;
+                    let before = p.frame.locals.len();
                     if params.is_some() {
                         p.parameters(&mut decl)?;
                         p.ws()?;
                     }
+                    p.remember_params(before);
                     p.expect(b'{')?;
                     let block = p.statements(false)?;
                     p.expect(b'}')?;
@@ -852,6 +950,7 @@ impl<'a> Parser<'_, 'a> {
                 })
             })?;
             self.frame.outside = outside;
+            self.frame.states = states;
             self.in_declaration = in_declaration;
             decl.body = body;
             decl.slots = first;
@@ -1043,6 +1142,7 @@ impl<'a> Parser<'_, 'a> {
             rest: false,
             body: Block { start: 0, len: 0 },
             slots: 0,
+            states: 0,
             module: self.module,
             has_content: false,
         };
@@ -1055,6 +1155,8 @@ impl<'a> Parser<'_, 'a> {
             } else if !mixin {
                 return p.err("expected \"(\".");
             }
+            p.forget_all();
+            p.remember_params(0);
             p.ws()?;
             p.expect(b'{')?;
             let block = p.statements(false)?;

@@ -29,6 +29,8 @@ pub enum Expr {
     /// A local that may turn out not to exist: slot, then global.
     Maybe(u32, u32),
     Global(u32),
+    /// Any of several variables, the first that exists: index into `sights`.
+    Sight(u32),
     /// Index into `ns_refs`.
     NsVar(u32),
     Bin(Op, u32, u32),
@@ -139,6 +141,9 @@ pub struct Callable {
     pub body: Block,
     /// Slots its frame needs. Parameters come first, then the rest list.
     pub slots: u32,
+    /// How many slots before those of a content block are a `Sight::state`,
+    /// which start out empty.
+    pub states: u32,
     #[allow(dead_code)]
     pub module: u32,
     pub has_content: bool,
@@ -171,6 +176,40 @@ pub struct SetMaybe {
     /// In `@if` and loops outside any rule or callable, an existing global is
     /// assigned rather than shadowed.
     pub flow: bool,
+}
+
+/// The variables that a name may mean where it stands.
+#[derive(Clone, Copy)]
+pub struct Sight {
+    /// Local slots in `extra`, from the innermost block outwards.
+    pub slots: u32,
+    pub len: u32,
+    /// The slot to fall back on, or NONE if one of the others exists.
+    pub global: u32,
+    /// Where the engine keeps what Dart Sass remembers about the name, or NONE
+    /// if that makes no difference: see `REMEMBERED`.
+    pub state: u32,
+}
+
+/// Dart Sass remembers in which block it found a name. `!global` makes that the
+/// global one if it had not looked before, and then a local one in sight goes
+/// unnoticed. For such names a slot holds nothing until it looks, then whether
+/// it remembers the global one. With this bit it is a global slot.
+pub const REMEMBERED: u32 = 1 << 31;
+
+/// Assignment to a name that may mean several variables.
+#[derive(Clone, Copy)]
+pub struct SetSight {
+    pub sight: u32,
+    /// The slot of the innermost block, for a new variable. With `global`, the
+    /// global slot.
+    pub own: u32,
+    pub value: u32,
+    pub default: bool,
+    /// See `SetMaybe`.
+    pub flow: bool,
+    /// With `!global`.
+    pub global: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -213,13 +252,21 @@ pub enum Stmt {
     SetGlobal(u32, u32),
     /// Whether it is at the top level, where `with` can replace the default.
     DefaultGlobal(u32, u32, bool),
-    /// The same where a local variable of that name, in the last slot, may
-    /// exist: then only its value decides whether to set the global.
-    DefaultGlobalOver(u32, u32, u32),
     SetMaybe(u32),
+    /// Index into `set_sights`.
+    SetSight(u32),
+    /// Dart Sass now remembers the local variable of a name, or the global one
+    /// unless it remembers another: its `Sight::state`.
+    Remember(u32, bool),
+    /// The same for the global one before its `!default` at the top level, which
+    /// does not look if a module used with `as *` has a value: state and slot.
+    RememberDefault(u32, u32),
+    /// A block ends that may have had a variable of that name, in the second
+    /// slot. If so, it is no longer remembered.
+    Forget(u32, u32),
     /// Before an assignment with `!global`, if anyone wants to know: warns if
-    /// there is no such variable. The slot, that of a local variable which a
-    /// `!default` looks at first or `NONE`, and whether it is at the top level.
+    /// there is no such variable. The slot, the `sights` that a `!default` looks
+    /// at first or `NONE`, and whether it is at the top level.
     NewGlobal(u32, u32, bool),
     SetNs(u32, u32, bool),
     /// An assignment to a variable of a built-in module, which fails. With `!default` it sees that there is a value and does nothing.
@@ -326,6 +373,11 @@ pub struct Ast {
     pub eaches: Vec<Each>,
     pub fors: Vec<For>,
     pub maybes: Vec<SetMaybe>,
+    pub sights: Vec<Sight>,
+    pub set_sights: Vec<SetSight>,
+    /// The local variables in sight of a call that may ask for them by name:
+    /// the call and a run of (name, index into `sights`) in `extra`.
+    pub in_sight: Vec<(u32, u32, u32)>,
     pub comments: Vec<Comment>,
     pub decls: Vec<Decl>,
     pub at_rules: Vec<AtRule>,
@@ -355,6 +407,9 @@ impl Ast {
             eaches: Vec::with_capacity(256),
             fors: Vec::new(),
             maybes: Vec::with_capacity(256),
+            sights: Vec::new(),
+            set_sights: Vec::new(),
+            in_sight: Vec::new(),
             comments: Vec::with_capacity(256),
             decls: Vec::with_capacity(1 << 13),
             at_rules: Vec::new(),

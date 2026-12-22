@@ -117,11 +117,6 @@ fn refuses_what_it_does_not_support() {
         ".a, .a { b: c } .d { @extend .a }",
         ":is(.a,\n.b) { c: d } .e { @extend .a }",
         ".c { x: y } .a.b { @extend .c } .a.b.d { @extend .c } .a { @extend .b }",
-        // Variables whose block Dart Sass picks by what ran before.
-        "a { @each $i in 1 2 { @each $q in b { c: inspect($z); $z: 1 } $z: null } }",
-        "$w: 6; a { @each $i in 1 2 { @each $q in a { b: $w; $w: 1 !default } $w: 3 } }",
-        "a { @each $z in a b { @each $z in c { b: $z } $z: 8 !global; c: $z } }",
-        "@mixin m { @content } a { $z: 1; @include m { $z: 2 !global; b: $z } }",
         ".p.b > .c { w: x } .b ~ .d { @extend .p; @extend .b }",
         // Errors that Dart Sass reports only if the code runs.
         "@if false { a { b: if(1, 2) } }",
@@ -176,8 +171,6 @@ fn refuses_other_syntaxes() {
     let error = run(&[("b.scss", "@import 'a';"), ("a.import.scss", "a { b: c }")]).unwrap_err();
     assert!(error.starts_with("unsupported"), "{error}");
     let error = run(&[("b.scss", "@import 'a';"), ("a.scss", "@use 'c';"), ("c.scss", "a { b: c }")]).unwrap_err();
-    assert!(error.starts_with("unsupported"), "{error}");
-    let error = run(&[("b.scss", "@use 'a' as *; @if true { $x: 2 }"), ("a.scss", "$x: 1;")]).unwrap_err();
     assert!(error.starts_with("unsupported"), "{error}");
 }
 
@@ -301,6 +294,29 @@ fn finds_the_variable_in_sight() {
     // The second round of the outer loop finds what the first one set.
     let source = "$w: 6; a { @each $i in 1 2 { @each $q in a { @each $r in a { b: $w } } $w: 3 } }";
     assert_eq!(css(source), "a {\n  b: 6;\n  b: 3;\n}\n");
+}
+
+/// Row A of plan 010: variables that may or may not exist.
+#[test]
+fn finds_variables_that_may_not_exist() {
+    gives(&[
+        (
+            "$size: 1; .a { @each $i in 1 2 { now: inspect($size) variable-exists(late);
+             @if $i == 1 { $size: 2 !global; } @if $i == 1 { $late: here; } $late: $i; $size: 3; } after: $size; }",
+            ".a {\n  now: 1 false;\n  now: 3 true;\n  after: 2;\n}\n",
+        ),
+        ("a { @each $i in 1 2 { @each $q in b { c: variable-exists(z); $z: 1 } $z: null } }", "a {\n  c: false;\n  c: true;\n}\n"),
+        ("$w: 6; a { @each $i in 1 2 { @each $q in a { b: $w; $w: 1 !default } $w: 3 } }", "a {\n  b: 6;\n  b: 3;\n}\n"),
+        // Dart Sass goes to the global one if `!global` runs before it looks.
+        ("a { @each $z in a b { @each $z in c { b: $z } $z: 8 !global; c: $z } }", "a {\n  b: c;\n  c: 8;\n  b: c;\n  c: 8;\n}\n"),
+        ("@mixin m { @content } a { $z: 1; @include m { $z: 2 !global; b: $z } @include m { c: $z; $z: 3 !global; d: $z } }", "a {\n  b: 2;\n  c: 1;\n  d: 1;\n}\n"),
+        // The function may ask for any name.
+        ("a { $x: 1; b: variable-exists(\"#{x}\") call(get-function(variable-exists), y) call(get-function(global-variable-exists), x); }", "a {\n  b: true false false;\n}\n"),
+    ]);
+    // It makes a variable of the block, unless one of that name was set before.
+    let used = |source| run(&[("b.scss", source), ("a.scss", "$x: 1;")]).unwrap();
+    assert_eq!(used("@use 'a' as *; @if true { $x: 2 } b { c: $x }"), "b {\n  c: 1;\n}\n");
+    assert_eq!(used("@use 'a' as *; $x: 3; @if true { $x: 2 } b { c: $x }"), "b {\n  c: 2;\n}\n");
 }
 
 /// Equal colors share an id, but keep the way each was written.

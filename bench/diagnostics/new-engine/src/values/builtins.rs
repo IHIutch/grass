@@ -13,7 +13,9 @@ pub type F = for<'a> fn(&mut Values<'a>, &[V]) -> R<V>;
 /// Questions about the program, which these functions cannot answer.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Ask {
+    /// A global one.
     Variable,
+    LocalVariable,
     Function,
     Mixin,
     GetFunction,
@@ -292,7 +294,7 @@ pub static BUILTINS: &[Builtin] = &[
         }
         _ => error(format!("$args: {} is not an argument list.", e.show(a[0]))),
     }),
-    ask("variable-exists", &["name"], Ask::Variable),
+    ask("variable-exists", &["name"], Ask::LocalVariable),
     ask("global-variable-exists", &["name", "module"], Ask::Variable),
     ask("function-exists", &["name", "module"], Ask::Function),
     ask("mixin-exists", &["name", "module"], Ask::Mixin),

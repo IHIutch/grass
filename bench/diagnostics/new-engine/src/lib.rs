@@ -65,12 +65,16 @@ pub struct Failure {
 
 /// Compiles `entry` to expanded CSS.
 pub fn compile(tree: &FileTree, entry: &str, options: &Options) -> Result<Output, Failure> {
-    let mut clash = None;
+    let (mut clash, mut remembered) = (None, Vec::new());
     let mut track = if options.source_map { engine::Track::Rules } else { engine::Track::None };
     loop {
         let bump = values::Bump::new();
-        let mut engine = engine::Engine::new(tree, options, track, &bump);
+        let mut engine = engine::Engine::new(tree, options, track, &remembered, &bump);
         let result = engine.compile(entry, clash.take());
+        if let Some(variable) = engine.forgotten() {
+            remembered.push(variable);
+            continue;
+        }
         if engine.missed() {
             track = engine::Track::All;
             continue;

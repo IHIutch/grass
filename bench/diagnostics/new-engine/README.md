@@ -19,6 +19,183 @@ It is far from complete. It passes 5,158 of the 13,888 cases of sass-spec, the
 shared test suite of Sass, and refuses the other 8,730. The
 [recommendation](#recommendation) is to go on.
 
+## What plan 010 adds
+
+Seven features that might not have fitted. This is how Dart Sass does each, and
+what changes here. Everything was written down before the first of them was
+built. `tests/engine.rs` has the examples.
+
+Two things in the engine are at stake. A variable becomes a numbered slot while
+the file is parsed, so no name is looked up while the program runs. And each
+part of the CSS is written once, as finished text. Three ideas serve several
+rows:
+
+- **A list of slots.** Where the parser can't tell which variable is meant, it
+  lists the slots that may hold it, from the innermost block outwards. The
+  program takes the first that holds something. Where it can tell, the code
+  stays as it was. (A, B and D)
+- **Compile again.** A few cases need more bookkeeping than an ordinary
+  stylesheet should pay for. When the engine meets one it starts over with that
+  bookkeeping on. Plan 009 does the same for some messages. (A and E)
+- **Copy finished rules.** The rules of a module can be printed again somewhere
+  else, with their `@extend`s applied. (B and C)
+
+### A. Variables that may or may not exist
+
+```scss
+$size: 1;
+.a {
+  @each $i in 1 2 {
+    now: inspect($size) variable-exists(late);   // 1 false, then 3 true
+    @if $i == 1 { $size: 2 !global; }
+    @if $i == 1 { $late: here; }
+    $late: $i;
+    $size: 3;
+  }
+  after: $size;                                  // 2
+}
+```
+
+*Dart Sass* keeps a map of variables for each open block. It looks from the
+innermost block outwards, and remembers in which block it found a name. If
+`!global` runs before anything has looked up a name, it remembers the global one
+and no longer sees a local variable that exists.
+
+*Here* the name becomes a list of slots, and an assignment sets the first one
+that holds something, or else that of the innermost block. `variable-exists()`
+gets the lists of the variables in sight where it is called. What Dart Sass
+remembers matters only after `!global` with a local variable of that name in
+sight. Then the engine starts over and keeps, for that one name, a slot with what
+Dart Sass would remember.
+
+### B. `@import` inside a block, and `meta.load-css()`
+
+```scss
+// _b-part.scss: $size: 2px; $color: green; p { color: $color; }
+// _b-module.scss: $color: black !default; q { color: $color; }
+//                 @media print { q { color: $color; } }
+$color: red;
+.theme { @import "b-part"; size: $size; }
+.other { @include meta.load-css("b-module", $with: (color: blue)); }
+```
+```css
+.theme p { color: green; }
+.theme { size: 2px; }
+
+.other q { color: blue; }
+@media print { .other q { color: blue; } }
+```
+
+*Dart Sass* runs an imported file as if its text stood in the block, so its
+variables are local ones there. `load-css()` runs a module once, by itself, and
+then copies its finished rules into the block.
+
+*Here* an `@import` in a block is parsed when the block is, as a part of it. Its
+variables get slots of that block, and the code after it knows them. What goes
+wrong in the file is reported only if the `@import` runs, as in Dart Sass. For
+`load-css()` a module needs its own list of printed nodes, so that they can be
+left out of the main output and copied.
+
+### C. `@import` of a file that uses modules
+
+```scss
+// _c-lib.scss: $color: blue !default; @function double($n) { @return $n * 2; }
+//              .lib { color: $color; }
+// _c-old.scss: @use "c-lib"; @forward "c-lib"; .old { color: c-lib.$color; }
+$color: red;
+@import "c-old";
+.a { color: $color; width: double(2px); }        // blue, 4px
+```
+
+*Dart Sass* gives such a file its own list of modules but shares the variables of
+the file that imports it. The variables in sight configure what it forwards, and
+what it forwards then hides members of the same name. The CSS of its modules goes
+where the `@import` stands.
+
+*Here* a namespace belongs to a module. It has to belong to a file run, of which
+one module can have several. The slots of variables stay where they are. The CSS
+is copied as for `load-css()`.
+
+### D. Mixins and functions defined in a block
+
+```scss
+.a {
+  $n: 1;
+  @mixin show($x) { value: $n + $x; @content; }
+  $n: 5;
+  @include show(4);                                                    // 9
+  @include meta.apply(meta.get-mixin("show"), 1) { extra: yes; }       // 6
+}
+.b { exists: mixin-exists(show); }                                     // false
+```
+
+*Dart Sass* treats them like variables of the block. Each remembers the blocks
+around it and sees later changes in them.
+
+*Here* they get slots like variables, and a call goes through the same lists. One
+that is defined in a block also remembers where the variables of that block are on
+the stack. Their results are never remembered. If one is called after its block
+has ended, which takes `get-function()` and a global variable, the engine refuses.
+
+### E. `@extend` that depends on where a selector was written
+
+```scss
+.c { x: y; }
+.a.b { @extend .c; }
+.a.b.d { @extend .c; }
+.a { @extend .b; }
+```
+```css
+.c, .a.b.d, .a.d, .a.b, .a { x: y; }
+```
+
+*Dart Sass* drops a selector that another one covers, unless it is more specific
+than the rule it came from. It knows that rule for each place where a class was
+written: the two `.a` here count differently.
+
+*Here* equal selectors share one number, so the places are lost. The engine goes on
+with the highest specificity of any place. If that is enough to decide, the
+places don't matter. If not, it does the `@extend`s again with numbers that also
+say the place.
+
+### F. Functions and importers of the host
+
+```scss
+@use "host:colors";                              // the host says: $main: teal;
+@function twice($x) { @return next() + $x; }     // the host counts up
+.a { color: colors.$main; b: twice(1) twice(1) next(); }
+```
+```css
+.a { color: teal; b: 2 3 3; }
+```
+
+*Dart Sass* calls them whenever the stylesheet does, and never remembers a result.
+
+*Here* the engine remembers results of functions in the stylesheet, which must not
+include `twice()`. It counts as one that has an effect, like one with `@warn`. The
+host implements a Rust trait. When the engine starts over, it gives the host's
+first answers again instead of asking twice.
+
+### G. Compressed output
+
+```scss
+/* gone */
+/*! kept */
+$list: 0.50px, 1.0px;
+.a > .b,
+.c { margin: $list; color: #ff0000; background: rgba(0, 0, 0, 0.5); }
+@media screen and (min-width: 1px), print { .d { color: hsl(120, 50%, 50%); } }
+```
+```css
+/*! kept */.a>.b,.c{margin:.5px,1px;color:red;background:rgba(0,0,0,.5)}@media screen and (min-width: 1px),print{.d{color:hsl(120,50%,50%)}}
+```
+
+*Dart Sass* prints values, selectors and queries in another way, but only in the
+output. In `"#{$list}"` they keep their usual form.
+
+*Here* the text of a declaration is written once, so whether it is the final text
+has to be known at that point. It is: only the value of a declaration is.
+
 ## Where plan 009 starts
 
 Plan 009 adds the skipped work. With Grass at `e4ecce89`, which has its own fix

@@ -14,7 +14,7 @@ mod stmt;
 use super::ast::*;
 use crate::values::deprecated::Deprecation;
 use crate::values::*;
-use crate::vars::Vars;
+use crate::vars::{Member, Vars};
 
 struct Local {
     sym: u32,
@@ -31,8 +31,8 @@ struct Frame {
     next: u32,
     max: u32,
     scope: u32,
-    /// Slots that each open scope must clear when it starts.
-    clears: Vec<Vec<u32>>,
+    /// What each open scope must do when it starts, mostly to clear slots.
+    clears: Vec<Vec<Stmt>>,
     /// Open loops, outermost first.
     loops: Vec<OpenLoop>,
     /// Variables read or set inside loops while no local of that name was sure
@@ -44,6 +44,9 @@ struct Frame {
     passed: Vec<u32>,
     /// How many locals existed where the innermost content block starts.
     outside: usize,
+    /// The `Sight::state` of each name that has one here. A content block has
+    /// its own.
+    states: Vec<(u32, u32)>,
 }
 
 /// A loop has one scope for all its rounds, so a variable set in the body can
@@ -54,6 +57,9 @@ struct OpenLoop {
     reads: usize,
     carried: Vec<u32>,
 }
+
+/// In `Frame::reads`: any variable.
+const ANY: u32 = u32::MAX;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum In {
@@ -92,6 +98,8 @@ pub struct Parser<'e, 'a> {
     lone_plus: bool,
     in_calc: bool,
     has_content: bool,
+    /// Statements to add after the next one.
+    after: Vec<Stmt>,
     tmp: Vec<Stmt>,
     tmp_spans: Vec<Span>,
     /// Where the last operand of an expression ended.
@@ -146,6 +154,7 @@ impl<'e, 'a> Parser<'e, 'a> {
             lone_plus: false,
             in_calc: false,
             has_content: false,
+            after: Vec::new(),
             tmp: Vec::with_capacity(64),
             tmp_spans: Vec::with_capacity(64),
             operand_end: 0,
@@ -180,6 +189,14 @@ impl<'e, 'a> Parser<'e, 'a> {
                 self.at += 1;
             }
             self.at += 1;
+        }
+        for (module, sym) in self.vars.remembered.clone() {
+            if module == self.module {
+                // No variable has a name like this.
+                let name = format!("${}", self.v.text(sym));
+                let slot = self.vars.slot(module, Member::Var, self.v.intern(&name));
+                self.frame.states.push((sym, slot | REMEMBERED));
+            }
         }
         let block = self.statements(true)?;
         Ok((block, self.frame.max, self.notices))

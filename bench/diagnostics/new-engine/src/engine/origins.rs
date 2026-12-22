@@ -109,6 +109,7 @@ impl Engine<'_> {
             Expr::Local(slot) => (slot, NONE),
             Expr::Maybe(slot, global) => (slot, global),
             Expr::Global(slot) => (NONE, slot),
+            Expr::Sight(id) => self.found_in_sight(id),
             _ => return e,
         };
         if self.ast.is_in_parens(e) {

@@ -109,16 +109,20 @@ export function globals({below, rarely, pick, times}) {
 }
 
 export function scopes({below, rarely, pick, times}) {
-  const names = ['x', 'y', 'z', 'w'];
+  // Few names and many flags in some cases, so that they meet.
+  const names = pick([['x', 'y', 'z', 'w'], ['x', 'y'], ['x']]), odds = pick([12, 3]);
   let id = 0;
-  const fallback = () => rarely(12) ? ' !default' : '';
+  const fallback = () => rarely(odds) ? ' !default' : '';
   const value = () => {
     id++;
     return pick([`${id}`, `${id}`, 'null', `$${pick(names)}`, `inspect($${pick(names)})`]);
   };
+  const asks = name => pick([`variable-exists(${name})`, `variable-exists("#{${name}}")`,
+    `call(get-function(variable-exists), ${name})`, `global-variable-exists(${name})`, `v.variable-exists($name: ${name})`]);
   const show = () => {
     id++;
-    return `p${id}: ${id} ${names.filter(() => rarely(2)).map(name => `inspect($${name})`).join(' ')};`;
+    const seen = name => rarely(odds) ? asks(name) : `if(variable-exists(${name}), inspect($${name}), none)`;
+    return `p${id}: ${id} ${names.filter(() => rarely(2)).map(seen).join(' ')};`;
   };
   const condition = () => pick(['true', 'false', `$${pick(names)} == ${below(9)}`, `$${pick(names)}`]);
   const assign = () => `$${pick(names)}: ${value()}${fallback()};`;
@@ -127,7 +131,7 @@ export function scopes({below, rarely, pick, times}) {
     const inner = () => body(depth - 1, content);
     switch (below(depth > 0 ? 12 : 5)) {
       case 0: case 1: case 2: {
-        return `$${pick(names)}: ${value()}${fallback()}${rarely(12) ? ' !global' : ''};`;
+        return `$${pick(names)}: ${value()}${fallback()}${rarely(odds) ? ' !global' : ''};`;
       }
       case 3: case 4: return show();
       case 5: return `@if ${condition()} { ${inner()} }${rarely(2) ? ` @else { ${inner()} }` : ''}`;
@@ -135,19 +139,26 @@ export function scopes({below, rarely, pick, times}) {
       case 7: return `@for $${pick(['q', ...names])} from 1 through ${1 + below(2)} { ${inner()} }`;
       case 8: return `$i${depth}: 0; @while $i${depth} < 2 { $i${depth}: $i${depth} + 1; ${inner()} }`;
       case 9: return `n${++id} { ${inner()} }`;
-      case 10: return content ? '@content;' : `@include m2 { ${body(depth - 1, false)} }`;
+      case 10: {
+        if (content) return `@content${rarely(2) ? `(${value()})` : ''};`;
+        const using = `using ($${pick(['q', ...names])}: ${value()})`;
+        return `@include m2 ${using} { ${body(depth - 1, false)} }`;
+      }
       default: return `@include m1(${value()});`;
     }
   }).join(' ');
-  let text = names.slice(0, rarely(12) ? 3 : 4).map(name => `$${name}: ${below(9)};`).join(' ') + '\n';
+  const star = rarely(odds) ? {'m.scss': names.map(name => rarely(2) ? '' : `$${name}: m${below(9)};`).join(' ')} : null;
+  let text = `@use "sass:meta" as v;\n${star ? '@use "m" as *;\n' : ''}`;
+  text += names.map(name => rarely(odds) ? '' : `$${name}: ${below(9)}${star ? fallback() : ''};`).join(' ') + '\n';
   text += `@mixin m1($${pick(['a', ...names])}: 1) { ${body(0, false)} }\n@mixin m2 { ${body(1, true)} @content; }\n`;
-  times(3, i => {
+  times(4, i => {
     const rule = depth => `r${i} { ${body(depth, false)} }`;
     text += pick([
       () => rule(3),
       () => `@if ${condition()} { ${rule(2)} ${assign()} }`,
-      () => `@each $q in 1 2 { ${assign()} ${rule(2)} ${assign()} }`,
+      () => `@each $${pick(['q', ...names])} in 1 2 { ${assign()} ${rule(2)} ${assign()} }`,
+      () => assign(),
     ])() + '\n';
   });
-  return {'a.scss': `${text}end { ${show()} ${show()} }\n`};
+  return {'a.scss': `${text}end { ${show()} ${show()} }\n`, ...star};
 }

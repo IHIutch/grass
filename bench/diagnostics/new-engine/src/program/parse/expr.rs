@@ -1,7 +1,7 @@
 //! Expressions, and text with expressions in it.
 
 use super::cursor::*;
-use super::{Local, Parser};
+use super::{Local, Parser, ANY};
 use crate::program::ast::*;
 use crate::values::sass_modules::{behaves_as, builtin_function, builtin_variable};
 use crate::values::deprecated::{successor, Deprecation};
@@ -717,9 +717,9 @@ impl<'a> Parser<'_, 'a> {
 
     /// After `!global`, Dart Sass may read the global where a local is in
     /// sight, if an inner block had one of the same name.
-    pub(super) fn check_hidden(&self, sym: u32) -> R<()> {
-        if self.frame.hid.contains(&sym) && self.frame.passed.contains(&sym) {
-            return self.todo("!global for a variable that is local twice here");
+    pub(super) fn check_hidden(&mut self, sym: u32) -> R<()> {
+        if self.frame.hid.contains(&sym) && self.frame.passed.contains(&sym) && self.state(sym).is_none() {
+            return self.vars.must_remember(self.module, sym);
         }
         Ok(())
     }
@@ -727,7 +727,8 @@ impl<'a> Parser<'_, 'a> {
     /// Notes the use of a variable that a later round of a loop may find in an
     /// outer block.
     pub(super) fn note_read(&mut self, sym: u32) {
-        if !self.frame.loops.is_empty() && self.local(sym).is_none_or(|l| l.global != NONE) {
+        let sure = self.local(sym).is_some_and(|l| l.global == NONE) && self.state(sym).is_none();
+        if !self.frame.loops.is_empty() && !sure {
             self.frame.reads.push(sym);
         }
     }
@@ -738,9 +739,15 @@ impl<'a> Parser<'_, 'a> {
             return self.todo("a variable of sass:math used with `as *`");
         }
         self.note_read(sym);
+        let several = |p: &Self| {
+            p.state(sym).is_some() || p.frame.locals.iter().filter(|l| l.sym == sym).count() > 1
+        };
         let e = match found {
+            Some((slot, NONE)) if self.frame.states.is_empty() => Expr::Local(slot),
+            Some(_) if several(self) => Expr::Sight(self.sight(sym)),
             Some((slot, NONE)) => Expr::Local(slot),
             Some((slot, global)) => Expr::Maybe(slot, global),
+            None if self.state(sym).is_some() => Expr::Sight(self.sight(sym)),
             None => {
                 let module = self.module;
                 Expr::Global(self.vars.slot(module, Member::Var, sym))
@@ -1111,12 +1118,12 @@ impl<'a> Parser<'_, 'a> {
                 return self.todo(&format!("{module}.{name}()"));
             };
             let target = behaves_as(function)?;
-            self.check_exists_call(target, &args)?;
             let sym = self.v.intern_static(target);
             // No stylesheet can replace it, so its slot is one that stays empty.
             let slot = self.vars.slot(0, Member::Function, PERCENT);
             let call = Call { quick: quick_for(target, &args), global: false, ..self.call_to(sym, sym, slot, args) };
             let call = self.push_call(call);
+            self.note_in_sight(call, target);
             return Ok(self.push(Expr::Call(call)));
         }
         let slot = self.ns_ref(ns, sym);
@@ -1178,16 +1185,36 @@ impl<'a> Parser<'_, 'a> {
         Ok(self.lit(v))
     }
 
-    fn check_exists_call(&self, name: &str, args: &Args) -> R<()> {
-        if name != "variable-exists" || self.frame.locals.is_empty() {
-            return Ok(());
+    /// Notes the local variables that a call may ask for by name. They have
+    /// none when the program runs.
+    fn note_in_sight(&mut self, call: u32, function: &str) {
+        if self.frame.locals.is_empty() && self.frame.loops.is_empty() || !matches!(function, "variable-exists" | "call") {
+            return;
         }
-        // Locals have no names when the program runs.
-        let name = (args.len == 1).then(|| self.literal(self.ast.extra[args.start as usize])).flatten();
-        match name.map(V::k) {
-            Some(K::Str(_, id)) if self.local(id).is_none() && !self.v.text(id).contains('_') => Ok(()),
-            _ => self.todo("variable-exists() where a local variable may match"),
+        let args = self.ast.calls[call as usize].args;
+        let name = (function != "call" && args.len == 1).then(|| self.literal(self.ast.extra[args.start as usize]));
+        let mut syms: Vec<u32> = match name.flatten().map(V::k) {
+            Some(K::Str(_, id)) => {
+                let sym = self.v.symbol_of(id);
+                self.note_read(sym);
+                vec![sym]
+            }
+            _ => {
+                if !self.frame.loops.is_empty() {
+                    self.frame.reads.push(ANY);
+                }
+                self.frame.locals.iter().map(|l| l.sym).collect()
+            }
+        };
+        syms.sort_unstable();
+        syms.dedup();
+        let mut found = self.vec();
+        for sym in syms.into_iter().filter(|&sym| self.local(sym).is_some()).collect::<Vec<_>>() {
+            self.note_read(sym);
+            found.extend([sym, self.sight(sym)]);
         }
+        let found = self.tpl_of(found);
+        self.ast.in_sight.push((call, found.start, found.len));
     }
 
     fn function(&mut self, text: &'a str) -> R<u32> {
@@ -1227,7 +1254,6 @@ impl<'a> Parser<'_, 'a> {
         }
         let name = self.v.intern_static(text);
         let sym = self.v.symbol(text);
-        self.check_exists_call(text, &args)?;
         let module = self.module;
         let slot = self.vars.slot(module, Member::Function, sym);
         let mut target = (text, sym);
@@ -1237,7 +1263,6 @@ impl<'a> Parser<'_, 'a> {
                 return self.todo("a function of a built-in module used with `as *` next to others");
             }
             let name = behaves_as(function)?;
-            self.check_exists_call(name, &args)?;
             target = (name, self.v.intern_static(name));
         }
         let mut call = Call { quick: quick_for(target.0, &args), ..self.call_to(name, target.1, slot, args) };
@@ -1247,6 +1272,7 @@ impl<'a> Parser<'_, 'a> {
             call.then = std::mem::replace(&mut call.quick, Quick::No);
         }
         let call = self.push_call(call);
+        self.note_in_sight(call, target.0);
         Ok(self.push(Expr::Call(call)))
     }
 
