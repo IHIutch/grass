@@ -11,3 +11,10 @@
   against 30.46 M instructions (4.65x fewer). Peak memory 8.45 against 3.08 MiB.
   CSS identical after every import. It passes with no margin, after five rounds
   of profiling and fixes (2.76x at first).
+- Gate 3 (all of Bootstrap), two runs of 60 rounds: 17.090 / 4.011 ms = 4.26x
+  and 17.084 / 3.981 ms = 4.29x. p95 17.33 / 4.09 and 18.40 / 4.17 ms. 227.3 M
+  against 46.76 M instructions (4.86x fewer). Peak memory 11.31 against
+  3.80 MiB. **Misses the 5x target.** CSS identical to Grass and to Dart Sass
+  1.101.0 (273,592 bytes). `gates/changes.sh`: 48 of 48 changed settings
+  identical to Grass and to Dart Sass. The profile is flat by now: parsing 24%,
+  no single source line above 3%.
