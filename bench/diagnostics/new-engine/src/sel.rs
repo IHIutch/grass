@@ -64,6 +64,12 @@ pub struct Sels {
     pub parsed: Col<u32>,
 }
 
+impl Default for Sels {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl Sels {
     pub fn new() -> Self {
         Sels {

@@ -35,6 +35,12 @@ pub struct Bump {
 
 const CHUNK: usize = 256 * 1024;
 
+impl Default for Bump {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl Bump {
     pub fn new() -> Self {
         Bump {

@@ -918,7 +918,7 @@ impl<'a> Engine<'a> {
             return Ok(());
         }
         let v = self.expr(d.value)?;
-        if self.is_blank(v) && !self.as_map(v).is_some_and(|m| m.len == 0) {
+        if self.is_blank(v) && self.as_map(v).is_none_or(|m| m.len != 0) {
             let custom = self.run.prefix.is_empty() && self.scratch[mark..name_end].starts_with(b"--");
             self.scratch.truncate(mark);
             return if custom { unsupported("an empty custom property") } else { Ok(()) };
@@ -2073,7 +2073,7 @@ impl<'a> Engine<'a> {
                 let symbol = if op == Op::Sub { "-" } else { "/" };
                 let strict = |v| matches!(v, V::Num(..) | V::Color(_) | V::Calc(_));
                 // Colors and numbers only join with other kinds of value.
-                if strict(a) && strict(b) && !(op == Op::Div && !matches!(a, V::Color(_)))
+                if strict(a) && strict(b) && (op != Op::Div || matches!(a, V::Color(_)))
                     || op == Op::Sub && matches!(a, V::Calc(_))
                 {
                     return self.undefined_op(symbol, a, b);

@@ -589,7 +589,7 @@ impl<'a> Extender<'_, 'a> {
         let mut choices: Vec<Vec<Tokens>> = vec![vec![initial]];
         for group in shared {
             choices.push(chunks(&mut one, &mut two, |queue| {
-                queue.front().map_or(true, |front| self.parent_super(front, &group))
+                queue.front().is_none_or(|front| self.parent_super(front, &group))
             }));
             choices.push(vec![group]);
             one.pop_front();

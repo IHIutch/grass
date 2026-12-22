@@ -2,6 +2,8 @@
 //! Research only. It returns an "unsupported" error for anything it does not
 //! implement. See README.md.
 
+#![allow(clippy::needless_range_loop)]
+
 mod ast;
 mod base;
 mod builtins;

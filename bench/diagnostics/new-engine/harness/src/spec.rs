@@ -60,8 +60,8 @@ fn unpack(input: &mut Input, file: &Path, cases: &mut Vec<String>, expected: &mu
     let mut parts = Vec::new();
     let mut at = 0;
     for line in text.split_inclusive('\n') {
-        if line.starts_with("<===>") {
-            parts.push((line[5..].trim().to_owned(), at, at + line.len()));
+        if let Some(name) = line.strip_prefix("<===>") {
+            parts.push((name.trim().to_owned(), at, at + line.len()));
         }
         at += line.len();
     }

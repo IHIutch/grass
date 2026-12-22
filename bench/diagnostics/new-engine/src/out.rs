@@ -61,6 +61,12 @@ pub fn indent(out: &mut Vec<u8>, depth: usize) {
     out.extend_from_slice(&SPACES[..n]);
 }
 
+impl Default for Out {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl Out {
     pub fn new() -> Self {
         let mut nodes = Vec::with_capacity(4096);

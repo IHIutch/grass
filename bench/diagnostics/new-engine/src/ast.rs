@@ -278,6 +278,12 @@ pub struct Ast {
     pub uses: Vec<Use>,
 }
 
+impl Default for Ast {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl Ast {
     /// Room for a large project, so the columns rarely move as they grow.
     pub fn new() -> Self {

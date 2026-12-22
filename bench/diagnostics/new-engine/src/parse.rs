@@ -2231,7 +2231,7 @@ impl<'e, 'a> Parser<'e, 'a> {
         }
         let text = &self.src[start..self.at];
         let n = u32::from_str_radix(&text[1..], 16).or_else(|_| self.err("Expected hex digit."))?;
-        let wide = |n: u32, count: u32| (0..count).fold(0, |v, i| v | (n >> (4 * i) & 15) * 17 << (8 * i));
+        let wide = |n: u32, count: u32| (0..count).fold(0, |v, i| v | ((n >> (4 * i) & 15) * 17) << (8 * i));
         let format = self.e.strs.intern_static(text);
         let mut c = match text.len() {
             4 => Color::from_hex(wide(n, 3), 1.0),
@@ -2863,10 +2863,10 @@ fn name_len(s: &[u8]) -> usize {
     while let Some(word) = s.get(i..i + 8) {
         let x = u64::from_le_bytes(word.try_into().unwrap());
         let low = x & !HIGH;
-        let letter = low | 0x20 * ONES;
+        let letter = low | (0x20 * ONES);
         let letters = at_least(letter, b'a') & !at_least(letter, b'z' + 1);
         let digits = at_least(low, b'0') & !at_least(low, b'9' + 1);
-        let other = |c: u8| !at_least(low ^ u64::from(c) * ONES, 1);
+        let other = |c: u8| !at_least(low ^ (u64::from(c) * ONES), 1);
         let stop = !(letters | digits | other(b'-') | other(b'_') | x) & HIGH;
         if stop != 0 {
             return i + stop.trailing_zeros() as usize / 8;
