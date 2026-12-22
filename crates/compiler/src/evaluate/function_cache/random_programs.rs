@@ -23,6 +23,33 @@ use crate::{Fs, Logger, Options};
 const PROGRAMS: u64 = 400;
 const ENTRY: &str = "input.scss";
 
+/// Loading a file with `@use ... as *` or `@forward` can't change what an
+/// earlier result depends on. Libraries load hundreds of such files.
+#[test]
+fn results_outlive_modules_that_other_files_load() {
+    for rule in ["@use \"other\" as *;", "@forward \"other\";"] {
+        let mut files = Files(BTreeMap::new());
+        files.add(ENTRY, "@use \"one\"; @use \"two\";".to_owned());
+        files.add(
+            "_lib.scss",
+            "$g: 1; @function f($x) { @return $x + $g; }".to_owned(),
+        );
+        files.add("_other.scss", "$other: 2;".to_owned());
+        files.add("_one.scss", "@use \"lib\"; a { b: lib.f(1); }".to_owned());
+        files.add(
+            "_two.scss",
+            format!("@use \"lib\"; {rule} a {{ c: lib.f(1); }}"),
+        );
+
+        let (outcome, hits) = count_hits(|| compile(&files));
+        assert_eq!(
+            outcome.text, "a {\n  b: 2;\n}\n\na {\n  c: 2;\n}\n",
+            "{rule}"
+        );
+        assert_eq!(hits, 1, "{rule}");
+    }
+}
+
 #[test]
 fn random_programs_compile_the_same_without_the_cache() {
     let mut compiled = 0;
