@@ -298,16 +298,23 @@ impl<'e, 'a> Parser<'e, 'a> {
         let mut parts = self.vec();
         let mut from = self.at;
         let mut brackets = 0;
+        // One bit per open bracket: 1 for `[`.
+        let mut kinds = 0u64;
         loop {
             match self.peek() {
                 0 if self.at >= self.s.len() => break,
                 b'{' | b'}' | b';' if brackets == 0 => break,
-                b'(' | b'[' => {
+                c @ (b'(' | b'[') => {
                     brackets += 1;
+                    kinds = kinds << 1 | u64::from(c == b'[');
                     self.at += 1;
                 }
-                b')' | b']' => {
+                c @ (b')' | b']') => {
+                    if brackets == 0 || brackets > 64 || kinds & 1 != u64::from(c == b']') {
+                        return self.todo("unbalanced brackets");
+                    }
                     brackets -= 1;
+                    kinds >>= 1;
                     self.at += 1;
                 }
                 b'#' if self.peek_at(1) == b'{' => {
