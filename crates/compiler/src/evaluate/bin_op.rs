@@ -15,9 +15,9 @@ use crate::{
 /// `+` on two numbers. Shared by [`add`] and [`apply_borrowed`] so the owned
 /// and borrowed paths cannot drift apart.
 ///
-/// [`numeric_loop`](super::numeric_loop) has its own version of `+`, `-`, `*`
-/// and the comparisons, for operands whose units need no conversion. A change
-/// to the operators on numbers has to be made there too.
+/// [`numeric_loop`](super::numeric_loop) has its own version of `+`, `-` and
+/// `*`, for operands whose units need no conversion. A change to these
+/// operators on numbers has to be made there too.
 fn add_numbers(n1: &SassNumber, n2: &SassNumber, span: Span) -> SassResult<Value> {
     let (unit, unit2) = (&n1.unit, &n2.unit);
     if !unit.comparable(unit2) {
@@ -383,8 +383,6 @@ pub(crate) fn mul(left: Value, right: Value, span: Span) -> SassResult<Value> {
     Err((message, span).into())
 }
 
-/// `<`, `<=`, `>` or `>=`. [`numeric_loop`](super::numeric_loop) has its own
-/// version for numbers.
 pub(crate) fn cmp(left: &Value, right: &Value, span: Span, op: BinaryOp) -> SassResult<Value> {
     let ordering = match left.cmp(right, span, op)? {
         Some(ord) => ord,

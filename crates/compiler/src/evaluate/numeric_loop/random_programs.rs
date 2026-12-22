@@ -109,16 +109,20 @@ fn compile(input: &str, source_map: bool) -> Outcome {
 }
 
 fn first_difference(expected: &str, actual: &str) -> String {
-    let difference = expected
-        .lines()
-        .zip(actual.lines())
-        .find(|(expected, actual)| expected != actual);
-    match difference {
-        Some((expected, actual)) => format!(
-            "The first difference is\n  with the interpreter: {expected}\n  \
-             without it:           {actual}\n"
-        ),
-        None => String::new(),
+    let (mut expected, mut actual) = (expected.lines(), actual.lines());
+    loop {
+        match (expected.next(), actual.next()) {
+            (None, None) => return String::new(),
+            (expected, actual) if expected != actual => {
+                return format!(
+                    "The first difference is\n  with the interpreter: {}\n  \
+                     without it:           {}\n",
+                    expected.unwrap_or("(nothing)"),
+                    actual.unwrap_or("(nothing)"),
+                );
+            }
+            _ => {}
+        }
     }
 }
 

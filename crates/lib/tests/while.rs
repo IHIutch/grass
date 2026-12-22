@@ -154,9 +154,9 @@ error!(
 // that differ from those in one way. The expected CSS is that of dart-sass
 // 1.101.0.
 //
-// note: `<`, `<=`, `>` and `>=` don't treat numbers that differ by less than
-// 1e-11 as equal, as dart-sass does, in a loop or anywhere else. No condition
-// here compares such numbers.
+// note: unlike dart-sass, grass doesn't treat numbers that differ by less than
+// 1e-11 as equal in `<`, `<=`, `>` and `>=`, in a loop or anywhere else. No
+// condition here compares such numbers.
 
 test!(
     while_false_at_first_changes_nothing,
@@ -772,4 +772,26 @@ fn while_assigns_variable_of_nested_import() {
     let options = grass::Options::default().quiet(true).fs(&fs);
     let css = grass::from_string(input, &options).unwrap();
     assert_eq!(css, "a {\n  count: 6 6;\n}\n");
+}
+
+/// Where `$x` was found before the loop is not where it is afterwards.
+#[test]
+fn while_finds_variables_declared_since_they_were_last_read() {
+    let mut fs = TestFs::new();
+    fs.add_file("_part.scss", "@use \"sass:math\"; $x: 2;");
+    for source_map in [false, true] {
+        let options = grass::Options::default()
+            .quiet(true)
+            .fs(&fs)
+            .source_map(source_map);
+        for input in [
+            "$x: 1; a { y: $x; @import \"part\"; @while 1 > 2 { $t: 1; } z: $x; }",
+            "$x: 1; a { $i: 0; y: $x; @import \"part\"; @while $x < 2 { $x: $x + 1; } z: $x; }",
+            "$x: 1; a { y: $x; @import \"part\"; @while 1 > 2 { $t: 1; @debug a; } z: $x; }",
+            "$x: 1; a { y: $x; @mixin m { @while 1 > 2 { $t: 1; } z: $x; } $x: 2; @include m; }",
+        ] {
+            let css = grass::from_string(input, &options).unwrap();
+            assert_eq!(css, "a {\n  y: 1;\n  z: 2;\n}\n", "{input}");
+        }
+    }
 }

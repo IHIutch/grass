@@ -26,6 +26,10 @@
 //! [`MAX_ITERATIONS`]. It has changed nothing by then, so the interpreter can
 //! run the loop from the start.
 //!
+//! `random_programs` compares the output of generated loops with that of the
+//! interpreter. `tests` has a list of loops that are accepted and of ones that
+//! aren't, and `crates/lib/tests/while.rs` compares both kinds with dart-sass.
+//!
 //! The [function cache](super::function_cache) has to know every variable a
 //! function reads or assigns outside its own scopes, and every effect. There
 //! are none to report here: the innermost scope isn't global, so it belongs to
@@ -48,7 +52,9 @@ use super::Environment;
 const MAX_OPS: usize = 512;
 /// How deeply expressions and blocks can nest.
 const MAX_DEPTH: usize = 32;
-/// Counts the iterations of nested loops too.
+/// Loops that reach this many iterations, those of nested loops included, start
+/// over in the interpreter. One that never ends is then up to the interpreter,
+/// as it is without this module.
 const MAX_ITERATIONS: u32 = 100_000;
 
 /// The index of a number in [`NumericLoop::registers`]. Every variable,
@@ -110,6 +116,8 @@ pub(super) fn run(env: &mut Environment, while_stmt: &AstWhile, source_map: bool
         return false;
     }
 
+    // Finding a variable changes this, and `find_var` relies on it.
+    let last_variable_index = env.scopes.last_variable_index.get();
     let mut numeric_loop = NumericLoop {
         env,
         variables: Vec::new(),
@@ -126,6 +134,10 @@ pub(super) fn run(env: &mut Environment, while_stmt: &AstWhile, source_map: bool
         #[cfg(test)]
         test_support::count_loop();
     }
+    // The interpreter clears it when it leaves the scope of a loop.
+    env.scopes
+        .last_variable_index
+        .set(if ran { None } else { last_variable_index });
     ran
 }
 
@@ -139,7 +151,7 @@ struct NumericLoop<'a> {
     spans: Option<Vec<Option<Span>>>,
 }
 
-/// Every `None` means that the interpreter has to run the loop.
+/// A method that returns `None` leaves the loop to the interpreter.
 impl NumericLoop<'_> {
     fn new_register(&mut self, number: Number) -> Register {
         self.registers.push(number);
@@ -164,24 +176,23 @@ impl NumericLoop<'_> {
             return Some(&mut self.variables[index]);
         }
 
-        let scopes = &self.env.scopes;
-        let existing = match scopes.innermost_variables().borrow().get(&name) {
-            Some(Value::Dimension(SassNumber {
-                num,
-                unit,
-                as_slash: None,
-            })) => Some((*num, unit.clone())),
-            Some(_) => return None,
-            None => None,
-        };
-        let outlives_loop = existing.is_some();
-        let (number, unit) = match existing {
-            Some(existing) => existing,
-            // An assignment can also reach a variable of an outer scope, or of
-            // a module that a nested `@import` made available.
-            None if scopes.var_exists(name) || self.env.nested_forwarded_modules.is_some() => {
-                return None
+        // The interpreter finds variables in the same way.
+        let scope = self.env.scopes.find_var(name);
+        let (number, unit) = match scope {
+            Some(index) if index + 1 == self.env.scopes.len() => {
+                match &self.env.scopes.innermost_variables().borrow()[&name] {
+                    Value::Dimension(SassNumber {
+                        num,
+                        unit,
+                        as_slash: None,
+                    }) => (*num, unit.clone()),
+                    _ => return None,
+                }
             }
+            Some(_) => return None,
+            // An assignment can also reach a variable of a module that a
+            // nested `@import` made available.
+            None if self.env.nested_forwarded_modules.is_some() => return None,
             None => (Number::zero(), new?.clone()),
         };
         let register = self.new_register(number);
@@ -192,7 +203,7 @@ impl NumericLoop<'_> {
             name,
             register,
             unit,
-            outlives_loop,
+            outlives_loop: scope.is_some(),
             assigned: false,
         });
         self.variables.last_mut()
@@ -346,7 +357,8 @@ impl NumericLoop<'_> {
 
     /// Runs the loop, or returns `None` if it takes too many iterations.
     ///
-    /// All arithmetic and comparisons are those of [`Number`], as in `bin_op`.
+    /// All arithmetic and comparisons are those of [`Number`], as in `bin_op`
+    /// and [`Value::cmp`].
     fn execute(&mut self) -> Option<()> {
         let registers = &mut *self.registers;
         let mut iterations = 0;
