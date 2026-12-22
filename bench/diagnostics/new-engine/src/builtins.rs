@@ -499,7 +499,8 @@ impl<'a> Engine<'a> {
         for (sym, v) in list.named {
             let name = self.strs.get(sym);
             let Some(at) = b.params.iter().position(|p| *p == name) else {
-                if matches!(b.name, "rgb" | "rgba" | "hsl" | "hsla" | "map-merge" | "saturate") || b.rest {
+                let color = b.params.first().is_some_and(|p| *p == "color") || matches!(b.name, "rgb" | "rgba" | "hsl" | "hsla");
+                if color || b.name == "map-merge" || b.rest {
                     return unsupported(format!("{}() with an argument named ${name}", b.name));
                 }
                 return error(format!("No parameter named ${name}."));
@@ -512,6 +513,9 @@ impl<'a> Engine<'a> {
         if b.params[..b.min.min(b.params.len())].iter().zip(&values).any(|(_, v)| matches!(v, V::Undef))
             || values.len() < b.min
         {
+            if b.name == "saturate" {
+                return unsupported("saturate() with a named argument");
+            }
             return self.wrong_count(b, 0);
         }
         if given > 1 && b.params.len() == UPDATE.len() {
@@ -788,7 +792,7 @@ fn channels(e: &mut Engine, v: V, name: &str) -> R<Result<Vec<V>, V>> {
         return error("$channels must be an unbracketed, space-separated list.");
     }
     let mut out = list.items().to_vec();
-    if out.iter().any(|&v| matches!(v, V::Str(false, id) if e.strs.get(id).contains('/') || matches!(e.strs.get(id), "none" | "from"))) {
+    if out.iter().any(|&v| matches!(v, V::Str(false, id) if e.strs.get(id).contains('/') || ["none", "from"].iter().any(|w| e.strs.get(id).eq_ignore_ascii_case(w)))) {
         return unsupported(format!("this form of {name}()"));
     }
     if out.len() > 3 {

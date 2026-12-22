@@ -195,6 +195,10 @@ impl<'a> Engine<'a> {
                 if !condition(w) {
                     return unsupported("this media condition");
                 }
+                let inner = w[1..].trim_start();
+                if inner.starts_with('(') || inner.get(..3).is_some_and(|n| n.eq_ignore_ascii_case("not")) {
+                    return unsupported("nested media conditions");
+                }
                 q.conditions.push((*w).to_owned());
             } else if is(w, "or") && (i == 1 || !q.all) && q.kind.is_empty() {
                 q.all = false;

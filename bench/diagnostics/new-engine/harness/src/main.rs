@@ -9,6 +9,10 @@
 //!   css    print one engine's CSS (--a)
 //!   peak   peak memory of one compile in a fresh process (--a)
 //!   loop   compile repeatedly with one engine, for a profiler (--a)
+//!   spec   compare on every case of a sass-spec directory (--root); --entry
+//!          filters by path. Build with `--profile spec`, which can catch panics.
+
+mod spec;
 
 use std::{
     collections::{HashMap, HashSet},
@@ -75,15 +79,19 @@ struct Input {
 
 impl Input {
     fn compile(&self, engine: &str) -> Result<String, String> {
+        self.compile_entry(engine, &self.entry, &self.load_paths)
+    }
+
+    fn compile_entry(&self, engine: &str, entry: &str, load_paths: &[String]) -> Result<String, String> {
         match engine {
             "grass" => {
                 let mut options = grass_compiler::Options::default().fs(&self.grass).quiet(true);
-                for path in &self.load_paths {
+                for path in load_paths {
                     options = options.load_path(path);
                 }
-                grass_compiler::from_path(&self.entry, &options).map_err(|e| e.to_string())
+                grass_compiler::from_path(entry, &options).map_err(|e| e.to_string())
             }
-            "new" => new_engine::compile(&self.new, &self.entry, &self.load_paths),
+            "new" => new_engine::compile(&self.new, entry, load_paths),
             _ => panic!("unknown engine {engine}"),
         }
     }
@@ -182,6 +190,10 @@ fn main() {
             .map(|p| root.join(p).to_str().unwrap().to_owned())
             .collect(),
     };
+    if mode == "spec" {
+        let filter = entry.strip_prefix(&root).unwrap().to_str().unwrap().to_owned();
+        std::process::exit(i32::from(!spec::run(&root, input, &filter, a == "all")));
+    }
     load(&root, &mut input);
     for (file, with) in replace {
         add(&mut input, &root.join(file), std::fs::read(with).unwrap());

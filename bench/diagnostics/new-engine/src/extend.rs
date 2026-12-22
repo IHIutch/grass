@@ -1188,6 +1188,7 @@ impl<'a> Extender<'_, 'a> {
         let mut changed = false;
         if !self.extensions.is_empty() {
             if let Some(extended) = self.extend_list(&selector, None, media)? {
+                Self::no_repeats(&selector)?;
                 selector = extended;
                 changed = true;
             }
@@ -1195,6 +1196,13 @@ impl<'a> Extender<'_, 'a> {
         self.rules.push(Rule { nodes: node, selector, media, changed });
         self.register(self.rules.len() as u32 - 1);
         Ok(())
+    }
+
+    /// Grass sometimes prints a selector twice that was written twice, where
+    /// Dart Sass prints it once.
+    fn no_repeats(list: &[Cx]) -> R<()> {
+        let repeats = (1..list.len()).any(|i| list[..i].iter().any(|c| c.id == list[i].id));
+        if repeats { unsupported("extending a rule that names a selector twice") } else { Ok(()) }
     }
 
     fn merge(old: Ext, new: Ext) -> R<Ext> {
@@ -1253,6 +1261,7 @@ impl<'a> Extender<'_, 'a> {
             if extended.iter().map(|c| c.id).eq(selector.iter().map(|c| c.id)) {
                 continue;
             }
+            Self::no_repeats(&selector)?;
             let r = &mut self.rules[rule as usize];
             r.selector = extended;
             r.changed = true;

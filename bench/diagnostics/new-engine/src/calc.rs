@@ -267,15 +267,16 @@ impl<'a> Engine<'a> {
 
     /// Rejects numbers whose units can never combine, such as `1px + 1s`.
     fn calc_verify(&self, args: &[V]) -> R<()> {
-        let known = |u: u32| u != 0 && u < UNIT_COMPLEX && self.unit_factor(u, u).is_some();
+        for &v in args {
+            if matches!(v, V::Num(u, _) if u >= UNIT_COMPLEX) {
+                return error(format!("Number {} isn't compatible with CSS calculations.", self.inspect(v)));
+            }
+        }
         for (i, &a) in args.iter().enumerate() {
             let V::Num(u1, _) = a else { continue };
-            if u1 >= UNIT_COMPLEX {
-                return error(format!("Number {} isn't compatible with CSS calculations.", self.inspect(a)));
-            }
             for &b in &args[i + 1..] {
                 let V::Num(u2, _) = b else { continue };
-                if self.never_compatible(u1, u2) && (known(u1) || known(u2)) {
+                if self.never_compatible(u1, u2) {
                     return error(format!("{} and {} are incompatible.", self.inspect(a), self.inspect(b)));
                 }
             }
@@ -287,11 +288,11 @@ impl<'a> Engine<'a> {
         if a == b {
             return false;
         }
+        if a == 0 || b == 0 {
+            return true;
+        }
         // Dimensions CSS defines; a unit in none of them could be anything.
         let group = |u: u32| -> u8 {
-            if u == 0 {
-                return 1;
-            }
             match self.strs.get(u).to_ascii_lowercase().as_str() {
                 "em" | "rem" | "ex" | "rex" | "cap" | "rcap" | "ch" | "rch" | "ic" | "ric" | "lh" | "rlh" | "vw"
                 | "lvw" | "svw" | "dvw" | "vh" | "lvh" | "svh" | "dvh" | "vi" | "lvi" | "svi" | "dvi" | "vb"

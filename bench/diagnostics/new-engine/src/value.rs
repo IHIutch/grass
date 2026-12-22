@@ -715,7 +715,13 @@ impl<'a> Engine<'a> {
                     write_unquoted(out, s);
                 }
             }
-            V::Color(c) => self.write_color(out, c, inspect),
+            V::Color(c) => {
+                let color = &self.colors[c as usize];
+                if color.ch.iter().chain([&color.alpha]).any(|n| !n.is_finite()) {
+                    return unsupported("a color with an infinite channel");
+                }
+                self.write_color(out, c, inspect);
+            }
             V::Null | V::Undef => {
                 if inspect {
                     put(out, b"null");

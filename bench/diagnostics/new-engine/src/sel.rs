@@ -184,7 +184,7 @@ impl P<'_> {
             || first == b'\\'
             || first == b'-' && (is_name_start(second) || matches!(second, b'-' | b'\\'));
         if !ok || self.at == start {
-            return error("Expected identifier.");
+            return unsupported("this selector: expected an identifier");
         }
         Ok((start, self.at))
     }
@@ -196,6 +196,20 @@ fn takes_selector(name: &str) -> bool {
         unvendor(name),
         "not" | "is" | "matches" | "where" | "current" | "any" | "has" | "host" | "host-context" | "slotted"
     )
+}
+
+/// `even`, `odd`, `3`, `n`, `-2n+1` and so on, without spaces.
+fn is_an_plus_b(s: &str) -> bool {
+    let digits = |s: &str| s.bytes().all(|b| b.is_ascii_digit());
+    let s = s.strip_prefix(['+', '-']).unwrap_or(s);
+    if matches!(s, "even" | "odd") {
+        return true;
+    }
+    match s.split_once('n') {
+        Some((a, "")) => digits(a),
+        Some((a, b)) => digits(a) && b.strip_prefix(['+', '-']).is_some_and(|b| !b.is_empty() && digits(b)),
+        None => !s.is_empty() && digits(s),
+    }
 }
 
 pub fn unvendor(name: &str) -> &str {
@@ -268,6 +282,7 @@ impl<'a> Engine<'a> {
     }
 
     fn selector_list(&mut self, p: &mut P<'a>) -> R<u32> {
+        let mut line = p.at;
         p.space();
         let first = self.complex_selector(p, false)?;
         p.space();
@@ -279,9 +294,14 @@ impl<'a> Engine<'a> {
         let mut done = vec![first];
         while p.peek() == b',' {
             p.at += 1;
-            let line_break = p.space();
+            p.space();
             if p.at == p.s.len() || p.peek() == b',' {
                 return unsupported("empty selector in a selector list");
+            }
+            // On another line than the selector before it.
+            let line_break = p.s[line..p.at].contains(&b'\n');
+            if line_break {
+                line = p.at;
             }
             let c = self.complex_selector(p, line_break)?;
             done.push(c);
@@ -321,7 +341,7 @@ impl<'a> Engine<'a> {
             return unsupported("a selector that ends with a combinator");
         }
         if tokens.is_empty() {
-            return error("expected selector.");
+            return unsupported("this selector: expected a selector");
         }
         let start = self.sels.tokens.len();
         put_ids(&mut self.sels.tokens, &tokens);
@@ -373,7 +393,7 @@ impl<'a> Engine<'a> {
                     self.simple_static(&p.text[start..p.at], SimpleKind::Type, NONE)
                 }
                 b'*' | b'|' => return error("expected selector."),
-                _ if is_name(c) => return error("expected selector."),
+                _ if is_name(c) => return unsupported("this selector"),
                 _ => break,
             };
             tokens.push(id);
@@ -472,6 +492,11 @@ impl<'a> Engine<'a> {
         let mut inner = NONE;
         if takes_selector(name) {
             inner = self.selector_list(p)?;
+            if unvendor(name) != "has"
+                && self.sels.complexes_of(inner).iter().any(|c| self.sels.tokens[c.start as usize] >= COMB)
+            {
+                return unsupported("a combinator at the start of a pseudo-class argument");
+            }
             if self.sels.complexes_of(inner).iter().any(|c| c.line_break) {
                 return unsupported("a line break inside a pseudo-class argument");
             }
@@ -480,6 +505,7 @@ impl<'a> Engine<'a> {
             text.push_str(std::str::from_utf8(&buf).unwrap());
         } else if matches!(unvendor(name), "nth-child" | "nth-last-child") {
             // an+b, printed without spaces, then maybe `of <selector>`.
+            let from = text.len();
             while p.at < p.s.len() && p.peek() != b')' {
                 let c = p.peek();
                 if is_space(c) {
@@ -495,19 +521,33 @@ impl<'a> Engine<'a> {
                 text.push(c as char);
                 p.at += 1;
             }
+            if !is_an_plus_b(&text[from..]) {
+                return unsupported("this nth-child argument");
+            }
         } else {
-            let from = p.at;
             let mut depth = 0;
             while p.at < p.s.len() && (depth > 0 || p.peek() != b')') {
                 match p.peek() {
                     b'(' => depth += 1,
                     b')' => depth -= 1,
-                    b'\\' | b'"' | b'\'' => return unsupported("quotes in pseudo-class arguments"),
+                    b'\\' | b'"' | b'\'' | b'\n' | b'\r' => {
+                        return unsupported("quotes or line breaks in pseudo-class arguments")
+                    }
+                    // Runs of spaces shrink to the last one.
+                    b' ' | b'\t' if p.s.get(p.at + 1).is_some_and(|&b| is_space(b)) => {
+                        p.at += 1;
+                        continue;
+                    }
                     _ => {}
                 }
+                let from = p.at;
                 p.at += 1;
+                while p.at < p.s.len() && p.s[p.at] >= 0x80 {
+                    p.at += 1;
+                }
+                text.push_str(&p.text[from..p.at]);
             }
-            text.push_str(std::str::from_utf8(&p.s[from..p.at]).unwrap().trim_end());
+            text.truncate(text.trim_end().len());
         }
         p.space();
         if p.peek() != b')' {
@@ -526,7 +566,7 @@ impl<'a> Engine<'a> {
         let info = self.sels.lists[sel as usize];
         if parent == NONE {
             if info.has_parent {
-                return error("Top-level selectors may not contain the parent selector \"&\".");
+                return unsupported("& at the top level");
             }
             if self.sels.complexes_of(sel).iter().any(|c| self.sels.tokens[c.start as usize] >= COMB) {
                 return unsupported("a top-level selector that starts with a combinator");

@@ -39,10 +39,13 @@ impl Hasher for PathHasher {
 #[derive(Default)]
 pub struct FileTree {
     files: HashMap<String, Vec<u8>, BuildHasherDefault<PathHasher>>,
+    /// Whether any file is only for `@import`.
+    import_only: bool,
 }
 
 impl FileTree {
     pub fn insert(&mut self, path: String, bytes: Vec<u8>) {
+        self.import_only |= path.contains(".import.");
         self.files.insert(path, bytes);
     }
 }

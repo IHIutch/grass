@@ -7,3 +7,4 @@ for n in $(grep -n '^@import' $B/bootstrap.scss | cut -d: -f1 | tail -n +7); do
   case $r in same*) ;; *) exit 1;; esac
   [ "$name" = "@import \"$2\";" ] && break
 done
+exit 0

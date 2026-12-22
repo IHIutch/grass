@@ -252,6 +252,8 @@ pub fn truthy(v: V) -> bool {
 pub struct ArgList {
     pub pos: Vec<V>,
     pub named: Vec<(u32, V)>,
+    /// The separator of the list they came from.
+    pub sep: Option<Sep>,
 }
 
 const MAX_DEPTH: u32 = 400;
@@ -459,12 +461,24 @@ impl<'a> Engine<'a> {
         if let Some(found) = self.resolve_partial(&path)? {
             return Ok(Some(found));
         }
+        if [".scss", ".sass", ".css"].iter().any(|e| path.ends_with(e)) {
+            return Ok(None);
+        }
         self.resolve_partial(&format!("{path}/index"))
     }
 
     fn resolve_partial(&self, path: &str) -> R<Option<String>> {
         let at = path.rfind('/').map_or(0, |i| i + 1);
         let (dir, name) = path.split_at(at);
+        if self.tree.import_only {
+            let stem = name.rsplit_once('.').filter(|p| matches!(p.1, "scss" | "sass" | "css")).map_or(name, |p| p.0);
+            for ext in ["scss", "sass", "css"] {
+                let at = |prefix| self.tree.files.contains_key(&format!("{dir}{prefix}{stem}.import.{ext}"));
+                if at("_") || at("") {
+                    return unsupported("import-only files");
+                }
+            }
+        }
         let exact = [".scss", ".sass", ".css"].iter().any(|e| name.ends_with(e));
         let mut buf = String::with_capacity(path.len() + 8);
         let mut find = |ext: &str| -> R<Option<String>> {
@@ -873,7 +887,7 @@ impl<'a> Engine<'a> {
             if blank {
                 let custom = self.run.prefix.is_empty() && self.scratch[mark..name_end].starts_with(b"--");
                 self.scratch.truncate(mark);
-                return if custom { error("Custom property values may not be empty.") } else { Ok(()) };
+                return if custom { unsupported("an empty custom property") } else { Ok(()) };
             }
             self.print_declaration(mark, name_end, b": ", d.end);
             return Ok(());
@@ -882,7 +896,7 @@ impl<'a> Engine<'a> {
         if self.is_blank(v) && !self.as_map(v).is_some_and(|m| m.len == 0) {
             let custom = self.run.prefix.is_empty() && self.scratch[mark..name_end].starts_with(b"--");
             self.scratch.truncate(mark);
-            return if custom { error("Custom property values may not be empty.") } else { Ok(()) };
+            return if custom { unsupported("an empty custom property") } else { Ok(()) };
         }
         self.scratch_write(v, true)?;
         self.print_declaration(mark, name_end, b": ", d.end);
@@ -922,7 +936,7 @@ impl<'a> Engine<'a> {
         self.append_template(value, true)?;
         let text = &self.scratch[name_end..];
         if text.is_empty() {
-            return error("Custom property values may not be empty.");
+            return unsupported("an empty custom property");
         }
         if text.contains(&b'\n') {
             return unsupported("a custom property over several lines");
@@ -991,9 +1005,20 @@ impl<'a> Engine<'a> {
         let c = self.ast.comments[id as usize];
         let text = self.text_of(c.text)?;
         let s = self.strs.get(text);
-        let trailing = self.is_trailing(&c)?;
         let parent = self.leaf_parent(self.run.parent);
         self.run.parent = parent;
+        let trailing = if self.out.nodes[parent as usize].last == NONE && !self.run.at_open && c.same_line {
+            // First in a rule that is printed again. Its brace counts.
+            let at = self.run.sources.partition_point(|s| s.0 <= c.start) - 1;
+            let (base, text) = self.run.sources[at];
+            let line = text[..(c.start - base) as usize].rsplit('\n').next().unwrap();
+            if line.contains('{') {
+                return unsupported("a comment after a rule on the line of the outer rule");
+            }
+            false
+        } else {
+            self.is_trailing(&c)?
+        };
         if s.starts_with("/*# sourceMappingURL=") || s.starts_with("/*# sourceURL=") {
             return unsupported("source map comments");
         }
@@ -1291,6 +1316,7 @@ impl<'a> Engine<'a> {
             V::Map(m) => self.spread_map(list, self.maps[m as usize]),
             V::List(l) => {
                 let l = self.lists[l as usize];
+                list.sep = (l.sep != Sep::Undecided).then_some(l.sep);
                 list.pos.extend(l.items().iter().map(|&v| self.unslash(v)));
                 if l.is_args() && l.keywords != NO_KEYWORDS {
                     self.spread_map(list, self.maps[l.keywords as usize])?;
@@ -1360,7 +1386,7 @@ impl<'a> Engine<'a> {
             let V::Map(m) = self.map(&entries) else { unreachable!() };
             m
         };
-        let v = self.arg_list(&list.pos[direct..], Sep::Comma, false, keywords);
+        let v = self.arg_list(&list.pos[direct..], list.sep.unwrap_or(Sep::Comma), false, keywords);
         self.run.stack.push(v);
         Ok((base, params + 1))
     }
@@ -1854,10 +1880,11 @@ impl<'a> Engine<'a> {
             }
             Expr::Parent => {
                 self.memo.impure += 1;
-                if self.rule == NONE {
+                // `@at-root` leaves the rule but not its `&`.
+                if self.run.outer_rule == NONE {
                     return Ok(V::Null);
                 }
-                Ok(self.selector_value(self.rule))
+                Ok(self.selector_value(self.run.outer_rule))
             }
             Expr::NsVar(_) => unsupported("modules"),
         }
@@ -1910,6 +1937,7 @@ impl<'a> Engine<'a> {
     }
 
     pub fn binary(&mut self, op: Op, a: V, b: V) -> R<V> {
+        let written = a;
         let (a, b) = (self.unslash(a), self.unslash(b));
         if let (V::Num(u1, x), V::Num(u2, y)) = (a, b) {
             return Ok(match op {
@@ -1945,7 +1973,7 @@ impl<'a> Engine<'a> {
                     return self.undefined_op(symbol, a, b);
                 }
                 let mut out = Vec::new();
-                self.write(&mut out, a, false, true)?;
+                self.write(&mut out, if op == Op::Div { written } else { a }, false, true)?;
                 put(&mut out, symbol.as_bytes());
                 self.write(&mut out, b, false, true)?;
                 let text = String::from_utf8(out).unwrap();
