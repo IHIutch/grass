@@ -139,6 +139,7 @@ pub(crate) fn global_variable_exists(
     };
 
     Ok(Value::bool(if let Some(module_name) = module {
+        visitor.env.tracker().read(name);
         (*(*visitor.env.modules)
             .borrow()
             .get(Identifier::verbatim(&module_name), args.span())?)
@@ -171,6 +172,7 @@ pub(crate) fn mixin_exists(mut args: ArgumentResult, visitor: &mut Visitor) -> S
     };
 
     Ok(Value::bool(if let Some(module_name) = module {
+        visitor.env.tracker().read(name);
         (*(*visitor.env.modules)
             .borrow()
             .get(Identifier::verbatim(&module_name), args.span())?)
@@ -207,6 +209,7 @@ pub(crate) fn function_exists(
     };
 
     Ok(Value::bool(if let Some(module_name) = module {
+        visitor.env.tracker().read(name);
         (*(*visitor.env.modules)
             .borrow()
             .get(Identifier::verbatim(&module_name), args.span())?)
@@ -280,6 +283,7 @@ pub(crate) fn get_function(mut args: ArgumentResult, visitor: &mut Visitor) -> S
 }
 
 pub(crate) fn get_mixin(mut args: ArgumentResult, visitor: &mut Visitor) -> SassResult<Value> {
+    visitor.env.tracker().effect();
     args.max_args(2)?;
     let name: Identifier = match args.get_err(0, "name")? {
         Value::String(s, _) => Identifier::from(s.as_str()),
@@ -365,7 +369,14 @@ pub(crate) fn accepts_content(
 pub(crate) fn call(mut args: ArgumentResult, visitor: &mut Visitor) -> SassResult<Value> {
     let span = args.span();
     let func = match args.get_err(0, "function")? {
-        Value::FunctionRef(f) => *f,
+        Value::FunctionRef(f) => {
+            // Nothing tells a builtin the host made from one of ours, and only
+            // a host function can return one.
+            if matches!(*f, SassFunction::Builtin(..)) && !visitor.options.custom_fns.is_empty() {
+                visitor.env.tracker().effect();
+            }
+            *f
+        }
         value @ Value::String(..) => {
             // dart-sass's message reconstructs the function name via the
             // string Value's own `toString()`, which preserves its original
@@ -417,6 +428,7 @@ pub(crate) fn call(mut args: ArgumentResult, visitor: &mut Visitor) -> SassResul
 
 #[allow(clippy::needless_pass_by_value)]
 pub(crate) fn content_exists(args: ArgumentResult, visitor: &mut Visitor) -> SassResult<Value> {
+    visitor.env.tracker().effect();
     args.max_args(0)?;
     if !visitor.flags.in_mixin() {
         return Err((
@@ -457,6 +469,10 @@ pub(crate) fn keywords(mut args: ArgumentResult, visitor: &mut Visitor) -> SassR
     )))
 }
 
+/// A function added here or in any other module that reads evaluator state (a
+/// variable, function or mixin, `&`, ...) or has a side effect must say so
+/// through `visitor.env.tracker()`. Otherwise the user's functions that call it
+/// can return an outdated result (see [`crate::evaluate::function_cache`]).
 pub(crate) fn declare(f: &mut GlobalFunctionMap) {
     // No module equivalent in dart-sass; never warns.
     f.insert("if", Builtin::new(if_));

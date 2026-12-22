@@ -56,6 +56,11 @@ impl ArgList {
         !self.is_empty() && (self.elems.iter().all(Value::is_blank))
     }
 
+    /// Unlike [`Self::keywords`], this doesn't count as using them.
+    pub(crate) fn has_keywords(&self) -> bool {
+        !self.keywords.is_empty()
+    }
+
     pub fn keywords(&self) -> &SmallOrderedMap<Identifier, Value> {
         (*self.were_keywords_accessed).set(true);
         &self.keywords

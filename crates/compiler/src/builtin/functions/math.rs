@@ -127,6 +127,7 @@ pub(crate) fn comparable(mut args: ArgumentResult, visitor: &mut Visitor) -> Sas
 
 #[cfg(feature = "random")]
 pub(crate) fn random(mut args: ArgumentResult, visitor: &mut Visitor) -> SassResult<Value> {
+    visitor.env.tracker().effect();
     args.max_args(1)?;
     let limit = args.default_arg(0, "limit", Value::Null);
 

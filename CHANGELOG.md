@@ -114,6 +114,11 @@ called out explicitly where relevant.
 - raise the maximum style-rule nesting depth from 128 to 1024, matching dart-sass more closely
 - improve compile performance: the release CLI's USWDS benchmark has dropped from ~271ms to
   ~205ms since the `0.13.4` release
+- reuse the result of a Sass function when it is called again with the same arguments in one
+  compile and nothing it read has changed. Projects that call functions heavily compile faster:
+  the release CLI executes 53% fewer instructions on Bulma, 36% on AdminLTE, 30% on Bootstrap,
+  and 21% on USWDS. Functions that print a warning, assign a global, use `random()`, or call a
+  host function still run every time
 - release CLI binaries are now PGO-trained on a multi-project corpus, rather than a single project
 - npm: `compileAsync`/`compileStringAsync` parallelize across concurrent calls on libuv's
   threadpool. Raise `UV_THREADPOOL_SIZE` before the first async call for multi-entry builds — on 8

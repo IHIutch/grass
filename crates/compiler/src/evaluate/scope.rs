@@ -9,6 +9,7 @@ fn new_scope_map<V>() -> ScopeMap<V> {
 
 use codemap::{Span, Spanned};
 
+use super::function_cache::Tracker;
 use crate::{
     ast::Mixin,
     builtin::GLOBAL_FUNCTIONS,
@@ -62,11 +63,8 @@ pub(crate) struct Scopes {
     /// Where the most recently read or written variable lives. A `Cell` so
     /// that borrowed reads ([`Self::var_ref`]) can update it through `&self`.
     pub last_variable_index: std::cell::Cell<Option<(Identifier, usize)>>,
-    /// Shared by every scope stack of one compilation (closures and module
-    /// environments alike). Its recycled maps are empty; its `retired` maps
-    /// do hold callables and so form cycles, which `Visitor` teardown breaks
-    /// through [`DrainedScopes::drain_retired`].
-    pool: Rc<RefCell<ScopePool>>,
+    /// The scope pool and the dependency tracker of this compile.
+    shared: Rc<Shared>,
     /// Per-scope spans of each variable's declaration-value expression —
     /// grass's equivalent of dart-sass's `Environment.variableNodes`, used
     /// for the source-map second segment on `b: $var` declarations.
@@ -79,6 +77,18 @@ pub(crate) struct Scopes {
     /// `ScopePool`; they hold only `Copy` spans, so dropping them cannot
     /// re-enter the pool.
     variable_spans: Option<Box<Vec<Rc<RefCell<FxHashMap<Identifier, Span>>>>>>,
+}
+
+/// Shared by every scope stack of one compilation (closures and module
+/// environments alike).
+#[derive(Debug, Default)]
+pub(crate) struct Shared {
+    /// Its recycled maps are empty; its `retired` maps do hold callables and
+    /// so form cycles, which `Visitor` teardown breaks through
+    /// [`DrainedScopes::drain_retired`].
+    pool: RefCell<ScopePool>,
+    /// What running functions depend on.
+    pub tracker: Tracker,
 }
 
 #[derive(Debug, Default)]
@@ -156,26 +166,37 @@ impl Scopes {
                 functions: Some(Rc::new(RefCell::new(new_scope_map()))),
             }],
             last_variable_index: std::cell::Cell::new(None),
-            pool: Rc::new(RefCell::new(ScopePool::default())),
+            shared: Rc::default(),
             variable_spans: None,
         }
     }
 
     pub(super) fn retain_arena(&mut self, arena: &Rc<bumpalo::Bump>) {
-        let pool = Rc::get_mut(&mut self.pool).expect("fresh root scope pool");
-        pool.get_mut().arena = Some(Rc::clone(arena));
+        let shared = Rc::get_mut(&mut self.shared).expect("fresh root scope pool");
+        shared.pool.get_mut().arena = Some(Rc::clone(arena));
     }
 
     pub(super) fn same_compilation(&self, other: &Self) -> bool {
-        Rc::ptr_eq(&self.pool, &other.pool)
+        Rc::ptr_eq(&self.shared, &other.shared)
     }
 
-    /// A fresh global scope that shares `other`'s pool, so module
-    /// environments and the root env retire scopes into one list per compile.
+    /// A fresh global scope that shares `other`'s pool and tracker, so module
+    /// environments and the root env retire scopes into one list per compile
+    /// and report what functions depend on to one place.
     pub fn new_sharing_pool(other: &Self) -> Self {
         let mut scopes = Self::new();
-        scopes.pool = Rc::clone(&other.pool);
+        scopes.shared = Rc::clone(&other.shared);
         scopes
+    }
+
+    #[inline]
+    pub fn tracker(&self) -> &Tracker {
+        &self.shared.tracker
+    }
+
+    #[inline]
+    pub fn shared(&self) -> &Rc<Shared> {
+        &self.shared
     }
 
     /// Turn on declaration-span tracking (source maps only). Must be called
@@ -205,7 +226,7 @@ impl Scopes {
     #[cold]
     #[inline(never)]
     fn complete_levels(&mut self) {
-        let mut pool = self.pool.borrow_mut();
+        let mut pool = self.shared.pool.borrow_mut();
         for level in &mut self.levels {
             if level.mixins.is_none() {
                 level.mixins = Some(pool.take_mixins());
@@ -225,13 +246,19 @@ impl Scopes {
             "a level without its mixin or function map must not be shared"
         );
 
-        let mut levels = self.pool.borrow_mut().level_vecs.pop().unwrap_or_default();
+        let mut levels = self
+            .shared
+            .pool
+            .borrow_mut()
+            .level_vecs
+            .pop()
+            .unwrap_or_default();
         levels.extend(self.levels.iter().cloned());
 
         Self {
             levels,
             last_variable_index: self.last_variable_index.clone(),
-            pool: Rc::clone(&self.pool),
+            shared: Rc::clone(&self.shared),
             variable_spans: self
                 .variable_spans
                 .as_ref()
@@ -293,7 +320,8 @@ impl Scopes {
     /// is free, and is invisible to every lookup until it is entered.
     #[inline]
     pub fn take_variable_map(&self) -> SharedMap<Value> {
-        self.pool
+        self.shared
+            .pool
             .borrow_mut()
             .variables
             .pop()
@@ -305,7 +333,7 @@ impl Scopes {
     pub fn give_back_variable_map(&self, map: SharedMap<Value>) {
         if Rc::strong_count(&map) == 1 {
             map.borrow_mut().clear();
-            let mut pool = self.pool.borrow_mut();
+            let mut pool = self.shared.pool.borrow_mut();
             if pool.variables.len() < Self::MAX_POOL_SIZE {
                 pool.variables.push(map);
             }
@@ -345,14 +373,14 @@ impl Scopes {
                 functions,
             } = level;
             release_map(
-                &self.pool,
+                &self.shared.pool,
                 variables,
                 |pool| &mut pool.variables,
                 |pool| &mut pool.retired_variables,
             );
             if let Some(mixins) = mixins {
                 release_map(
-                    &self.pool,
+                    &self.shared.pool,
                     mixins,
                     |pool| &mut pool.mixins,
                     |pool| &mut pool.retired_mixins,
@@ -360,7 +388,7 @@ impl Scopes {
             }
             if let Some(functions) = functions {
                 release_map(
-                    &self.pool,
+                    &self.shared.pool,
                     functions,
                     |pool| &mut pool.functions,
                     |pool| &mut pool.retired_functions,
@@ -450,7 +478,7 @@ impl DrainedScopes {
 
     /// Empties every map `scopes`' pool retired on scope exit.
     pub fn drain_retired(&mut self, scopes: &Scopes) {
-        let mut pool = scopes.pool.borrow_mut();
+        let mut pool = scopes.shared.pool.borrow_mut();
         let variables = mem::take(&mut pool.retired_variables);
         let mixins = mem::take(&mut pool.retired_mixins);
         let functions = mem::take(&mut pool.retired_functions);
@@ -467,7 +495,7 @@ impl Drop for Scopes {
         // Clear content before borrowing the pool: cascading Environment drops can re-enter this pool.
         self.levels.clear();
 
-        let mut pool = self.pool.borrow_mut();
+        let mut pool = self.shared.pool.borrow_mut();
         if pool.level_vecs.len() < Self::MAX_POOL_SIZE {
             pool.level_vecs.push(mem::take(&mut self.levels));
         }
@@ -477,6 +505,9 @@ impl Drop for Scopes {
 /// Variables
 impl Scopes {
     pub fn insert_var(&mut self, idx: usize, name: Identifier, v: Value) -> Option<Value> {
+        if idx == 0 {
+            self.tracker().wrote(name);
+        }
         self.levels[idx].variables.borrow_mut().insert(name, v)
     }
 
@@ -485,8 +516,18 @@ impl Scopes {
     /// Used, for example, for variables from `@each` and `@for`
     pub fn insert_var_last(&mut self, name: Identifier, v: Value) -> Option<Value> {
         let last_idx = self.len() - 1;
+        debug_assert_ne!(last_idx, 0, "assign globals through `insert_var`");
         self.last_variable_index.set(Some((name, last_idx)));
         self.levels[last_idx].variables.borrow_mut().insert(name, v)
+    }
+
+    /// Reports that a variable was read from scope `idx`, unless it is local
+    /// to the running callable.
+    #[inline]
+    fn note_read(&self, name: Identifier, idx: usize) {
+        if idx == 0 {
+            self.tracker().read(name);
+        }
     }
 
     /// The value of the innermost variable named `name`, or `None` if no
@@ -495,6 +536,7 @@ impl Scopes {
     pub fn get_var(&mut self, name: Identifier) -> Option<Value> {
         match self.last_variable_index.get() {
             Some((prev_name, idx)) if prev_name == name => {
+                self.note_read(name, idx);
                 return Some(self.levels[idx].variables.borrow()[&name].clone());
             }
             _ => {}
@@ -504,6 +546,7 @@ impl Scopes {
             match level.variables.borrow().get(&name) {
                 Some(var) => {
                     self.last_variable_index.set(Some((name, idx)));
+                    self.note_read(name, idx);
                     return Some(var.clone());
                 }
                 None => continue,
@@ -521,6 +564,7 @@ impl Scopes {
     pub fn var_ref(&self, name: Identifier) -> Option<std::cell::Ref<'_, Value>> {
         if let Some((prev_name, idx)) = self.last_variable_index.get() {
             if prev_name == name {
+                self.note_read(name, idx);
                 return Some(std::cell::Ref::map(
                     self.levels[idx].variables.borrow(),
                     |scope| &scope[&name],
@@ -533,6 +577,7 @@ impl Scopes {
                 std::cell::Ref::filter_map(level.variables.borrow(), |scope| scope.get(&name))
             {
                 self.last_variable_index.set(Some((name, idx)));
+                self.note_read(name, idx);
                 return Some(var);
             }
         }
@@ -588,7 +633,7 @@ impl Scopes {
 /// Mixins
 impl Scopes {
     pub fn insert_mixin(&mut self, name: Identifier, mixin: Mixin) {
-        let pool = &self.pool;
+        let pool = &self.shared.pool;
         let level = self.levels.last_mut().unwrap();
         // Safe to create here: an incomplete level is never shared (see `Level`).
         let map = level
@@ -616,7 +661,7 @@ impl Scopes {
 /// Functions
 impl Scopes {
     pub fn insert_fn(&mut self, func: SassFunction) {
-        let pool = &self.pool;
+        let pool = &self.shared.pool;
         let level = self.levels.last_mut().unwrap();
         // Safe to create here: an incomplete level is never shared (see `Level`).
         let map = level
