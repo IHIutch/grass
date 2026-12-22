@@ -669,9 +669,40 @@ impl<'a> Engine<'a> {
         V::Num(s.unit, s.n)
     }
 
+    /// Equal colors get the same id, so that a function called again with an
+    /// equal color is found to have run before.
     pub fn color(&mut self, c: Color) -> V {
-        self.colors.push(c);
-        V::Color(self.colors.len() as u32 - 1)
+        let bits = |c: &Color| {
+            let [x, y, z] = c.ch.map(f64::to_bits);
+            [x, y, z, c.alpha.to_bits(), (c.space as u64) << 32 | u64::from(c.format)]
+        };
+        let new = bits(&c);
+        let hash = new.iter().fold(0, |h, &b| mix(h ^ b, 13));
+        if (self.colors.len() + 1) * 2 > self.color_table.len() {
+            let size = (self.color_table.len() * 2).max(1024);
+            self.color_table = vec![NONE; size];
+            for (i, c) in self.colors.iter().enumerate() {
+                let mut at = bits(c).iter().fold(0, |h, &b| mix(h ^ b, 13)) as usize & (size - 1);
+                while self.color_table[at] != NONE {
+                    at = (at + 1) & (size - 1);
+                }
+                self.color_table[at] = i as u32;
+            }
+        }
+        let mask = self.color_table.len() - 1;
+        let mut at = hash as usize & mask;
+        loop {
+            let id = self.color_table[at];
+            if id == NONE {
+                self.color_table[at] = self.colors.len() as u32;
+                self.colors.push(c);
+                return V::Color(self.colors.len() as u32 - 1);
+            }
+            if bits(&self.colors[id as usize]) == new {
+                return V::Color(id);
+            }
+            at = (at + 1) & mask;
+        }
     }
 
     pub fn str(&mut self, quoted: bool, s: &str) -> V {

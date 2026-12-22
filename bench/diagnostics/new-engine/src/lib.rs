@@ -77,6 +77,8 @@ pub struct Engine<'a> {
     pub lists: Vec<List>,
     pub maps: Vec<Map>,
     pub colors: Vec<Color>,
+    /// Color ids by hash, for finding an equal color.
+    color_table: Vec<u32>,
     pub slashes: Vec<SlashNum>,
     pub calcs: Vec<Calc<'a>>,
     pub calc_ops: Vec<CalcOp>,
@@ -111,6 +113,7 @@ impl<'a> Engine<'a> {
             lists: Vec::with_capacity(4096),
             maps: Vec::with_capacity(1024),
             colors: Vec::with_capacity(1024),
+            color_table: Vec::new(),
             slashes: Vec::with_capacity(64),
             calcs: Vec::with_capacity(256),
             calc_ops: Vec::with_capacity(256),
