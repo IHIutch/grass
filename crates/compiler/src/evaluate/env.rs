@@ -475,7 +475,6 @@ impl Environment {
         module: Rc<RefCell<Module>>,
         rule: AstForwardRule<'static>,
     ) -> SassResult<()> {
-        self.tracker().modules_changed();
         if let Some(prefix) = &rule.prefix {
             self.tracker().members_prefixed(prefix);
         }
@@ -1070,7 +1069,6 @@ impl Environment {
                     .iter()
                     .any(|m| Rc::ptr_eq(m, &module))
                 {
-                    self.tracker().modules_changed();
                     match Rc::get_mut(&mut self.global_modules) {
                         Some(list) => {
                             list.modules.push(module);
