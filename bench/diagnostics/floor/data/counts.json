@@ -1,0 +1,332 @@
+{
+ "bootstrap": {
+  "files": 87,
+  "source bytes": 325842,
+  "user calls": 3708,
+  "distinct user calls": 1138,
+  "builtin calls": 29963,
+  "plain CSS calls": 1294,
+  "includes": 996,
+  "extends": 61,
+  "extends matched": 61,
+  "expressions": {
+   "literal": [
+    197788,
+    1086,
+    3894
+   ],
+   "variable": [
+    423225,
+    13874,
+    37406
+   ],
+   "list": [
+    5080,
+    513,
+    642
+   ],
+   "map": [
+    2736,
+    424,
+    445
+   ],
+   "function call": [
+    38686,
+    5901,
+    7489
+   ],
+   "operation": [
+    293349,
+    28742,
+    30394
+   ],
+   "if()": [
+    15163,
+    678,
+    864
+   ],
+   "calculation": [
+    3777,
+    281,
+    388
+   ],
+   "interpolated string": [
+    2518,
+    877,
+    1840
+   ],
+   "parentheses": [
+    78250,
+    147,
+    182
+   ]
+  },
+  "declarations": 5371,
+  "rules": 2664,
+  "selectors": 2955,
+  "distinct selectors": 2753,
+  "CSS bytes": 273592
+ },
+ "tabler": {
+  "files": 146,
+  "source bytes": 484698,
+  "user calls": 4293,
+  "distinct user calls": 1434,
+  "builtin calls": 41930,
+  "plain CSS calls": 3688,
+  "includes": 1207,
+  "extends": 75,
+  "extends matched": 75,
+  "expressions": {
+   "literal": [
+    215952,
+    1843,
+    7745
+   ],
+   "list": [
+    8630,
+    1572,
+    2055
+   ],
+   "variable": [
+    440674,
+    15109,
+    44635
+   ],
+   "operation": [
+    290967,
+    30896,
+    32241
+   ],
+   "function call": [
+    50431,
+    7886,
+    10776
+   ],
+   "if()": [
+    19298,
+    806,
+    993
+   ],
+   "parentheses": [
+    75456,
+    187,
+    219
+   ],
+   "map": [
+    3145,
+    594,
+    610
+   ],
+   "interpolated string": [
+    6340,
+    1851,
+    4716
+   ],
+   "calculation": [
+    675,
+    166,
+    272
+   ]
+  },
+  "declarations": 12293,
+  "rules": 5361,
+  "selectors": 6030,
+  "distinct selectors": 5422,
+  "CSS bytes": 672042
+ },
+ "bulma": {
+  "files": 74,
+  "source bytes": 289478,
+  "user calls": 67020,
+  "distinct user calls": 3777,
+  "builtin calls": 236568,
+  "plain CSS calls": 11907,
+  "includes": 6602,
+  "extends": 57,
+  "extends matched": 57,
+  "expressions": {
+   "literal": [
+    610194,
+    1125,
+    5263
+   ],
+   "function call": [
+    315761,
+    11705,
+    19559
+   ],
+   "list": [
+    2483,
+    867,
+    1726
+   ],
+   "variable": [
+    828232,
+    9285,
+    27892
+   ],
+   "operation": [
+    269972,
+    6435,
+    7192
+   ],
+   "map": [
+    42362,
+    916,
+    1013
+   ],
+   "interpolated string": [
+    48488,
+    5529,
+    8937
+   ],
+   "calculation": [
+    266,
+    121,
+    141
+   ],
+   "parentheses": [
+    47186,
+    575,
+    1076
+   ]
+  },
+  "declarations": 10291,
+  "rules": 4502,
+  "selectors": 5092,
+  "distinct selectors": 4867,
+  "CSS bytes": 763884
+ },
+ "uswds": {
+  "files": 553,
+  "source bytes": 730326,
+  "user calls": 71704,
+  "distinct user calls": 5102,
+  "builtin calls": 194908,
+  "plain CSS calls": 231,
+  "includes": 7910,
+  "extends": 27,
+  "extends matched": 27,
+  "expressions": {
+   "literal": [
+    248058,
+    3659,
+    14525
+   ],
+   "list": [
+    13995,
+    372,
+    782
+   ],
+   "map": [
+    3766,
+    1131,
+    1202
+   ],
+   "variable": [
+    594852,
+    6866,
+    34417
+   ],
+   "function call": [
+    266915,
+    14761,
+    19985
+   ],
+   "interpolated string": [
+    10264,
+    562,
+    753
+   ],
+   "parentheses": [
+    8419,
+    196,
+    262
+   ],
+   "operation": [
+    162432,
+    4686,
+    5274
+   ],
+   "if()": [
+    33164,
+    2070,
+    2699
+   ],
+   "calculation": [
+    72,
+    41,
+    54
+   ]
+  },
+  "declarations": 12044,
+  "rules": 7694,
+  "selectors": 8533,
+  "distinct selectors": 7439,
+  "CSS bytes": 746357
+ },
+ "font-awesome": {
+  "files": 13,
+  "source bytes": 188943,
+  "user calls": 0,
+  "distinct user calls": 0,
+  "builtin calls": 2001,
+  "plain CSS calls": 498,
+  "includes": 7,
+  "extends": 0,
+  "extends matched": 0,
+  "expressions": {
+   "literal": [
+    6105,
+    4744,
+    6066
+   ],
+   "calculation": [
+    61,
+    56,
+    61
+   ],
+   "function call": [
+    2560,
+    1657,
+    1981
+   ],
+   "list": [
+    43,
+    33,
+    43
+   ],
+   "variable": [
+    11055,
+    4029,
+    6452
+   ],
+   "map": [
+    3,
+    3,
+    3
+   ],
+   "operation": [
+    13,
+    13,
+    13
+   ],
+   "parentheses": [
+    1,
+    1,
+    1
+   ],
+   "interpolated string": [
+    2250,
+    1507,
+    1671
+   ]
+  },
+  "declarations": 2423,
+  "rules": 2202,
+  "selectors": 2091,
+  "distinct selectors": 2070,
+  "CSS bytes": 104579
+ }
+}

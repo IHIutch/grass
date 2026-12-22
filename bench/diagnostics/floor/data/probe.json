@@ -1,0 +1,47 @@
+{
+ "bootstrap": {
+  "files": 87,
+  "source bytes": 325842,
+  "tokens": 54049,
+  "results": 53661,
+  "pieces": 11861,
+  "distinct pieces": 5255,
+  "CSS bytes": 273592
+ },
+ "tabler": {
+  "files": 146,
+  "source bytes": 484698,
+  "tokens": 96948,
+  "results": 62344,
+  "pieces": 26025,
+  "distinct pieces": 10892,
+  "CSS bytes": 672042
+ },
+ "bulma": {
+  "files": 74,
+  "source bytes": 289478,
+  "tokens": 61534,
+  "results": 40335,
+  "pieces": 21562,
+  "distinct pieces": 11009,
+  "CSS bytes": 763884
+ },
+ "uswds": {
+  "files": 553,
+  "source bytes": 730326,
+  "tokens": 111134,
+  "results": 39446,
+  "pieces": 33705,
+  "distinct pieces": 10876,
+  "CSS bytes": 746357
+ },
+ "font-awesome": {
+  "files": 13,
+  "source bytes": 188943,
+  "tokens": 37839,
+  "results": 12043,
+  "pieces": 8945,
+  "distinct pieces": 3830,
+  "CSS bytes": 104579
+ }
+}

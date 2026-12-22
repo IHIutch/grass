@@ -1,0 +1,9 @@
+ok   bootstrap: swap tables and buttons: same rules, text moved, 2664 rules
+ok   bootstrap: reverse everything after utilities: same rules, text moved, 2664 rules
+ok   bootstrap: reverse the breakpoints of utilities/api: same rules, text moved, 2664 rules
+ok   bulma: @use: reverse everything after themes: same rules, text moved, 4502 rules
+ok   font-awesome: reverse everything after core: same rules, text moved, 2202 rules
+ok   uswds: @use: reverse the components: same rules, text moved, 7694 rules
+ok   bootstrap: control: maps before variables: does not compile, 2664 rules
+ok   bootstrap: control: utilities/api before utilities: does not compile, 2664 rules
+ok   bootstrap: control: another value for $spacer: other rules, text moved, 2664 rules

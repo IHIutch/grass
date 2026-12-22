@@ -1,0 +1,449 @@
+diff --git a/crates/compiler/src/evaluate/count.rs b/crates/compiler/src/evaluate/count.rs
+new file mode 100644
+index 00000000..b7c16ad3
+--- /dev/null
++++ b/crates/compiler/src/evaluate/count.rs
+@@ -0,0 +1,289 @@
++//! Measurement only (plan 006, step 1): counts the work of one compile, and
++//! how much of it is distinct. Prints one JSON object to stderr at the end.
++//!
++//! Every expression is identified by what it does and the values of the
++//! operands it evaluated, and every function call by the function, its
++//! arguments and the value of every variable read while it ran. Two that look
++//! the same give the same result, so only the first is necessary work.
++
++use std::{
++    cell::RefCell,
++    hash::{DefaultHasher, Hash, Hasher},
++    rc::Weak,
++};
++
++use codemap::Spanned;
++use rustc_hash::{FxHashMap, FxHashSet};
++
++use crate::{ast::AstExpr, color::ColorFormat, common::Identifier, value::Value};
++
++type Entries = Vec<(Spanned<Value>, Value)>;
++
++#[derive(Default)]
++struct Counts {
++    /// One per open expression: collects its operands' values.
++    operands: Vec<DefaultHasher>,
++    /// One per open function call: collects the values it reads.
++    calls: Vec<DefaultHasher>,
++    kinds: Vec<Kind>,
++    user_calls: u64,
++    distinct_user_calls: FxHashSet<u64>,
++    builtin_calls: u64,
++    plain_css_calls: u64,
++    includes: u64,
++    files: u64,
++    source_bytes: u64,
++    extends: u64,
++    targets: Vec<String>,
++    registered: FxHashSet<String>,
++    /// Hashing a large map again on every read would take minutes. The weak
++    /// handles keep an address from being used for another map.
++    maps: FxHashMap<usize, (u64, Weak<Entries>)>,
++}
++
++#[derive(Default)]
++struct Kind {
++    name: &'static str,
++    evaluated: u64,
++    /// By what they do and their operands' values.
++    distinct: FxHashSet<u64>,
++    /// The same, but two places in the source count twice.
++    distinct_by_place: FxHashSet<u64>,
++}
++
++thread_local!(static COUNTS: RefCell<Counts> = RefCell::default());
++
++fn with<T>(f: impl FnOnce(&mut Counts) -> T) -> T {
++    COUNTS.with(|counts| f(&mut counts.borrow_mut()))
++}
++
++fn name(expr: &AstExpr<'static>) -> &'static str {
++    match expr {
++        AstExpr::BinaryOp(..) => "operation",
++        AstExpr::True | AstExpr::False | AstExpr::Null => "literal",
++        AstExpr::Color(..) | AstExpr::Number { .. } => "literal",
++        AstExpr::String(text, ..) if text.0.as_plain().is_some() => "literal",
++        AstExpr::String(..) => "interpolated string",
++        AstExpr::Variable { .. } => "variable",
++        AstExpr::ParentSelector => "variable",
++        AstExpr::FunctionCall(..)
++        | AstExpr::InterpolatedFunction(..)
++        | AstExpr::CalculationWithFallback(..) => "function call",
++        AstExpr::Calculation(..) => "calculation",
++        AstExpr::If(..) | AstExpr::CssIf(..) => "if()",
++        AstExpr::List(..) => "list",
++        AstExpr::Map(..) => "map",
++        AstExpr::Paren(..) => "parentheses",
++        AstExpr::UnaryOp(..) => "operation",
++        AstExpr::Supports(..) => "interpolated string",
++    }
++}
++
++pub(crate) fn begin_expression() {
++    with(|c| c.operands.push(DefaultHasher::new()));
++}
++
++pub(crate) fn end_expression(expr: &AstExpr<'static>, value: &Value) {
++    with(|c| {
++        let mut key = c.operands.pop().unwrap();
++        let result = c.hash(value);
++        let name = name(expr);
++        name.hash(&mut key);
++        match expr {
++            AstExpr::BinaryOp(op) => (op.op as u8).hash(&mut key),
++            AstExpr::UnaryOp(op, ..) => (*op as u8).hash(&mut key),
++            AstExpr::FunctionCall(call) => call.name.hash(&mut key),
++            AstExpr::Calculation(calculation) => (calculation.name as u8).hash(&mut key),
++            _ => {}
++        }
++        result.hash(&mut key);
++        let key = key.finish();
++        let mut placed = DefaultHasher::new();
++        (key, std::ptr::from_ref(expr) as usize).hash(&mut placed);
++
++        if let Some(parent) = c.operands.last_mut() {
++            result.hash(parent);
++        }
++        if name == "variable" {
++            if let Some(call) = c.calls.last_mut() {
++                result.hash(call);
++            }
++        }
++        let kind = match c.kinds.iter().position(|kind| kind.name == name) {
++            Some(index) => &mut c.kinds[index],
++            None => {
++                c.kinds.push(Kind {
++                    name,
++                    ..Kind::default()
++                });
++                c.kinds.last_mut().unwrap()
++            }
++        };
++        kind.evaluated += 1;
++        kind.distinct.insert(key);
++        kind.distinct_by_place.insert(placed.finish());
++    });
++}
++
++/// `place` tells functions apart, and `arguments` are its bound parameters.
++pub(crate) fn begin_call(place: usize, arguments: &[Value]) {
++    with(|c| {
++        let mut key = DefaultHasher::new();
++        place.hash(&mut key);
++        for argument in arguments {
++            c.hash(argument).hash(&mut key);
++        }
++        c.calls.push(key);
++        // What the body evaluates is not an operand of the calling expression.
++        c.operands.push(DefaultHasher::new());
++    });
++}
++
++pub(crate) fn end_call() {
++    with(|c| {
++        c.operands.pop();
++        let key = c.calls.pop().unwrap().finish();
++        c.user_calls += 1;
++        c.distinct_user_calls.insert(key);
++        if let Some(caller) = c.calls.last_mut() {
++            key.hash(caller);
++        }
++    });
++}
++
++pub(crate) fn builtin_call() {
++    with(|c| c.builtin_calls += 1);
++}
++
++pub(crate) fn plain_css_call() {
++    with(|c| c.plain_css_calls += 1);
++}
++
++pub(crate) fn include() {
++    with(|c| c.includes += 1);
++}
++
++pub(crate) fn file(bytes: usize) {
++    with(|c| {
++        c.files += 1;
++        c.source_bytes += bytes as u64;
++    });
++}
++
++pub(crate) fn extend(target: String) {
++    with(|c| {
++        c.extends += 1;
++        c.targets.push(target);
++    });
++}
++
++pub(crate) fn registered(simple: String) {
++    with(|c| c.registered.insert(simple));
++}
++
++pub(crate) fn report() {
++    let c = COUNTS.with(|counts| std::mem::take(&mut *counts.borrow_mut()));
++    assert!(c.operands.is_empty() && c.calls.is_empty());
++    let matched = c.targets.iter().filter(|t| c.registered.contains(*t)).count();
++    let kinds: Vec<String> = c
++        .kinds
++        .iter()
++        .map(|kind| {
++            format!(
++                "{:?}: [{}, {}, {}]",
++                kind.name,
++                kind.evaluated,
++                kind.distinct.len(),
++                kind.distinct_by_place.len()
++            )
++        })
++        .collect();
++    eprintln!(
++        "{{\"files\": {}, \"source bytes\": {}, \"user calls\": {}, \
++         \"distinct user calls\": {}, \"builtin calls\": {}, \"plain CSS calls\": {}, \
++         \"includes\": {}, \"extends\": {}, \"extends matched\": {}, \
++         \"expressions\": {{{}}}}}",
++        c.files,
++        c.source_bytes,
++        c.user_calls,
++        c.distinct_user_calls.len(),
++        c.builtin_calls,
++        c.plain_css_calls,
++        c.includes,
++        c.extends,
++        matched,
++        kinds.join(", ")
++    );
++}
++
++impl Counts {
++    fn hash(&mut self, value: &Value) -> u64 {
++        let mut h = DefaultHasher::new();
++        std::mem::discriminant(value).hash(&mut h);
++        match value {
++            Value::True | Value::False | Value::Null => {}
++            Value::Dimension(number) => {
++                number.num.0.to_bits().hash(&mut h);
++                number.unit.to_string().hash(&mut h);
++                if let Some(slash) = &number.as_slash {
++                    format!("{slash:?}").hash(&mut h);
++                }
++            }
++            Value::String(text, quotes) => {
++                text.as_str().hash(&mut h);
++                (*quotes as u8).hash(&mut h);
++            }
++            Value::Color(color) => {
++                for channel in color.raw_channels().into_iter().chain([color.raw_alpha()]) {
++                    channel.map(f64::to_bits).hash(&mut h);
++                }
++                (color.color_space() as u8).hash(&mut h);
++                match &color.format {
++                    ColorFormat::Rgb => 0.hash(&mut h),
++                    ColorFormat::Hsl => 1.hash(&mut h),
++                    ColorFormat::Infer => 2.hash(&mut h),
++                    ColorFormat::Literal(text) => text.hash(&mut h),
++                }
++            }
++            Value::List(items, separator, brackets) => {
++                (*separator as u8, *brackets as u8, items.len()).hash(&mut h);
++                for item in items.iter() {
++                    self.hash(item).hash(&mut h);
++                }
++            }
++            Value::Map(map) => {
++                let handle = map.downgrade();
++                let address = handle.as_ptr() as usize;
++                if let Some((known, _)) = self.maps.get(&address) {
++                    return *known;
++                }
++                for (key, value) in map.iter() {
++                    self.hash(&key.node).hash(&mut h);
++                    self.hash(value).hash(&mut h);
++                }
++                let hash = h.finish();
++                self.maps.insert(address, (hash, handle));
++                return hash;
++            }
++            Value::ArgList(list) => {
++                (list.separator as u8, list.elems.len()).hash(&mut h);
++                for item in &list.elems {
++                    self.hash(item).hash(&mut h);
++                }
++                // `keywords()` would mark them as used.
++                list.has_keywords().hash(&mut h);
++            }
++            Value::FunctionRef(..) | Value::MixinRef(..) => 0.hash(&mut h),
++            Value::Calculation(calculation) => format!("{calculation:?}").hash(&mut h),
++        }
++        h.finish()
++    }
++}
++
++/// The parameters bound for a call, in declaration order.
++pub(crate) fn bound(
++    scope: &crate::common::ScopeMap<Value>,
++    names: impl Iterator<Item = Identifier>,
++) -> Vec<Value> {
++    names.map(|name| scope[&name].clone()).collect()
++}
+diff --git a/crates/compiler/src/evaluate/mod.rs b/crates/compiler/src/evaluate/mod.rs
+index 8c96ada1..6c9a5e1d 100644
+--- a/crates/compiler/src/evaluate/mod.rs
++++ b/crates/compiler/src/evaluate/mod.rs
+@@ -5,6 +5,7 @@ pub use visitor::Visitor;
+ mod bin_op;
+ mod css_tree;
+ mod env;
++pub(crate) mod count;
+ mod function_cache;
+ mod numeric_loop;
+ mod scope;
+diff --git a/crates/compiler/src/evaluate/visitor.rs b/crates/compiler/src/evaluate/visitor.rs
+index d512da3c..6413934e 100644
+--- a/crates/compiler/src/evaluate/visitor.rs
++++ b/crates/compiler/src/evaluate/visitor.rs
+@@ -3324,6 +3324,7 @@ impl<'a> Visitor<'a> {
+                     name.to_string_lossy().into(),
+                     String::from_utf8(self.options.fs.read(&name)?)?,
+                 );
++                super::count::file(file.source().len());
+ 
+                 let old_is_use_allowed = self.flags.is_use_allowed();
+                 self.flags.set(ContextFlags::IS_USE_ALLOWED, true);
+@@ -3849,6 +3850,7 @@ impl<'a> Visitor<'a> {
+                 , extend_rule.span).into());
+             }
+ 
++            super::count::extend(compound.components[0].to_string());
+             self.extender.add_extension(
+                 super_selector.clone().into_selector().0,
+                 compound.components.first().unwrap(),
+@@ -4575,6 +4577,7 @@ impl<'a> Visitor<'a> {
+         &mut self,
+         include_stmt: &AstInclude<'static>,
+     ) -> SassResult<Option<Value>> {
++        super::count::include();
+         let mixin = self
+             .env
+             .get_mixin(include_stmt.name, include_stmt.namespace)?;
+@@ -4848,7 +4851,9 @@ impl<'a> Visitor<'a> {
+     }
+ 
+     fn visit_while_stmt(&mut self, while_stmt: &AstWhile<'static>) -> SassResult<Option<Value>> {
+-        if !self.env.at_root()
++        // Count the loop's operations one by one.
++        if false
++            && !self.env.at_root()
+             && numeric_loop::run(&mut self.env, while_stmt, self.options.source_map)
+         {
+             return Ok(None);
+@@ -5760,6 +5765,7 @@ impl<'a> Visitor<'a> {
+     ) -> SassResult<Value> {
+         match func {
+             SassFunction::Builtin(func, name) => {
++                super::count::builtin_call();
+                 // Only call() (including meta.call) forwards arguments to user
+                 // functions. Preserve custom callbacks' argument metadata too.
+                 let evaluated = match arguments {
+@@ -5806,6 +5812,7 @@ impl<'a> Visitor<'a> {
+                 name,
+                 original_name,
+             } => {
++                super::count::plain_css_call();
+                 let has_named;
+                 let mut rest = None;
+                 let is_calc = name.with_str(|s| s == "calc");
+@@ -5886,6 +5893,20 @@ impl<'a> Visitor<'a> {
+         closure: &Environment,
+         span: Span,
+     ) -> SassResult<Value> {
++        // Run every call, so that each one is counted.
++        if true {
++            let declared = &function.arguments;
++            let arguments = super::count::bound(
++                &self.env.scopes.innermost_variables().borrow(),
++                declared.args.iter().map(|a| a.name).chain(declared.rest),
++            );
++            super::count::begin_call(function.body.as_ptr() as usize, &arguments);
++            drop(arguments);
++            let result = self.run_function_body(function, span);
++            super::count::end_call();
++            return result;
++        }
++
+         if !closure.at_root() || closure.nested_forwarded_modules.is_some() {
+             // It can read the locals of the scope it was declared in, or
+             // members that scope imported, and nothing reports those.
+@@ -6115,6 +6136,13 @@ impl<'a> Visitor<'a> {
+     /// With arena allocation, all sub-expressions are behind `&'static` references,
+     /// so we clone to get owned values where needed (clone is cheap for arena refs).
+     fn visit_expr_ref(&mut self, expr: &AstExpr<'static>) -> SassResult<Value> {
++        super::count::begin_expression();
++        let value = self.visit_expr_ref_uncounted(expr)?;
++        super::count::end_expression(expr, &value);
++        Ok(value)
++    }
++
++    fn visit_expr_ref_uncounted(&mut self, expr: &AstExpr<'static>) -> SassResult<Value> {
+         Ok(match expr {
+             AstExpr::True => Value::True,
+             AstExpr::False => Value::False,
+@@ -6890,7 +6918,8 @@ impl<'a> Visitor<'a> {
+         allows_slash: bool,
+         span: Span,
+     ) -> SassResult<Value> {
+-        if Self::can_borrow_bin_op_operands(lhs, op, rhs) {
++        // Read every operand through `visit_expr_ref`, which counts it.
++        if false && Self::can_borrow_bin_op_operands(lhs, op, rhs) {
+             return self.visit_bin_op_borrowed(lhs, op, rhs, span);
+         }
+ 
+@@ -7123,9 +7152,6 @@ impl<'a> Visitor<'a> {
+     /// The truthiness of `expr`, reading a variable in place instead of
+     /// cloning its value.
+     fn visit_expr_truthiness(&mut self, expr: &AstExpr<'static>) -> SassResult<bool> {
+-        if let AstExpr::Variable { name, namespace } = expr {
+-            return Ok(self.env.var_ref(*name, *namespace)?.is_truthy());
+-        }
+         Ok(self.visit_expr_ref(expr)?.is_truthy())
+     }
+ 
+diff --git a/crates/compiler/src/lib.rs b/crates/compiler/src/lib.rs
+index fda048b2..3f4253cb 100644
+--- a/crates/compiler/src/lib.rs
++++ b/crates/compiler/src/lib.rs
+@@ -371,6 +371,7 @@ fn compile_impl<P: AsRef<Path>>(
+     } else {
+         path.to_path_buf()
+     };
++    crate::evaluate::count::file(input.len());
+     let file = map.add_file(display_name.to_string_lossy().into_owned(), input);
+     let empty_span = file.span.subspan(0, 0);
+     let lexer = Lexer::new_from_file(&file);
+@@ -430,6 +431,7 @@ fn compile_impl<P: AsRef<Path>>(
+     } else {
+         Vec::new()
+     };
++    crate::evaluate::count::report();
+     let stmts = match visitor.finish() {
+         Ok(s) => s,
+         Err(e) => return Err(raw_to_parse_error(&map, *e, options.unicode_error_messages)),
+diff --git a/crates/compiler/src/selector/extend/mod.rs b/crates/compiler/src/selector/extend/mod.rs
+index e61fa17f..b9618b01 100644
+--- a/crates/compiler/src/selector/extend/mod.rs
++++ b/crates/compiler/src/selector/extend/mod.rs
+@@ -1105,6 +1105,7 @@ impl ExtensionStore {
+             for component in &complex.components {
+                 if let ComplexSelectorComponent::Compound(component) = component {
+                     for simple in &component.components {
++                        crate::evaluate::count::registered(simple.to_string());
+                         // PERF: we compute the hash twice, which isn't great, but we avoid a superfluous
+                         // clone in cases where we have already seen a simple selector (common in
+                         // scenarios in which there is a lot of nesting)
