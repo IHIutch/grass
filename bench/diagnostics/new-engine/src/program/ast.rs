@@ -305,6 +305,9 @@ pub struct Ast {
     /// Expressions in parentheses, which have no node, with where those are.
     /// Ordered by expression, inner parentheses first.
     pub in_parens: Vec<(u32, Span)>,
+    /// How much shorter the selectors are than in the source where Dart Sass
+    /// reads them with less white space, by where they end.
+    pub collapsed: Vec<(u32, u32)>,
     /// `+` and `-` in calculations without whitespace on both sides.
     pub tight: Vec<u32>,
     /// Whether a calculation may be a side of `1/2`.
@@ -336,6 +339,7 @@ impl Ast {
             exprs: Vec::with_capacity(1 << 16),
             expr_spans: Vec::with_capacity(1 << 16),
             in_parens: Vec::with_capacity(1 << 10),
+            collapsed: Vec::new(),
             tight: Vec::new(),
             slash_calculation: false,
             own_calculation: false,

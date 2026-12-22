@@ -95,7 +95,63 @@ impl<'a> Parser<'_, 'a> {
         self.raw_text(Raw::Selector)
     }
 
+    /// The selector of a rule that could also have been a declaration. Dart
+    /// Sass then reads the name it starts with by itself, and one space stands
+    /// for all the white space after it.
+    pub(super) fn raw_selector_after_name(&mut self) -> R<Tpl> {
+        let whole = self.s;
+        let mut end = self.first_name_end();
+        if whole[end..].starts_with(b"/*") {
+            end += self.src[end + 2..].find("*/").map_or(0, |i| i + 4);
+        }
+        let next = end + space(&self.src[end..]);
+        if next - end < 2 && !whole[end..next].contains(&b'\n') {
+            return self.raw_selector();
+        }
+        self.s = &whole[..end];
+        let parts = self.raw_parts(Raw::Selector);
+        self.s = whole;
+        let mut parts = parts?;
+        self.at = next;
+        let mut rest = self.raw_parts(Raw::Selector)?;
+        if !rest.is_empty() {
+            self.word(&mut parts, " ");
+            parts.append(&mut rest);
+        }
+        self.pool.push(rest);
+        self.ast.collapsed.push((self.span(self.at, self.at).0, (next - end) as u32 - 1));
+        Ok(self.tpl_of(parts))
+    }
+
+    /// Where the name ends that a selector starts with, after one sign.
+    fn first_name_end(&self) -> usize {
+        let at = |i: usize| self.s.get(i).copied().unwrap_or(0);
+        let mut i = self.at + usize::from(matches!(at(self.at), b':' | b'*' | b'.' | b'#') && at(self.at + 1) != b'{');
+        loop {
+            match at(i) {
+                b'#' if at(i + 1) == b'{' => {
+                    let mut open = 0;
+                    while i < self.s.len() {
+                        open += i32::from(at(i) == b'{') - i32::from(at(i) == b'}');
+                        i += 1;
+                        if open == 0 && at(i - 1) == b'}' {
+                            break;
+                        }
+                    }
+                }
+                b'\\' => i = (i + 2).min(self.s.len()),
+                c if is_name(c) => i += 1,
+                _ => return i,
+            }
+        }
+    }
+
     fn raw_text(&mut self, what: Raw) -> R<Tpl> {
+        let parts = self.raw_parts(what)?;
+        Ok(self.tpl_of(parts))
+    }
+
+    fn raw_parts(&mut self, what: Raw) -> R<Vec<u32>> {
         let mut parts = self.vec();
         let mut from = self.at;
         let mut brackets = 0;
@@ -106,7 +162,7 @@ impl<'a> Parser<'_, 'a> {
                 0 if self.at >= self.s.len() => break,
                 b'{' | b'}' | b';' if brackets == 0 => break,
                 b'!' if what == Raw::Selector => break,
-                b' ' | b'\t' if what == Raw::AtRule && self.blank_before_blank(self.at) => {
+                c @ (b' ' | b'\t' | b'\n') if what == Raw::AtRule && self.is_dropped(self.at, c) => {
                     self.part(&mut parts, from, self.at);
                     self.at += 1;
                     from = self.at;
@@ -148,8 +204,7 @@ impl<'a> Parser<'_, 'a> {
                 _ => {
                     self.at += 1;
                     let more = |at: usize, c: u8| {
-                        let extra = what == Raw::AtRule && matches!(c, b' ' | b'\t') && self.blank_before_blank(at);
-                        !stops_raw(c) && !extra
+                        !(stops_raw(c) || what == Raw::AtRule && self.is_dropped(at, c))
                     };
                     let mut at = self.at;
                     while at < self.s.len() && more(at, self.s[at]) {
@@ -171,7 +226,17 @@ impl<'a> Parser<'_, 'a> {
         while parts.last().is_some_and(|&p| p & EXPR == 0 && self.v.text(p).trim_end().is_empty()) {
             parts.pop();
         }
-        Ok(self.tpl_of(parts))
+        Ok(parts)
+    }
+
+    /// Whether the value of an at-rule leaves out the white space `c` at `at`:
+    /// empty lines, and all but one of several spaces.
+    fn is_dropped(&self, at: usize, c: u8) -> bool {
+        match c {
+            b'\n' => at > 0 && self.s[at - 1] == b'\n',
+            b' ' | b'\t' => self.blank_before_blank(at),
+            _ => false,
+        }
     }
 
     /// Whether more white space follows the space at `at`, which does not

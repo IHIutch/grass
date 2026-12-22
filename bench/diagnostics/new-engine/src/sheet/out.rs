@@ -4,6 +4,7 @@
 //! Selectors stay as ids until the end, when every `@extend` is known.
 
 
+use super::map::Mark;
 use crate::values::*;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -60,10 +61,24 @@ pub struct Out {
     /// Declarations without a valid value: where each ends in the text, and
     /// the error if it is printed.
     pub invalid: Vec<(u32, Box<Error>)>,
+    /// What a source map needs.
+    pub map: Option<Origins>,
+}
+
+/// Offsets in the program.
+#[derive(Default)]
+pub struct Origins {
+    /// Where the next thing to print comes from: a block or a statement and
+    /// its value, or the name and the value of a declaration.
+    pub next: [u32; 2],
+    /// The same for each node.
+    pub nodes: Vec<[u32; 2]>,
+    /// For the names and values of declarations, by their place in the text.
+    pub marks: Vec<Mark>,
 }
 
 impl Out {
-    pub fn new() -> Self {
+    pub fn new(maps: bool) -> Self {
         let mut nodes = Vec::with_capacity(4096);
         nodes.push(Node {
             kind: Kind::Root,
@@ -77,7 +92,7 @@ impl Out {
             b: 0,
             span: Span(0, 0),
         });
-        Out { text: Vec::with_capacity(256 * 1024), nodes, invalid: Vec::new() }
+        Out { text: Vec::with_capacity(256 * 1024), nodes, invalid: Vec::new(), map: maps.then(|| Origins { nodes: vec![[0; 2]], ..Origins::default() }) }
     }
 
     pub fn add(&mut self, parent: u32, kind: Kind, a: u32, b: u32, span: Span) -> u32 {
@@ -108,6 +123,18 @@ impl Out {
             b,
             span,
         });
+        if let Some(map) = &mut self.map {
+            map.nodes.push(map.next);
+        }
+        id
+    }
+
+    /// Adds a node that comes from the same place as `node`.
+    pub fn add_like(&mut self, parent: u32, node: u32, kind: Kind, a: u32, b: u32) -> u32 {
+        let id = self.add(parent, kind, a, b, self.nodes[node as usize].span);
+        if let Some(map) = &mut self.map {
+            map.nodes[id as usize] = map.nodes[node as usize];
+        }
         id
     }
 
@@ -120,7 +147,7 @@ impl Out {
     pub fn copy_into(&mut self, parent: u32, node: u32) -> u32 {
         let n = self.nodes[node as usize];
         let origin = if n.kind == Kind::Rule && n.b == NONE { node } else { n.b };
-        self.add(parent, n.kind, n.a, origin, n.span)
+        self.add_like(parent, node, n.kind, n.a, origin)
     }
 
     pub fn last_child(&self, node: u32) -> u32 {
@@ -173,9 +200,15 @@ impl Out {
             out.push(b'\n');
         }
         indent(out, n.depth as usize);
+        let name_at = out.len() as u32;
         put(out, name[0]);
         put(out, name[1]);
         out.extend_from_slice(colon);
+        if let Some(map) = &mut self.map {
+            let [name, value] = map.next;
+            map.marks.push(Mark { at: name_at, source: name });
+            map.marks.push(Mark { at: out.len() as u32, source: value });
+        }
         put(out, value);
         out.push(b';');
         n.b = out.len() as u32;

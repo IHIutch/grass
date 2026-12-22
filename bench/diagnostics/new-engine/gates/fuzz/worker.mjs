@@ -3,7 +3,9 @@ import {spawn} from 'node:child_process';
 import {createRequire} from 'node:module';
 import fs from 'node:fs';
 import path from 'node:path';
+import {fileURLToPath} from 'node:url';
 import {parentPort, workerData} from 'node:worker_threads';
+import {difference, read} from './map.mjs';
 
 const {dir, binary} = workerData;
 const sass = createRequire(import.meta.url)(workerData.sass);
@@ -42,7 +44,9 @@ async function run(which, files, mode = 'quiet') {
     engine = null;
   }
   const messages = result.status === 'refused' ? [] : result.text.split('\0');
-  return {status: result.status, text: messages.pop() ?? result.text, messages};
+  const text = messages.pop() ?? result.text;
+  const map = mode === 'all' && result.status === 'css' ? read(messages.pop()) : undefined;
+  return {status: result.status, text, messages, map};
 }
 
 function dart(files) {
@@ -52,8 +56,9 @@ function dart(files) {
   const print = process.stderr.write, messages = [];
   process.stderr.write = text => messages.push(text.slice(0, -1));
   try {
-    const {css} = sass.compile(path.join(dir, 'a.scss'), {alertAscii: true, alertColor: false, verbose: true});
-    return {status: 'css', text: css && css + '\n', messages};
+    const {css, sourceMap: {sources, mappings}} = sass.compile(path.join(dir, 'a.scss'),
+      {alertAscii: true, alertColor: false, verbose: true, sourceMap: true});
+    return {status: 'css', text: css && css + '\n', messages, map: [sources.map(url => fileURLToPath(url)), mappings]};
   } catch (error) {
     return {status: 'error', text: `Error: ${error.message}`, messages};
   } finally {
@@ -63,9 +68,9 @@ function dart(files) {
 
 // Paths without their directory, which the two show in different ways. Dart
 // Sass draws a snippet inside a message with Unicode even in ASCII.
-const glyphs = {'╷': ',', '│': '|', '╵': "'"};
-const plain = text => text.replace(/[^\s"(]*\/([^\/\s]+\.s?css)/g, '$1').replace(/[╷│╵]/g, c => glyphs[c])
-  .replace(/^(  \S+ \d+:\d+) +/gm, '$1  ').trim();
+const glyphs = {'╷': ',', '│': '|', '╵': "'", '┌': '+', '└': '+', '─': '-'};
+const plain = text => text.replace(/[^\s"(]*\/([^\/\s]+\.s?css)/g, '$1').replace(/[╷│╵┌└─]/g, c => glyphs[c])
+  .replace(/^( *\d* *\| )[,'/\\](?=[ -])/gm, '$1+').replace(/^(  \S+ \d+:\d+) +/gm, '$1  ').trim();
 
 // Written in JavaScript, Dart Sass rounds the digits of large integers.
 const rounded = css => css.replace(/\d{17,}/g, digits => String(+digits));
@@ -86,6 +91,7 @@ function judge(ours, theirs, messages = true) {
   const css = ours.status === 'css';
   if (css ? rounded(ours.text) !== rounded(theirs.text) : plain(ours.text) !== plain(theirs.text)) return css ? 'DIFFERENT CSS' : 'OTHER ERROR';
   if (messages && otherMessage(ours, theirs)) return 'OTHER WARNINGS';
+  if (messages && css && difference(ours.map, theirs.map)) return 'OTHER MAP';
   return css ? 'same' : 'same error';
 }
 
@@ -107,7 +113,7 @@ function problem(ours, theirs) {
 
 const problemOf = async files => {
   const theirs = dart(files);
-  return problem(await run('new', files, 'verbose'), theirs);
+  return problem(await run('new', files, 'all'), theirs);
 };
 
 // Everything that can be taken out of a stylesheet: blocks, their braces, and
@@ -153,8 +159,8 @@ parentPort.on('message', async ({files, smaller}) => {
     await shrink(files);
     return parentPort.postMessage({done: true});
   }
-  const theirs = dart(files), ours = await run('new', files, 'verbose'), kind = judge(ours, theirs);
+  const theirs = dart(files), ours = await run('new', files, 'all'), kind = judge(ours, theirs);
   const grass = /^[A-Z]/.test(kind) ? judge(await run('grass', files), theirs, false) : undefined;
   parentPort.postMessage({done: true, kind, problem: problem(ours, theirs), valid: theirs.status === 'css', ours, theirs, grass,
-    other: kind === 'OTHER WARNINGS' ? otherMessage(ours, theirs) : undefined});
+    other: kind === 'OTHER WARNINGS' ? otherMessage(ours, theirs) : kind === 'OTHER MAP' ? difference(ours.map, theirs.map) : undefined});
 });

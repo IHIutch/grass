@@ -315,7 +315,7 @@ impl<'a> Parser<'_, 'a> {
             return self.err("Expected identifier.");
         }
         let start = self.at;
-        let sel = self.raw_selector()?;
+        let sel = if self.declares { self.raw_selector_after_name()? } else { self.raw_selector()? };
         if sel.len == 0 {
             return self.err("expected \"}\".");
         }

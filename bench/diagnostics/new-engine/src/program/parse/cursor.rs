@@ -116,10 +116,17 @@ impl<'a> Parser<'_, 'a> {
         self.starts_ident() || self.peek_at(n) == b'#' && self.peek_at(n + 1) == b'{'
     }
 
+    /// Fails because there is no identifier here. A dash could start one.
+    #[cold]
+    pub(super) fn no_ident<T>(&mut self) -> R<T> {
+        self.at += usize::from(self.peek() == b'-');
+        self.err("Expected identifier.")
+    }
+
     #[inline]
     pub(super) fn ident(&mut self) -> R<&'a str> {
         if !is_name_start(self.peek()) && !self.starts_ident() {
-            return self.err("Expected identifier.");
+            return self.no_ident();
         }
         let start = self.at;
         self.name_rest()?;

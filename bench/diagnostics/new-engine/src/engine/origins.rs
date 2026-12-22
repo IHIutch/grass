@@ -1,11 +1,15 @@
 //! Where the value of each variable was written. A few messages and all
 //! source maps point there instead of at the variable.
 //!
-//! Tracking is off until a message needs it. Then the compile starts again.
+//! Tracking is off unless the compile makes a map. If a message needs it, or
+//! if a map needs it inside functions too, the compile starts again with all
+//! of it on.
 
 use super::eval::*;
 use crate::program::*;
+use crate::sheet::Map;
 use crate::values::*;
+use crate::SourceMap;
 
 /// Marks an origin that is a place in `Origins::places`. Others are
 /// expressions.
@@ -15,6 +19,8 @@ const PLACE: u32 = 1 << 31;
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Track {
     None,
+    /// All but those in functions.
+    Rules,
     All,
 }
 
@@ -136,6 +142,41 @@ impl Engine<'_> {
     pub(super) fn written_at(&mut self, e: u32) -> Span {
         let origin = self.origin_of(e);
         self.origin_place(origin)
+    }
+
+    /// The map with the paths of its files.
+    pub fn source_map(&self, map: Map) -> SourceMap {
+        let sources = map.files.iter().map(|&path| self.v.text(path).to_owned()).collect();
+        SourceMap { sources, mappings: map.mappings }
+    }
+
+    /// Tells the sheet that the next thing it prints is all or part of the
+    /// statement `i`. `value` is where its value starts.
+    #[inline(always)]
+    pub(super) fn says_from(&mut self, i: u32, value: impl FnOnce(&mut Self, u32) -> u32) {
+        if self.sheet.maps() {
+            let start = self.ast.stmt_spans[i as usize].0;
+            let value = value(self, start);
+            self.sheet.comes_from(start, value);
+        }
+    }
+
+    /// Where the text after the name of an at-rule starts, which itself starts
+    /// at `at`.
+    #[cold]
+    pub(super) fn after_name(&mut self, at: u32) -> u32 {
+        let rest = self.run.sources.after(at);
+        let (mut i, mut open) = (1, 0);
+        for c in rest.bytes().skip(1) {
+            match c {
+                b'{' => open += 1,
+                b'}' => open -= 1,
+                _ if open > 0 || c == b'#' || is_name(c) => {}
+                _ => break,
+            }
+            i += 1;
+        }
+        at + (i + space(&rest[i..])) as u32
     }
 
     /// What the compile must track if it has to run again for that.

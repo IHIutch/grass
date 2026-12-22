@@ -3,20 +3,24 @@
 //!
 //! `sel` and `media` are the selectors and queries, `at_root` says which blocks
 //! `@at-root` leaves, `out` is the tree of what was printed and `modules` who
-//! printed it. `extend` changes the tree at the end, and `print` turns it into
-//! CSS. This file puts the pieces together.
+//! printed it. `extend` changes the tree at the end, `print` turns it into CSS
+//! and `map` says where that comes from. This file puts the pieces together.
 
 mod at_root;
 mod extend;
+mod map;
 mod media;
 mod modules;
 mod out;
 mod print;
 mod sel;
 
+use std::borrow::Cow;
+
 use crate::files::Sources;
 use crate::values::*;
 use extend::{Extends, Site};
+pub use map::Map;
 use media::{Media, MediaTable};
 use modules::Modules;
 use out::{Kind, Out, ROOT};
@@ -52,11 +56,11 @@ pub struct Sheet {
 }
 
 impl Sheet {
-    pub fn new() -> Self {
+    pub fn new(maps: bool) -> Self {
         Sheet {
             sels: Sels::new(),
             media: MediaTable::default(),
-            out: Out::new(),
+            out: Out::new(maps),
             extends: Extends::default(),
             modules: Modules::new(),
             at: Place {
@@ -81,8 +85,21 @@ impl Sheet {
         }
     }
 
-    /// The finished CSS.
-    pub fn finish(&mut self, v: &mut Values, sources: &Sources) -> R<String> {
+    /// Whether to say where things come from.
+    #[inline(always)]
+    pub fn maps(&self) -> bool {
+        self.out.map.is_some()
+    }
+
+    /// Says it for what is printed or opened next, and for its value.
+    pub fn comes_from(&mut self, whole: u32, value: u32) {
+        if let Some(map) = &mut self.out.map {
+            map.next = [whole, value];
+        }
+    }
+
+    /// The finished CSS, and its map if there is one.
+    pub fn finish(&mut self, v: &mut Values, sources: &Sources) -> R<(String, Option<Map>)> {
         if !self.extends.is_empty() {
             self.extends.run(v, &mut self.sels, &mut self.out, &self.modules.graph())?;
         }
@@ -137,7 +154,7 @@ impl Sheet {
             return error("Style rules may not be used within keyframe blocks.");
         }
         let mut names = Vec::new();
-        let whole = v.text(text);
+        let whole = &without_comments(v.text(text));
         for part in whole.split(',') {
             let part = part.trim();
             let lower = part.to_ascii_lowercase();
@@ -200,8 +217,7 @@ impl Sheet {
     fn enter_below_rule(&mut self, node: u32) {
         let mut parent = node;
         if self.at.rule != NONE {
-            let span = self.out.nodes[self.at.rule_node as usize].span;
-            parent = self.out.add(node, Kind::Rule, self.at.rule, self.at.rule_node, span);
+            parent = self.out.add_like(node, self.at.rule_node, Kind::Rule, self.at.rule, self.at.rule_node);
         }
         self.enter(Place { parent, ..self.at });
     }
@@ -376,11 +392,21 @@ impl Sheet {
         let comments = self.modules.comments_before(module)?;
         for &id in &comments {
             let n = self.out.nodes[id as usize];
-            self.out.add(ROOT, n.kind, n.a, n.b, n.span);
+            self.out.add_like(ROOT, id, n.kind, n.a, n.b);
         }
         if !comments.is_empty() {
             self.modules.starts_after(self.out.nodes.len() as u32, self.out.last_child(ROOT));
         }
         Ok(())
     }
+}
+
+/// Puts spaces in place of comments.
+fn without_comments(text: &str) -> Cow<'_, str> {
+    let mut text = Cow::Borrowed(text);
+    while let Some(start) = text.find("/*") {
+        let end = text[start + 2..].find("*/").map_or(text.len(), |i| start + i + 4);
+        text = format!("{}{}{}", &text[..start], " ".repeat(end - start), &text[end..]).into();
+    }
+    text
 }

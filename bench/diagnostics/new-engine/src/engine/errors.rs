@@ -7,20 +7,6 @@ use crate::values::builtins::{self, Builtin};
 use crate::values::signatures::{self, foreign_channel};
 use crate::values::*;
 
-/// How much white space and comments `s` starts with.
-fn space(s: &str) -> usize {
-    let mut at = 0;
-    loop {
-        let rest = &s[at..];
-        at += match rest.as_bytes() {
-            [b'/', b'/', ..] => rest.find('\n').unwrap_or(rest.len()),
-            [b'/', b'*', ..] => rest[2..].find("*/").map_or(rest.len(), |i| i + 4),
-            [c, ..] if is_space(*c) => 1,
-            _ => return at,
-        }
-    }
-}
-
 impl<'a> Engine<'a> {
     /// An error as people read it, with the calls that led to it.
     pub fn describe(&self, e: &Error) -> String {

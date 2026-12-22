@@ -78,6 +78,20 @@ fn repeats_a_deprecation_five_times() {
     assert_eq!(failing.len(), 10);
 }
 
+/// What gets a mapping, and to where. The gates compare whole projects.
+#[test]
+fn maps_values_to_where_they_were_written() {
+    let mut tree = FileTree::default();
+    let source = "$x:\n  1px;\n@function f($y) { @return $y }\n.a {\n  b: $x;\n  c: f($x);\n}\n";
+    tree.insert("/a.scss".to_owned(), source.as_bytes().to_vec());
+    let options = Options { source_map: true, ..Options::default() };
+    let map = compile(&tree, "/a.scss", &options).ok().unwrap().map.unwrap();
+    assert_eq!(map.sources, ["/a.scss"]);
+    // The rule, `b`, its value on line 2 and `c`, whose value is a call there.
+    assert_eq!(map.mappings, "AAGA;EACE,GAHA;EAIA");
+    assert!(compile(&tree, "/a.scss", &Options::default()).ok().unwrap().map.is_none());
+}
+
 /// Everything the README lists as unsupported must say so.
 #[test]
 fn refuses_what_it_does_not_support() {

@@ -8,7 +8,7 @@ use super::origins::{Origins, Track};
 use crate::files::{FileTree, Sources};
 use crate::report::Style;
 use crate::program::*;
-use crate::sheet::Sheet;
+use crate::sheet::{Map, Sheet};
 use crate::values::builtins::{self, calc_only, name_of, string, Ask, Builtin, Does, BUILTINS};
 use crate::values::calc::CalcKind;
 use crate::values::signatures::{too_many, unknown_names};
@@ -117,7 +117,7 @@ impl<'a> Engine<'a> {
             v,
             vars: Vars::new(),
             ast: Ast::new(),
-            sheet: Sheet::new(),
+            sheet: Sheet::new(options.source_map),
             loops: Loops::default(),
             run: Run {
                 stack: Vec::with_capacity(4096),
@@ -146,7 +146,7 @@ impl<'a> Engine<'a> {
 
     /// Compiles `entry`. `clash` is the error of an earlier run, if it needs
     /// this one to find its places.
-    pub fn compile(&mut self, entry: &str, clash: Option<Box<Error>>) -> R<String> {
+    pub fn compile(&mut self, entry: &str, clash: Option<Box<Error>>) -> R<(String, Option<Map>)> {
         let Some((mut e, clash)) = clash.and_then(|e| e.clash.map(|clash| (e, clash))) else {
             return self.run(entry);
         };
@@ -160,7 +160,10 @@ impl<'a> Engine<'a> {
             // A rule starts at its block there.
             let rule = |(_, s): &(Span, &Stmt)| matches!(s, Stmt::Rule(_, _, block) | Stmt::AtRoot(_, _, block) if *block == span);
             let stmts = self.ast.stmt_spans.iter().copied().zip(&self.ast.stmts);
-            stmts.into_iter().find(rule).map_or(span, |(whole, _)| Span(whole.0, span.0))
+            stmts.into_iter().find(rule).map_or(span, |(whole, _)| {
+                let shorter = self.ast.collapsed.iter().find(|c| c.0 == span.0);
+                Span(whole.0, span.0 - shorter.map_or(0, |c| c.1))
+            })
         };
         e.marks = Some(Marks::at(place(clash.about)));
         e.from = Some(place(clash.from));
@@ -168,7 +171,7 @@ impl<'a> Engine<'a> {
         Err(e)
     }
 
-    fn run(&mut self, entry: &str) -> R<String> {
+    fn run(&mut self, entry: &str) -> R<(String, Option<Map>)> {
         if !self.tree.has(entry) {
             return error(format!("no such file: {entry}"));
         }
@@ -367,7 +370,7 @@ impl<'a> Engine<'a> {
     #[inline(always)]
     fn statement(&mut self, i: u32) -> R<bool> {
         match self.ast.stmts[i as usize] {
-            Stmt::Decl(d) => self.declaration(d)?,
+            Stmt::Decl(d) => self.declaration(d, i)?,
             Stmt::SetLocal(slot, e) => {
                 let v = self.operand(e)?;
                 let v = self.plain(v, e);
@@ -471,14 +474,15 @@ impl<'a> Engine<'a> {
                 }
             }
             Stmt::Content(call) => self.content(call)?,
-            Stmt::Media(query, body, span) => self.media_rule(query, body, span)?,
+            Stmt::Media(query, body, span) => self.media_rule(query, body, span, i)?,
             Stmt::Supports(cond, body, span) => {
                 let text = self.text_of(cond)?;
                 self.not_in_declaration("At-rules")?;
+                self.says_from(i, |engine, at| engine.after_name(at));
                 self.sheet.open_supports(text, span)?;
                 self.inside(body)?;
             }
-            Stmt::At(id) => self.at_rule(id)?,
+            Stmt::At(id) => self.at_rule(id, i)?,
             Stmt::AtRoot(sel, body, span) => {
                 let opened = self.sheet.open_root(&self.v, None)?;
                 if sel.len == 0 {
@@ -513,12 +517,13 @@ impl<'a> Engine<'a> {
                 let text = self.text_of(text)?;
                 let text = format!("@import {}", self.v.text(text));
                 let text = self.v.intern(&text);
+                self.sheet.comes_from(span.0, span.0);
                 self.sheet.import(text, span);
             }
-            Stmt::CustomDecl(d) => self.custom_declaration(d)?,
+            Stmt::CustomDecl(d) => self.custom_declaration(d, i)?,
             Stmt::NestedDecl(d, body) => {
                 if self.ast.decls[d as usize].value != NONE {
-                    self.declaration(d)?;
+                    self.declaration(d, i)?;
                 }
                 self.check_declaration()?;
                 let name = self.name_of(self.ast.decls[d as usize].name)?;
@@ -620,12 +625,14 @@ impl<'a> Engine<'a> {
     fn each(&mut self, id: u32) -> R<bool> {
         let each = self.ast.eaches[id as usize];
         let v = self.expr(each.list)?;
+        // The body can change the variable that holds the list.
+        let origin = if self.origins.on { self.origin_of(each.list) } else { NONE };
         let slot = |e: &Self, i: u32| e.ast.extra[(each.vars + i) as usize];
         if let (K::Map(m), 2) = (v.k(), each.vars_len) {
             for entry in self.v.map_at(m).entries() {
                 let (a, b) = (slot(self, 0), slot(self, 1));
-                self.set_item(a, entry.key, each.list);
-                self.set_item(b, entry.value, each.list);
+                self.set_item(a, entry.key, each.list, origin);
+                self.set_item(b, entry.value, each.list, origin);
                 if self.exec(each.body)? {
                     return Ok(true);
                 }
@@ -636,13 +643,13 @@ impl<'a> Engine<'a> {
         for &item in list.items() {
             if each.vars_len == 1 {
                 let s = slot(self, 0);
-                self.set_item(s, item, each.list);
+                self.set_item(s, item, each.list, origin);
             } else {
                 let parts = self.v.as_list(item);
                 for i in 0..each.vars_len {
                     let v = parts.items().get(i as usize).copied().unwrap_or(V::Null);
                     let s = slot(self, i);
-                    self.set_item(s, v, each.list);
+                    self.set_item(s, v, each.list, origin);
                 }
             }
             if self.exec(each.body)? {
@@ -652,14 +659,17 @@ impl<'a> Engine<'a> {
         Ok(false)
     }
 
-    /// Sets a variable of `@each` to `v`, which comes out of the list `e`.
+    /// Sets a variable of `@each` to `v`, which comes out of the list `e`. If
+    /// origins are tracked, that has this one.
     #[inline(always)]
-    fn set_item(&mut self, slot: u32, mut v: V, e: u32) {
+    fn set_item(&mut self, slot: u32, mut v: V, e: u32, origin: u32) {
         if let K::Slash(_) = v.k() {
-            let at = self.written_at(e);
+            let at = if origin == NONE { self.written_at(e) } else { self.origin_place(origin) };
             v = self.say_slash(v, at);
         }
-        self.note_local(slot, e);
+        if self.origins.on {
+            self.origins.note(self.run.base + slot as usize, origin);
+        }
         self.set_local(slot, v);
     }
 
@@ -688,8 +698,11 @@ impl<'a> Engine<'a> {
         let step = if from > to { -1 } else { 1 };
         let mut count = (to - from).abs() + i64::from(f.inclusive);
         let mut i = from;
+        let origin = if self.origins.on { self.origin_of(f.from) } else { NONE };
         while count > 0 {
-            self.note_local(f.slot, f.from);
+            if self.origins.on {
+                self.origins.note(self.run.base + f.slot as usize, origin);
+            }
             self.set_local(f.slot, V::Num(unit, i as f64));
             if self.exec(f.body)? {
                 return Ok(true);
@@ -847,7 +860,7 @@ impl<'a> Engine<'a> {
         Ok(())
     }
 
-    fn declaration(&mut self, id: u32) -> R<()> {
+    fn declaration(&mut self, id: u32, i: u32) -> R<()> {
         self.check_declaration()?;
         let d = self.ast.decls[id as usize];
         let mark = self.v.draft();
@@ -863,6 +876,7 @@ impl<'a> Engine<'a> {
                 self.v.cut_draft(mark);
                 return if custom { unsupported("an empty custom property") } else { Ok(()) };
             }
+            self.declaration_from(d.value, i);
             self.print_declaration(mark, name_end, b": ", d.span);
             return Ok(());
         }
@@ -875,8 +889,15 @@ impl<'a> Engine<'a> {
         if let Err(e) = self.v.draft_value(v, true) {
             return self.unprintable(e, d, mark, name_end);
         }
+        self.declaration_from(d.value, i);
         self.print_declaration(mark, name_end, b": ", d.span);
         Ok(())
+    }
+
+    /// Says where the declaration `i` and its value `e` come from.
+    #[inline(always)]
+    fn declaration_from(&mut self, e: u32, i: u32) {
+        self.says_from(i, |engine, _| engine.written_at(e).0);
     }
 
     /// Prints the name and value that sit in the scratch text after `mark`.
@@ -887,7 +908,7 @@ impl<'a> Engine<'a> {
         self.v.cut_draft(mark);
     }
 
-    fn custom_declaration(&mut self, id: u32) -> R<()> {
+    fn custom_declaration(&mut self, id: u32, i: u32) -> R<()> {
         self.check_declaration()?;
         if !self.run.prefix.is_empty() {
             return unsupported("a custom property in a content block within nested declarations");
@@ -905,6 +926,7 @@ impl<'a> Engine<'a> {
         if text.contains(&b'\n') {
             return unsupported("a custom property over several lines");
         }
+        self.declaration_from(d.value, i);
         self.print_declaration(mark, name_end, b":", d.span);
         Ok(())
     }
@@ -927,6 +949,12 @@ impl<'a> Engine<'a> {
     fn style_rule(&mut self, sel: Tpl, body: Block, span: Span, i: u32) -> R<()> {
         self.not_in_declaration("Style rules")?;
         let text = self.name_of(sel)?;
+        self.says_from(i, |_, _| 0);
+        if self.sheet.maps() && matches!(self.ast.stmts[i as usize], Stmt::AtRoot(..)) {
+            // The rule starts after that.
+            let start = self.after_name(self.ast.stmt_spans[i as usize].0);
+            self.sheet.comes_from(start, start);
+        }
         if self.sheet.in_keyframes() {
             self.sheet.open_keyframe(&mut self.v, text, span).map_err(|e| self.in_template(e, sel, i))?;
             return self.inside(body);
@@ -944,9 +972,10 @@ impl<'a> Engine<'a> {
         Ok(())
     }
 
-    fn media_rule(&mut self, query: Tpl, body: Block, span: Span) -> R<()> {
+    fn media_rule(&mut self, query: Tpl, body: Block, span: Span, i: u32) -> R<()> {
         self.not_in_declaration("Media rules")?;
         let text = self.name_of(query)?;
+        self.says_from(i, |_, at| at);
         if self.sheet.open_media(&mut self.v, text, span)? {
             self.inside(body)?;
         }
@@ -964,9 +993,10 @@ impl<'a> Engine<'a> {
         Ok(self.v.intern(&text))
     }
 
-    fn at_rule(&mut self, id: u32) -> R<()> {
+    fn at_rule(&mut self, id: u32, i: u32) -> R<()> {
         let AtRule { name, value, body, span } = self.ast.at_rules[id as usize];
         let text = self.at_text(name, value)?;
+        self.says_from(i, |engine, at| engine.after_name(at));
         let Some(body) = body else {
             self.sheet.statement(text, span);
             return Ok(());

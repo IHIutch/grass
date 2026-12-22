@@ -506,3 +506,17 @@ pub fn unvendor(name: &str) -> &str {
     }
     name[1..].find('-').map_or(name, |i| &name[i + 2..])
 }
+
+/// How much white space and comments `s` starts with.
+pub fn space(s: &str) -> usize {
+    let mut at = 0;
+    loop {
+        let rest = &s[at..];
+        at += match rest.as_bytes() {
+            [b'/', b'/', ..] => rest.find('\n').unwrap_or(rest.len()),
+            [b'/', b'*', ..] => rest[2..].find("*/").map_or(rest.len(), |i| i + 4),
+            [c, ..] if is_space(*c) => 1,
+            _ => return at,
+        }
+    }
+}

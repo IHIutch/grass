@@ -20,7 +20,7 @@ enum Supports {
 }
 
 impl<'a> Parser<'_, 'a> {
-    fn word(&mut self, parts: &mut Vec<u32>, text: &'static str) {
+    pub(super) fn word(&mut self, parts: &mut Vec<u32>, text: &'static str) {
         parts.push(self.v.intern_static(text));
     }
 
@@ -61,7 +61,7 @@ impl<'a> Parser<'_, 'a> {
             return self.media_joined(parts);
         }
         if !self.starts_interp_ident() {
-            return self.err("Expected identifier.");
+            return self.no_ident();
         }
         let first = self.name(parts)?;
         if first.is_some_and(|name| name.eq_ignore_ascii_case("not")) {
@@ -285,7 +285,12 @@ impl<'a> Parser<'_, 'a> {
         self.expect(b'(')?;
         self.ws()?;
         let condition = if self.scan_word("not") {
-            self.supports_not()?
+            let condition = self.supports_not()?;
+            // Dart Sass allows no space here.
+            if self.peek() != b')' {
+                return self.err("expected \")\".");
+            }
+            condition
         } else if self.peek() == b'(' {
             self.supports()?
         } else {
@@ -344,7 +349,7 @@ impl<'a> Parser<'_, 'a> {
     /// `#{a} and b)`, or a name and any text, after the parenthesis.
     fn supports_anything(&mut self, mut parts: Vec<u32>) -> R<(Supports, Vec<u32>)> {
         if !self.starts_interp_ident() {
-            return self.err("Expected identifier.");
+            return self.no_ident();
         }
         self.name(&mut parts)?;
         if parts.len() == 1 && parts[0] & EXPR != 0 {

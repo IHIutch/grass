@@ -25,6 +25,8 @@ pub struct Options<'a> {
     /// How messages look.
     pub style: Style,
     pub messages: Messages,
+    /// Whether to make a source map.
+    pub source_map: bool,
 }
 
 /// Which warnings and `@debug` messages to collect.
@@ -37,8 +39,17 @@ pub enum Messages {
     All,
 }
 
+/// The source map of the CSS.
+pub struct SourceMap {
+    /// The paths of the files.
+    pub sources: Vec<String>,
+    /// In the encoding of the source map format.
+    pub mappings: String,
+}
+
 pub struct Output {
     pub css: String,
+    pub map: Option<SourceMap>,
     /// In the order in which they came up, as Dart Sass prints them.
     pub messages: Vec<String>,
 }
@@ -55,7 +66,7 @@ pub struct Failure {
 /// Compiles `entry` to expanded CSS.
 pub fn compile(tree: &FileTree, entry: &str, options: &Options) -> Result<Output, Failure> {
     let mut clash = None;
-    let mut track = engine::Track::None;
+    let mut track = if options.source_map { engine::Track::Rules } else { engine::Track::None };
     loop {
         let bump = values::Bump::new();
         let mut engine = engine::Engine::new(tree, options, track, &bump);
@@ -65,7 +76,10 @@ pub fn compile(tree: &FileTree, entry: &str, options: &Options) -> Result<Output
             continue;
         }
         let e = match result {
-            Ok(css) => return Ok(Output { css, messages: engine.messages(true) }),
+            Ok((css, map)) => {
+                let messages = engine.messages(true);
+                return Ok(Output { css, map: map.map(|map| engine.source_map(map)), messages });
+            }
             Err(e) => e,
         };
         if e.clash.is_some() {

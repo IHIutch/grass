@@ -3,8 +3,9 @@
 //!
 //! A request is `<engine> <mode> <number of files>\n` and then, for each file,
 //! `<path> <bytes>\n` and its text. The first file is the entry. The answer is
-//! `<status> <bytes>\n` and the messages, each with a zero byte after it, and
-//! then the CSS or the error. The status is one of css, error, refused and
+//! `<status> <bytes>\n` and the messages, each with a zero byte after it,
+//! then the map in the mode `all`, with a zero
+//! byte after it, and then the CSS or the error. The status is one of css, error, refused and
 //! panic.
 
 use std::{
@@ -13,7 +14,7 @@ use std::{
     path::Path,
 };
 
-use crate::{add, Input, MemFs};
+use crate::{add, Input, MemFs, Mode};
 
 /// The next line of a request, or `None` at the end of the input.
 fn line(from: &mut impl BufRead) -> Option<String> {
@@ -43,11 +44,28 @@ fn answer(from: &mut impl BufRead, request: &str) -> (&'static str, String) {
             path.clone_into(&mut input.entry);
         }
     }
-    match std::panic::catch_unwind(AssertUnwindSafe(|| input.answer(engine))) {
+    let both = |input: &mut Input| {
+        let answer = input.answer(engine);
+        if input.mode == Mode::All {
+            // The map may not change the rest.
+            input.mode = Mode::Verbose;
+            let other = input.answer(engine);
+            assert!(answer.css == other.css && answer.messages == other.messages, "the map changes the output");
+        }
+        answer
+    };
+    let maps = input.mode.maps();
+    match std::panic::catch_unwind(AssertUnwindSafe(|| both(&mut input))) {
         Ok(answer) => {
-            let messages: String = answer.messages.iter().flat_map(|m| [m, "\0"]).collect();
+            let mut messages: String = answer.messages.iter().flat_map(|m| [m, "\0"]).collect();
             match answer.css {
-                Ok(css) => ("css", messages + &css),
+                Ok(css) => {
+                    if let Some(map) = answer.map.filter(|_| maps) {
+                        messages += &map();
+                        messages.push('\0');
+                    }
+                    ("css", messages + &css)
+                }
                 Err(e) if e.starts_with("unsupported") => ("refused", e),
                 Err(e) => ("error", messages + &e),
             }

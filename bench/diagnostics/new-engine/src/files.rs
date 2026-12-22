@@ -187,6 +187,68 @@ impl<'a> Lines<'a> {
     }
 }
 
+/// Finds places one after the other, mostly close to each other.
+pub(crate) struct Placer<'e, 'a> {
+    sources: &'e Sources<'a>,
+    /// String ids of the paths of the files so far.
+    pub files: Vec<u32>,
+    /// Its number for each source, or NONE.
+    numbers: Vec<u32>,
+    /// The lines of the last file.
+    lines: Rc<[u32]>,
+    ascii: bool,
+    now: u32,
+    file: std::ops::Range<u32>,
+    /// The last line and where it is.
+    line: u32,
+    at: std::ops::Range<u32>,
+}
+
+impl<'e, 'a> Placer<'e, 'a> {
+    pub fn new(sources: &'e Sources<'a>) -> Self {
+        let numbers = vec![u32::MAX; sources.all.len()];
+        Placer { sources, files: Vec::new(), numbers, lines: Rc::new([]), ascii: true, now: 0, file: 0..0, line: 0, at: 0..0 }
+    }
+
+    /// The number of the file that holds an offset, its line and its column.
+    #[inline]
+    pub fn place(&mut self, offset: u32) -> [u32; 3] {
+        if !self.at.contains(&offset) {
+            self.go_to(offset);
+        }
+        let mut column = offset - self.at.start;
+        if !self.ascii {
+            let source = self.sources.at(offset);
+            column = width(&source.text[(self.at.start - source.start) as usize..(offset - source.start) as usize]) as u32;
+        }
+        [self.now, self.line, column]
+    }
+
+    fn go_to(&mut self, offset: u32) {
+        if !self.file.contains(&offset) {
+            let i = self.sources.all.partition_point(|s| s.start <= offset) - 1;
+            let source = &self.sources.all[i];
+            if self.numbers[i] == u32::MAX {
+                // Copies of a file are one file.
+                let known = self.files.iter().position(|&f| f == source.path);
+                self.numbers[i] = known.unwrap_or(self.files.len()) as u32;
+                if known.is_none() {
+                    self.files.push(source.path);
+                }
+            }
+            self.now = self.numbers[i];
+            self.lines = source.lines.get_or_init(|| Lines::new(source.text).starts).clone();
+            self.ascii = source.text.is_ascii();
+            self.file = source.start..source.start + source.text.len() as u32 + 1;
+        }
+        let inside = offset - self.file.start;
+        let next = self.lines.partition_point(|&s| s <= inside);
+        self.line = next as u32 - 1;
+        let end = self.lines.get(next).map_or(self.file.end, |&end| self.file.start + end);
+        self.at = self.file.start + self.lines[next - 1]..end;
+    }
+}
+
 struct Source<'a> {
     /// Where its lines start, once a message needs that.
     lines: OnceCell<Rc<[u32]>>,
@@ -230,6 +292,12 @@ impl<'a> Sources<'a> {
     pub(crate) fn text(&self, span: Span) -> &'a str {
         let (_, text, start) = self.find(span.0);
         &text[start..start + (span.1 - span.0) as usize]
+    }
+
+    /// The source of the same file from an offset on.
+    pub(crate) fn after(&self, offset: u32) -> &'a str {
+        let (_, text, start) = self.find(offset);
+        &text[start..]
     }
 
     /// The source of the same file before a span.

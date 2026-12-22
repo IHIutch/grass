@@ -7,6 +7,8 @@
 //!   time   alternate the engines; report median, p95 and instructions
 //!   check  compile once with each and compare bytes
 //!   css    print one engine's CSS (--a), and its messages to stderr
+//!   map    print the source map of one engine (--a): the files, then the
+//!          mappings
 //!   peak   peak memory of one compile in a fresh process (--a)
 //!   loop   compile repeatedly with one engine, for a profiler (--a)
 //!   spec   compare on every case of a sass-spec directory (--root); --entry
@@ -18,7 +20,9 @@
 //!   quiet     only the CSS, the default
 //!   messages  also every warning and `@debug`, with its text and place. The
 //!             engine leaves out repeated deprecations as Dart Sass does
-//!   verbose   the same with all deprecations
+//!   map       the same as messages, and a source map
+//!   verbose   the same as messages with all deprecations
+//!   all       everything
 
 mod serve;
 mod spec;
@@ -80,7 +84,15 @@ fn peak_footprint() -> u64 {
 enum Mode {
     Quiet,
     Messages,
+    Map,
     Verbose,
+    All,
+}
+
+impl Mode {
+    fn maps(self) -> bool {
+        matches!(self, Mode::Map | Mode::All)
+    }
 }
 
 /// What a compile gave.
@@ -88,6 +100,8 @@ struct Answer {
     /// The CSS or the text of the error.
     css: Result<String, String>,
     messages: Vec<String>,
+    /// Writes down the map: the files, one per line, and then the mappings.
+    map: Option<Box<dyn Fn() -> String>>,
 }
 
 /// Keeps what Grass has to say.
@@ -137,11 +151,17 @@ impl Input {
                 for path in load_paths {
                     options = options.load_path(path);
                 }
-                let css = grass_compiler::from_path(entry, &options).map_err(|e| e.to_string());
+                let options = options.source_map(self.mode.maps());
+                let (css, map) = match grass_compiler::from_path_with_source_map(entry, &options) {
+                    Ok((css, map)) => (Ok(css), map),
+                    Err(e) => (Err(e.to_string()), None),
+                };
                 // Grass worked out the places. Putting them in the text is not
                 // part of what it does.
                 let messages = logger.0.into_inner().into_iter().map(|(_, text)| text).collect();
-                Answer { css, messages }
+                // Its mappings are only in a JSON text.
+                let map = map.map(|map| Box::new(move || map.to_json(None, false)) as Box<dyn Fn() -> String>);
+                Answer { css, messages, map }
             }
             "new" => {
                 let mut directory = self.directory.clone();
@@ -151,15 +171,21 @@ impl Input {
                 let style = new_engine::Style { ascii: true, directory };
                 let messages = match self.mode {
                     Mode::Quiet => new_engine::Messages::None,
-                    Mode::Messages => new_engine::Messages::Some,
-                    Mode::Verbose => new_engine::Messages::All,
+                    Mode::Messages | Mode::Map => new_engine::Messages::Some,
+                    Mode::Verbose | Mode::All => new_engine::Messages::All,
                 };
-                let options = new_engine::Options { load_paths, style, messages };
+                let options = new_engine::Options { load_paths, style, messages, source_map: self.mode.maps() };
                 match new_engine::compile(&self.new, entry, &options) {
-                    Ok(output) => Answer { css: Ok(output.css), messages: output.messages },
+                    Ok(output) => {
+                        let map = output.map.map(|map| {
+                            let write = move || map.sources.iter().chain([&map.mappings]).cloned().collect::<Vec<_>>().join("\n");
+                            Box::new(write) as Box<dyn Fn() -> String>
+                        });
+                        Answer { css: Ok(output.css), messages: output.messages, map }
+                    }
                     Err(e) => {
                         let refused = if e.unsupported { "unsupported: " } else { "" };
-                        Answer { css: Err(format!("{refused}{}", e.text)), messages: e.messages }
+                        Answer { css: Err(format!("{refused}{}", e.text)), messages: e.messages, map: None }
                     }
                 }
             }
@@ -172,6 +198,8 @@ fn parse_mode(name: &str) -> Mode {
     match name {
         "quiet" => Mode::Quiet,
         "messages" => Mode::Messages,
+        "map" => Mode::Map,
+        "all" => Mode::All,
         "verbose" => Mode::Verbose,
         _ => panic!("unknown mode {name}"),
     }
@@ -306,6 +334,11 @@ fn main() {
                     std::process::exit(1);
                 }
             }
+        }
+        "map" => {
+            input.mode = Mode::Map;
+            let map = input.answer(&a).map.expect("a map");
+            println!("{}", map());
         }
         "check" => {
             let (ra, rb) = (input.compile(&a), input.compile(&b));
