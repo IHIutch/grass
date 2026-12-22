@@ -36,18 +36,23 @@ jobs:
         with:
           toolchain: "1.97.0" # pinned stable — bump deliberately
           targets: aarch64-apple-darwin,x86_64-apple-darwin
+          components: llvm-tools-preview
 
       - name: Install dependencies
         working-directory: crates/napi
         run: npm ci
 
+      - name: Fetch pinned PGO training project
+        run: bash bench/fixtures/fetch.sh pgo
+
+      # Only arm64 uses PGO: x64 is cross-built, so training it would need
+      # Rosetta 2 (#28).
       - name: Build native modules
         working-directory: crates/napi
         shell: bash
         run: |
-          for target in aarch64-apple-darwin x86_64-apple-darwin; do
-            npx napi build --manifest-path Cargo.toml --platform --profile release-napi --target "$target"
-          done
+          ./build-pgo.sh
+          npx napi build --manifest-path Cargo.toml --platform --profile release-napi --target x86_64-apple-darwin
           ls -la *.node
           test -f grass.darwin-arm64.node
           test -f grass.darwin-x64.node
