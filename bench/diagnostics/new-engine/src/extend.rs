@@ -1,18 +1,1430 @@
-//! `@extend`.
+//! `@extend`, replayed at the end over the rules that can change.
+//!
+//! While the stylesheet runs, `@extend` only writes a log entry. At the end
+//! the log and the rules are replayed in source order, but only for rules
+//! that mention an extended selector; no other rule can be affected.
+//!
+//! Compound selectors and complex selectors are interned, so comparing two of
+//! them compares ids. A complex selector here is a list of compound ids and
+//! combinator tokens; two compounds in a row mean the descendant combinator.
+
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::hash::{BuildHasherDefault, Hasher};
 
 use crate::base::*;
+use crate::out::Kind;
+use crate::sel::*;
 use crate::Engine;
 
+#[derive(Default)]
+pub struct IdHasher(u64);
+
+impl Hasher for IdHasher {
+    fn write(&mut self, bytes: &[u8]) {
+        self.0 = mix(self.0, hash_bytes(bytes));
+    }
+    fn write_u32(&mut self, i: u32) {
+        self.0 = mix(self.0, u64::from(i));
+    }
+    fn finish(&self) -> u64 {
+        self.0
+    }
+}
+
+type Ids<T> = HashMap<u32, T, BuildHasherDefault<IdHasher>>;
+type Pairs = HashSet<(u32, u32), BuildHasherDefault<IdHasher>>;
+
+/// One `@extend` as it ran.
+#[derive(Clone, Copy)]
 pub struct Extend {
-    pub rule: u32,
+    /// Rules before this node existed when the `@extend` ran.
+    at: u32,
+    /// The first output node of the rule that contains it.
+    rule: u32,
+    target: u32,
+    optional: bool,
+    /// Text of the media queries around it, or NONE.
+    media: u32,
+}
+
+/// A complex selector with what the algorithm needs to know about its origin.
+#[derive(Clone, Copy)]
+struct Cx {
+    id: u32,
+    line_break: bool,
+    /// Written in the source for this rule, so trimming must keep it.
+    original: bool,
+}
+
+#[derive(Clone, Copy)]
+struct Ext {
+    extender: Cx,
+    media: u32,
+    optional: bool,
+    /// Stands for the selector being extended itself.
+    itself: bool,
+}
+
+/// Interned slices of ids.
+#[derive(Default)]
+struct Slices {
+    data: Vec<u32>,
+    spans: Vec<(u32, u32)>,
+    by_hash: HashMap<u64, Vec<u32>, BuildHasherDefault<IdHasher>>,
+}
+
+impl Slices {
+    fn get(&self, id: u32) -> &[u32] {
+        let (start, end) = self.spans[id as usize];
+        &self.data[start as usize..end as usize]
+    }
+
+    fn intern(&mut self, ids: &[u32]) -> (u32, bool) {
+        let hash = ids.iter().fold(ids.len() as u64, |h, &i| mix(h, u64::from(i)));
+        let known = self.by_hash.entry(hash).or_default();
+        for &id in known.iter() {
+            let (start, end) = self.spans[id as usize];
+            if self.data[start as usize..end as usize] == *ids {
+                return (id, false);
+            }
+        }
+        let id = self.spans.len() as u32;
+        known.push(id);
+        let start = self.data.len() as u32;
+        self.data.extend_from_slice(ids);
+        self.spans.push((start, self.data.len() as u32));
+        (id, true)
+    }
+}
+
+/// Extensions of one target in the order they were added.
+type Sources = Vec<Ext>;
+
+struct Rule {
+    nodes: u32,
+    selector: Vec<Cx>,
+    media: u32,
+    changed: bool,
+}
+
+struct Extender<'e, 'a> {
+    e: &'e mut Engine<'a>,
+    compounds: Slices,
+    complexes: Slices,
+    /// Lowest and highest specificity by complex id.
+    specificity: Vec<(i32, i32)>,
+    /// Simple selector to the complex ids of its selector argument.
+    inner: Ids<Vec<u32>>,
+    /// Simple selectors whose argument holds a complex marked as original.
+    inner_original: HashSet<u32, BuildHasherDefault<IdHasher>>,
+    extensions: Ids<Sources>,
+    /// Simple selector to the extensions whose extender contains it.
+    by_extender: Ids<Vec<(u32, Ext)>>,
+    source_specificity: Ids<i32>,
+    /// Extended simple selectors, and the rules that contain each.
+    containing: Ids<Vec<u32>>,
+    registered: Pairs,
+    rules: Vec<Rule>,
+    /// A compound that nothing else equals.
+    base: [u32; 1],
+}
+
+const CHILD: u32 = COMB | b'>' as u32;
+const NEXT: u32 = COMB | b'+' as u32;
+const FOLLOWING: u32 = COMB | b'~' as u32;
+
+type Tokens = Vec<u32>;
+type New<'n> = Option<(u32, &'n [Ext])>;
+
+fn is_comb(t: u32) -> bool {
+    t >= COMB
+}
+
+fn adjacent_combinators(tokens: &[u32]) -> bool {
+    tokens.windows(2).any(|w| is_comb(w[0]) && is_comb(w[1]))
+}
+
+/// Every way to take one item from each choice; the last choice varies slowest.
+fn paths<T: Clone>(choices: &[Vec<T>]) -> Vec<Vec<T>> {
+    let mut paths = vec![Vec::with_capacity(choices.len())];
+    for choice in choices {
+        let mut next = Vec::with_capacity(paths.len() * choice.len());
+        for option in choice {
+            for path in &paths {
+                let mut path: Vec<T> = path.clone();
+                path.push(option.clone());
+                next.push(path);
+            }
+        }
+        paths = next;
+    }
+    paths
+}
+
+/// Longest common subsequence, where `select` says what two items share.
+fn common<T: Clone>(one: &[T], two: &[T], mut select: impl FnMut(&T, &T) -> Option<T>) -> Vec<T> {
+    let width = two.len() + 1;
+    let mut lengths = vec![0u32; (one.len() + 1) * width];
+    let mut picks: Vec<Option<T>> = Vec::with_capacity(one.len() * two.len());
+    for (i, a) in one.iter().enumerate() {
+        for (j, b) in two.iter().enumerate() {
+            let pick = select(a, b);
+            lengths[(i + 1) * width + j + 1] = if pick.is_some() {
+                lengths[i * width + j] + 1
+            } else {
+                lengths[(i + 1) * width + j].max(lengths[i * width + j + 1])
+            };
+            picks.push(pick);
+        }
+    }
+    let (mut i, mut j) = (one.len(), two.len());
+    let mut found = Vec::new();
+    while i > 0 && j > 0 {
+        if let Some(pick) = picks[(i - 1) * two.len() + j - 1].take() {
+            found.push(pick);
+            i -= 1;
+            j -= 1;
+        } else if lengths[i * width + j - 1] > lengths[(i - 1) * width + j] {
+            j -= 1;
+        } else {
+            i -= 1;
+        }
+    }
+    found.reverse();
+    found
+}
+
+/// Compounds that belong together because a combinator joins them.
+fn groups(tokens: &[u32]) -> VecDeque<Tokens> {
+    let mut groups: VecDeque<Tokens> = VecDeque::new();
+    for &t in tokens {
+        match groups.back_mut() {
+            Some(last) if is_comb(t) || is_comb(*last.last().unwrap()) => last.push(t),
+            _ => groups.push_back(vec![t]),
+        }
+    }
+    groups
+}
+
+/// The groups before `done`, in both orders if both queues have some.
+fn chunks(
+    one: &mut VecDeque<Tokens>,
+    two: &mut VecDeque<Tokens>,
+    mut done: impl FnMut(&VecDeque<Tokens>) -> bool,
+) -> Vec<Tokens> {
+    let mut take = |queue: &mut VecDeque<Tokens>| {
+        let mut chunk = Vec::new();
+        while !done(queue) {
+            chunk.extend(queue.pop_front().unwrap());
+        }
+        chunk
+    };
+    let (a, b) = (take(one), take(two));
+    match (a.is_empty(), b.is_empty()) {
+        (true, true) => Vec::new(),
+        (true, false) => vec![b],
+        (false, true) => vec![a],
+        (false, false) => vec![[&a[..], &b[..]].concat(), [&b[..], &a[..]].concat()],
+    }
+}
+
+fn media_clash<T>() -> R<T> {
+    error("You may not @extend selectors across media queries.")
+}
+
+impl<'a> Extender<'_, 'a> {
+    // ---- simple selectors -----------------------------------------------
+
+    fn kind(&self, simple: u32) -> SimpleKind {
+        self.e.sels.simples[simple as usize].kind
+    }
+
+    fn is_pseudo(&self, simple: u32) -> bool {
+        matches!(self.kind(simple), SimpleKind::PseudoClass | SimpleKind::PseudoElement)
+    }
+
+    fn has_argument_list(&self, simple: u32) -> bool {
+        self.e.sels.simples[simple as usize].inner != NONE
+    }
+
+    /// The name of a pseudo selector without colons and argument.
+    fn name(&self, simple: u32) -> &'a str {
+        let text = self.e.simple_text(simple).trim_start_matches(':');
+        text.split('(').next().unwrap()
+    }
+
+    fn is_host(&self, simple: u32) -> bool {
+        self.kind(simple) == SimpleKind::PseudoClass && matches!(self.name(simple), "host" | "host-context")
+    }
+
+    fn simple_specificity(&self, simple: u32) -> (i32, i32) {
+        match self.kind(simple) {
+            SimpleKind::Universal => (0, 0),
+            SimpleKind::Type | SimpleKind::PseudoElement => (1, 1),
+            SimpleKind::Id => (1_000_000, 1_000_000),
+            _ => match self.inner.get(&simple) {
+                None => (1000, 1000),
+                Some(list) => {
+                    let all = list.iter().map(|&c| self.specificity[c as usize]);
+                    let highest = all.clone().map(|s| s.0).fold(0, i32::max);
+                    if self.name(simple) == "not" {
+                        (all.map(|s| s.1).fold(0, i32::max), highest)
+                    } else {
+                        (all.map(|s| s.1).fold(1_000_000_000, i32::min), highest)
+                    }
+                }
+            },
+        }
+    }
+
+    // ---- conversion -----------------------------------------------------
+
+    fn compound(&mut self, simples: &[u32]) -> R<u32> {
+        for &s in simples {
+            let simple = self.e.sels.simples[s as usize];
+            if simple.kind == SimpleKind::PseudoElement {
+                // `:before` equals `::before` but has another id here.
+                let text = self.e.strs.get(simple.text);
+                if !text.starts_with("::") {
+                    let modern = self.e.strs.intern(&format!(":{text}"));
+                    if self.e.sels.by_text.get(modern) != NONE {
+                        return unsupported("@extend with both :before and ::before");
+                    }
+                }
+            }
+            if simple.inner != NONE && !self.inner.contains_key(&s) {
+                let list = self.list(simple.inner)?;
+                self.inner.insert(s, list.iter().map(|c| c.id).collect());
+            }
+        }
+        Ok(self.compounds.intern(simples).0)
+    }
+
+    fn complex(&mut self, tokens: &[u32]) -> u32 {
+        let (id, new) = self.complexes.intern(tokens);
+        if new {
+            let (mut low, mut high) = (0, 0);
+            for &t in tokens.iter().filter(|&&t| !is_comb(t)) {
+                for &s in self.compounds.get(t) {
+                    let (l, h) = self.simple_specificity(s);
+                    low += l;
+                    high += h;
+                }
+            }
+            self.specificity.push((low, high));
+        }
+        id
+    }
+
+    fn list(&mut self, sel: u32) -> R<Vec<Cx>> {
+        let complexes = self.e.sels.complexes_of(sel).to_vec();
+        let mut list = Vec::with_capacity(complexes.len());
+        for c in complexes {
+            let simples = self.e.sels.tokens_of(c).to_vec();
+            let mut tokens = Vec::with_capacity(4);
+            for part in simples.split_inclusive(|&t| is_comb(t)) {
+                let (compound, comb) = match part.split_last() {
+                    Some((&last, rest)) if is_comb(last) => (rest, last),
+                    _ => (part, DESC),
+                };
+                if !compound.is_empty() {
+                    tokens.push(self.compound(compound)?);
+                }
+                if comb != DESC {
+                    tokens.push(comb);
+                }
+            }
+            list.push(Cx { id: self.complex(&tokens), line_break: c.line_break, original: false });
+        }
+        Ok(list)
+    }
+
+    fn top_list(&mut self, sel: u32) -> R<Vec<Cx>> {
+        let mut list = self.list(sel)?;
+        if !list.iter().all(|c| self.hidden(c.id)) {
+            list.iter_mut().for_each(|c| c.original = true);
+        }
+        Ok(list)
+    }
+
+    /// Stores a list as a selector the output can print.
+    fn store(&mut self, list: &[Cx]) -> u32 {
+        let mut complexes = Vec::with_capacity(list.len());
+        for c in list {
+            let mut tokens = Vec::new();
+            for &t in self.complexes.get(c.id) {
+                if is_comb(t) {
+                    tokens.push(t);
+                    continue;
+                }
+                if tokens.last().is_some_and(|&last| !is_comb(last)) {
+                    tokens.push(DESC);
+                }
+                tokens.extend_from_slice(self.compounds.get(t));
+            }
+            complexes.push((tokens, c.line_break));
+        }
+        self.e.sels.build(&complexes)
+    }
+
+    // ---- unification ----------------------------------------------------
+
+    /// The compound that matches what both match, if any.
+    fn unify(&self, one: &[u32], two: &[u32]) -> Option<Tokens> {
+        let mut result = one.to_vec();
+        // Pseudo-classes after a pseudo-element belong to that element.
+        let mut after = Vec::new();
+        let mut element = false;
+        for &s in two {
+            if element && self.is_pseudo(s) {
+                after = self.unify_simple(s, after)?;
+            } else {
+                element |= self.kind(s) == SimpleKind::PseudoElement;
+                result = self.unify_simple(s, result)?;
+            }
+        }
+        result.extend(after);
+        Some(result)
+    }
+
+    fn unify_simple(&self, s: u32, mut compound: Tokens) -> Option<Tokens> {
+        let kind = self.kind(s);
+        let first = compound.first().map(|&f| self.kind(f));
+        let lone_host = compound.len() == 1 && self.is_host(compound[0]);
+        match kind {
+            SimpleKind::Type | SimpleKind::Universal => {
+                match first {
+                    Some(SimpleKind::Universal) => compound[0] = s,
+                    Some(SimpleKind::Type) if kind == SimpleKind::Type && compound[0] != s => return None,
+                    Some(SimpleKind::Type) => {}
+                    _ if lone_host => return None,
+                    None => compound.push(s),
+                    _ if kind == SimpleKind::Type => compound.insert(0, s),
+                    _ => {}
+                }
+                Some(compound)
+            }
+            SimpleKind::PseudoClass | SimpleKind::PseudoElement => {
+                let host = self.is_host(s);
+                if compound.len() == 1 && (first == Some(SimpleKind::Universal) || lone_host && !host) {
+                    return self.unify_simple(compound[0], vec![s]);
+                }
+                if host && !compound.iter().all(|&c| self.is_host(c) || self.has_argument_list(c)) {
+                    return None;
+                }
+                if !host && !self.has_argument_list(s) && compound.iter().any(|&c| self.is_host(c)) {
+                    return None;
+                }
+                if compound.contains(&s) {
+                    return Some(compound);
+                }
+                match compound.iter().position(|&c| self.kind(c) == SimpleKind::PseudoElement) {
+                    Some(_) if kind == SimpleKind::PseudoElement => return None,
+                    Some(at) => compound.insert(at, s),
+                    None => compound.push(s),
+                }
+                Some(compound)
+            }
+            _ => {
+                if kind == SimpleKind::Id && compound.iter().any(|&c| c != s && self.kind(c) == SimpleKind::Id) {
+                    return None;
+                }
+                if compound.len() == 1 && (first == Some(SimpleKind::Universal) || lone_host) {
+                    return self.unify_simple(compound[0], vec![s]);
+                }
+                if !compound.contains(&s) {
+                    let at = compound.iter().position(|&c| self.is_pseudo(c)).unwrap_or(compound.len());
+                    compound.insert(at, s);
+                }
+                Some(compound)
+            }
+        }
+    }
+
+    fn unify_ids(&mut self, one: u32, two: u32) -> Option<u32> {
+        let unified = self.unify(self.compounds.get(one), self.compounds.get(two))?;
+        Some(self.compounds.intern(&unified).0)
+    }
+
+    /// Complex selectors that match what all of `complexes` match.
+    fn unify_complex(&mut self, mut complexes: Vec<Tokens>) -> Option<Vec<Tokens>> {
+        if complexes.len() == 1 {
+            return Some(complexes);
+        }
+        let mut base: Option<u32> = None;
+        let mut trailing = None;
+        for complex in &mut complexes {
+            let mut last = complex.pop()?;
+            if is_comb(last) {
+                if trailing.is_some_and(|t| t != last) {
+                    return None;
+                }
+                trailing = Some(last);
+                last = complex.pop().filter(|&t| !is_comb(t))?;
+            }
+            base = Some(match base {
+                None => last,
+                Some(base) => self.unify_ids(base, last)?,
+            });
+        }
+        let last = complexes.last_mut().unwrap();
+        last.push(base.unwrap());
+        last.extend(trailing);
+        let mut woven = self.weave(complexes);
+        woven.retain(|w| !adjacent_combinators(w));
+        Some(woven)
+    }
+
+    // ---- weaving --------------------------------------------------------
+
+    /// Every order in which the parents of nested selectors can combine.
+    fn weave(&mut self, complexes: Vec<Tokens>) -> Vec<Tokens> {
+        let mut complexes = complexes.into_iter();
+        let mut prefixes = vec![complexes.next().unwrap()];
+        for mut complex in complexes {
+            let Some(target) = complex.pop() else { continue };
+            if complex.is_empty() {
+                prefixes.iter_mut().for_each(|p| p.push(target));
+                continue;
+            }
+            let mut next = Vec::new();
+            for prefix in &prefixes {
+                for mut woven in self.weave_parents(prefix, &complex).unwrap_or_default() {
+                    woven.push(target);
+                    next.push(woven);
+                }
+            }
+            prefixes = next;
+        }
+        prefixes
+    }
+
+    fn weave_parents(&mut self, one: &[u32], two: &[u32]) -> Option<Vec<Tokens>> {
+        let lead = |t: &[u32]| t.iter().take_while(|&&t| is_comb(t)).count();
+        let (lead_one, lead_two) = (lead(one), lead(two));
+        let initial = merge_runs(&one[..lead_one], &two[..lead_two])?;
+        let mut one = one[lead_one..].to_vec();
+        let mut two = two[lead_two..].to_vec();
+        let last = self.final_combinators(&mut one, &mut two)?;
+
+        match (self.root(&one), self.root(&two)) {
+            (Some(a), Some(b)) => {
+                let root = self.unify_ids(a, b)?;
+                one[0] = root;
+                two[0] = root;
+            }
+            (Some(a), None) => two.insert(0, a),
+            (None, Some(b)) => one.insert(0, b),
+            (None, None) => {}
+        }
+
+        let mut one = groups(&one);
+        let mut two = groups(&two);
+        let shared = common(two.make_contiguous(), one.make_contiguous(), |a, b| {
+            if a == b {
+                return Some(a.clone());
+            }
+            if is_comb(a[0]) || is_comb(b[0]) {
+                return None;
+            }
+            if self.parent_super(a, b) {
+                return Some(b.clone());
+            }
+            if self.parent_super(b, a) {
+                return Some(a.clone());
+            }
+            if !self.must_unify(a, b) {
+                return None;
+            }
+            let mut unified = self.unify_complex(vec![a.clone(), b.clone()])?;
+            if unified.len() == 1 {
+                unified.pop()
+            } else {
+                None
+            }
+        });
+
+        let mut choices: Vec<Vec<Tokens>> = vec![vec![initial]];
+        for group in shared {
+            choices.push(chunks(&mut one, &mut two, |queue| {
+                queue.front().map_or(true, |front| self.parent_super(front, &group))
+            }));
+            choices.push(vec![group]);
+            one.pop_front();
+            two.pop_front();
+        }
+        choices.push(chunks(&mut one, &mut two, VecDeque::is_empty));
+        choices.extend(last);
+        choices.retain(|c| !c.is_empty());
+        Some(paths(&choices).into_iter().map(|p| p.concat()).collect())
+    }
+
+    /// Takes the trailing combinators off both, with the compounds they
+    /// follow, and returns the ways to combine them.
+    fn final_combinators(&mut self, one: &mut Tokens, two: &mut Tokens) -> Option<Vec<Vec<Tokens>>> {
+        let mut result = Vec::new();
+        loop {
+            let trail = |t: &Tokens| t.iter().rev().take_while(|&&t| is_comb(t)).count();
+            let (n_one, n_two) = (trail(one), trail(two));
+            if n_one == 0 && n_two == 0 {
+                break;
+            }
+            let a = one.split_off(one.len() - n_one);
+            let b = two.split_off(two.len() - n_two);
+            if n_one > 1 || n_two > 1 {
+                result.push(vec![merge_runs(&a, &b)?]);
+                break;
+            }
+            let (a, b) = (a.first().copied(), b.first().copied());
+            let choice = match (a, b) {
+                (Some(a), Some(b)) => {
+                    let (c1, c2) = (one.pop()?, two.pop()?);
+                    match (a, b) {
+                        (FOLLOWING, FOLLOWING) => {
+                            if self.covers(c1, c2) {
+                                vec![vec![c2, FOLLOWING]]
+                            } else if self.covers(c2, c1) {
+                                vec![vec![c1, FOLLOWING]]
+                            } else {
+                                let mut all =
+                                    vec![vec![c1, FOLLOWING, c2, FOLLOWING], vec![c2, FOLLOWING, c1, FOLLOWING]];
+                                all.extend(self.unify_ids(c1, c2).map(|u| vec![u, FOLLOWING]));
+                                all
+                            }
+                        }
+                        (FOLLOWING, NEXT) | (NEXT, FOLLOWING) => {
+                            let (following, next) = if a == FOLLOWING { (c1, c2) } else { (c2, c1) };
+                            if self.covers(following, next) {
+                                vec![vec![next, NEXT]]
+                            } else {
+                                let mut all = vec![vec![following, FOLLOWING, next, NEXT]];
+                                all.extend(self.unify_ids(following, next).map(|u| vec![u, NEXT]));
+                                all
+                            }
+                        }
+                        (CHILD, NEXT | FOLLOWING) => {
+                            one.extend([c1, CHILD]);
+                            vec![vec![c2, b]]
+                        }
+                        (NEXT | FOLLOWING, CHILD) => {
+                            two.extend([c2, CHILD]);
+                            vec![vec![c1, a]]
+                        }
+                        _ => vec![vec![self.unify_ids(c1, c2)?, a]],
+                    }
+                }
+                (Some(a), None) => {
+                    let c1 = one.pop()?;
+                    if a == CHILD && two.last().is_some_and(|&c2| self.covers(c2, c1)) {
+                        two.pop();
+                    }
+                    vec![vec![c1, a]]
+                }
+                (None, Some(b)) => {
+                    let c2 = two.pop()?;
+                    if b == CHILD && one.last().is_some_and(|&c1| self.covers(c1, c2)) {
+                        one.pop();
+                    }
+                    vec![vec![c2, b]]
+                }
+                (None, None) => break,
+            };
+            result.push(choice);
+        }
+        result.reverse();
+        Some(result)
+    }
+
+    /// The first compound if it matches the root of a document.
+    fn root(&self, tokens: &[u32]) -> Option<u32> {
+        let first = *tokens.first()?;
+        let is_root = !is_comb(first)
+            && self.compounds.get(first).iter().any(|&s| {
+                self.kind(s) == SimpleKind::PseudoClass
+                    && matches!(unvendor(self.name(s)), "root" | "host" | "host-context" | "scope")
+            });
+        is_root.then_some(first)
+    }
+
+    /// Both contain the same id or pseudo-element, so they mean one element.
+    fn must_unify(&self, one: &[u32], two: &[u32]) -> bool {
+        let unique = |tokens: &[u32]| -> Vec<u32> {
+            let compounds = tokens.iter().filter(|&&t| !is_comb(t));
+            compounds
+                .flat_map(|&t| self.compounds.get(t))
+                .copied()
+                .filter(|&s| matches!(self.kind(s), SimpleKind::Id | SimpleKind::PseudoElement))
+                .collect()
+        };
+        let one = unique(one);
+        !one.is_empty() && unique(two).iter().any(|s| one.contains(s))
+    }
+
+    // ---- superselectors -------------------------------------------------
+
+    /// Whether compound `one` matches everything `two` matches.
+    fn covers(&self, one: u32, two: u32) -> bool {
+        self.compound_super(self.compounds.get(one), self.compounds.get(two), &[])
+    }
+
+    fn compound_super(&self, one: &[u32], two: &[u32], parents: &[u32]) -> bool {
+        let element = |c: &[u32]| c.iter().position(|&s| self.kind(s) == SimpleKind::PseudoElement);
+        match (element(one), element(two)) {
+            (None, None) => one.iter().all(|&s| {
+                if self.has_argument_list(s) {
+                    self.pseudo_super(s, two, parents)
+                } else {
+                    self.simple_super(s, two)
+                }
+            }),
+            (Some(a), Some(b)) => {
+                let same = if self.has_argument_list(one[a]) {
+                    self.pseudo_super(one[a], &two[b..=b], parents)
+                } else {
+                    one[a] == two[b]
+                };
+                same && self.part_super(&one[..a], &two[..b], parents)
+                    && self.part_super(&one[a + 1..], &two[b + 1..], parents)
+            }
+            _ => false,
+        }
+    }
+
+    /// One side of a pseudo-element. No selector at all means `*`.
+    fn part_super(&self, one: &[u32], two: &[u32], parents: &[u32]) -> bool {
+        one.is_empty()
+            || if two.is_empty() {
+                one.iter().all(|&s| self.kind(s) == SimpleKind::Universal)
+            } else {
+                self.compound_super(one, two, parents)
+            }
+    }
+
+    fn simple_super(&self, s: u32, compound: &[u32]) -> bool {
+        self.kind(s) == SimpleKind::Universal
+            || compound.iter().any(|&other| {
+                if other == s {
+                    return true;
+                }
+                let Some(list) = self.inner.get(&other) else { return false };
+                // `.a` matches everything that `:is(.a.b, .a.c)` matches.
+                matches!(unvendor(self.name(other)), "is" | "matches" | "where" | "any")
+                    && list.iter().all(|&c| match *self.complexes.get(c) {
+                        [only] => !is_comb(only) && self.compounds.get(only).contains(&s),
+                        _ => false,
+                    })
+            })
+    }
+
+    fn pseudo_super(&self, s: u32, compound: &[u32], parents: &[u32]) -> bool {
+        let name = self.name(s);
+        let list = &self.inner[&s];
+        let same_name = |kind: SimpleKind| {
+            compound
+                .iter()
+                .filter(move |&&o| self.kind(o) == kind && self.name(o) == name)
+                .filter_map(|o| self.inner.get(o))
+        };
+        match unvendor(name) {
+            "matches" | "is" | "any" | "where" => {
+                same_name(SimpleKind::PseudoClass).any(|other| self.list_super(list, other))
+                    || list.iter().any(|&c| {
+                        let tokens = self.complexes.get(c);
+                        let Some((&last, init)) = tokens.split_last() else { return false };
+                        !is_comb(last) && self.complex_super(init, self.compounds.get(last), parents, compound)
+                    })
+            }
+            "has" | "host" | "host-context" => {
+                same_name(SimpleKind::PseudoClass).any(|other| self.list_super(list, other))
+            }
+            "slotted" => same_name(SimpleKind::PseudoElement).any(|other| self.list_super(list, other)),
+            "not" => list.iter().all(|&c| {
+                let last = *self.complexes.get(c).last().unwrap();
+                let last = if is_comb(last) { &[][..] } else { self.compounds.get(last) };
+                compound.iter().any(|&o| match self.kind(o) {
+                    kind @ (SimpleKind::Type | SimpleKind::Id) => {
+                        last.iter().any(|&s| s != o && self.kind(s) == kind)
+                    }
+                    _ => {
+                        self.name_of_pseudo(o) == Some(name)
+                            && self.inner.get(&o).is_some_and(|other| self.list_super(other, &[c]))
+                    }
+                })
+            }),
+            "current" => same_name(self.kind(s)).any(|other| other == list),
+            _ => false,
+        }
+    }
+
+    fn name_of_pseudo(&self, simple: u32) -> Option<&'a str> {
+        self.is_pseudo(simple).then(|| self.name(simple))
+    }
+
+    fn list_super(&self, one: &[u32], two: &[u32]) -> bool {
+        two.iter().all(|&b| one.iter().any(|&a| self.super_ids(a, b)))
+    }
+
+    fn super_ids(&self, one: u32, two: u32) -> bool {
+        let (Some((&a, one)), Some((&b, two))) =
+            (self.complexes.get(one).split_last(), self.complexes.get(two).split_last())
+        else {
+            return false;
+        };
+        !is_comb(a) && !is_comb(b) && self.complex_super(one, self.compounds.get(a), two, self.compounds.get(b))
+    }
+
+    /// Whether `one` as a parent matches every parent that `two` matches.
+    fn parent_super(&self, one: &[u32], two: &[u32]) -> bool {
+        !is_comb(one[0])
+            && !is_comb(two[0])
+            && one.len() <= two.len()
+            && self.complex_super(one, &self.base, two, &self.base)
+    }
+
+    /// Each selector is given as its tokens before the last compound, and
+    /// that compound.
+    fn complex_super(&self, one: &[u32], one_last: &[u32], two: &[u32], two_last: &[u32]) -> bool {
+        if adjacent_combinators(two) {
+            return false;
+        }
+        let (mut i, mut j) = (0, 0);
+        let mut previous = None;
+        loop {
+            let (left_one, left_two) = (one.len() + 1 - i, two.len() + 1 - j);
+            if left_one > left_two {
+                return false;
+            }
+            if left_one == 1 {
+                return !two.get(j).is_some_and(|&t| is_comb(t))
+                    && fits(previous, &two[j..])
+                    && self.compound_super(one_last, two_last, &two[j..]);
+            }
+            if is_comb(one[i]) || j < two.len() && is_comb(two[j]) {
+                return false;
+            }
+            let compound = self.compounds.get(one[i]);
+            // The first compound of `two` that this one covers.
+            let mut end = j + 1;
+            loop {
+                if end > two.len() {
+                    return false;
+                }
+                let t = two[end - 1];
+                let parents = two.get(j + 1..end - 1).unwrap_or(&[]);
+                if !is_comb(t) && self.compound_super(compound, self.compounds.get(t), parents) {
+                    break;
+                }
+                end += 1;
+            }
+            if !fits(previous, &two[j..end - 1]) {
+                return false;
+            }
+            let after_one = one.get(i + 1).copied().filter(|&t| is_comb(t));
+            let after_two = two.get(end).copied().filter(|&t| is_comb(t));
+            previous = after_one;
+            match (after_one, after_two) {
+                (Some(_), None) => return false,
+                (Some(a), Some(b)) => {
+                    if a == FOLLOWING && b == CHILD || a != FOLLOWING && a != b {
+                        return false;
+                    }
+                    i += 2;
+                    j = end + 1;
+                }
+                (None, Some(b)) => {
+                    if b != CHILD {
+                        return false;
+                    }
+                    i += 1;
+                    j = end + 1;
+                }
+                (None, None) => {
+                    i += 1;
+                    j = end;
+                }
+            }
+        }
+    }
+
+    // ---- extending ------------------------------------------------------
+
+    fn itself(&mut self, simples: &[u32]) -> R<Ext> {
+        let compound = self.compound(simples)?;
+        let id = self.complex(&[compound]);
+        Ok(Ext {
+            extender: Cx { id, line_break: false, original: false },
+            media: NONE,
+            optional: true,
+            itself: true,
+        })
+    }
+
+    fn extend_list(&mut self, list: &[Cx], new: New, media: u32) -> R<Option<Vec<Cx>>> {
+        let mut extended: Option<Vec<Cx>> = None;
+        for (i, &complex) in list.iter().enumerate() {
+            match (self.extend_complex(complex, new, media)?, &mut extended) {
+                (Some(result), Some(all)) => all.extend(result),
+                (Some(result), None) => {
+                    let mut all = list[..i].to_vec();
+                    all.extend(result);
+                    extended = Some(all);
+                }
+                (None, Some(all)) => all.push(complex),
+                (None, None) => {}
+            }
+        }
+        Ok(extended.map(|all| self.trim(all, |c| c.original)))
+    }
+
+    fn hidden(&self, complex: u32) -> bool {
+        self.complexes.get(complex).iter().any(|&t| {
+            !is_comb(t)
+                && self.compounds.get(t).iter().any(|&s| {
+                    self.kind(s) == SimpleKind::Placeholder
+                        || self.name_of_pseudo(s).is_some_and(|n| n != "not")
+                            && self.inner.get(&s).is_some_and(|l| l.iter().all(|&c| self.hidden(c)))
+                })
+        })
+    }
+
+    fn extend_complex(&mut self, complex: Cx, new: New, media: u32) -> R<Option<Vec<Cx>>> {
+        let tokens = self.complexes.get(complex.id).to_vec();
+        let single = |t: u32| (vec![t], false, false);
+        let mut options: Option<Vec<Vec<(Tokens, bool, bool)>>> = None;
+        for (i, &t) in tokens.iter().enumerate() {
+            let extended = if is_comb(t) { None } else { self.extend_compound(t, new, media, complex.original)? };
+            if let Some(extended) = extended {
+                let all = options.get_or_insert_with(|| tokens[..i].iter().map(|&t| vec![single(t)]).collect());
+                let of = |c: Cx| (self.complexes.get(c.id).to_vec(), c.line_break, c.original);
+                all.push(extended.into_iter().map(of).collect());
+            } else if let Some(all) = &mut options {
+                all.push(vec![single(t)]);
+            }
+        }
+        let Some(options) = options else { return Ok(None) };
+        let hidden = !complex.original && self.hidden(complex.id);
+        let mut result = Vec::new();
+        let mut first = true;
+        for path in paths(&options) {
+            let line_break = complex.line_break || path.iter().any(|p| p.1);
+            let keeps = path.iter().any(|(tokens, _, original)| {
+                *original && (hidden || new.is_none() && self.has_pseudo(tokens))
+            });
+            for tokens in self.weave(path.into_iter().map(|p| p.0).collect()) {
+                let original = keeps || first && complex.original;
+                if first || !adjacent_combinators(&tokens) {
+                    result.push(Cx { id: self.complex(&tokens), line_break, original });
+                }
+                first = false;
+            }
+        }
+        Ok(Some(result))
+    }
+
+    fn has_pseudo(&self, tokens: &[u32]) -> bool {
+        tokens.iter().any(|&t| !is_comb(t) && self.compounds.get(t).iter().any(|&s| self.is_pseudo(s)))
+    }
+
+    fn extend_compound(&mut self, compound: u32, new: New, media: u32, in_original: bool) -> R<Option<Vec<Cx>>> {
+        let simples = self.compounds.get(compound);
+        let touched = |&s: &u32| match new {
+            Some((target, _)) => s == target,
+            None => self.extensions.contains_key(&s),
+        };
+        if !simples.iter().any(|s| touched(s) || self.has_argument_list(*s)) {
+            return Ok(None);
+        }
+        let simples = simples.to_vec();
+        let mut options: Option<Vec<Vec<Ext>>> = None;
+        for (i, &s) in simples.iter().enumerate() {
+            let extended = self.extend_simple(s, new, media)?;
+            if options.is_none() && !extended.is_empty() {
+                options = Some(if i > 0 { vec![vec![self.itself(&simples[..i])?]] } else { Vec::new() });
+            }
+            if let Some(options) = &mut options {
+                if extended.is_empty() {
+                    options.push(vec![self.itself(&[s])?]);
+                } else {
+                    options.extend(extended);
+                }
+            }
+        }
+        let Some(options) = options else { return Ok(None) };
+        let fits_media = |e: &Ext| e.media == NONE || e.media == media;
+        if let [only] = &options[..] {
+            if !only.iter().all(fits_media) {
+                return media_clash();
+            }
+            return Ok(Some(only.iter().map(|e| e.extender).collect()));
+        }
+        let mut unified: Vec<Cx> = Vec::new();
+        for (i, path) in paths(&options).into_iter().enumerate() {
+            let mut own: Vec<u32> = Vec::new();
+            let mut others: Vec<Tokens> = Vec::new();
+            for e in &path {
+                let tokens = self.complexes.get(e.extender.id);
+                if i == 0 || e.itself {
+                    own.extend_from_slice(self.compounds.get(tokens[tokens.len() - 1]));
+                } else {
+                    others.push(tokens.to_vec());
+                }
+            }
+            if !own.is_empty() {
+                others.insert(0, vec![self.compound(&own)?]);
+            }
+            let Some(complexes) = self.unify_complex(others) else { continue };
+            if !path.iter().all(fits_media) {
+                return media_clash();
+            }
+            let line_break = path.iter().any(|e| e.extender.line_break);
+            for tokens in complexes {
+                unified.push(Cx { id: self.complex(&tokens), line_break, original: false });
+            }
+        }
+        let first = unified.first().map(|c| c.id);
+        Ok(Some(self.trim(unified, |c| in_original && Some(c.id) == first)))
+    }
+
+    /// The alternatives for one simple selector, or nothing if it has none.
+    fn extend_simple(&mut self, s: u32, new: New, media: u32) -> R<Vec<Vec<Ext>>> {
+        if self.has_argument_list(s) {
+            if let Some(pseudos) = self.extend_pseudo(s, new, media)? {
+                let mut all = Vec::with_capacity(pseudos.len());
+                for p in pseudos {
+                    all.push(match self.alternatives(p, new)? {
+                        Some(a) => a,
+                        None => vec![self.itself(&[p])?],
+                    });
+                }
+                return Ok(all);
+            }
+        }
+        Ok(self.alternatives(s, new)?.into_iter().collect())
+    }
+
+    fn alternatives(&mut self, s: u32, new: New) -> R<Option<Vec<Ext>>> {
+        let extenders = match new {
+            Some((target, list)) if target == s => list,
+            Some(_) => return Ok(None),
+            None => match self.extensions.get(&s) {
+                Some(list) => &list[..],
+                None => return Ok(None),
+            },
+        };
+        let mut all = Vec::with_capacity(extenders.len() + 1);
+        all.extend_from_slice(extenders);
+        all.insert(0, self.itself(&[s])?);
+        Ok(Some(all))
+    }
+
+    /// Extends the argument of `:not()` and similar.
+    fn extend_pseudo(&mut self, s: u32, new: New, media: u32) -> R<Option<Vec<u32>>> {
+        let ids = self.inner[&s].clone();
+        let list: Vec<Cx> = ids.iter().map(|&id| Cx { id, line_break: false, original: false }).collect();
+        let Some(extended) = self.extend_list(&list, new, media)? else { return Ok(None) };
+        if extended.iter().map(|c| c.id).eq(ids.iter().copied()) {
+            return Ok(None);
+        }
+        if self.inner_original.contains(&s) {
+            return unsupported("extending a pseudo-class argument twice");
+        }
+        let name = self.name(s);
+        let plain = unvendor(name);
+        let len = |e: &Self, id: u32| e.complexes.get(id).len();
+        // `:not(.a .b)` is not valid everywhere, so drop such results if the
+        // source did not use the form and something simpler remains.
+        let simpler = plain == "not"
+            && ids.iter().all(|&id| len(self, id) <= 1)
+            && extended.iter().any(|c| len(self, c.id) == 1);
+        let mut complexes: Vec<Cx> = Vec::with_capacity(extended.len());
+        for c in extended {
+            if simpler && len(self, c.id) > 1 {
+                continue;
+            }
+            let nested = match *self.complexes.get(c.id) {
+                [only] if !is_comb(only) => match *self.compounds.get(only) {
+                    [simple] if self.has_argument_list(simple) => Some(simple),
+                    _ => None,
+                },
+                _ => None,
+            };
+            let Some(nested) = nested else {
+                complexes.push(c);
+                continue;
+            };
+            let flatten = match plain {
+                "not" => matches!(unvendor(self.name(nested)), "matches" | "is" | "where"),
+                "has" | "host" | "host-context" | "slotted" => {
+                    complexes.push(c);
+                    continue;
+                }
+                _ => self.name(nested) == name,
+            };
+            if flatten {
+                let inner = self.inner[&nested].iter();
+                complexes.extend(inner.map(|&id| Cx { id, line_break: false, original: false }));
+            }
+        }
+        if plain == "not" && ids.len() == 1 {
+            if complexes.is_empty() {
+                return Ok(None);
+            }
+            let mut all = Vec::with_capacity(complexes.len());
+            for c in complexes {
+                all.push(self.pseudo_with(s, &[c])?);
+            }
+            return Ok(Some(all));
+        }
+        Ok(Some(vec![self.pseudo_with(s, &complexes)?]))
+    }
+
+    /// The same pseudo selector with another argument.
+    fn pseudo_with(&mut self, s: u32, list: &[Cx]) -> R<u32> {
+        if list.iter().skip(1).any(|c| c.line_break) {
+            return unsupported("a line break inside a pseudo-class argument");
+        }
+        let simple = self.e.sels.simples[s as usize];
+        let old = self.e.strs.get(simple.text);
+        let mut text = old.as_bytes()[..=old.find('(').unwrap()].to_vec();
+        let inner = self.store(list);
+        self.e.write_selector(&mut text, inner, None);
+        text.push(b')');
+        let id = self.e.simple(std::str::from_utf8(&text).unwrap(), simple.kind, inner);
+        if list.iter().any(|c| c.original) {
+            self.inner_original.insert(id);
+        }
+        self.inner.entry(id).or_insert_with(|| list.iter().map(|c| c.id).collect());
+        Ok(id)
+    }
+
+    fn compound_source(&self, compound: u32) -> i32 {
+        let of = |s: &u32| self.source_specificity.get(s).copied().unwrap_or(0);
+        self.compounds.get(compound).iter().map(of).max().unwrap_or(0)
+    }
+
+    /// Drops selectors that another one in the list makes redundant.
+    fn trim(&self, list: Vec<Cx>, original: impl Fn(&Cx) -> bool) -> Vec<Cx> {
+        if list.len() > 100 {
+            return list;
+        }
+        let mut result: VecDeque<Cx> = VecDeque::with_capacity(list.len());
+        let mut originals = 0;
+        for (i, &c) in list.iter().enumerate().rev() {
+            if original(&c) {
+                match result.iter().take(originals).position(|r| r.id == c.id) {
+                    Some(at) => {
+                        let kept = result.remove(at).unwrap();
+                        result.push_front(kept);
+                    }
+                    None => {
+                        originals += 1;
+                        result.push_front(c);
+                    }
+                }
+                continue;
+            }
+            let compounds = self.complexes.get(c.id).iter().filter(|&&t| !is_comb(t));
+            let source = compounds.map(|&t| self.compound_source(t)).max().unwrap_or(0);
+            let covers = |other: &Cx| self.specificity[other.id as usize].1 >= source && self.super_ids(other.id, c.id);
+            if !result.iter().any(covers) && !list[..i].iter().any(covers) {
+                result.push_front(c);
+            }
+        }
+        result.into()
+    }
+
+    // ---- replay ---------------------------------------------------------
+
+    fn each_simple(&self, complex: u32, f: &mut impl FnMut(u32)) {
+        for &t in self.complexes.get(complex).iter().filter(|&&t| !is_comb(t)) {
+            for &s in self.compounds.get(t) {
+                f(s);
+                if let Some(list) = self.inner.get(&s) {
+                    list.iter().for_each(|&c| self.each_simple(c, f));
+                }
+            }
+        }
+    }
+
+    fn register(&mut self, rule: u32) {
+        let mut found = Vec::new();
+        for c in &self.rules[rule as usize].selector {
+            self.each_simple(c.id, &mut |s| {
+                if self.containing.contains_key(&s) {
+                    found.push(s);
+                }
+            });
+        }
+        for s in found {
+            if self.registered.insert((s, rule)) {
+                self.containing.get_mut(&s).unwrap().push(rule);
+            }
+        }
+    }
+
+    fn add_rule(&mut self, node: u32) -> R<()> {
+        let n = self.e.out.nodes[node as usize];
+        let mut selector = self.top_list(n.a)?;
+        let mut media = NONE;
+        let mut at = n.parent;
+        while at != crate::out::ROOT {
+            let up = &self.e.out.nodes[at as usize];
+            if up.kind == Kind::Media {
+                media = up.a;
+                break;
+            }
+            at = up.parent;
+        }
+        let mut changed = false;
+        if !self.extensions.is_empty() {
+            if let Some(extended) = self.extend_list(&selector, None, media)? {
+                selector = extended;
+                changed = true;
+            }
+        }
+        self.rules.push(Rule { nodes: node, selector, media, changed });
+        self.register(self.rules.len() as u32 - 1);
+        Ok(())
+    }
+
+    fn merge(old: Ext, new: Ext) -> R<Ext> {
+        if old.media != NONE && new.media != NONE && old.media != new.media {
+            return error("You may not @extend the same selector from within different media queries.");
+        }
+        Ok(if new.optional && new.media == NONE {
+            old
+        } else if old.optional && old.media == NONE {
+            new
+        } else {
+            Ext { media: if old.media == NONE { new.media } else { old.media }, optional: true, ..old }
+        })
+    }
+
+    fn add_extension(&mut self, extend: Extend, extenders: &[Cx]) -> R<()> {
+        let target = extend.target;
+        let rules = self.containing.get(&target).filter(|r| !r.is_empty()).cloned();
+        let had_extensions = self.by_extender.contains_key(&target);
+        let mut new: Vec<Ext> = Vec::new();
+        for &extender in extenders {
+            let ext = Ext { extender, media: extend.media, optional: extend.optional, itself: false };
+            let sources = self.extensions.entry(target).or_default();
+            if let Some(old) = sources.iter_mut().find(|e| e.extender.id == extender.id) {
+                *old = Self::merge(*old, ext)?;
+                continue;
+            }
+            sources.push(ext);
+            let mut simples = Vec::new();
+            self.each_simple(extender.id, &mut |s| simples.push(s));
+            let specificity = self.specificity[extender.id as usize].0;
+            for s in simples {
+                self.by_extender.entry(s).or_default().push((target, ext));
+                self.source_specificity.entry(s).or_insert(specificity);
+            }
+            if rules.is_some() || had_extensions {
+                new.push(ext);
+            }
+        }
+        if new.is_empty() {
+            return Ok(());
+        }
+        if had_extensions {
+            let more = self.extend_extensions(target, &new)?;
+            for ext in more {
+                match new.iter_mut().find(|e| e.extender.id == ext.extender.id) {
+                    Some(old) => *old = ext,
+                    None => new.push(ext),
+                }
+            }
+        }
+        for rule in rules.unwrap_or_default() {
+            let r = &self.rules[rule as usize];
+            let (selector, media) = (r.selector.clone(), r.media);
+            let Some(extended) = self.extend_list(&selector, Some((target, &new)), media)? else { continue };
+            if extended.iter().map(|c| c.id).eq(selector.iter().map(|c| c.id)) {
+                continue;
+            }
+            let r = &mut self.rules[rule as usize];
+            r.selector = extended;
+            r.changed = true;
+            self.register(rule);
+        }
+        Ok(())
+    }
+
+    /// Applies new extensions of `target` to extenders that contain it.
+    fn extend_extensions(&mut self, target: u32, new: &[Ext]) -> R<Vec<Ext>> {
+        let mut more: Vec<Ext> = Vec::new();
+        for (of, ext) in self.by_extender[&target].clone() {
+            let Some(selectors) = self.extend_complex(ext.extender, Some((target, new)), ext.media)? else {
+                continue;
+            };
+            let skip = usize::from(selectors.first().is_some_and(|c| c.id == ext.extender.id));
+            for &extender in &selectors[skip..] {
+                let ext = Ext { extender, ..ext };
+                let sources = self.extensions.entry(of).or_default();
+                if let Some(old) = sources.iter_mut().find(|e| e.extender.id == extender.id) {
+                    *old = Self::merge(*old, ext)?;
+                    continue;
+                }
+                sources.push(ext);
+                let compounds = self.complexes.get(extender.id).iter().filter(|&&t| !is_comb(t));
+                for &s in compounds.flat_map(|&t| self.compounds.get(t)) {
+                    self.by_extender.entry(s).or_default().push((of, ext));
+                }
+                if of == target {
+                    match more.iter_mut().find(|e| e.extender.id == extender.id) {
+                        Some(old) => *old = ext,
+                        None => more.push(ext),
+                    }
+                }
+            }
+        }
+        Ok(more)
+    }
+}
+
+/// Whether the compounds between two matches agree with the combinator
+/// before them.
+fn fits(previous: Option<u32>, between: &[u32]) -> bool {
+    if between.is_empty() {
+        return true;
+    }
+    match previous {
+        None => true,
+        Some(FOLLOWING) => {
+            between.chunks(2).all(|pair| {
+                matches!(*pair, [compound, comb] if !is_comb(compound) && (comb == FOLLOWING || comb == NEXT))
+            })
+        }
+        Some(_) => false,
+    }
+}
+
+/// Two runs of combinators as one, if one contains the other.
+fn merge_runs(one: &[u32], two: &[u32]) -> Option<Tokens> {
+    let shared = common(one, two, |a, b| (a == b).then_some(*a));
+    if shared == one {
+        Some(two.to_vec())
+    } else if shared == two {
+        Some(one.to_vec())
+    } else {
+        None
+    }
 }
 
 impl<'a> Engine<'a> {
-    pub fn add_extend(&mut self, _text: u32, _optional: bool) -> R<()> {
-        unsupported("@extend")
+    pub fn add_extend(&mut self, text: u32, optional: bool) -> R<()> {
+        let node = self.current_rule();
+        if node == NONE || self.rule == NONE {
+            return error("@extend may only be used within style rules.");
+        }
+        let n = &self.out.nodes[node as usize];
+        let rule = if n.b == NONE { node } else { n.b };
+        let media = match self.run.media {
+            NONE => NONE,
+            list => self.media.texts[list as usize],
+        };
+        let list = self.parse_selector(text)?;
+        for c in self.sels.complexes_of(list).to_vec() {
+            let tokens = self.sels.tokens_of(c);
+            if tokens.iter().any(|&t| is_comb(t)) {
+                return error("complex selectors may not be extended.");
+            }
+            let &[target] = tokens else {
+                return error("compound selectors may no longer be extended.");
+            };
+            if self.sels.simples[target as usize].kind == SimpleKind::Parent {
+                return error("Parent selectors aren't allowed here.");
+            }
+            self.extends.push(Extend { at: self.out.nodes.len() as u32, rule, target, optional, media });
+        }
+        Ok(())
     }
 
     pub fn run_extends(&mut self) -> R<()> {
+        if self.extends.is_empty() {
+            return Ok(());
+        }
+        let extends = std::mem::take(&mut self.extends);
+        let base = self.simple("%", SimpleKind::Placeholder, NONE);
+        let mut x = Extender {
+            e: self,
+            compounds: Slices::default(),
+            complexes: Slices::default(),
+            specificity: Vec::new(),
+            inner: Ids::default(),
+            inner_original: HashSet::default(),
+            extensions: Ids::default(),
+            by_extender: Ids::default(),
+            source_specificity: Ids::default(),
+            containing: extends.iter().map(|e| (e.target, Vec::new())).collect(),
+            registered: Pairs::default(),
+            rules: Vec::new(),
+            base: [base],
+        };
+        let mut index: Ids<u32> = Ids::default();
+        // Which selector lists mention a target: 0 not yet known, 1 no, 2 yes.
+        let mut known: Vec<u8> = vec![0; x.e.sels.lists.len()];
+        let mut next = 0;
+        let end = x.e.out.nodes.len() as u32;
+        for i in 0..=extends.len() {
+            let until = extends.get(i).map_or(end, |e| e.at);
+            while next < until {
+                let n = x.e.out.nodes[next as usize];
+                if n.kind == Kind::Rule && n.b == NONE && mentions(&x.e.sels, n.a, &x.containing, &mut known) {
+                    index.insert(next, x.rules.len() as u32);
+                    x.add_rule(next)?;
+                }
+                next += 1;
+            }
+            let Some(&extend) = extends.get(i) else { break };
+            let extenders = match index.get(&extend.rule) {
+                Some(&r) => x.rules[r as usize].selector.clone(),
+                None => {
+                    let sel = x.e.out.nodes[extend.rule as usize].a;
+                    x.top_list(sel)?
+                }
+            };
+            x.add_extension(extend, &extenders)?;
+        }
+        for (target, sources) in &x.extensions {
+            if x.containing[target].is_empty() && sources.iter().any(|e| !e.optional) {
+                let target = x.e.simple_text(*target);
+                return error(format!(
+                    "The target selector was not found.\nUse \"@extend {target} !optional\" to avoid this error."
+                ));
+            }
+        }
+        let mut changed: Ids<u32> = Ids::default();
+        for i in 0..x.rules.len() {
+            if x.rules[i].changed {
+                let list = std::mem::take(&mut x.rules[i].selector);
+                changed.insert(x.rules[i].nodes, x.store(&list));
+            }
+        }
+        for i in 0..end {
+            let n = self.out.nodes[i as usize];
+            if n.kind == Kind::Rule {
+                if let Some(&sel) = changed.get(&if n.b == NONE { i } else { n.b }) {
+                    self.out.nodes[i as usize].a = sel;
+                }
+            }
+        }
         Ok(())
     }
+}
+
+fn mentions(sels: &Sels, list: u32, targets: &Ids<Vec<u32>>, known: &mut [u8]) -> bool {
+    if known[list as usize] == 0 {
+        let found = sels.complexes_of(list).iter().any(|&c| {
+            sels.tokens_of(c).iter().any(|&t| {
+                !is_comb(t) && {
+                    let inner = sels.simples[t as usize].inner;
+                    targets.contains_key(&t) || inner != NONE && mentions(sels, inner, targets, known)
+                }
+            })
+        });
+        known[list as usize] = 1 + u8::from(found);
+    }
+    known[list as usize] == 2
 }

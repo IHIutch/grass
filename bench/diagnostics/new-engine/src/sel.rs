@@ -510,6 +510,7 @@ impl<'a> Engine<'a> {
     // ---- parents --------------------------------------------------------
 
     /// Replaces `&` with `parent`, or nests below it if there is no `&`.
+    /// A selector with `&` takes only its parent's line breaks.
     pub fn resolve_selector(&mut self, sel: u32, parent: u32, implicit: bool) -> R<u32> {
         let info = self.sels.lists[sel as usize];
         if parent == NONE {
@@ -526,6 +527,8 @@ impl<'a> Engine<'a> {
         }
         let parents = self.sels.lists[parent as usize];
         let mut done: Vec<Complex> = Vec::with_capacity((info.len * parents.len) as usize);
+        // Where the results of each complex selector end in `done`.
+        let mut counts: Vec<usize> = Vec::with_capacity(info.len as usize);
         for i in info.start..info.start + info.len {
             let c = self.sels.complexes[i as usize];
             let (from, to) = (c.start as usize, (c.start + c.len) as usize);
@@ -533,6 +536,7 @@ impl<'a> Engine<'a> {
             if !has_parent {
                 if !implicit {
                     done.push(c);
+                    counts.push(done.len());
                     continue;
                 }
                 for j in parents.start..parents.start + parents.len {
@@ -550,6 +554,7 @@ impl<'a> Engine<'a> {
                         hidden: c.hidden || p.hidden,
                     });
                 }
+                counts.push(done.len());
                 continue;
             }
             let first = self.sels.tokens[from];
@@ -564,13 +569,14 @@ impl<'a> Engine<'a> {
                     self.sels.tokens.extend_from_within(p.start as usize..(p.start + p.len) as usize);
                     self.apply_suffix(first)?;
                     self.sels.tokens.extend_from_within(from + 1..to);
-                    done.push(self.sels.close_complex(start, c.line_break || p.line_break));
+                    done.push(self.sels.close_complex(start, p.line_break));
                 }
+                counts.push(done.len());
                 continue;
             }
             // General case: every `&` multiplies the results.
             let tokens = self.sels.tokens[from..to].to_vec();
-            let mut results: Vec<(Vec<u32>, bool)> = vec![(Vec::new(), c.line_break)];
+            let mut results: Vec<(Vec<u32>, bool)> = vec![(Vec::new(), false)];
             for t in tokens {
                 if !self.has_parent(t) {
                     results.iter_mut().for_each(|r| r.0.push(t));
@@ -606,9 +612,25 @@ impl<'a> Engine<'a> {
                 self.sels.tokens.extend_from_slice(&tokens);
                 done.push(self.sels.close_complex(start, line_break));
             }
+            counts.push(done.len());
         }
         let start = self.sels.complexes.len();
-        self.sels.complexes.extend(done);
+        if counts.len() == 1 {
+            self.sels.complexes.extend(done);
+        } else {
+            // The first result of each, then the second of each, and so on.
+            let mut round = 0;
+            while self.sels.complexes.len() - start < done.len() {
+                let mut from = 0;
+                for &to in &counts {
+                    if from + round < to {
+                        self.sels.complexes.push(done[from + round]);
+                    }
+                    from = to;
+                }
+                round += 1;
+            }
+        }
         Ok(self.sels.close_list(start))
     }
 

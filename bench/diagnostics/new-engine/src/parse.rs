@@ -238,6 +238,7 @@ impl<'e, 'a> Parser<'e, 'a> {
         let (parens, calc) = (self.in_parens, self.in_calc);
         self.in_parens = false;
         self.in_calc = false;
+        self.ws()?;
         let e = self.expression()?;
         self.in_parens = parens;
         self.in_calc = calc;
