@@ -126,23 +126,46 @@ the 0.61 and 0.51 ms that plan 006 measured for reading. Plan 006 also built Gra
 with a profile (PGO). Neither engine has one here, so the lead over a released
 Grass is probably smaller. We did not measure it.
 
-## Its structure is a prototype's
+## What a clean structure costs
 
-[deslop-please](https://github.com/deterministic-machines/deslop-please) 0.3.0, a
-linter for deep modules with narrow interfaces, reports 9 problems here and 38 in
-the rest of the repository, which is much larger. Most of the 9 have one cause:
-all but a few modules add methods to one `Engine` and can reach everything in it.
-Fourteen modules use each other in a circle.
+**About 1% at most.** The engine was one `Engine` struct whose methods could
+reach everything, in 14 modules that used each other in a circle. It is now five
+layers, and each uses only the ones before it:
 
-That has a cost. Reading a global without noting that a function depends on it
-gave the wrong CSS shown under [Checks](#checks), and nothing stopped the code
-from doing so. `src/slots.rs` now hides the values, at no measurable cost: 0.1%
-more instructions.
+| Layer | Holds | Knows |
+|---|---|---|
+| `values` | text, lists, maps, colors, calculations, built-in functions | nothing else |
+| `vars` | global variables and remembered function results | values |
+| `program` | the syntax tree and the parser | values, names of variables |
+| `sheet` | selectors, media queries, `@extend`, output | text |
+| `engine` | runs the program | all of them |
 
-A full version should have layers that know only those below: text and values,
-then the parsed program, then variables and remembered results, then selectors
-and output. Splitting `Engine` like that was not tried, so its effect on speed is
-not known.
+| | One `Engine` | Layers | |
+|---|---:|---:|---:|
+| Bootstrap | 3.62 ms, 46.0 M | 3.62 ms, 46.3 M | 0% time, +0.6% instructions |
+| Bulma | 9.01 ms, 127.9 M | 9.11 ms, 128.8 M | +1.2% time, +0.7% instructions |
+
+Medians of four runs of 60 rounds that alternate the two builds. Memory did not
+grow. The CSS and every sass-spec result are the same, and 6,780 new random
+stylesheets gave no wrong CSS. The other tables in this file are from before the
+split.
+
+**Hot functions must say how to compile them.** The first version of the split
+cost 1.3% and 1.9% more instructions. The compiler had stopped inlining the short
+paths of `eq`, `hash` and `read_global`, which nothing in the code had asked for.
+Five hints brought that back. The old version got the same hints in this
+comparison and did not change.
+
+**Reading a global without noting that a function depends on it** gave the wrong
+CSS shown under [Checks](#checks). Only `vars` can do that now.
+
+**A linter counts more problems, not fewer.**
+[deslop-please](https://github.com/deterministic-machines/deslop-please) 0.3.0
+reported 9 before and reports 19 now. The circle of 14 modules is gone, and what
+is left are circles of 3 to 6 modules inside one layer. But 12 public fields are
+now used from another module, mostly the text table (112 places) and the slots
+(32). They were as reachable before, only as fields of the one struct. Methods in
+their place would make the layers stricter. That was not tried.
 
 ## Other projects
 
@@ -272,12 +295,11 @@ gates/shares.sh $corpus                        # what each rule is worth (6 min)
 
 | File | What it does |
 |---|---|
-| [src/parse.rs](src/parse.rs) | Parses a file and turns variables into slots |
-| [src/eval.rs](src/eval.rs) | Runs it, and remembers function results |
-| [src/slots.rs](src/slots.rs) | The names of each module and what they hold |
-| [src/modules.rs](src/modules.rs) | `@use`, `@forward` and `with` |
-| [src/loops.rs](src/loops.rs) | Runs numeric `@while` loops directly |
-| [src/sel.rs](src/sel.rs), [src/extend.rs](src/extend.rs) | Selectors and `@extend` |
-| [src/out.rs](src/out.rs) | The output buffer and the order of rules |
-| [src/builtins.rs](src/builtins.rs), [src/calc.rs](src/calc.rs), [src/color.rs](src/color.rs) | Built-in functions |
+| [src/values](src/values) | Values, operators, calculations and built-in functions |
+| [src/vars](src/vars) | The names of each module, what they hold, and remembered results |
+| [src/program/parse.rs](src/program/parse.rs) | Parses a file and turns variables into slots |
+| [src/sheet](src/sheet) | Selectors, `@extend`, the output buffer and the order of rules |
+| [src/engine/eval.rs](src/engine/eval.rs) | Runs the program |
+| [src/engine/modules.rs](src/engine/modules.rs) | `@use`, `@forward` and `with` |
+| [src/engine/loops.rs](src/engine/loops.rs) | Runs numeric `@while` loops directly |
 | [harness](harness) | Compares and times the two engines |
