@@ -3,8 +3,8 @@
 //!
 //! `cursor` walks over characters, `expr` uses it to parse text with
 //! expressions, `conditions` uses both to parse what stands before the block of
-//! `@media` and `@supports` or after the URL of `@import`, and `stmt` uses all
-//! of them to parse statements.
+//! `@media`, `@supports` and `@at-root` or after the URL of `@import`, and
+//! `stmt` uses all of them to parse statements.
 
 mod conditions;
 mod cursor;

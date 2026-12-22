@@ -220,7 +220,10 @@ pub enum Stmt {
     Supports(Tpl, Block, Span),
     /// Index into `at_rules`.
     At(u32),
+    /// `@at-root` with a selector or without anything.
     AtRoot(Tpl, Block, Span),
+    /// `@at-root (with: ...)` or `(without: ...)`.
+    AtRootQuery(Tpl, Block),
     /// The name of a Sass file.
     Import(u32),
     /// An `@import` for the browser: its URL with what follows.

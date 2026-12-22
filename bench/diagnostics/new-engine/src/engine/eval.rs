@@ -339,7 +339,25 @@ impl<'a> Engine<'a> {
                     self.inside(body)?;
                 }
                 Stmt::At(id) => self.at_rule(id)?,
-                Stmt::AtRoot(sel, body, span) => self.at_root(sel, body, span)?,
+                Stmt::AtRoot(sel, body, span) => {
+                    let opened = self.sheet.open_root(&self.v, None)?;
+                    if sel.len == 0 {
+                        self.exec(body)?;
+                    } else {
+                        self.style_rule(sel, body, span)?;
+                    }
+                    if opened {
+                        self.sheet.close();
+                    }
+                }
+                Stmt::AtRootQuery(query, body) => {
+                    let query = self.text_of(query)?;
+                    if self.sheet.open_root(&self.v, Some(query))? {
+                        self.inside(body)?;
+                    } else {
+                        self.exec(body)?;
+                    }
+                }
                 Stmt::Import(url) => {
                     let path = self.resolve(url, true)?;
                     self.run.importing += 1;
@@ -694,11 +712,7 @@ impl<'a> Engine<'a> {
             self.sheet.open_keyframe(&mut self.v, text, span)?;
             return self.inside(body);
         }
-        self.rule_with(text, body, span)
-    }
-
-    fn rule_with(&mut self, selector: u32, body: Block, span: Span) -> R<()> {
-        self.sheet.open_rule(&mut self.v, selector, span)?;
+        self.sheet.open_rule(&mut self.v, text, span)?;
         self.exec(body)?;
         self.sheet.close_rule();
         Ok(())
@@ -742,17 +756,6 @@ impl<'a> Engine<'a> {
         self.not_in_declaration("At-rules")?;
         self.sheet.open_at_rule(&self.v.text(name)[1..], text, span)?;
         self.inside(body)
-    }
-
-    fn at_root(&mut self, sel: Tpl, body: Block, span: Span) -> R<()> {
-        self.sheet.open_root()?;
-        if sel.len == 0 {
-            return self.inside(body);
-        }
-        let text = self.text_of(sel)?;
-        self.rule_with(text, body, span)?;
-        self.sheet.close();
-        Ok(())
     }
 
     // ---- calls ----------------------------------------------------------
