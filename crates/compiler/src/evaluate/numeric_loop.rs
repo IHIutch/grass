@@ -18,6 +18,10 @@
 //! - Units never have to be converted, never cause an error, and no variable
 //!   changes its unit. This holds for code that never runs too.
 //!
+//! A source map also needs to know, for each variable, the span of the
+//! expression it was last assigned, or of the one that a variable was copied
+//! from. The loop keeps track of these spans only if there is a source map.
+//!
 //! [`run`] gives up on any other loop, and on one that reaches
 //! [`MAX_ITERATIONS`]. It has changed nothing by then, so the interpreter can
 //! run the loop from the start.
@@ -28,8 +32,10 @@
 //! the running function if there is one, and the interpreter reports nothing
 //! about such a scope either.
 
+use codemap::Span;
+
 use crate::{
-    ast::{AstExpr, AstStmt, AstWhile},
+    ast::{AstExpr, AstStmt, AstVariableDecl, AstWhile},
     common::{BinaryOp, Identifier},
     unit::Unit,
     value::{Number, SassNumber, Value},
@@ -57,6 +63,13 @@ enum Op {
     Copy {
         to: Register,
         from: Register,
+    },
+    /// Records where the value just copied to the variable `to` comes from:
+    /// the same place as that of the variable `from`, if known, or `span`.
+    Locate {
+        to: Register,
+        from: Option<Register>,
+        span: Span,
     },
     /// `+`, `-` or `*`.
     Compute {
@@ -90,7 +103,7 @@ struct Variable {
 /// Runs `while_stmt` if that is possible without the interpreter, whose scope
 /// for the loop must not have been entered yet. Returns whether it did. If not,
 /// nothing has changed.
-pub(super) fn run(env: &mut Environment, while_stmt: &AstWhile) -> bool {
+pub(super) fn run(env: &mut Environment, while_stmt: &AstWhile, source_map: bool) -> bool {
     debug_assert!(!env.at_root(), "assigning globals has to be reported");
     #[cfg(test)]
     if test_support::is_off() {
@@ -102,6 +115,7 @@ pub(super) fn run(env: &mut Environment, while_stmt: &AstWhile) -> bool {
         variables: Vec::new(),
         registers: Vec::new(),
         ops: Vec::new(),
+        spans: source_map.then(Vec::new),
     };
     let ran = numeric_loop
         .compile_block(&while_stmt.condition, while_stmt.body, true, 0)
@@ -120,12 +134,18 @@ struct NumericLoop<'a> {
     variables: Vec<Variable>,
     registers: Vec<Number>,
     ops: Vec<Op>,
+    /// The span to record for the variable in each register, if known. `None`
+    /// without a source map.
+    spans: Option<Vec<Option<Span>>>,
 }
 
 /// Every `None` means that the interpreter has to run the loop.
 impl NumericLoop<'_> {
     fn new_register(&mut self, number: Number) -> Register {
         self.registers.push(number);
+        if let Some(spans) = &mut self.spans {
+            spans.push(None);
+        }
         self.registers.len() - 1
     }
 
@@ -165,6 +185,9 @@ impl NumericLoop<'_> {
             None => (Number::zero(), new?.clone()),
         };
         let register = self.new_register(number);
+        if let Some(spans) = &mut self.spans {
+            spans[register] = self.env.scopes.get_var_span_entry(name).flatten();
+        }
         self.variables.push(Variable {
             name,
             register,
@@ -251,6 +274,28 @@ impl NumericLoop<'_> {
         }
     }
 
+    /// Compiles `decl`, which has no flags or namespace.
+    fn compile_assignment(&mut self, decl: &AstVariableDecl, can_create: bool) -> Option<()> {
+        let value = &decl.value;
+        let (from, unit) = self.compile_expr(&value.node, 0)?;
+        let variable = self.variable(decl.name, can_create.then_some(&unit))?;
+        if variable.unit != unit {
+            return None;
+        }
+        variable.assigned = true;
+        let to = variable.register;
+        self.emit(Op::Copy { to, from })?;
+        if self.spans.is_some() {
+            // Like `Visitor::provenance_span`.
+            self.emit(Op::Locate {
+                to,
+                from: matches!(value.node, AstExpr::Variable { .. }).then_some(from),
+                span: value.span,
+            })?;
+        }
+        Some(())
+    }
+
     /// Compiles an `@if` or, if it `repeats`, a `@while`. The outermost loop
     /// has a `depth` of 0.
     fn compile_block(
@@ -272,14 +317,7 @@ impl NumericLoop<'_> {
                 AstStmt::VariableDecl(decl)
                     if decl.namespace.is_none() && !decl.is_guarded && !decl.is_global =>
                 {
-                    let (from, unit) = self.compile_expr(&decl.value.node, 0)?;
-                    let variable = self.variable(decl.name, (depth == 0).then_some(&unit))?;
-                    if variable.unit != unit {
-                        return None;
-                    }
-                    variable.assigned = true;
-                    let to = variable.register;
-                    self.emit(Op::Copy { to, from })?;
+                    self.compile_assignment(decl, depth == 0)?;
                 }
                 AstStmt::If(if_stmt) => match (if_stmt.if_clauses, if_stmt.else_clause) {
                     ([clause], None) => {
@@ -317,6 +355,11 @@ impl NumericLoop<'_> {
             position += 1;
             match *op {
                 Op::Copy { to, from } => registers[to] = registers[from],
+                Op::Locate { to, from, span } => {
+                    if let Some(spans) = &mut self.spans {
+                        spans[to] = from.and_then(|from| spans[from]).or(Some(span));
+                    }
+                }
                 Op::Compute {
                     to,
                     left,
@@ -372,6 +415,13 @@ impl NumericLoop<'_> {
                         as_slash: None,
                     }),
                 );
+                let span = self
+                    .spans
+                    .as_ref()
+                    .and_then(|spans| spans[variable.register]);
+                if let Some(span) = span {
+                    self.env.scopes.insert_var_last_span(variable.name, span);
+                }
             }
         }
     }

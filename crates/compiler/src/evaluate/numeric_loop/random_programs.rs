@@ -1,5 +1,5 @@
 //! Compiles random loops with and without the interpreter, and expects the
-//! same CSS, the same error and the same messages.
+//! same CSS, the same source map, the same error and the same messages.
 //!
 //! Most loops only compute with numbers. Some have one part that
 //! [`run`](super::run) doesn't support, or that makes it give up depending on
@@ -18,7 +18,9 @@ use codemap::SpanLoc;
 use super::test_support::{count_loops, with_interpreter};
 use crate::{Logger, Options};
 
-const PROGRAMS: u64 = 600;
+const PROGRAMS: u64 = 400;
+/// Every program is compiled without and with a source map.
+const COMPILES: u64 = PROGRAMS * 2;
 
 #[test]
 fn random_loops_compile_the_same_with_the_interpreter() {
@@ -28,40 +30,44 @@ fn random_loops_compile_the_same_with_the_interpreter() {
 
     for seed in 0..PROGRAMS {
         let input = Program::generate(seed);
-        let expected = with_interpreter(|| compile(&input));
-        let (actual, program_loops) = count_loops(|| compile(&input));
+        for source_map in [false, true] {
+            let expected = with_interpreter(|| compile(&input, source_map));
+            let (actual, program_loops) = count_loops(|| compile(&input, source_map));
 
-        // Both sides panicking alike is still a bug, just not one of the loops.
-        let panicked = expected.panicked || actual.panicked;
-        assert!(
-            expected == actual && !panicked,
-            "seed {seed}: the program {}\n\n{}\n===== program\n{input}\n\
-             ===== with the interpreter\n{}\n===== without it\n{}",
-            if panicked {
-                "panics"
-            } else {
-                "compiles differently when loops run without the interpreter; \
-                 see the docs of `numeric_loop`"
-            },
-            first_difference(&expected.text, &actual.text),
-            expected.text,
-            actual.text,
-        );
+            // Both sides panicking alike is still a bug, just not one of the
+            // loops.
+            let panicked = expected.panicked || actual.panicked;
+            assert!(
+                expected == actual && !panicked,
+                "seed {seed}, source map {source_map}: the program {}\n\n{}\n\
+                 ===== program\n{input}\n\
+                 ===== with the interpreter\n{}\n===== without it\n{}",
+                if panicked {
+                    "panics"
+                } else {
+                    "compiles differently when loops run without the interpreter; \
+                     see the docs of `numeric_loop`"
+                },
+                first_difference(&expected.text, &actual.text),
+                expected.text,
+                actual.text,
+            );
 
-        compiled += u64::from(expected.compiled);
-        fast += u64::from(program_loops > 0);
-        loops += u64::from(program_loops);
+            compiled += u64::from(expected.compiled);
+            fast += u64::from(program_loops > 0);
+            loops += u64::from(program_loops);
+        }
     }
 
     // Programs that fail early, or whose loops the interpreter runs either
     // way, test nothing.
     assert!(
-        compiled >= PROGRAMS * 8 / 10,
-        "only {compiled} of {PROGRAMS} programs compile"
+        compiled >= COMPILES * 8 / 10,
+        "only {compiled} of {COMPILES} compiles succeed"
     );
     assert!(
-        fast >= PROGRAMS * 8 / 10 && loops >= PROGRAMS * 4,
-        "only {fast} of {PROGRAMS} programs run a loop without the interpreter, \
+        fast >= COMPILES * 8 / 10 && loops >= COMPILES * 4,
+        "only {fast} of {COMPILES} compiles run a loop without the interpreter, \
          {loops} loops in total"
     );
 }
@@ -69,22 +75,29 @@ fn random_loops_compile_the_same_with_the_interpreter() {
 /// All that can be observed about compiling a program.
 #[derive(Debug, PartialEq)]
 struct Outcome {
-    /// The messages, followed by the CSS or the error.
+    /// The messages, followed by the CSS and the source map or by the error.
     text: String,
     compiled: bool,
     panicked: bool,
 }
 
-fn compile(input: &str) -> Outcome {
+fn compile(input: &str, source_map: bool) -> Outcome {
     let messages = Messages::default();
-    let options = Options::default().logger(&messages);
-    let result = catch_unwind(AssertUnwindSafe(|| crate::from_string(input, &options)));
+    let options = Options::default().logger(&messages).source_map(source_map);
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        crate::from_string_with_source_map(input, &options)
+    }));
 
     let mut text = messages.0.take();
     let compiled = matches!(result, Ok(Ok(_)));
     let panicked = result.is_err();
     match result {
-        Ok(Ok(css)) => text.push_str(&css),
+        Ok(Ok((css, map))) => {
+            text.push_str(&css);
+            if let Some(map) = map {
+                text.push_str(&map.to_json(None, false));
+            }
+        }
         Ok(Err(error)) => text.push_str(&error.to_string()),
         Err(_) => text.push_str("(panic; the test's output has its message)"),
     }
@@ -215,12 +228,14 @@ impl Program {
             let _ = write!(input, "{change}\n.s {{\n{calls}}}\n");
         }
 
-        // Outside of functions, a loop can also emit CSS.
+        // Outside of functions, a loop can also emit CSS, and the source map
+        // tells where the variables were last assigned.
         self.choose_unit();
         let (a, b) = (self.number(), self.number());
         let _ = write!(
             input,
-            ".block {{\n  $a: {a}; $b: {b};\n{}  r: exact($a) exact($b) exact($x) $done;\n}}\n\
+            ".block {{\n  $a: {a}; $b: {b};\n{}  r: exact($a) exact($b) exact($x) $done;\n  \
+             a: $a;\n  b: $b;\n  x: $x;\n}}\n\
              .globals {{ r: $g $step $new; }}\n",
             self.setup_and_loop()
         );

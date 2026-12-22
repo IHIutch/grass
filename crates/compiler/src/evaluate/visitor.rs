@@ -4848,10 +4848,8 @@ impl<'a> Visitor<'a> {
     }
 
     fn visit_while_stmt(&mut self, while_stmt: &AstWhile<'static>) -> SassResult<Option<Value>> {
-        // Source maps also need the span of each variable's last assignment.
-        if !self.options.source_map
-            && !self.env.at_root()
-            && numeric_loop::run(&mut self.env, while_stmt)
+        if !self.env.at_root()
+            && numeric_loop::run(&mut self.env, while_stmt, self.options.source_map)
         {
             return Ok(None);
         }

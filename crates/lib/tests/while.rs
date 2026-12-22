@@ -698,3 +698,43 @@ test!(
      }"#,
     "a {\n  below: 99999 4999850001;\n  at: 100000 4999950000;\n  above: 100001 5000050000;\n}\n"
 );
+
+/// Each variable points at the expression it was last assigned, or at the one
+/// it was copied from at the time.
+#[test]
+fn while_source_map_points_at_last_assignments() {
+    let input = "a {
+  $first: 1;
+  $copy: 1;
+  $kept: 1;
+  $chain: 1;
+  $i: 0;
+  @while $i < 3 {
+    $chain: $copy;
+    $copy: $first;
+    $first: $first * 2;
+    @if $i > 5 {
+      $kept: 2;
+    }
+    $i: $i + 1;
+  }
+  first: $first;
+  copy: $copy;
+  chain: $chain;
+  kept: $kept;
+  i: $i;
+}
+";
+    let options = grass::Options::default().source_map(true);
+    let (css, map) = grass::from_string_with_source_map(input, &options).unwrap();
+    assert_eq!(
+        css,
+        "a {\n  first: 8;\n  copy: 4;\n  chain: 2;\n  kept: 1;\n  i: 3;\n}\n"
+    );
+    let map = map.unwrap().to_json(None, false);
+    let mappings = "AAAA;EAeE,OANU;EAOV,MAPU;EAQV,OARU;EASV,MAfO;EAgBP,GANM";
+    assert!(
+        map.contains(&format!("\"mappings\":\"{mappings}\"")),
+        "{map}"
+    );
+}
