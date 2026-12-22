@@ -153,8 +153,9 @@ split.
 **Hot functions must say how to compile them.** The first version of the split
 cost 1.3% and 1.9% more instructions. The compiler had stopped inlining the short
 paths of `eq`, `hash` and `read_global`, which nothing in the code had asked for.
-Five hints brought that back. The old version got the same hints in this
-comparison and did not change.
+Six hints on these and on calls to built-in functions brought most of it back.
+The old version got the three that apply to it in this comparison, and did not
+change.
 
 **Reading a global without noting that a function depends on it** gave the wrong
 CSS shown under [Checks](#checks). Only `vars` can do that now.
