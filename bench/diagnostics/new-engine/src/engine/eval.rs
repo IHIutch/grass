@@ -3,7 +3,7 @@
 
 use super::call::{check_positional, place, simple_places, wrong_count, ArgList};
 use super::loops::Loops;
-use crate::files::FileTree;
+use crate::files::{FileTree, Sources, Span};
 use crate::program::*;
 use crate::sheet::Sheet;
 use crate::values::builtins::{self, calc_only, name_of, string, Ask, Builtin, Does, BUILTINS};
@@ -28,12 +28,6 @@ struct Run<'a> {
     content: u32,
     /// Of the names of nested declarations.
     prefix: String,
-    /// Where the last output statement ended, for trailing comments. NONE
-    /// when not known.
-    last_end: u32,
-    /// `last_end` is the opening brace of the block at hand, which holds
-    /// nothing yet.
-    at_open: bool,
     file: u32,
     depth: u32,
     /// The module that called the built-in function now running.
@@ -42,8 +36,7 @@ struct Run<'a> {
     importing: u32,
     /// Files by path and module: statements and slots.
     parsed: Vec<(u32, u32, Block, u32)>,
-    /// Source text of every file, by its offset in the whole program.
-    sources: Vec<(u32, &'a str)>,
+    sources: Sources<'a>,
 }
 
 pub struct Engine<'a> {
@@ -82,14 +75,12 @@ impl<'a> Engine<'a> {
                 contents: Vec::with_capacity(64),
                 content: NONE,
                 prefix: String::new(),
-                last_end: NONE,
-                at_open: false,
                 file: NONE,
                 depth: 0,
                 caller: 0,
                 importing: 0,
                 parsed: Vec::new(),
-                sources: Vec::new(),
+                sources: Sources::default(),
             },
         }
     }
@@ -106,7 +97,7 @@ impl<'a> Engine<'a> {
         let path = self.v.intern(entry);
         self.vars.enter_module(path, Config::default());
         self.run_file(entry, 0)?;
-        self.sheet.finish(&mut self.v)
+        self.sheet.finish(&mut self.v, &self.run.sources)
     }
 
     fn run_file(&mut self, path: &str, module: u32) -> R<()> {
@@ -127,8 +118,7 @@ impl<'a> Engine<'a> {
                         error(format!("{path}: Invalid UTF-8."))
                     };
                 };
-                let base = self.run.sources.last().map_or(0, |s| s.0 + s.1.len() as u32 + 1);
-                self.run.sources.push((base, src));
+                let base = self.run.sources.add(id, src);
                 let (block, slots) = Parser::new(
                     &mut self.v,
                     &mut self.ast,
@@ -222,9 +212,7 @@ impl<'a> Engine<'a> {
         let path = self.resolve(url, false)?;
         let id = self.v.intern(&path);
         if let Some(module) = self.vars.loaded(id, &config)? {
-            if self.sheet.repeat_comments(module)? {
-                self.ends_at(NONE);
-            }
+            self.sheet.repeat_comments(module)?;
             return Ok((module, config));
         }
         self.vars.enter_module(id, config);
@@ -287,7 +275,7 @@ impl<'a> Engine<'a> {
                 }
                 Stmt::SetMaybe(id) => self.set_maybe(id)?,
                 Stmt::Clear(slot) => self.set_local(slot, V::Undef),
-                Stmt::Rule(sel, body, open, end) => self.style_rule(sel, body, open, end)?,
+                Stmt::Rule(sel, body, span) => self.style_rule(sel, body, span)?,
                 Stmt::If(start, count) => {
                     for c in 0..count {
                         let at = (start + c * 3) as usize;
@@ -331,25 +319,26 @@ impl<'a> Engine<'a> {
                     }
                 }
                 Stmt::Content(call) => self.content(call)?,
-                Stmt::Media(query, body) => self.media_rule(query, body)?,
-                Stmt::Supports(cond, body) => {
+                Stmt::Media(query, body, span) => self.media_rule(query, body, span)?,
+                Stmt::Supports(cond, body, span) => {
                     let text = self.text_of(cond)?;
                     self.not_in_declaration("At-rules")?;
-                    self.sheet.open_supports(text)?;
+                    self.sheet.open_supports(text, span)?;
                     self.inside(body)?;
                 }
-                Stmt::At(name, value, body) => self.at_rule(name, value, body)?,
-                Stmt::AtLeaf(name, value) => {
-                    let text = self.at_text(name, value)?;
-                    self.sheet.statement(text);
-                    self.ends_at(NONE);
-                }
-                Stmt::AtRoot(sel, body) => self.at_root(sel, body)?,
+                Stmt::At(id) => self.at_rule(id)?,
+                Stmt::AtRoot(sel, body, span) => self.at_root(sel, body, span)?,
                 Stmt::Import(url) => {
                     let path = self.resolve(url, true)?;
                     self.run.importing += 1;
                     self.run_file(&path, self.vars.module())?;
                     self.run.importing -= 1;
+                }
+                Stmt::CssImport(text, span) => {
+                    let text = self.text_of(text)?;
+                    let text = format!("@import {}", self.v.text(text));
+                    let text = self.v.intern(&text);
+                    self.sheet.import(text, span);
                 }
                 Stmt::CustomDecl(d) => self.custom_declaration(d)?,
                 Stmt::NestedDecl(d, body) => {
@@ -628,7 +617,7 @@ impl<'a> Engine<'a> {
                 self.v.cut_draft(mark);
                 return if custom { unsupported("an empty custom property") } else { Ok(()) };
             }
-            self.print_declaration(mark, name_end, b": ", d.end);
+            self.print_declaration(mark, name_end, b": ", d.span);
             return Ok(());
         }
         let v = self.expr(d.value)?;
@@ -638,17 +627,16 @@ impl<'a> Engine<'a> {
             return if custom { unsupported("an empty custom property") } else { Ok(()) };
         }
         self.v.draft_value(v, true)?;
-        self.print_declaration(mark, name_end, b": ", d.end);
+        self.print_declaration(mark, name_end, b": ", d.span);
         Ok(())
     }
 
     /// Prints the name and value that sit in the scratch text after `mark`.
-    fn print_declaration(&mut self, mark: usize, name_end: usize, colon: &[u8], end: u32) {
+    fn print_declaration(&mut self, mark: usize, name_end: usize, colon: &[u8], span: Span) {
         let text = self.v.drafted(mark..);
         let (name, value) = text.split_at(name_end - mark);
-        self.sheet.declaration([self.run.prefix.as_bytes(), name], colon, value);
+        self.sheet.declaration([self.run.prefix.as_bytes(), name], colon, value, span);
         self.v.cut_draft(mark);
-        self.ends_at(end);
     }
 
     fn custom_declaration(&mut self, id: u32) -> R<()> {
@@ -669,45 +657,8 @@ impl<'a> Engine<'a> {
         if text.contains(&b'\n') {
             return unsupported("a custom property over several lines");
         }
-        self.print_declaration(mark, name_end, b":", d.end);
+        self.print_declaration(mark, name_end, b":", d.span);
         Ok(())
-    }
-
-    /// Whether a comment starts on the line where the previous output ended.
-    fn is_trailing(&self, c: &Comment) -> R<bool> {
-        if !c.same_line {
-            return Ok(false);
-        }
-        let last = self.run.last_end;
-        if last == NONE {
-            return unsupported("a comment on the same line as this statement");
-        }
-        let at = self.run.sources.partition_point(|s| s.0 <= c.start) - 1;
-        let (base, text) = self.run.sources[at];
-        let newline = |from: u32, to: u32| {
-            text.as_bytes()[(from - base) as usize..(to - base) as usize].contains(&b'\n')
-        };
-        if last < base || last > base + text.len() as u32 {
-            return Ok(false);
-        }
-        if last > c.start {
-            if !newline(c.start, last) {
-                return unsupported("a comment printed after later text of its own line");
-            }
-            return Ok(false);
-        }
-        let mut from = last;
-        if self.run.at_open {
-            // The nearest brace counts, even that of an `@include` block.
-            let between = &text[(last - base) as usize..(c.start - base) as usize];
-            from += between.rfind('{').map_or(0, |i| i as u32);
-        }
-        Ok(!newline(from, c.start))
-    }
-
-    fn ends_at(&mut self, offset: u32) {
-        self.run.last_end = offset;
-        self.run.at_open = false;
     }
 
     fn comment(&mut self, id: u32) -> R<()> {
@@ -717,62 +668,41 @@ impl<'a> Engine<'a> {
         let c = self.ast.comments[id as usize];
         let text = self.text_of(c.text)?;
         let s = self.v.text(text);
-        let trailing = if self.sheet.at_start() && !self.run.at_open && c.same_line {
-            // First in a rule that is printed again. Its brace counts.
-            let at = self.run.sources.partition_point(|s| s.0 <= c.start) - 1;
-            let (base, text) = self.run.sources[at];
-            let line = text[..(c.start - base) as usize].rsplit('\n').next().unwrap();
-            if line.contains('{') {
-                return unsupported("a comment after a rule on the line of the outer rule");
-            }
-            false
-        } else {
-            self.is_trailing(&c)?
-        };
         if s.starts_with("/*# sourceMappingURL=") || s.starts_with("/*# sourceURL=") {
             return unsupported("source map comments");
         }
-        self.sheet.comment(s, c.column as usize, trailing);
-        self.ends_at(c.start + s.len() as u32);
-        if c.text.len > 1 {
-            self.ends_at(NONE);
-        }
+        self.sheet.comment(s, c.column as usize, c.span);
         Ok(())
     }
 
-    fn style_rule(&mut self, sel: Tpl, body: Block, open: u32, end: u32) -> R<()> {
+    fn style_rule(&mut self, sel: Tpl, body: Block, span: Span) -> R<()> {
         self.not_in_declaration("Style rules")?;
         let text = self.text_of(sel)?;
         if self.sheet.in_keyframes() {
-            self.sheet.open_keyframe(&mut self.v, text)?;
+            self.sheet.open_keyframe(&mut self.v, text, span)?;
             return self.inside(body);
         }
-        self.rule_with(text, body, open, end)
+        self.rule_with(text, body, span)
     }
 
-    fn rule_with(&mut self, selector: u32, body: Block, open: u32, end: u32) -> R<()> {
-        self.sheet.open_rule(&mut self.v, selector)?;
-        self.run.last_end = open;
-        self.run.at_open = true;
+    fn rule_with(&mut self, selector: u32, body: Block, span: Span) -> R<()> {
+        self.sheet.open_rule(&mut self.v, selector, span)?;
         self.exec(body)?;
         self.sheet.close_rule();
-        self.ends_at(end);
         Ok(())
     }
 
     /// Runs `body` in the block that was just opened, then closes it.
     fn inside(&mut self, body: Block) -> R<()> {
-        self.ends_at(NONE);
         self.exec(body)?;
         self.sheet.close();
-        self.ends_at(NONE);
         Ok(())
     }
 
-    fn media_rule(&mut self, query: Tpl, body: Block) -> R<()> {
+    fn media_rule(&mut self, query: Tpl, body: Block, span: Span) -> R<()> {
         self.not_in_declaration("Media rules")?;
         let text = self.text_of(query)?;
-        if self.sheet.open_media(&mut self.v, text)? {
+        if self.sheet.open_media(&mut self.v, text, span)? {
             self.inside(body)?;
         }
         Ok(())
@@ -789,24 +719,27 @@ impl<'a> Engine<'a> {
         Ok(self.v.intern(&text))
     }
 
-    fn at_rule(&mut self, name: Tpl, value: Tpl, body: Block) -> R<()> {
+    fn at_rule(&mut self, id: u32) -> R<()> {
+        let AtRule { name, value, body, span } = self.ast.at_rules[id as usize];
         let text = self.at_text(name, value)?;
+        let Some(body) = body else {
+            self.sheet.statement(text, span);
+            return Ok(());
+        };
         let name = self.text_of(name)?;
         self.not_in_declaration("At-rules")?;
-        self.sheet.open_at_rule(&self.v.text(name)[1..], text)?;
+        self.sheet.open_at_rule(&self.v.text(name)[1..], text, span)?;
         self.inside(body)
     }
 
-    fn at_root(&mut self, sel: Tpl, body: Block) -> R<()> {
+    fn at_root(&mut self, sel: Tpl, body: Block, span: Span) -> R<()> {
         self.sheet.open_root()?;
         if sel.len == 0 {
-            self.exec(body)?;
-        } else {
-            let text = self.text_of(sel)?;
-            self.rule_with(text, body, NONE, NONE)?;
+            return self.inside(body);
         }
+        let text = self.text_of(sel)?;
+        self.rule_with(text, body, span)?;
         self.sheet.close();
-        self.ends_at(NONE);
         Ok(())
     }
 

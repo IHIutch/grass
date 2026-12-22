@@ -2,8 +2,11 @@
 //! resolved to slots here, following Sass's scope rules.
 //!
 //! `cursor` walks over characters, `expr` uses it to parse text with
-//! expressions, and `stmt` uses both to parse statements.
+//! expressions, `conditions` uses both to parse what stands before the block of
+//! `@media` and `@supports` or after the URL of `@import`, and `stmt` uses all
+//! of them to parse statements.
 
+mod conditions;
 mod cursor;
 mod expr;
 mod stmt;

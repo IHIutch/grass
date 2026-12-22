@@ -3,8 +3,8 @@
 use super::cursor::*;
 use super::expr::*;
 use super::{In, Local, OpenLoop, Parser};
+use crate::files::Span;
 use crate::program::ast::*;
-use crate::values::builtins::BUILTINS;
 use crate::values::sass_modules::builtin_module;
 use crate::values::*;
 use crate::vars::{Member, VARIABLE};
@@ -45,6 +45,23 @@ impl Parser<'_, '_> {
             p.expect(b'}')?;
             Ok(block)
         })
+    }
+
+    /// The same with where it is. With `declares`, the block may hold
+    /// declarations, and with `Some(true)` also `@extend`.
+    fn block_with_span(&mut self, declares: Option<bool>) -> R<(Block, Span)> {
+        self.ws()?;
+        let open = self.at;
+        let block = match declares {
+            Some(extends) => self.declaring(extends, |p| p.block(false))?,
+            None => self.block(false)?,
+        };
+        Ok((block, self.span_from(open)))
+    }
+
+    /// The source from `start` to here.
+    fn span_from(&self, start: usize) -> Span {
+        Span(self.base + start as u32, self.base + self.at as u32)
     }
 
     /// Parses a block that may hold declarations, and `@extend` if asked.
@@ -230,7 +247,6 @@ impl Parser<'_, '_> {
     fn loud_comment(&mut self) -> R<Stmt> {
         let start = self.at;
         let line = self.s[..start].iter().rposition(|&b| b == b'\n').map_or(0, |i| i + 1);
-        let same_line = self.s[line..start].iter().any(|&b| !is_space(b));
         let mut parts = self.vec();
         let mut from = start;
         self.at += 2;
@@ -253,7 +269,7 @@ impl Parser<'_, '_> {
         }
         self.part(&mut parts, from, self.at);
         let text = self.tpl_of(parts);
-        let c = Comment { text, column: (start - line) as u32, start: self.base + start as u32, same_line };
+        let c = Comment { text, column: (start - line) as u32, span: self.span_from(start) };
         self.ast.comments.push(c);
         Ok(Stmt::Comment(self.ast.comments.len() as u32 - 1))
     }
@@ -272,9 +288,8 @@ impl Parser<'_, '_> {
         if sel.len == 0 {
             return self.err("expected \"}\".");
         }
-        let open = self.at;
-        let body = self.declaring(true, |p| p.block(false))?;
-        Ok(Stmt::Rule(sel, body, self.base + open as u32, self.base + self.at as u32))
+        let (body, span) = self.block_with_span(Some(true))?;
+        Ok(Stmt::Rule(sel, body, span))
     }
 
     fn declaration_or_rule(&mut self) -> R<Stmt> {
@@ -325,13 +340,13 @@ impl Parser<'_, '_> {
         }
         self.at += 1;
         if self.s[start..].starts_with(b"--") {
-            let parts = self.raw_value()?;
+            let parts = self.raw_value(false)?;
             let value = self.tpl_of(parts);
             self.ast.exprs.push(Expr::Text(false, value));
             let value = self.ast.exprs.len() as u32 - 1;
-            let end = self.base + self.at as u32;
+            let span = self.span_from(self.at);
             self.end_statement()?;
-            self.ast.decls.push(Decl { name, value, end });
+            self.ast.decls.push(Decl { name, value, span });
             return Ok(Stmt::CustomDecl(self.ast.decls.len() as u32 - 1));
         }
         if start_dashes(&self.s[start..]) && self.kind == In::Function {
@@ -348,13 +363,14 @@ impl Parser<'_, '_> {
         if self.peek() != b'{' {
             value = self.expression()?;
         }
-        let end = self.base + self.at as u32;
-        self.ast.decls.push(Decl { name, value, end });
+        let span = self.span_from(self.at);
+        self.ast.decls.push(Decl { name, value, span });
         let decl = self.ast.decls.len() as u32 - 1;
         self.ws()?;
         if self.peek() == b'{' {
             let was = std::mem::replace(&mut self.in_declaration, true);
-            let body = self.block(false)?;
+            let (body, span) = self.block_with_span(None)?;
+            self.ast.decls[decl as usize].span = span;
             self.in_declaration = was;
             return Ok(Stmt::NestedDecl(decl, body));
         }
@@ -391,15 +407,16 @@ impl Parser<'_, '_> {
         false
     }
 
-    /// The value of a custom property: tokens as written.
-    fn raw_value(&mut self) -> R<Vec<u32>> {
+    /// Tokens as written: the value of a custom property, or anything in
+    /// parentheses.
+    pub(super) fn raw_value(&mut self, in_parens: bool) -> R<Vec<u32>> {
         let mut parts = self.vec();
         let mut from = self.at;
         let mut brackets: Vec<u8> = Vec::new();
         loop {
             match self.peek() {
                 0 if self.at >= self.s.len() => break,
-                b';' if brackets.is_empty() => break,
+                b';' if brackets.is_empty() && !in_parens => break,
                 c @ (b'(' | b'[' | b'{') => {
                     brackets.push(match c {
                         b'(' => b')',
@@ -433,6 +450,15 @@ impl Parser<'_, '_> {
                     self.part(&mut parts, from, self.at);
                     self.at += 1;
                     from = self.at;
+                }
+                b'\n' if in_parens => {
+                    // Empty lines go, but the indentation stays.
+                    self.part(&mut parts, from, self.at);
+                    from = self.at + usize::from(self.s[self.at - 1] == b'\n');
+                    self.at += 1;
+                    while matches!(self.peek(), b' ' | b'\t') {
+                        self.at += 1;
+                    }
                 }
                 b'\n' | b'\r' => return self.todo("a custom property over several lines"),
                 b'/' if self.peek_at(1) == b'*' => self.comment()?,
@@ -603,8 +629,9 @@ impl Parser<'_, '_> {
                 Stmt::Content(self.push_call(call))
             }
             "media" => {
-                let query = self.media_queries()?;
-                Stmt::Media(query, self.block(false)?)
+                let query = self.media_condition()?;
+                let (body, span) = self.block_with_span(None)?;
+                Stmt::Media(query, body, span)
             }
             "extend" => {
                 if !self.extends {
@@ -630,7 +657,7 @@ impl Parser<'_, '_> {
                 self.end_statement()?;
                 Stmt::Extend(text, optional)
             }
-            "import" => return self.import(),
+            "import" => return self.import_rule(),
             "use" => match self.use_rule()? {
                 Some(stmt) => stmt,
                 None => return Ok(()),
@@ -640,16 +667,14 @@ impl Parser<'_, '_> {
                 if self.peek() == b'(' {
                     return self.todo("@at-root queries");
                 }
-                if self.peek() == b'{' {
-                    Stmt::AtRoot(NO_TPL, self.block(false)?)
-                } else {
-                    let sel = self.raw_until_block()?;
-                    Stmt::AtRoot(sel, self.declaring(true, |p| p.block(false))?)
-                }
+                let sel = if self.peek() == b'{' { NO_TPL } else { self.raw_until_block()? };
+                let (body, span) = self.block_with_span((sel.len > 0).then_some(true))?;
+                Stmt::AtRoot(sel, body, span)
             }
             "supports" => {
                 let cond = self.supports_condition()?;
-                Stmt::Supports(cond, self.block(false)?)
+                let (body, span) = self.block_with_span(None)?;
+                Stmt::Supports(cond, body, span)
             }
             "else" | "elseif" => return self.todo("@else here"),
             "charset" => {
@@ -669,12 +694,15 @@ impl Parser<'_, '_> {
                 let text = self.v.intern_static(&self.src[start - 1..start + name.len()]);
                 let name = self.tpl(&[text]);
                 let value = self.raw_until_block()?;
+                let (mut body, mut span) = (None, self.span_from(start - 1));
                 if self.peek() == b'{' {
-                    Stmt::At(name, value, self.declaring(false, |p| p.block(false))?)
+                    let (block, inside) = self.block_with_span(Some(false))?;
+                    (body, span) = (Some(block), inside);
                 } else {
                     self.end_statement()?;
-                    Stmt::AtLeaf(name, value)
                 }
+                self.ast.at_rules.push(AtRule { name, value, body, span });
+                Stmt::At(self.ast.at_rules.len() as u32 - 1)
             }
         };
         self.tmp.push(stmt);
@@ -938,25 +966,11 @@ impl Parser<'_, '_> {
         })
     }
 
-    fn import(&mut self) -> R<()> {
+    fn import_rule(&mut self) -> R<()> {
         loop {
             self.ws()?;
-            if !matches!(self.peek(), b'"' | b'\'') {
-                return self.todo("a plain CSS @import");
-            }
-            let url = self.static_string()?;
-            let text = self.v.text(url);
-            if text.ends_with(".css") || text.starts_with("http:") || text.starts_with("https:") || text.starts_with("//") {
-                return self.todo("a plain CSS @import");
-            }
-            self.ws()?;
-            if !matches!(self.peek(), b',' | b';' | b'}') && self.at < self.s.len() {
-                return self.todo("a plain CSS @import");
-            }
-            if self.depth > 0 || self.kind != In::File {
-                return self.todo("@import inside a block");
-            }
-            self.tmp.push(Stmt::Import(url));
+            let stmt = self.import()?;
+            self.tmp.push(stmt);
             if self.peek() != b',' {
                 return self.end_statement();
             }
@@ -964,16 +978,44 @@ impl Parser<'_, '_> {
         }
     }
 
-    /// A quoted string without interpolation.
+    /// One URL of `@import` with what follows it: plain CSS, or a Sass file.
+    fn import(&mut self) -> R<Stmt> {
+        let start = self.at;
+        let mut parts = self.vec();
+        let mut file = None;
+        if matches!(self.peek(), b'u' | b'U') {
+            let url = self.url()?;
+            parts.push(url);
+        } else {
+            let url = self.static_string()?;
+            file = Some(url).filter(|&url| !is_css_url(self.v.text(url)));
+            self.part(&mut parts, start, self.at);
+        }
+        self.ws()?;
+        let modified = self.import_modifiers(&mut parts)?;
+        let text = self.tpl_of(parts);
+        match file {
+            Some(_) if !modified && (self.depth > 0 || self.kind != In::File) => self.todo("@import inside a block"),
+            Some(url) if !modified => Ok(Stmt::Import(url)),
+            _ => Ok(Stmt::CssImport(text, self.span_from(start))),
+        }
+    }
+
+    /// A quoted string whose text is used as it is, even `#{`.
     fn static_string(&mut self) -> R<u32> {
         let quote = self.peek();
+        if !matches!(quote, b'"' | b'\'') {
+            return self.err("Expected string.");
+        }
         let start = self.at + 1;
         self.at = start;
         while self.peek() != quote {
-            if matches!(self.peek(), 0 | b'\n' | b'\\') || self.peek() == b'#' && self.peek_at(1) == b'{' {
-                return self.todo("this kind of URL string");
+            match self.peek() {
+                b'\\' => return self.todo("escapes in this string"),
+                b'\n' | b'\r' | 0x0c => return self.err("Expected quote."),
+                0 if self.at >= self.s.len() => return self.err("Expected quote."),
+                _ => self.at += 1,
             }
-            self.at += 1;
         }
         self.at += 1;
         Ok(self.v.intern_static(&self.src[start..self.at - 1]))
@@ -1138,218 +1180,9 @@ impl Parser<'_, '_> {
         });
         Ok(Stmt::Forward(self.ast.uses.len() as u32 - 1))
     }
+}
 
-    /// Media queries as text whose parenthesised features are expressions.
-    fn media_queries(&mut self) -> R<Tpl> {
-        let mut parts = self.vec();
-        loop {
-            self.ws()?;
-            self.media_query(&mut parts)?;
-            self.ws()?;
-            if self.peek() != b',' {
-                break;
-            }
-            self.at += 1;
-            parts.push(self.v.intern_static(", "));
-        }
-        Ok(self.tpl_of(parts))
-    }
-
-    fn media_query(&mut self, parts: &mut Vec<u32>) -> R<()> {
-        if self.peek() == b'(' {
-            self.media_feature(parts)?;
-            self.ws()?;
-            for (word, text) in [("and", " and "), ("or", " or ")] {
-                if self.scan_word(word) {
-                    parts.push(self.v.intern_static(text));
-                    return self.media_logic(parts, word);
-                }
-            }
-            return Ok(());
-        }
-        if !self.starts_interp_ident() {
-            return self.err("Expected media query.");
-        }
-        if self.scan_word("not") {
-            parts.push(self.v.intern_static("not"));
-            self.ws()?;
-            if !self.starts_interp_ident() {
-                return self.todo("this media query");
-            }
-        } else {
-            let t = self.interp_ident()?;
-            parts.extend_from_slice(self.ast.parts(t));
-        }
-        self.ws()?;
-        if !self.starts_interp_ident() {
-            if self.peek() == b'(' {
-                return self.todo("this media query");
-            }
-            return Ok(());
-        }
-        parts.push(self.v.intern_static(" "));
-        if !self.at_and() {
-            let t = self.interp_ident()?;
-            parts.extend_from_slice(self.ast.parts(t));
-            self.ws()?;
-            if !self.at_and() {
-                return Ok(());
-            }
-            parts.push(self.v.intern_static(" "));
-        }
-        self.scan_word("and");
-        parts.push(self.v.intern_static("and "));
-        self.media_logic(parts, "and")
-    }
-
-    fn at_and(&self) -> bool {
-        self.s[self.at..].get(..3).is_some_and(|w| w.eq_ignore_ascii_case(b"and")) && !is_name(self.peek_at(3))
-    }
-
-    /// Conditions joined with `word`, after the first `word`.
-    fn media_logic(&mut self, parts: &mut Vec<u32>, word: &'static str) -> R<()> {
-        loop {
-            if self.peek() == b'/' {
-                return self.todo("this media query");
-            }
-            if !is_space(self.peek()) {
-                return self.err("Expected whitespace.");
-            }
-            self.ws()?;
-            if self.peek() == b'(' {
-                self.media_feature(parts)?;
-            } else if self.peek() == b'#' && self.peek_at(1) == b'{' {
-                let e = self.interpolation()?;
-                parts.push(e);
-            } else {
-                return self.todo("this media query");
-            }
-            self.ws()?;
-            if !self.scan_word(word) {
-                return Ok(());
-            }
-            for text in [" ", word, " "] {
-                parts.push(self.v.intern_static(text));
-            }
-        }
-    }
-
-    fn media_feature(&mut self, parts: &mut Vec<u32>) -> R<()> {
-        self.expect(b'(')?;
-        parts.push(self.v.intern_static("("));
-        self.ws()?;
-        if self.peek() == b'(' || self.at_word("not") || self.scan_word("not") {
-            return self.todo("nested media conditions");
-        }
-        let e = self.media_expression()?;
-        parts.push(e | EXPR);
-        self.ws()?;
-        if self.peek() == b':' {
-            self.at += 1;
-            self.ws()?;
-            parts.push(self.v.intern_static(": "));
-            let e = self.expression()?;
-            parts.push(e | EXPR);
-        } else {
-            let first = self.peek();
-            for round in 0..2 {
-                let c = self.peek();
-                let more = if round == 0 { matches!(c, b'<' | b'>' | b'=') } else { first != b'=' && c == first };
-                if !more {
-                    break;
-                }
-                let from = self.at;
-                self.at += 1;
-                if c != b'=' && self.peek() == b'=' {
-                    self.at += 1;
-                }
-                let op = format!(" {} ", &self.src[from..self.at]);
-                parts.push(self.v.intern(&op));
-                self.ws()?;
-                let e = self.media_expression()?;
-                parts.push(e | EXPR);
-                self.ws()?;
-            }
-        }
-        self.ws()?;
-        self.expect(b')')?;
-        parts.push(self.v.intern_static(")"));
-        Ok(())
-    }
-
-    /// `[not] (name: value) [and (name: value)]...`; no other forms.
-    fn supports_condition(&mut self) -> R<Tpl> {
-        let mut parts = self.vec();
-        if self.at_word("not") {
-            self.at += 3;
-            parts.push(self.v.intern_static("not "));
-            self.supports_declaration(&mut parts)?;
-        } else {
-            let mut word = "";
-            loop {
-                self.supports_declaration(&mut parts)?;
-                if self.peek() == b'{' {
-                    break;
-                }
-                match self.ident() {
-                    Ok(w @ ("and" | "or")) if word.is_empty() || word == w => word = w,
-                    _ => return self.todo("this @supports condition"),
-                }
-                for text in [" ", word, " "] {
-                    parts.push(self.v.intern_static(text));
-                }
-            }
-        }
-        if self.peek() != b'{' {
-            return self.todo("this @supports condition");
-        }
-        Ok(self.tpl_of(parts))
-    }
-
-    fn supports_declaration(&mut self, parts: &mut Vec<u32>) -> R<()> {
-        self.ws()?;
-        if self.peek() != b'(' {
-            return self.todo("this @supports condition");
-        }
-        self.at += 1;
-        self.ws()?;
-        if !self.starts_interp_ident() || self.scan_word("not") {
-            return self.todo("this @supports condition");
-        }
-        parts.push(self.v.intern_static("("));
-        let custom = self.s[self.at..].starts_with(b"--");
-        let t = self.interp_ident()?;
-        parts.extend_from_slice(self.ast.parts(t));
-        if self.peek() != b':' {
-            return self.todo("this @supports condition");
-        }
-        self.at += 1;
-        if custom {
-            parts.push(self.v.intern_static(":"));
-            let raw = self.raw_value()?;
-            if raw.is_empty() {
-                return self.todo("this @supports condition");
-            }
-            parts.extend(raw);
-        } else {
-            self.ws()?;
-            parts.push(self.v.intern_static(": "));
-            let calls = self.ast.calls.len();
-            let e = self.expression()?;
-            // Calculations must keep their form.
-            if self.ast.calls[calls..].iter().any(|c| {
-                BUILTINS.get(c.sym.wrapping_sub(FIRST_NAME) as usize).is_some_and(|b| b.calc.is_some())
-            }) {
-                return self.todo("this @supports condition");
-            }
-            parts.push(self.push(Expr::Css(e)) | EXPR);
-        }
-        self.ws()?;
-        if self.peek() != b')' {
-            return self.todo("this @supports condition");
-        }
-        self.at += 1;
-        parts.push(self.v.intern_static(")"));
-        self.ws()
-    }
+/// Whether `@import` leaves this URL to the browser.
+fn is_css_url(url: &str) -> bool {
+    url.len() >= 5 && (url.ends_with(".css") || ["http://", "https://", "//"].iter().any(|p| url.starts_with(p)))
 }

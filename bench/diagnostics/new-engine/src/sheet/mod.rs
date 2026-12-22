@@ -12,6 +12,7 @@ mod out;
 mod print;
 mod sel;
 
+use crate::files::{Sources, Span};
 use crate::values::*;
 use extend::{Extends, Site};
 use media::{Media, MediaTable};
@@ -68,11 +69,14 @@ impl Sheet {
     }
 
     /// The finished CSS.
-    pub fn finish(&mut self, v: &mut Values) -> R<String> {
+    pub fn finish(&mut self, v: &mut Values, sources: &Sources) -> R<String> {
         if !self.extends.is_empty() {
             self.extends.run(v, &mut self.sels, &mut self.out, &self.modules.graph())?;
         }
-        print::print(v, &self.sels, &self.out)
+        if self.modules.any_imports() {
+            self.out.arrange(&self.modules.imports_first(&self.out));
+        }
+        print::print(v, &self.sels, &self.out, sources)
     }
 
     // ---- blocks ---------------------------------------------------------
@@ -80,11 +84,11 @@ impl Sheet {
     // Everything is printed in the block opened last, until `close`.
 
     /// Opens a style rule with this selector text.
-    pub fn open_rule(&mut self, v: &mut Values, text: u32) -> R<()> {
+    pub fn open_rule(&mut self, v: &mut Values, text: u32, span: Span) -> R<()> {
         let parsed = self.sels.parse_selector(v, text)?;
         let implicit = self.at.rule != NONE || self.at.outer_rule == NONE;
         let rule = self.sels.resolve_selector(v, parsed, self.at.outer_rule, implicit)?;
-        let node = self.add_block(Kind::Rule, rule, NONE, None)?;
+        let node = self.add_block(Kind::Rule, rule, NONE, None, span)?;
         self.enter(Place { parent: node, rule, rule_node: node, outer_rule: rule, ..self.at });
         Ok(())
     }
@@ -115,7 +119,7 @@ impl Sheet {
     }
 
     /// Opens `from`, `to` or `50%` inside `@keyframes`.
-    pub fn open_keyframe(&mut self, v: &mut Values, text: u32) -> R<()> {
+    pub fn open_keyframe(&mut self, v: &mut Values, text: u32, span: Span) -> R<()> {
         if self.out.nodes[self.at.parent as usize].kind == Kind::Keyframe {
             return error("Style rules may not be used within keyframe blocks.");
         }
@@ -135,34 +139,34 @@ impl Sheet {
             }
         }
         let text = v.intern(&names.join(", "));
-        let node = self.add_block(Kind::Keyframe, text, 0, None)?;
+        let node = self.add_block(Kind::Keyframe, text, 0, None, span)?;
         self.enter(Place { parent: node, ..self.at });
         Ok(())
     }
 
     /// Opens `@media`. Reports whether its queries can match inside those
     /// around it; if not, there is no block.
-    pub fn open_media(&mut self, v: &mut Values, query: u32) -> R<bool> {
+    pub fn open_media(&mut self, v: &mut Values, query: u32, span: Span) -> R<bool> {
         let Some(media) = self.media.nested(v, query, self.at.media)? else { return Ok(false) };
         let text = self.media.text(media.list);
-        let node = self.add_block(Kind::Media, text, media.list, Some(media))?;
+        let node = self.add_block(Kind::Media, text, media.list, Some(media), span)?;
         self.enter_below_rule(node);
         self.at.media = Some(media);
         Ok(true)
     }
 
-    pub fn open_supports(&mut self, text: u32) -> R<()> {
-        let node = self.add_block(Kind::Supports, text, 0, None)?;
+    pub fn open_supports(&mut self, text: u32, span: Span) -> R<()> {
+        let node = self.add_block(Kind::Supports, text, 0, None, span)?;
         self.enter_below_rule(node);
         Ok(())
     }
 
     /// Opens another at-rule. `name` is without the `@`, `text` is everything
     /// before the block.
-    pub fn open_at_rule(&mut self, name: &str, text: u32) -> R<()> {
+    pub fn open_at_rule(&mut self, name: &str, text: u32, span: Span) -> R<()> {
         let keyframes = unvendor(name) == "keyframes";
         let bare = keyframes || self.at.in_keyframes || name == "font-face";
-        let node = self.add_block(Kind::At, text, 0, None)?;
+        let node = self.add_block(Kind::At, text, 0, None, span)?;
         if bare {
             self.enter(Place { parent: node, ..self.at });
         } else {
@@ -195,14 +199,15 @@ impl Sheet {
     fn enter_below_rule(&mut self, node: u32) {
         let mut parent = node;
         if self.at.rule != NONE {
-            parent = self.out.add(node, Kind::Rule, self.at.rule, self.at.rule_node);
+            let span = self.out.nodes[self.at.rule_node as usize].span;
+            parent = self.out.add(node, Kind::Rule, self.at.rule, self.at.rule_node, span);
         }
         self.enter(Place { parent, ..self.at });
     }
 
     /// Adds a block, first climbing out of nodes that it cannot nest in: rules,
     /// and `@media` that `media` was merged from.
-    fn add_block(&mut self, kind: Kind, a: u32, b: u32, media: Option<Media>) -> R<u32> {
+    fn add_block(&mut self, kind: Kind, a: u32, b: u32, media: Option<Media>, span: Span) -> R<u32> {
         let mut parent = self.at.parent;
         while parent != ROOT {
             let n = &self.out.nodes[parent as usize];
@@ -226,7 +231,7 @@ impl Sheet {
                 self.out.copy(parent)
             };
         }
-        Ok(self.out.add(parent, kind, a, b))
+        Ok(self.out.add(parent, kind, a, b, span))
     }
 
     /// Whether anything visible follows `node` in its parent.
@@ -282,31 +287,42 @@ impl Sheet {
     }
 
     /// Prints a declaration. Its name comes in two parts.
-    pub fn declaration(&mut self, name: [&[u8]; 2], colon: &[u8], value: &[u8]) {
+    pub fn declaration(&mut self, name: [&[u8]; 2], colon: &[u8], value: &[u8], span: Span) {
         self.at.parent = self.out.leaf_parent(self.at.parent);
-        self.out.declaration(self.at.parent, name, colon, value);
+        self.out.declaration(self.at.parent, name, colon, value, span);
     }
 
     /// Prints an at-rule without a block.
-    pub fn statement(&mut self, text: u32) {
+    pub fn statement(&mut self, text: u32, span: Span) {
         self.at.parent = self.out.leaf_parent(self.at.parent);
-        self.out.add(self.at.parent, Kind::AtLeaf, text, 0);
+        self.out.add(self.at.parent, Kind::AtLeaf, text, 0, span);
     }
 
-    /// Whether a comment printed now is the first thing in its block.
-    pub fn at_start(&mut self) -> bool {
+    /// Prints a comment that began at `column`.
+    pub fn comment(&mut self, text: &str, column: usize, span: Span) {
         self.at.parent = self.out.leaf_parent(self.at.parent);
-        self.out.last_child(self.at.parent) == NONE
-    }
-
-    /// Prints a comment that began at `column`. A trailing one stays on the
-    /// line of what was printed before.
-    pub fn comment(&mut self, text: &str, column: usize, trailing: bool) {
-        self.at.parent = self.out.leaf_parent(self.at.parent);
-        let node = self.out.comment(self.at.parent, text, column, trailing);
+        let before = self.out.last_child(self.at.parent);
+        let node = self.out.comment(self.at.parent, text, column, span);
         if self.at.parent == ROOT {
-            self.modules.comment(node);
+            self.modules.comment(node, before);
         }
+    }
+
+    /// Prints a plain CSS `@import`. At the top level it goes before anything
+    /// but comments.
+    pub fn import(&mut self, text: u32, span: Span) {
+        self.at.parent = self.out.leaf_parent(self.at.parent);
+        if self.at.parent != ROOT {
+            self.out.add(self.at.parent, Kind::Import, text, 0, span);
+            return;
+        }
+        let here = self.modules.takes_import(self.out.last_child(ROOT));
+        let node = if here {
+            self.out.add(ROOT, Kind::Import, text, 0, span)
+        } else {
+            self.out.add_aside(ROOT, Kind::Import, text, 0, span)
+        };
+        self.modules.import(node, !here);
     }
 
     pub fn extend(&mut self, v: &mut Values, text: u32, optional: bool) -> R<()> {
@@ -332,7 +348,7 @@ impl Sheet {
 
     /// What is printed until `leave_module` belongs to the next module.
     pub fn enter_module(&mut self) {
-        self.modules.enter(self.out.nodes.len() as u32);
+        self.modules.enter(self.out.nodes.len() as u32, self.out.last_child(ROOT));
     }
 
     pub fn leave_module(&mut self) {
@@ -345,13 +361,15 @@ impl Sheet {
     }
 
     /// Prints the comments that stand before a module that already ran.
-    /// Reports whether there are any.
-    pub fn repeat_comments(&mut self, module: u32) -> R<bool> {
+    pub fn repeat_comments(&mut self, module: u32) -> R<()> {
         let comments = self.modules.comments_before(module)?;
         for &id in &comments {
             let n = self.out.nodes[id as usize];
-            self.out.add(ROOT, n.kind, n.a, n.b);
+            self.out.add(ROOT, n.kind, n.a, n.b, n.span);
         }
-        Ok(!comments.is_empty())
+        if !comments.is_empty() {
+            self.modules.starts_after(self.out.nodes.len() as u32, self.out.last_child(ROOT));
+        }
+        Ok(())
     }
 }
