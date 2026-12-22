@@ -1,0 +1,2244 @@
+//! SCSS parser. A whole file is parsed before any of it runs. Variables are
+//! resolved to slots here, following Sass's scope rules.
+
+use crate::ast::*;
+use crate::base::*;
+use crate::syms::*;
+use crate::value::*;
+use crate::Engine;
+
+struct Local {
+    sym: u32,
+    slot: u32,
+    /// Global slot to fall back on, if the variable may not exist.
+    global: u32,
+    scope: u32,
+}
+
+/// Slots of one callable, or of a file's top-level blocks.
+#[derive(Default)]
+struct Frame {
+    locals: Vec<Local>,
+    next: u32,
+    max: u32,
+    scope: u32,
+    /// Slots that each open scope must clear when it starts.
+    clears: Vec<Vec<u32>>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum In {
+    File,
+    Mixin,
+    Function,
+}
+
+pub struct Parser<'e, 'a> {
+    pub e: &'e mut Engine<'a>,
+    s: &'a [u8],
+    src: &'a str,
+    pub at: usize,
+    module: u32,
+    frame: Frame,
+    kind: In,
+    /// Only `@if` and loops enclose this point.
+    flow_only: bool,
+    in_parens: bool,
+    in_calc: bool,
+    has_content: bool,
+    tmp: Vec<Stmt>,
+    depth: u32,
+    seen_non_use: bool,
+}
+
+impl<'e, 'a> Parser<'e, 'a> {
+    pub fn new(e: &'e mut Engine<'a>, src: &'a str, module: u32) -> Self {
+        Parser {
+            e,
+            s: src.as_bytes(),
+            src,
+            at: usize::from(src.starts_with('\u{feff}')) * 3,
+            module,
+            frame: Frame::default(),
+            kind: In::File,
+            flow_only: true,
+            in_parens: false,
+            in_calc: false,
+            has_content: false,
+            tmp: Vec::with_capacity(64),
+            depth: 0,
+            seen_non_use: false,
+        }
+    }
+
+    /// Parses the file. Returns its statements and the slots they need.
+    pub fn file(mut self) -> R<(Block, u32)> {
+        if self.s[self.at..].starts_with(b"@charset") {
+            while self.at < self.s.len() && self.peek() != b';' {
+                self.at += 1;
+            }
+            self.at += 1;
+        }
+        let block = self.statements(true)?;
+        Ok((block, self.frame.max))
+    }
+
+    // ---- characters -----------------------------------------------------
+
+    #[inline]
+    fn peek(&self) -> u8 {
+        if self.at < self.s.len() {
+            self.s[self.at]
+        } else {
+            0
+        }
+    }
+    #[inline]
+    fn peek_at(&self, n: usize) -> u8 {
+        self.s.get(self.at + n).copied().unwrap_or(0)
+    }
+    fn err<T>(&self, message: &str) -> R<T> {
+        let line = 1 + self.s[..self.at.min(self.s.len())].iter().filter(|&&b| b == b'\n').count();
+        error(format!("{message} (line {line})"))
+    }
+    fn todo<T>(&self, message: &str) -> R<T> {
+        let line = 1 + self.s[..self.at.min(self.s.len())].iter().filter(|&&b| b == b'\n').count();
+        unsupported(format!("{message} (line {line})"))
+    }
+    fn expect(&mut self, c: u8) -> R<()> {
+        if self.peek() != c {
+            return self.err(&format!("expected \"{}\".", c as char));
+        }
+        self.at += 1;
+        Ok(())
+    }
+
+    /// Skips whitespace and comments.
+    #[inline]
+    fn ws(&mut self) -> R<()> {
+        loop {
+            let c = self.peek();
+            if is_space(c) {
+                self.at += 1;
+            } else if c == b'/' && matches!(self.peek_at(1), b'/' | b'*') {
+                self.comment()?;
+            } else {
+                return Ok(());
+            }
+        }
+    }
+
+    fn comment(&mut self) -> R<()> {
+        if self.peek_at(1) == b'/' {
+            self.at += memchr(b'\n', &self.s[self.at..]);
+            return Ok(());
+        }
+        self.at += 2;
+        loop {
+            self.at += memchr(b'*', &self.s[self.at..]);
+            if self.at >= self.s.len() {
+                return self.err("expected more input.");
+            }
+            self.at += 1;
+            if self.peek() == b'/' {
+                self.at += 1;
+                return Ok(());
+            }
+        }
+    }
+
+    fn starts_ident(&self) -> bool {
+        self.starts_ident_at(0)
+    }
+    fn starts_ident_at(&self, n: usize) -> bool {
+        let c = self.peek_at(n);
+        is_name_start(c)
+            || c == b'\\'
+            || c == b'-' && (is_name_start(self.peek_at(n + 1)) || matches!(self.peek_at(n + 1), b'-' | b'\\'))
+    }
+    /// Whether an identifier starts here, counting `#{`.
+    fn starts_interp_ident(&self) -> bool {
+        let n = usize::from(self.peek() == b'-');
+        self.starts_ident() || self.peek_at(n) == b'#' && self.peek_at(n + 1) == b'{'
+    }
+
+    fn ident(&mut self) -> R<&'a str> {
+        if !self.starts_ident() {
+            return self.err("Expected identifier.");
+        }
+        let start = self.at;
+        self.name_rest()?;
+        Ok(&self.src[start..self.at])
+    }
+
+    #[inline]
+    fn name_rest(&mut self) -> R<()> {
+        loop {
+            let c = self.peek();
+            if is_name(c) {
+                self.at += 1;
+            } else if c == b'\\' {
+                let next = self.peek_at(1);
+                if next.is_ascii_hexdigit() || is_space(next) || next == 0 {
+                    return self.todo("hex escapes in identifiers");
+                }
+                self.at += 2;
+            } else {
+                return Ok(());
+            }
+        }
+    }
+
+    /// The id variables, functions and mixins go by: `_` and `-` are equal.
+    fn symbol(&mut self, name: &'a str) -> u32 {
+        if name.as_bytes().contains(&b'_') {
+            self.e.strs.intern(&name.replace('_', "-"))
+        } else {
+            self.e.strs.intern_static(name)
+        }
+    }
+
+    // ---- templates ------------------------------------------------------
+
+    fn tpl(&mut self, parts: &[u32]) -> Tpl {
+        let start = self.e.ast.extra.len() as u32;
+        self.e.ast.extra.extend_from_slice(parts);
+        Tpl { start, len: parts.len() as u32 }
+    }
+
+    fn part(&mut self, parts: &mut Vec<u32>, from: usize, to: usize) {
+        if to > from {
+            let id = self.e.strs.intern_static(&self.src[from..to]);
+            parts.push(id);
+        }
+    }
+
+    /// At `#{`: parses to the matching brace.
+    fn interpolation(&mut self) -> R<u32> {
+        self.at += 2;
+        let (parens, calc) = (self.in_parens, self.in_calc);
+        self.in_parens = false;
+        self.in_calc = false;
+        let e = self.expression()?;
+        self.in_parens = parens;
+        self.in_calc = calc;
+        self.ws()?;
+        self.expect(b'}')?;
+        Ok(e | EXPR)
+    }
+
+    fn interp_ident(&mut self) -> R<Tpl> {
+        let mut parts = Vec::new();
+        let mut from = self.at;
+        loop {
+            self.name_rest()?;
+            if self.peek() == b'#' && self.peek_at(1) == b'{' {
+                self.part(&mut parts, from, self.at);
+                let e = self.interpolation()?;
+                parts.push(e);
+                from = self.at;
+            } else {
+                break;
+            }
+        }
+        self.part(&mut parts, from, self.at);
+        if parts.is_empty() {
+            return self.err("Expected identifier.");
+        }
+        Ok(self.tpl(&parts))
+    }
+
+    /// Text up to `{`, `;` or `}`, with interpolation. Trims the end.
+    fn raw_until_block(&mut self) -> R<Tpl> {
+        let mut parts = Vec::new();
+        let mut from = self.at;
+        let mut brackets = 0;
+        loop {
+            match self.peek() {
+                0 if self.at >= self.s.len() => break,
+                b'{' | b'}' | b';' if brackets == 0 => break,
+                b'(' | b'[' => {
+                    brackets += 1;
+                    self.at += 1;
+                }
+                b')' | b']' => {
+                    brackets -= 1;
+                    self.at += 1;
+                }
+                b'#' if self.peek_at(1) == b'{' => {
+                    self.part(&mut parts, from, self.at);
+                    let e = self.interpolation()?;
+                    parts.push(e);
+                    from = self.at;
+                }
+                b'/' if self.peek_at(1) == b'/' => {
+                    self.part(&mut parts, from, self.at);
+                    self.comment()?;
+                    from = self.at;
+                }
+                b'/' if self.peek_at(1) == b'*' => self.comment()?,
+                b'"' | b'\'' => {
+                    self.part(&mut parts, from, self.at);
+                    self.raw_string(&mut parts)?;
+                    from = self.at;
+                }
+                b'\\' => self.at += 2,
+                _ => self.at += 1,
+            }
+        }
+        let mut to = self.at;
+        while to > from && is_space(self.s[to - 1]) {
+            to -= 1;
+        }
+        self.part(&mut parts, from, to);
+        // The last part may be nothing but the space before a comment.
+        while parts.last().is_some_and(|&p| p & EXPR == 0 && self.e.strs.get(p).trim_end().is_empty()) {
+            parts.pop();
+        }
+        Ok(self.tpl(&parts))
+    }
+
+    /// A string copied as written, quotes and escapes included.
+    fn raw_string(&mut self, parts: &mut Vec<u32>) -> R<()> {
+        let quote = self.peek();
+        let mut from = self.at;
+        self.at += 1;
+        loop {
+            match self.peek() {
+                c if c == quote => {
+                    self.at += 1;
+                    self.part(parts, from, self.at);
+                    return Ok(());
+                }
+                0 | b'\n' => return self.err("Expected quote."),
+                b'\\' => self.at += 2,
+                b'#' if self.peek_at(1) == b'{' => {
+                    self.part(parts, from, self.at);
+                    let e = self.interpolation()?;
+                    parts.push(e);
+                    from = self.at;
+                }
+                _ => self.at += 1,
+            }
+        }
+    }
+
+    // ---- scopes ---------------------------------------------------------
+
+    fn new_slot(&mut self) -> u32 {
+        let slot = self.frame.next;
+        self.frame.next += 1;
+        self.frame.max = self.frame.max.max(self.frame.next);
+        slot
+    }
+
+    fn declare(&mut self, sym: u32, global: u32) -> u32 {
+        let slot = self.new_slot();
+        let scope = self.frame.scope;
+        self.frame.locals.push(Local { sym, slot, global, scope });
+        slot
+    }
+
+    fn local(&self, sym: u32) -> Option<&Local> {
+        self.frame.locals.iter().rev().find(|l| l.sym == sym)
+    }
+
+    /// Parses `{ ... }` in a new scope.
+    fn block(&mut self, flow: bool) -> R<Block> {
+        self.ws()?;
+        self.expect(b'{')?;
+        self.scoped(flow, |p| {
+            let block = p.statements(false)?;
+            p.expect(b'}')?;
+            Ok(block)
+        })
+    }
+
+    fn scoped(&mut self, flow: bool, f: impl FnOnce(&mut Self) -> R<Block>) -> R<Block> {
+        let was_flow = self.flow_only;
+        self.flow_only &= flow;
+        self.depth += 1;
+        if self.depth > 200 {
+            return self.todo("nesting this deep");
+        }
+        self.frame.scope += 1;
+        let mark = self.frame.locals.len();
+        let next = self.frame.next;
+        self.frame.clears.push(Vec::new());
+        let block = f(self)?;
+        let clears = self.frame.clears.pop().unwrap();
+        self.frame.locals.truncate(mark);
+        self.frame.next = next;
+        self.frame.scope -= 1;
+        self.depth -= 1;
+        self.flow_only = was_flow;
+        if clears.is_empty() {
+            return Ok(block);
+        }
+        let start = self.e.ast.stmts.len() as u32;
+        self.e.ast.stmts.extend(clears.iter().map(|&s| Stmt::Clear(s)));
+        self.e.ast.stmts.extend_from_within(block.start as usize..(block.start + block.len) as usize);
+        Ok(Block { start, len: block.len + clears.len() as u32 })
+    }
+
+    fn at_top(&self) -> bool {
+        self.depth == 0 && self.kind == In::File
+    }
+
+    // ---- statements -----------------------------------------------------
+
+    fn statements(&mut self, top: bool) -> R<Block> {
+        let mark = self.tmp.len();
+        loop {
+            // Whitespace, `;` and silent comments.
+            loop {
+                let c = self.peek();
+                if is_space(c) || c == b';' {
+                    self.at += 1;
+                } else if c == b'/' && self.peek_at(1) == b'/' {
+                    self.comment()?;
+                } else {
+                    break;
+                }
+            }
+            match self.peek() {
+                0 if self.at >= self.s.len() => {
+                    if !top {
+                        return self.err("expected \"}\".");
+                    }
+                    break;
+                }
+                b'}' => {
+                    if top {
+                        return self.err("unmatched \"}\".");
+                    }
+                    break;
+                }
+                b'/' if self.peek_at(1) == b'*' => {
+                    let s = self.loud_comment()?;
+                    self.tmp.push(s);
+                }
+                b'$' => {
+                    self.at += 1;
+                    let name = self.ident()?;
+                    let sym = self.symbol(name);
+                    let s = self.variable(sym, NONE)?;
+                    self.tmp.push(s);
+                }
+                b'@' => self.at_rule()?,
+                _ if self.kind == In::Function => {
+                    return self.err("@function rules may not contain style rules.");
+                }
+                b'.' | b'&' | b'>' | b'+' | b'~' | b'[' | b'*' | b':' | b'%' => {
+                    let s = self.style_rule()?;
+                    self.tmp.push(s);
+                }
+                b'#' if self.peek_at(1) != b'{' => {
+                    let s = self.style_rule()?;
+                    self.tmp.push(s);
+                }
+                _ => {
+                    let s = self.declaration_or_rule()?;
+                    self.tmp.push(s);
+                }
+            }
+        }
+        let start = self.e.ast.stmts.len() as u32;
+        let len = (self.tmp.len() - mark) as u32;
+        self.e.ast.stmts.extend(self.tmp.drain(mark..));
+        Ok(Block { start, len })
+    }
+
+    fn end_statement(&mut self) -> R<()> {
+        self.ws()?;
+        match self.peek() {
+            b';' => self.at += 1,
+            b'}' => {}
+            0 if self.at >= self.s.len() => {}
+            _ => return self.err("expected \";\"."),
+        }
+        Ok(())
+    }
+
+    fn loud_comment(&mut self) -> R<Stmt> {
+        let start = self.at;
+        let line = self.s[..start].iter().rposition(|&b| b == b'\n').map_or(0, |i| i + 1);
+        let same_line = self.s[line..start].iter().any(|&b| !is_space(b));
+        let mut parts = Vec::new();
+        let mut from = start;
+        self.at += 2;
+        loop {
+            match self.peek() {
+                b'*' if self.peek_at(1) == b'/' => {
+                    self.at += 2;
+                    break;
+                }
+                b'#' if self.peek_at(1) == b'{' => {
+                    self.part(&mut parts, from, self.at);
+                    let e = self.interpolation()?;
+                    parts.push(e);
+                    from = self.at;
+                }
+                0 if self.at >= self.s.len() => return self.err("expected more input."),
+                b'\r' | 0x0c => return self.todo("carriage returns in comments"),
+                _ => self.at += 1,
+            }
+        }
+        self.part(&mut parts, from, self.at);
+        let text = self.tpl(&parts);
+        let c = Comment { text, column: (start - line) as u32, start: start as u32, same_line };
+        self.e.ast.comments.push(c);
+        Ok(Stmt::Comment(self.e.ast.comments.len() as u32 - 1))
+    }
+
+    fn style_rule(&mut self) -> R<Stmt> {
+        self.seen_non_use = true;
+        let sel = self.raw_until_block()?;
+        if self.peek() != b'{' {
+            return self.err("expected \"{\".");
+        }
+        let body = self.block(false)?;
+        Ok(Stmt::Rule(sel, body, self.at as u32 - 1))
+    }
+
+    fn declaration_or_rule(&mut self) -> R<Stmt> {
+        let start = self.at;
+        let interpolated = self.peek() == b'#' || self.peek_at(1) == b'#';
+        if !self.starts_interp_ident() {
+            return self.style_rule();
+        }
+        // `ns.$name: value`
+        if !interpolated {
+            let name = self.ident()?;
+            if self.peek() == b'.' && self.peek_at(1) == b'$' {
+                self.at += 2;
+                let ns = self.symbol(name);
+                let var = self.ident()?;
+                let sym = self.symbol(var);
+                return self.variable(sym, ns);
+            }
+            self.at = start;
+        }
+        let name = self.interp_ident()?;
+        let name_end = self.at;
+        while is_space(self.peek()) {
+            self.at += 1;
+        }
+        if self.peek() != b':' || self.peek_at(1) == b':' {
+            self.at = start;
+            return self.style_rule();
+        }
+        self.at += 1;
+        if self.s[start..].starts_with(b"--") {
+            let parts = self.raw_value()?;
+            let value = self.tpl(&parts);
+            self.e.ast.exprs.push(Expr::Text(false, value));
+            let value = self.e.ast.exprs.len() as u32 - 1;
+            let end = self.at as u32;
+            self.end_statement()?;
+            self.e.ast.decls.push(Decl { name, value, end });
+            return Ok(Stmt::CustomDecl(self.e.ast.decls.len() as u32 - 1));
+        }
+        // `a:hover {` against `color:red;`: look for what ends the statement.
+        let clear = is_space(self.peek()) && name_end == self.at - 1;
+        if !clear && self.peek() != b'{' && self.ends_with_block() {
+            self.at = start;
+            return self.style_rule();
+        }
+        self.ws()?;
+        if self.at_top() {
+            return self.err("expected \"{\".");
+        }
+        let mut value = NONE;
+        if self.peek() != b'{' {
+            value = self.expression()?;
+        }
+        let end = self.at as u32;
+        self.e.ast.decls.push(Decl { name, value, end });
+        let decl = self.e.ast.decls.len() as u32 - 1;
+        self.ws()?;
+        if self.peek() == b'{' {
+            let body = self.block(false)?;
+            return Ok(Stmt::NestedDecl(decl, body));
+        }
+        self.end_statement()?;
+        Ok(Stmt::Decl(decl))
+    }
+
+    fn ends_with_block(&self) -> bool {
+        let mut i = self.at;
+        let mut depth = 0;
+        while i < self.s.len() {
+            match self.s[i] {
+                b'\\' => i += 1,
+                b'"' | b'\'' => {
+                    let q = self.s[i];
+                    i += 1;
+                    while i < self.s.len() && self.s[i] != q {
+                        i += 1 + usize::from(self.s[i] == b'\\');
+                    }
+                }
+                b'#' if self.s.get(i + 1) == Some(&b'{') => {
+                    depth += 1;
+                    i += 1;
+                }
+                b'(' => depth += 1,
+                b')' => depth -= 1,
+                b'}' if depth > 0 => depth -= 1,
+                b'{' => return true,
+                b';' | b'}' if depth <= 0 => return false,
+                _ => {}
+            }
+            i += 1;
+        }
+        false
+    }
+
+    /// The value of a custom property: tokens as written.
+    fn raw_value(&mut self) -> R<Vec<u32>> {
+        let mut parts = Vec::new();
+        let mut from = self.at;
+        let mut brackets: Vec<u8> = Vec::new();
+        loop {
+            match self.peek() {
+                0 if self.at >= self.s.len() => break,
+                b';' if brackets.is_empty() => break,
+                c @ (b'(' | b'[' | b'{') => {
+                    brackets.push(match c {
+                        b'(' => b')',
+                        b'[' => b']',
+                        _ => b'}',
+                    });
+                    self.at += 1;
+                }
+                c @ (b')' | b']' | b'}') => {
+                    if brackets.is_empty() {
+                        break;
+                    }
+                    if brackets.pop() != Some(c) {
+                        return self.err("unbalanced brackets.");
+                    }
+                    self.at += 1;
+                }
+                b'#' if self.peek_at(1) == b'{' => {
+                    self.part(&mut parts, from, self.at);
+                    let e = self.interpolation()?;
+                    parts.push(e);
+                    from = self.at;
+                }
+                b'"' | b'\'' => {
+                    self.part(&mut parts, from, self.at);
+                    self.raw_string(&mut parts)?;
+                    from = self.at;
+                }
+                b' ' | b'\t' if is_space(self.peek_at(1)) => {
+                    // Runs of spaces shrink to the last one.
+                    self.part(&mut parts, from, self.at);
+                    self.at += 1;
+                    from = self.at;
+                }
+                b'\n' | b'\r' => return self.todo("a custom property over several lines"),
+                b'/' if self.peek_at(1) == b'*' => self.comment()?,
+                b'\\' => self.at += 2,
+                _ => self.at += 1,
+            }
+        }
+        if !brackets.is_empty() {
+            return self.err("expected a closing bracket.");
+        }
+        self.part(&mut parts, from, self.at);
+        Ok(parts)
+    }
+
+    /// After a variable's name.
+    fn variable(&mut self, sym: u32, ns: u32) -> R<Stmt> {
+        self.ws()?;
+        self.expect(b':')?;
+        self.ws()?;
+        let value = self.expression()?;
+        let (mut default, mut global) = (false, false);
+        loop {
+            self.ws()?;
+            if self.peek() != b'!' {
+                break;
+            }
+            self.at += 1;
+            self.ws()?;
+            match self.ident()? {
+                "default" => default = true,
+                "global" => global = true,
+                _ => return self.err("Invalid flag name."),
+            }
+        }
+        self.end_statement()?;
+        if ns != NONE {
+            if global {
+                return self.err("!global isn't allowed for variables in other modules.");
+            }
+            let r = self.ns_ref(ns, sym);
+            return Ok(Stmt::SetNs(r, value, default));
+        }
+        let module = self.module;
+        if global || self.at_top() {
+            let g = self.e.global_slot(module, sym);
+            return Ok(if default { Stmt::DefaultGlobal(g, value) } else { Stmt::SetGlobal(g, value) });
+        }
+        let scope = self.frame.scope;
+        if let Some(l) = self.local(sym) {
+            let (slot, global, declared_in) = (l.slot, l.global, l.scope);
+            if global == NONE {
+                return Ok(if default { Stmt::DefaultLocal(slot, value) } else { Stmt::SetLocal(slot, value) });
+            }
+            if !self.flow_only && scope != declared_in {
+                return self.todo("assigning a variable that may not exist from an inner block");
+            }
+            return Ok(self.set_maybe(slot, global, value, default));
+        }
+        if !default && !self.flow_only {
+            let slot = self.declare(sym, NONE);
+            return Ok(Stmt::SetLocal(slot, value));
+        }
+        let global = self.e.global_slot(module, sym);
+        let slot = self.declare(sym, global);
+        if self.flow_only {
+            self.frame.clears.last_mut().unwrap().push(slot);
+        }
+        Ok(self.set_maybe(slot, global, value, default))
+    }
+
+    fn set_maybe(&mut self, slot: u32, global: u32, value: u32, default: bool) -> Stmt {
+        let flow = self.flow_only;
+        self.e.ast.maybes.push(SetMaybe { slot, global, value, default, flow });
+        Stmt::SetMaybe(self.e.ast.maybes.len() as u32 - 1)
+    }
+
+    fn ns_ref(&mut self, ns: u32, sym: u32) -> u32 {
+        self.e.ast.ns_refs.push(NsRef { module: self.module, ns, sym, cached: NONE });
+        self.e.ast.ns_refs.len() as u32 - 1
+    }
+
+    // ---- at-rules -------------------------------------------------------
+
+    fn at_rule(&mut self) -> R<()> {
+        self.at += 1;
+        if self.peek() == b'#' {
+            return self.todo("interpolation in an at-rule name");
+        }
+        let start = self.at;
+        let name = self.ident()?;
+        if self.peek() == b'#' {
+            return self.todo("interpolation in an at-rule name");
+        }
+        if self.kind == In::Function
+            && !matches!(
+                name,
+                "return" | "if" | "else" | "each" | "for" | "while" | "warn" | "error" | "debug"
+            )
+        {
+            return self.err("This at-rule is not allowed here.");
+        }
+        if !matches!(name, "use" | "forward") {
+            self.seen_non_use = true;
+        }
+        self.ws()?;
+        let stmt = match name {
+            "include" => self.include()?,
+            "if" => self.if_rule()?,
+            "each" => self.each()?,
+            "for" => self.for_rule()?,
+            "while" => {
+                let cond = self.expression()?;
+                let body = self.block(true)?;
+                Stmt::While(cond, body)
+            }
+            "return" => {
+                if self.kind != In::Function {
+                    return self.err("This at-rule is not allowed here.");
+                }
+                let e = self.expression()?;
+                self.end_statement()?;
+                Stmt::Return(e)
+            }
+            "warn" | "error" | "debug" => {
+                let e = self.expression()?;
+                self.end_statement()?;
+                match name {
+                    "warn" => Stmt::Warn(e),
+                    "error" => Stmt::Error(e),
+                    _ => Stmt::Debug(e),
+                }
+            }
+            "mixin" | "function" => self.define(name == "mixin")?,
+            "content" => {
+                if self.kind != In::Mixin {
+                    return self.err("@content is only allowed within mixin declarations.");
+                }
+                self.has_content = true;
+                let args = if self.peek() == b'(' { self.arguments()? } else { NO_ARGS };
+                self.end_statement()?;
+                self.push_call(Call {
+                    name: 0,
+                    sym: 0,
+                    slot: 0,
+                    namespaced: false,
+                    args,
+                    content: NONE,
+                    dynamic_name: NO_TPL,
+                });
+                Stmt::Content(self.e.ast.calls.len() as u32 - 1)
+            }
+            "media" => {
+                let query = self.media_queries()?;
+                Stmt::Media(query, self.block(false)?)
+            }
+            "extend" => {
+                let mut text = self.raw_until_block()?;
+                let mut optional = false;
+                let last = (text.start + text.len) as usize - 1;
+                if text.len > 0 && self.e.ast.extra[last] & EXPR == 0 {
+                    let s = self.e.strs.get(self.e.ast.extra[last]);
+                    if let Some(rest) = s.strip_suffix("optional").and_then(|r| r.trim_end().strip_suffix('!')) {
+                        optional = true;
+                        self.e.ast.extra[last] = self.e.strs.intern_static(rest.trim_end());
+                        if rest.trim_end().is_empty() {
+                            text.len -= 1;
+                        }
+                    }
+                }
+                self.end_statement()?;
+                Stmt::Extend(text, optional)
+            }
+            "import" => return self.import(),
+            "use" => self.use_rule()?,
+            "forward" => self.forward_rule()?,
+            "at-root" => {
+                if self.peek() == b'(' {
+                    return self.todo("@at-root queries");
+                }
+                let sel = if self.peek() == b'{' { NO_TPL } else { self.raw_until_block()? };
+                Stmt::AtRoot(sel, self.block(false)?)
+            }
+            "supports" => {
+                let cond = self.supports_condition()?;
+                Stmt::Supports(cond, self.block(false)?)
+            }
+            "else" => return self.err("This at-rule is not allowed here."),
+            "charset" => {
+                self.raw_until_block()?;
+                return self.end_statement();
+            }
+            _ => {
+                let text = self.e.strs.intern_static(&self.src[start - 1..start + name.len()]);
+                let name = self.tpl(&[text]);
+                let value = self.raw_until_block()?;
+                if self.peek() == b'{' {
+                    Stmt::At(name, value, self.block(false)?)
+                } else {
+                    self.end_statement()?;
+                    Stmt::AtLeaf(name, value)
+                }
+            }
+        };
+        self.tmp.push(stmt);
+        Ok(())
+    }
+
+    fn push_call(&mut self, call: Call) -> u32 {
+        self.e.ast.calls.push(call);
+        self.e.ast.calls.len() as u32 - 1
+    }
+
+    fn include(&mut self) -> R<Stmt> {
+        let name = self.ident()?;
+        let (mut ns, mut sym) = (NONE, self.symbol(name));
+        if self.peek() == b'.' {
+            self.at += 1;
+            let member = self.ident()?;
+            ns = sym;
+            sym = self.symbol(member);
+        }
+        self.ws()?;
+        let args = if self.peek() == b'(' { self.arguments()? } else { NO_ARGS };
+        self.ws()?;
+        let mut params = None;
+        if self.s[self.at..].starts_with(b"using") && !is_name(self.peek_at(5)) {
+            self.at += 5;
+            self.ws()?;
+            params = Some(());
+        }
+        let mut content = NONE;
+        if params.is_some() || self.peek() == b'{' {
+            // The block runs in this frame, so its slots come from it too.
+            let mut decl = Callable {
+                name: 0,
+                params: 0,
+                params_len: 0,
+                rest: false,
+                body: Block { start: 0, len: 0 },
+                slots: 0,
+                module: self.module,
+                has_content: false,
+            };
+            let mut first = 0;
+            let body = self.scoped(false, |p| {
+                first = p.frame.next;
+                if params.is_some() {
+                    p.parameters(&mut decl)?;
+                    p.ws()?;
+                }
+                p.expect(b'{')?;
+                let block = p.statements(false)?;
+                p.expect(b'}')?;
+                Ok(block)
+            })?;
+            decl.body = body;
+            decl.slots = first;
+            self.e.ast.callables.push(decl);
+            content = self.e.ast.callables.len() as u32 - 1;
+        } else {
+            self.end_statement()?;
+        }
+        let module = self.module;
+        let slot = if ns == NONE { self.e.mixin_slot(module, sym) } else { self.ns_ref(ns, sym) };
+        let call = self.push_call(Call {
+            name: sym,
+            sym,
+            slot,
+            namespaced: ns != NONE,
+            args,
+            content,
+            dynamic_name: NO_TPL,
+        });
+        Ok(Stmt::Include(call))
+    }
+
+    fn if_rule(&mut self) -> R<Stmt> {
+        let mut clauses = Vec::new();
+        let cond = self.expression()?;
+        let body = self.block(true)?;
+        clauses.extend([cond, body.start, body.len]);
+        loop {
+            let back = self.at;
+            self.ws()?;
+            if !self.s[self.at..].starts_with(b"@else") || is_name(self.peek_at(5)) {
+                self.at = back;
+                break;
+            }
+            self.at += 5;
+            self.ws()?;
+            let mut cond = NONE;
+            if self.s[self.at..].starts_with(b"if") && !is_name(self.peek_at(2)) {
+                self.at += 2;
+                self.ws()?;
+                cond = self.expression()?;
+            }
+            let body = self.block(true)?;
+            clauses.extend([cond, body.start, body.len]);
+            if cond == NONE {
+                break;
+            }
+        }
+        let t = self.tpl(&clauses);
+        Ok(Stmt::If(t.start, t.len / 3))
+    }
+
+    fn each(&mut self) -> R<Stmt> {
+        let mut syms = Vec::new();
+        loop {
+            self.ws()?;
+            self.expect(b'$')?;
+            let name = self.ident()?;
+            syms.push(self.symbol(name));
+            self.ws()?;
+            if self.peek() != b',' {
+                break;
+            }
+            self.at += 1;
+        }
+        if self.ident()? != "in" {
+            return self.err("Expected \"in\".");
+        }
+        self.ws()?;
+        let list = self.expression()?;
+        self.ws()?;
+        self.expect(b'{')?;
+        let mut slots = Vec::new();
+        let body = self.scoped(true, |p| {
+            slots.extend(syms.iter().map(|&s| p.declare(s, NONE)));
+            let block = p.statements(false)?;
+            p.expect(b'}')?;
+            Ok(block)
+        })?;
+        let vars = self.tpl(&slots);
+        self.e.ast.eaches.push(Each { vars: vars.start, vars_len: vars.len, list, body });
+        Ok(Stmt::Each(self.e.ast.eaches.len() as u32 - 1))
+    }
+
+    fn for_rule(&mut self) -> R<Stmt> {
+        self.expect(b'$')?;
+        let name = self.ident()?;
+        let sym = self.symbol(name);
+        self.ws()?;
+        if self.ident()? != "from" {
+            return self.err("Expected \"from\".");
+        }
+        self.ws()?;
+        let from = self.expression_until(true)?;
+        self.ws()?;
+        let inclusive = match self.ident()? {
+            "through" => true,
+            "to" => false,
+            _ => return self.err("Expected \"to\" or \"through\"."),
+        };
+        self.ws()?;
+        let to = self.expression()?;
+        self.ws()?;
+        self.expect(b'{')?;
+        let mut slot = 0;
+        let body = self.scoped(true, |p| {
+            slot = p.declare(sym, NONE);
+            let block = p.statements(false)?;
+            p.expect(b'}')?;
+            Ok(block)
+        })?;
+        self.e.ast.fors.push(For { slot, from, to, inclusive, body });
+        Ok(Stmt::For(self.e.ast.fors.len() as u32 - 1))
+    }
+
+    /// `($a, $b: 1, $rest...)`, declaring each parameter in this scope.
+    fn parameters(&mut self, decl: &mut Callable) -> R<()> {
+        self.expect(b'(')?;
+        let mut params: Vec<Param> = Vec::new();
+        loop {
+            self.ws()?;
+            if self.peek() != b'$' {
+                break;
+            }
+            self.at += 1;
+            let name = self.ident()?;
+            let sym = self.symbol(name);
+            if params.iter().any(|p| p.sym == sym) {
+                return self.err("Duplicate parameter.");
+            }
+            self.ws()?;
+            let mut default = NONE;
+            if self.peek() == b':' {
+                self.at += 1;
+                self.ws()?;
+                default = self.space_expression()?;
+                self.ws()?;
+            } else if self.s[self.at..].starts_with(b"...") {
+                self.at += 3;
+                self.ws()?;
+                self.declare(sym, NONE);
+                decl.rest = true;
+                if self.peek() == b',' {
+                    self.at += 1;
+                    self.ws()?;
+                }
+                break;
+            } else if params.last().is_some_and(|p| p.default != NONE) {
+                return self.err("Required parameters must come before optional ones.");
+            }
+            self.declare(sym, NONE);
+            params.push(Param { sym, default });
+            if self.peek() != b',' {
+                break;
+            }
+            self.at += 1;
+        }
+        self.expect(b')')?;
+        decl.params = self.e.ast.params.len() as u32;
+        decl.params_len = params.len() as u32;
+        self.e.ast.params.extend(params);
+        Ok(())
+    }
+
+    fn define(&mut self, mixin: bool) -> R<Stmt> {
+        if self.depth > 0 || self.kind != In::File {
+            return self.todo("a mixin or function defined inside a block");
+        }
+        let name = self.ident()?;
+        if !mixin && is_special_function(name) {
+            return self.err("Invalid function name.");
+        }
+        let sym = self.symbol(name);
+        self.ws()?;
+        let mut decl = Callable {
+            name: self.e.strs.intern_static(name),
+            params: 0,
+            params_len: 0,
+            rest: false,
+            body: Block { start: 0, len: 0 },
+            slots: 0,
+            module: self.module,
+            has_content: false,
+        };
+        let outer = std::mem::take(&mut self.frame);
+        let outer_kind = std::mem::replace(&mut self.kind, if mixin { In::Mixin } else { In::Function });
+        self.has_content = false;
+        decl.body = self.scoped(false, |p| {
+            if p.peek() == b'(' {
+                p.parameters(&mut decl)?;
+            } else if !mixin {
+                return p.err("expected \"(\".");
+            }
+            p.ws()?;
+            p.expect(b'{')?;
+            let block = p.statements(false)?;
+            p.expect(b'}')?;
+            Ok(block)
+        })?;
+        decl.has_content = self.has_content;
+        self.kind = outer_kind;
+        decl.slots = std::mem::replace(&mut self.frame, outer).max;
+        self.e.ast.callables.push(decl);
+        let id = self.e.ast.callables.len() as u32 - 1;
+        let module = self.module;
+        Ok(if mixin {
+            Stmt::DefineMixin(self.e.mixin_slot(module, sym), id)
+        } else {
+            Stmt::DefineFunction(self.e.function_slot(module, sym), id)
+        })
+    }
+
+    fn import(&mut self) -> R<()> {
+        loop {
+            self.ws()?;
+            if !matches!(self.peek(), b'"' | b'\'') {
+                return self.todo("a plain CSS @import");
+            }
+            let url = self.static_string()?;
+            let text = self.e.strs.get(url);
+            if text.ends_with(".css") || text.starts_with("http:") || text.starts_with("https:") || text.starts_with("//") {
+                return self.todo("a plain CSS @import");
+            }
+            self.ws()?;
+            if !matches!(self.peek(), b',' | b';' | b'}') && self.at < self.s.len() {
+                return self.todo("a plain CSS @import");
+            }
+            if self.depth > 0 || self.kind != In::File {
+                return self.todo("@import inside a block");
+            }
+            self.tmp.push(Stmt::Import(url));
+            if self.peek() != b',' {
+                return self.end_statement();
+            }
+            self.at += 1;
+        }
+    }
+
+    /// A quoted string without interpolation.
+    fn static_string(&mut self) -> R<u32> {
+        let quote = self.peek();
+        let start = self.at + 1;
+        self.at = start;
+        while self.peek() != quote {
+            if matches!(self.peek(), 0 | b'\n' | b'\\') || self.peek() == b'#' && self.peek_at(1) == b'{' {
+                return self.todo("this kind of URL string");
+            }
+            self.at += 1;
+        }
+        self.at += 1;
+        Ok(self.e.strs.intern_static(&self.src[start..self.at - 1]))
+    }
+
+    fn use_rule(&mut self) -> R<Stmt> {
+        if self.seen_non_use || !self.at_top() {
+            return self.err("@use rules must be written before any other rules.");
+        }
+        let url = self.static_string()?;
+        let text = self.e.strs.get(url);
+        let base = text.rsplit(['/', ':']).next().unwrap();
+        let base = base.strip_prefix('_').unwrap_or(base);
+        let mut name = self.symbol(base.split('.').next().unwrap());
+        self.ws()?;
+        if self.s[self.at..].starts_with(b"as") && !is_name(self.peek_at(2)) {
+            self.at += 2;
+            self.ws()?;
+            if self.peek() == b'*' {
+                self.at += 1;
+                name = NONE;
+            } else {
+                let n = self.ident()?;
+                name = self.symbol(n);
+            }
+            self.ws()?;
+        }
+        let (with, with_len) = self.with_clause(false)?;
+        self.end_statement()?;
+        let (names, names_len) = (0, 0);
+        self.e.ast.uses.push(Use { url, name, with, with_len, names, names_len, show: false, hide: false });
+        Ok(Stmt::Use(self.e.ast.uses.len() as u32 - 1))
+    }
+
+    fn with_clause(&mut self, allow_default: bool) -> R<(u32, u32)> {
+        let mut items = Vec::new();
+        if self.s[self.at..].starts_with(b"with") && !is_name(self.peek_at(4)) {
+            self.at += 4;
+            self.ws()?;
+            self.expect(b'(')?;
+            loop {
+                self.ws()?;
+                if self.peek() == b')' {
+                    break;
+                }
+                self.expect(b'$')?;
+                let name = self.ident()?;
+                let sym = self.symbol(name);
+                self.ws()?;
+                self.expect(b':')?;
+                self.ws()?;
+                let e = self.space_expression()?;
+                self.ws()?;
+                let mut default = false;
+                if self.peek() == b'!' && allow_default {
+                    self.at += 1;
+                    if self.ident()? != "default" {
+                        return self.err("Invalid flag name.");
+                    }
+                    default = true;
+                    self.ws()?;
+                }
+                items.extend([sym, e, u32::from(default)]);
+                if self.peek() != b',' {
+                    break;
+                }
+                self.at += 1;
+            }
+            self.expect(b')')?;
+        }
+        let t = self.tpl(&items);
+        Ok((t.start, t.len / 3))
+    }
+
+    fn forward_rule(&mut self) -> R<Stmt> {
+        if self.seen_non_use || !self.at_top() {
+            return self.err("@forward rules must be written before any other rules.");
+        }
+        let url = self.static_string()?;
+        self.ws()?;
+        let mut prefix = NONE;
+        if self.s[self.at..].starts_with(b"as") && !is_name(self.peek_at(2)) {
+            self.at += 2;
+            self.ws()?;
+            let n = self.ident()?;
+            prefix = self.symbol(n);
+            self.expect(b'*')?;
+            self.ws()?;
+        }
+        let (mut show, mut hide) = (false, false);
+        let mut names = Vec::new();
+        for (word, flag) in [("show", &mut show), ("hide", &mut hide)] {
+            if self.s[self.at..].starts_with(word.as_bytes()) && !is_name(self.peek_at(4)) {
+                self.at += 4;
+                *flag = true;
+                loop {
+                    self.ws()?;
+                    let variable = self.peek() == b'$';
+                    self.at += usize::from(variable);
+                    let n = self.ident()?;
+                    let sym = self.symbol(n);
+                    names.push(if variable { sym | EXPR } else { sym });
+                    self.ws()?;
+                    if self.peek() != b',' {
+                        break;
+                    }
+                    self.at += 1;
+                }
+            }
+        }
+        let names = self.tpl(&names);
+        let (with, with_len) = self.with_clause(true)?;
+        self.end_statement()?;
+        self.e.ast.uses.push(Use {
+            url,
+            name: prefix,
+            with,
+            with_len,
+            names: names.start,
+            names_len: names.len,
+            show,
+            hide,
+        });
+        Ok(Stmt::Forward(self.e.ast.uses.len() as u32 - 1))
+    }
+
+    /// Media queries as text whose parenthesised features are expressions.
+    fn media_queries(&mut self) -> R<Tpl> {
+        let mut parts = Vec::new();
+        let space = self.e.strs.intern_static(" ");
+        loop {
+            self.ws()?;
+            match self.peek() {
+                b'{' => break,
+                b',' => {
+                    self.at += 1;
+                    parts.push(self.e.strs.intern_static(", "));
+                    continue;
+                }
+                b'(' => self.media_feature(&mut parts)?,
+                _ if self.starts_interp_ident() => {
+                    let t = self.interp_ident()?;
+                    parts.extend_from_within_ast(self.e, t);
+                }
+                _ => return self.err("Expected media query."),
+            }
+            self.ws()?;
+            if !matches!(self.peek(), b',' | b'{') {
+                parts.push(space);
+            }
+        }
+        if parts.is_empty() {
+            return self.err("Expected media query.");
+        }
+        Ok(self.tpl(&parts))
+    }
+
+    fn media_feature(&mut self, parts: &mut Vec<u32>) -> R<()> {
+        self.expect(b'(')?;
+        parts.push(self.e.strs.intern_static("("));
+        self.ws()?;
+        if self.peek() == b'(' || self.s[self.at..].starts_with(b"not ") {
+            return self.todo("nested media conditions");
+        }
+        let e = self.media_expression()?;
+        parts.push(e | EXPR);
+        self.ws()?;
+        if self.peek() == b':' {
+            self.at += 1;
+            self.ws()?;
+            parts.push(self.e.strs.intern_static(": "));
+            let e = self.expression()?;
+            parts.push(e | EXPR);
+        } else {
+            while matches!(self.peek(), b'<' | b'>' | b'=') {
+                let from = self.at;
+                self.at += 1;
+                if self.peek() == b'=' {
+                    self.at += 1;
+                }
+                let op = format!(" {} ", &self.src[from..self.at]);
+                parts.push(self.e.strs.intern(&op));
+                self.ws()?;
+                let e = self.media_expression()?;
+                parts.push(e | EXPR);
+                self.ws()?;
+            }
+        }
+        self.ws()?;
+        self.expect(b')')?;
+        parts.push(self.e.strs.intern_static(")"));
+        Ok(())
+    }
+
+    fn supports_condition(&mut self) -> R<Tpl> {
+        let mut parts = Vec::new();
+        loop {
+            self.ws()?;
+            match self.peek() {
+                b'{' => break,
+                b'(' => {
+                    self.at += 1;
+                    self.ws()?;
+                    if self.peek() == b'(' || self.s[self.at..].starts_with(b"not ") {
+                        return self.todo("nested @supports conditions");
+                    }
+                    parts.push(self.e.strs.intern_static("("));
+                    if self.s[self.at..].starts_with(b"--") {
+                        let t = self.interp_ident()?;
+                        parts.extend_from_within_ast(self.e, t);
+                        self.expect(b':')?;
+                        parts.push(self.e.strs.intern_static(":"));
+                        let raw = self.raw_value()?;
+                        parts.extend(raw);
+                    } else {
+                        let e = self.space_expression()?;
+                        parts.push(e | EXPR);
+                        self.ws()?;
+                        self.expect(b':')?;
+                        self.ws()?;
+                        parts.push(self.e.strs.intern_static(": "));
+                        let e = self.expression()?;
+                        parts.push(e | EXPR);
+                    }
+                    self.ws()?;
+                    self.expect(b')')?;
+                    parts.push(self.e.strs.intern_static(")"));
+                }
+                _ => {
+                    let word = self.ident()?;
+                    if !matches!(word, "and" | "or" | "not") {
+                        return self.todo("this @supports condition");
+                    }
+                    parts.push(self.e.strs.intern_static(word));
+                }
+            }
+            self.ws()?;
+            if self.peek() != b'{' {
+                parts.push(self.e.strs.intern_static(" "));
+            }
+        }
+        if parts.is_empty() {
+            return self.err("expected \"(\".");
+        }
+        Ok(self.tpl(&parts))
+    }
+
+    // ---- expressions ----------------------------------------------------
+
+    #[inline]
+    fn push(&mut self, e: Expr) -> u32 {
+        self.e.ast.exprs.push(e);
+        self.e.ast.exprs.len() as u32 - 1
+    }
+
+    fn lit(&mut self, v: V) -> u32 {
+        self.e.ast.lits.push(v);
+        let id = self.e.ast.lits.len() as u32 - 1;
+        self.push(Expr::Lit(id))
+    }
+
+    fn literal(&self, e: u32) -> Option<V> {
+        match self.e.ast.exprs[e as usize] {
+            Expr::Lit(l) => Some(self.e.ast.lits[l as usize]),
+            _ => None,
+        }
+    }
+
+    /// A comma list, space list or single expression.
+    fn expression(&mut self) -> R<u32> {
+        self.expression_until(false)
+    }
+
+    fn expression_until(&mut self, stop_at_to: bool) -> R<u32> {
+        let first = self.space_list(stop_at_to, false)?;
+        self.ws()?;
+        if self.peek() != b',' {
+            return Ok(first);
+        }
+        let mut items = vec![first];
+        while self.peek() == b',' {
+            self.at += 1;
+            self.ws()?;
+            if self.ends_expression() {
+                break;
+            }
+            items.push(self.space_list(stop_at_to, false)?);
+            self.ws()?;
+        }
+        Ok(self.list(&items, Sep::Comma, false))
+    }
+
+    /// One argument: everything up to a comma.
+    fn space_expression(&mut self) -> R<u32> {
+        self.space_list(false, false)
+    }
+
+    /// One side of a comparison in a media feature.
+    fn media_expression(&mut self) -> R<u32> {
+        self.space_list(false, true)
+    }
+
+    fn list(&mut self, items: &[u32], sep: Sep, brackets: bool) -> u32 {
+        let constant: Option<Vec<V>> = items
+            .iter()
+            .map(|&i| self.literal(i))
+            .collect();
+        if let Some(values) = constant {
+            let v = self.e.list(&values, sep, brackets);
+            return self.lit(v);
+        }
+        let t = self.tpl(items);
+        self.e.ast.lists.push(ListExpr { start: t.start, len: t.len, sep, brackets });
+        self.push(Expr::List(self.e.ast.lists.len() as u32 - 1))
+    }
+
+    fn ends_expression(&self) -> bool {
+        matches!(self.peek(), b';' | b'}' | b')' | b']' | b'{' | b':' | b',')
+            || self.at >= self.s.len()
+            || self.peek() == b'!' && matches!(self.word_after_bang(), "default" | "global")
+            || self.s[self.at..].starts_with(b"...")
+    }
+
+    fn word_after_bang(&self) -> &'a str {
+        let mut i = self.at + 1;
+        while i < self.s.len() && is_space(self.s[i]) {
+            i += 1;
+        }
+        let from = i;
+        while i < self.s.len() && self.s[i].is_ascii_alphabetic() {
+            i += 1;
+        }
+        &self.src[from..i]
+    }
+
+    fn space_list(&mut self, stop_at_to: bool, media: bool) -> R<u32> {
+        self.depth += 1;
+        if self.depth > 200 {
+            return self.todo("nesting this deep");
+        }
+        let first = self.binary(0, media)?;
+        let mut items = Vec::new();
+        loop {
+            self.ws()?;
+            if self.ends_expression()
+                || media && matches!(self.peek(), b'<' | b'>' | b'=')
+                || stop_at_to && (self.at_word("to") || self.at_word("through"))
+            {
+                break;
+            }
+            if items.is_empty() {
+                items.push(first);
+            }
+            let next = self.binary(0, media)?;
+            items.push(next);
+        }
+        self.depth -= 1;
+        if items.is_empty() {
+            Ok(first)
+        } else {
+            Ok(self.list(&items, Sep::Space, false))
+        }
+    }
+
+    fn at_word(&self, word: &str) -> bool {
+        self.s[self.at..].starts_with(word.as_bytes()) && !is_name(self.peek_at(word.len()))
+    }
+
+    /// Binary operators by precedence climbing.
+    fn binary(&mut self, min: u8, media: bool) -> R<u32> {
+        let mut left = self.unary()?;
+        loop {
+            let after = self.at;
+            self.ws()?;
+            let spaced = self.at > after;
+            let (level, len) = match self.peek() {
+                b'=' if self.peek_at(1) == b'=' => (3, 2),
+                b'!' if self.peek_at(1) == b'=' => (3, 2),
+                b'<' | b'>' if !media => (4, 1 + usize::from(self.peek_at(1) == b'=')),
+                b'+' => (5, 1),
+                b'-' => {
+                    let next = self.peek_at(1);
+                    let number = next.is_ascii_digit() || next == b'.' && self.peek_at(2).is_ascii_digit();
+                    if number && spaced || self.starts_interp_ident() {
+                        (0, 0)
+                    } else {
+                        (5, 1)
+                    }
+                }
+                b'*' => (6, 1),
+                b'/' => (6, 1),
+                b'%' => (6, 1),
+                b'a' if self.at_word("and") => (2, 3),
+                b'o' if self.at_word("or") => (1, 2),
+                b'=' if !media => return self.todo("the = operator"),
+                _ => (0, 0),
+            };
+            if level == 0 || level <= min {
+                self.at = if len == 0 { self.at } else { after };
+                return Ok(left);
+            }
+            let op = self.peek();
+            self.at += len;
+            self.ws()?;
+            let right = self.binary(level, media)?;
+            left = match level {
+                1 => {
+                    self.no_slash(left);
+                    self.no_slash(right);
+                    self.push(Expr::Or(left, right))
+                }
+                2 => {
+                    self.no_slash(left);
+                    self.no_slash(right);
+                    self.push(Expr::And(left, right))
+                }
+                _ => {
+                    let op = match (op, len) {
+                        (b'=', _) => Op::Eq,
+                        (b'!', _) => Op::Ne,
+                        (b'<', 1) => Op::Lt,
+                        (b'<', _) => Op::Le,
+                        (b'>', 1) => Op::Gt,
+                        (b'>', _) => Op::Ge,
+                        (b'+', _) => Op::Add,
+                        (b'-', _) => Op::Sub,
+                        (b'*', _) => Op::Mul,
+                        (b'%', _) => Op::Mod,
+                        _ => Op::Div,
+                    };
+                    if op == Op::Div && !self.in_parens && self.slash_operand(left) && self.slash_operand(right) {
+                        self.push(Expr::Slash(left, right))
+                    } else {
+                        self.no_slash(left);
+                        self.no_slash(right);
+                        self.push(Expr::Bin(op, left, right))
+                    }
+                }
+            };
+        }
+    }
+
+    fn slash_operand(&self, e: u32) -> bool {
+        match self.e.ast.exprs[e as usize] {
+            Expr::Lit(l) => matches!(self.e.ast.lits[l as usize], V::Num(..)),
+            Expr::Slash(..) => true,
+            Expr::Call(c) => is_calc_name(self.e.strs.get(self.e.ast.calls[c as usize].sym)),
+            _ => false,
+        }
+    }
+
+    /// Any other operator turns `/` in its operands into plain division.
+    fn no_slash(&mut self, e: u32) {
+        if let Expr::Slash(l, r) = self.e.ast.exprs[e as usize] {
+            self.e.ast.exprs[e as usize] = Expr::Bin(Op::Div, l, r);
+            self.no_slash(l);
+            self.no_slash(r);
+        }
+    }
+
+    fn unary(&mut self) -> R<u32> {
+        match self.peek() {
+            b'$' => {
+                self.at += 1;
+                let name = self.ident()?;
+                let sym = self.symbol(name);
+                Ok(self.variable_ref(sym))
+            }
+            b'"' | b'\'' => self.string(),
+            b'0'..=b'9' => self.number(),
+            b'.' if self.peek_at(1).is_ascii_digit() => self.number(),
+            b'(' => self.parenthesized(),
+            b'#' if self.peek_at(1) == b'{' => self.identifier_like(),
+            b'#' => self.hex_color(),
+            b'+' | b'-' if self.peek_at(1).is_ascii_digit()
+                || self.peek_at(1) == b'.' && self.peek_at(2).is_ascii_digit() => self.number(),
+            b'-' if self.starts_interp_ident() => self.identifier_like(),
+            c @ (b'-' | b'+' | b'/') => {
+                self.at += 1;
+                self.ws()?;
+                let e = self.unary()?;
+                Ok(self.push(match c {
+                    b'-' => Expr::Neg(e),
+                    b'+' => Expr::Pos(e),
+                    _ => Expr::UnaryDiv(e),
+                }))
+            }
+            b'&' => {
+                self.at += 1;
+                Ok(self.push(Expr::Parent))
+            }
+            b'!' => {
+                self.at += 1;
+                self.ws()?;
+                if !self.ident()?.eq_ignore_ascii_case("important") {
+                    return self.err("Expected \"important\".");
+                }
+                let v = self.e.str(false, "!important");
+                Ok(self.lit(v))
+            }
+            b'[' => {
+                self.at += 1;
+                let was = std::mem::replace(&mut self.in_parens, false);
+                self.ws()?;
+                if self.peek() == b']' {
+                    self.at += 1;
+                    self.in_parens = was;
+                    return Ok(self.list(&[], Sep::Undecided, true));
+                }
+                let mark = self.e.ast.lists.len();
+                let inner = self.expression()?;
+                self.ws()?;
+                self.expect(b']')?;
+                self.in_parens = was;
+                // An unparenthesised list becomes the bracketed list itself.
+                match self.e.ast.exprs[inner as usize] {
+                    Expr::List(l) if l as usize >= mark && !self.e.ast.lists[l as usize].brackets => {
+                        self.e.ast.lists[l as usize].brackets = true;
+                        Ok(inner)
+                    }
+                    Expr::Lit(l) => match self.e.ast.lits[l as usize] {
+                        V::List(v) if self.s[..self.at - 1].last() != Some(&b')') && !self.e.lists[v as usize].brackets => {
+                            let list = self.e.lists[v as usize];
+                            let v = self.e.list(list.items(), list.sep, true);
+                            Ok(self.lit(v))
+                        }
+                        V::List(_) => self.todo("a list nested in a bracketed list"),
+                        _ => Ok(self.list(&[inner], Sep::Undecided, true)),
+                    },
+                    _ => Ok(self.list(&[inner], Sep::Undecided, true)),
+                }
+            }
+            b'%' => self.todo("% as a value"),
+            _ if self.starts_ident() => self.identifier_like(),
+            _ => self.err("Expected expression."),
+        }
+    }
+
+    fn variable_ref(&mut self, sym: u32) -> u32 {
+        let found = self.local(sym).map(|l| (l.slot, l.global));
+        let e = match found {
+            Some((slot, NONE)) => Expr::Local(slot),
+            Some((slot, global)) => Expr::Maybe(slot, global),
+            None => {
+                let module = self.module;
+                Expr::Global(self.e.global_slot(module, sym))
+            }
+        };
+        self.push(e)
+    }
+
+    fn number(&mut self) -> R<u32> {
+        let start = self.at;
+        let negative = self.peek() == b'-';
+        if matches!(self.peek(), b'-' | b'+') {
+            self.at += 1;
+        }
+        let (mut mantissa, mut digits, mut scale) = (0u64, 0, 0usize);
+        while self.peek().is_ascii_digit() {
+            mantissa = mantissa.wrapping_mul(10).wrapping_add(u64::from(self.peek() - b'0'));
+            digits += 1;
+            self.at += 1;
+        }
+        if self.peek() == b'.' && self.peek_at(1).is_ascii_digit() {
+            self.at += 1;
+            while self.peek().is_ascii_digit() {
+                mantissa = mantissa.wrapping_mul(10).wrapping_add(u64::from(self.peek() - b'0'));
+                digits += 1;
+                scale += 1;
+                self.at += 1;
+            }
+        }
+        let mut exact = digits <= 15 && scale <= 22;
+        if matches!(self.peek(), b'e' | b'E') {
+            let sign = usize::from(matches!(self.peek_at(1), b'+' | b'-'));
+            if self.peek_at(1 + sign).is_ascii_digit() {
+                self.at += 1 + sign;
+                while self.peek().is_ascii_digit() {
+                    self.at += 1;
+                }
+                exact = false;
+            }
+        }
+        const POWERS: [f64; 23] = [
+            1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15, 1e16, 1e17,
+            1e18, 1e19, 1e20, 1e21, 1e22,
+        ];
+        let n = if exact {
+            let n = mantissa as f64 / POWERS[scale];
+            if negative { -n } else { n }
+        } else {
+            self.src[start..self.at].trim_start_matches('+').parse().unwrap()
+        };
+        let mut unit = 0;
+        if self.peek() == b'%' {
+            self.at += 1;
+            unit = PERCENT;
+        } else if self.starts_ident() && !(self.peek() == b'-' && self.peek_at(1) == b'-') {
+            // A unit stops before `-` and a digit, as in `1px-2px`.
+            let from = self.at;
+            while is_name(self.peek()) && !(self.peek() == b'-' && (self.peek_at(1).is_ascii_digit() || self.peek_at(1) == b'.')) {
+                self.at += 1;
+            }
+            if self.peek() == b'\\' {
+                return self.todo("escapes in units");
+            }
+            unit = self.e.strs.intern_static(&self.src[from..self.at]);
+        }
+        Ok(self.lit(V::Num(unit, n)))
+    }
+
+    fn hex_color(&mut self) -> R<u32> {
+        let start = self.at;
+        self.at += 1;
+        if !self.peek().is_ascii_hexdigit() {
+            // `#foo` is an unquoted string.
+            if !self.starts_ident() {
+                return self.err("Expected identifier.");
+            }
+            let t = self.interp_ident()?;
+            let hash = self.e.strs.intern_static("#");
+            let mut parts = vec![hash];
+            parts.extend_from_within_ast(self.e, t);
+            let t = self.tpl(&parts);
+            return Ok(self.push(Expr::Text(false, t)));
+        }
+        while self.peek().is_ascii_hexdigit() {
+            self.at += 1;
+        }
+        if is_name(self.peek()) || self.peek() == b'#' && self.peek_at(1) == b'{' {
+            // Letters after the digits make it a name, as in `#fade-in`.
+            self.at = start + 1;
+            if self.peek().is_ascii_digit() {
+                return self.err("Expected hex digit.");
+            }
+            let t = self.interp_ident()?;
+            let hash = self.e.strs.intern_static("#");
+            let mut parts = vec![hash];
+            parts.extend_from_within_ast(self.e, t);
+            let t = self.tpl(&parts);
+            return Ok(self.push(Expr::Text(false, t)));
+        }
+        let text = &self.src[start..self.at];
+        let n = u32::from_str_radix(&text[1..], 16).or_else(|_| self.err("Expected hex digit."))?;
+        let wide = |n: u32, count: u32| (0..count).fold(0, |v, i| v | (n >> (4 * i) & 15) * 17 << (8 * i));
+        let format = self.e.strs.intern_static(text);
+        let mut c = match text.len() {
+            4 => Color::from_hex(wide(n, 3), 1.0),
+            7 => Color::from_hex(n, 1.0),
+            5 => Color::from_hex(wide(n, 4) >> 8, f64::from(wide(n, 4) & 255) / 255.0),
+            9 => Color::from_hex(n >> 8, f64::from(n & 255) / 255.0),
+            _ => return self.err("Expected hex digit."),
+        };
+        if text.len() == 4 || text.len() == 7 {
+            c.format = format;
+        }
+        let v = self.e.color(c);
+        Ok(self.lit(v))
+    }
+
+    fn string(&mut self) -> R<u32> {
+        let t = self.quoted_template()?;
+        if t.len <= 1 {
+            let id = if t.len == 0 { 0 } else { self.e.ast.extra[t.start as usize] };
+            if id & EXPR == 0 {
+                return Ok(self.lit(V::Str(true, id)));
+            }
+        }
+        Ok(self.push(Expr::Text(true, t)))
+    }
+
+    /// The contents of a quoted string, with escapes decoded.
+    fn quoted_template(&mut self) -> R<Tpl> {
+        let quote = self.peek();
+        self.at += 1;
+        let mut parts = Vec::new();
+        let mut from = self.at;
+        let mut decoded: Option<String> = None;
+        loop {
+            let c = self.peek();
+            if c == quote || c == b'#' && self.peek_at(1) == b'{' {
+                match decoded.take() {
+                    Some(mut d) => {
+                        d.push_str(&self.src[from..self.at]);
+                        if !d.is_empty() {
+                            parts.push(self.e.strs.intern(&d));
+                        }
+                    }
+                    None => self.part(&mut parts, from, self.at),
+                }
+                if c == quote {
+                    self.at += 1;
+                    return Ok(self.tpl(&parts));
+                }
+                let e = self.interpolation()?;
+                parts.push(e);
+                from = self.at;
+                continue;
+            }
+            match c {
+                0 if self.at >= self.s.len() => return self.err("Expected quote."),
+                b'\n' => return self.err("Expected quote."),
+                b'\\' => {
+                    let d = decoded.get_or_insert_with(String::new);
+                    d.push_str(&self.src[from..self.at]);
+                    self.at += 1;
+                    let next = self.peek();
+                    if next == b'\n' {
+                        self.at += 1;
+                    } else if next.is_ascii_hexdigit() {
+                        let start = self.at;
+                        while self.at - start < 6 && self.peek().is_ascii_hexdigit() {
+                            self.at += 1;
+                        }
+                        let n = u32::from_str_radix(&self.src[start..self.at], 16).unwrap();
+                        if is_space(self.peek()) {
+                            self.at += 1;
+                        }
+                        d.push(char::from_u32(n).filter(|&c| c != '\0').unwrap_or('\u{fffd}'));
+                    } else {
+                        let c = self.src[self.at..].chars().next();
+                        let Some(c) = c else { return self.err("Expected quote.") };
+                        d.push(c);
+                        self.at += c.len_utf8();
+                    }
+                    from = self.at;
+                }
+                _ => self.at += 1,
+            }
+        }
+    }
+
+    fn parenthesized(&mut self) -> R<u32> {
+        self.expect(b'(')?;
+        let was = std::mem::replace(&mut self.in_parens, true);
+        self.ws()?;
+        if self.peek() == b')' {
+            self.at += 1;
+            self.in_parens = was;
+            return Ok(self.list(&[], Sep::Undecided, false));
+        }
+        let first = self.space_expression()?;
+        self.ws()?;
+        let e = if self.peek() == b':' {
+            self.map(first)?
+        } else if self.peek() == b',' {
+            let mut items = vec![first];
+            while self.peek() == b',' {
+                self.at += 1;
+                self.ws()?;
+                if self.peek() == b')' {
+                    break;
+                }
+                items.push(self.space_expression()?);
+                self.ws()?;
+            }
+            self.list(&items, Sep::Comma, false)
+        } else if self.in_calc {
+            self.push(Expr::Paren(first))
+        } else {
+            first
+        };
+        self.expect(b')')?;
+        self.in_parens = was;
+        Ok(e)
+    }
+
+    fn map(&mut self, first: u32) -> R<u32> {
+        let mut pairs = Vec::new();
+        let mut key = first;
+        loop {
+            self.expect(b':')?;
+            self.ws()?;
+            let value = self.space_expression()?;
+            pairs.extend([key, value]);
+            self.ws()?;
+            if self.peek() != b',' {
+                break;
+            }
+            self.at += 1;
+            self.ws()?;
+            if self.peek() == b')' {
+                break;
+            }
+            key = self.space_expression()?;
+            self.ws()?;
+        }
+        let constant: Option<Vec<V>> = pairs.iter().map(|&e| self.literal(e)).collect();
+        if let Some(values) = constant {
+            if let Ok(v) = self.e.map_from_pairs(&values) {
+                return Ok(self.lit(v));
+            }
+        }
+        let t = self.tpl(&pairs);
+        Ok(self.push(Expr::Map(t.start, t.len / 2)))
+    }
+
+    fn identifier_like(&mut self) -> R<u32> {
+        let start = self.at;
+        if self.peek() != b'#' {
+            // The common case: a plain word.
+            self.name_rest()?;
+            let c = self.peek();
+            if c != b'#' || self.peek_at(1) != b'{' {
+                let text = &self.src[start..self.at];
+                if c == b'(' {
+                    return self.function(text);
+                }
+                if c == b'.' && (self.peek_at(1) == b'$' || self.starts_ident_at(1)) {
+                    return self.namespaced(text);
+                }
+                match text {
+                    "not" => {
+                        self.ws()?;
+                        let e = self.unary()?;
+                        return Ok(self.push(Expr::Not(e)));
+                    }
+                    "null" => return Ok(self.lit(V::Null)),
+                    "true" => return Ok(self.lit(V::Bool(true))),
+                    "false" => return Ok(self.lit(V::Bool(false))),
+                    _ => {}
+                }
+                let id = self.e.strs.intern_static(text);
+                let v = self.e.named_color(id).unwrap_or(V::Str(false, id));
+                return Ok(self.lit(v));
+            }
+            self.at = start;
+        }
+        let name = self.interp_ident()?;
+        if self.peek() == b'(' {
+            let was_calc = std::mem::replace(&mut self.in_calc, false);
+            let args = self.arguments()?;
+            self.in_calc = was_calc;
+            let call = self.push_call(Call {
+                name: 0,
+                sym: 0,
+                slot: NONE,
+                namespaced: false,
+                args,
+                content: NONE,
+                dynamic_name: name,
+            });
+            return Ok(self.push(Expr::Call(call)));
+        }
+        Ok(self.push(Expr::Text(false, name)))
+    }
+
+    fn namespaced(&mut self, ns: &'a str) -> R<u32> {
+        let ns = self.symbol(ns);
+        self.at += 1;
+        if self.peek() == b'$' {
+            self.at += 1;
+            let name = self.ident()?;
+            let sym = self.symbol(name);
+            let r = self.ns_ref(ns, sym);
+            return Ok(self.push(Expr::NsVar(r)));
+        }
+        let name = self.ident()?;
+        let sym = self.symbol(name);
+        if self.peek() != b'(' {
+            return self.err("expected \"(\".");
+        }
+        let was_calc = std::mem::replace(&mut self.in_calc, false);
+        let args = self.arguments()?;
+        self.in_calc = was_calc;
+        let slot = self.ns_ref(ns, sym);
+        let call =
+            self.push_call(Call { name: sym, sym, slot, namespaced: true, args, content: NONE, dynamic_name: NO_TPL });
+        Ok(self.push(Expr::Call(call)))
+    }
+
+    fn function(&mut self, text: &'a str) -> R<u32> {
+        let lower = text.to_ascii_lowercase();
+        match unvendored(&lower) {
+            "url" => {
+                if let Some(e) = self.plain_url(text)? {
+                    return Ok(e);
+                }
+            }
+            "element" | "expression" => return self.todo("element() and expression()"),
+            "calc" if lower != "calc" => return self.todo("vendor-prefixed calc()"),
+            _ => {}
+        }
+        if text == "if" {
+            return self.if_function();
+        }
+        if matches!(lower.as_str(), "progid" | "type") {
+            return self.todo("this special function");
+        }
+        let calc = is_calc_name(&lower) || matches!(lower.as_str(), "min" | "max" | "round" | "abs");
+        let was_calc = std::mem::replace(&mut self.in_calc, calc);
+        let args = self.arguments()?;
+        self.in_calc = was_calc;
+        let name = self.e.strs.intern_static(text);
+        let sym = self.symbol(text);
+        let module = self.module;
+        let slot = self.e.function_slot(module, sym);
+        let call =
+            self.push_call(Call { name, sym, slot, namespaced: false, args, content: NONE, dynamic_name: NO_TPL });
+        Ok(self.push(Expr::Call(call)))
+    }
+
+    /// Sass's `if()`. It evaluates only the branch it needs.
+    fn if_function(&mut self) -> R<u32> {
+        let back = self.at;
+        let args = self.arguments();
+        if args.is_err() || self.peek() == b':' {
+            self.at = back;
+            return self.todo("the CSS form of if()");
+        }
+        let args = args?;
+        if args.rest != NONE {
+            return self.todo("if() with a rest argument");
+        }
+        let mut parts = [NONE; 3];
+        for i in 0..args.len as usize {
+            if i > 2 {
+                return self.err("Only 3 arguments allowed.");
+            }
+            parts[i] = self.e.ast.extra[args.start as usize + i];
+        }
+        for i in 0..args.named_len as usize {
+            let at = args.named as usize + i * 2;
+            let slot = match self.e.strs.get(self.e.ast.extra[at]) {
+                "condition" => 0,
+                "if-true" => 1,
+                "if-false" => 2,
+                _ => return self.err("No such parameter."),
+            };
+            if parts[slot] != NONE {
+                return self.err("An argument was passed both by position and by name.");
+            }
+            parts[slot] = self.e.ast.extra[at + 1];
+        }
+        if parts.contains(&NONE) {
+            return self.err("Missing argument in if().");
+        }
+        let t = self.tpl(&parts);
+        Ok(self.push(Expr::If(t.start)))
+    }
+
+    /// `url(...)` with an unquoted address.
+    fn plain_url(&mut self, name: &'a str) -> R<Option<u32>> {
+        let back = self.at;
+        self.at += 1;
+        while is_space(self.peek()) {
+            self.at += 1;
+        }
+        let open = format!("{name}(");
+        let mut parts = vec![self.e.strs.intern(&open)];
+        let mut from = self.at;
+        loop {
+            match self.peek() {
+                b'#' if self.peek_at(1) == b'{' => {
+                    self.part(&mut parts, from, self.at);
+                    let e = self.interpolation()?;
+                    parts.push(e);
+                    from = self.at;
+                }
+                b'!' | b'%' | b'&' | b'#' | b'*'..=b'~' => {
+                    if self.peek() == b'\\' {
+                        return self.todo("escapes in url()");
+                    }
+                    self.at += 1;
+                }
+                c if c >= 0x80 => self.at += 1,
+                b')' => {
+                    self.at += 1;
+                    self.part(&mut parts, from, self.at);
+                    let t = self.tpl(&parts);
+                    return Ok(Some(self.push(Expr::Text(false, t))));
+                }
+                c if is_space(c) => {
+                    self.part(&mut parts, from, self.at);
+                    while is_space(self.peek()) {
+                        self.at += 1;
+                    }
+                    from = self.at;
+                    if self.peek() != b')' {
+                        break;
+                    }
+                }
+                _ => break,
+            }
+        }
+        self.at = back;
+        Ok(None)
+    }
+
+    fn arguments(&mut self) -> R<Args> {
+        self.expect(b'(')?;
+        let was = std::mem::replace(&mut self.in_parens, false);
+        let (mut positional, mut named) = (Vec::new(), Vec::new());
+        let (mut rest, mut keyword_rest) = (NONE, NONE);
+        loop {
+            self.ws()?;
+            if self.peek() == b')' {
+                break;
+            }
+            if self.peek() == b',' {
+                return self.err("Expected expression.");
+            }
+            if self.peek() == b'$' {
+                // `$name: value`, unless it is just a variable.
+                let back = self.at;
+                self.at += 1;
+                let name = self.ident()?;
+                self.ws()?;
+                if self.peek() == b':' {
+                    self.at += 1;
+                    self.ws()?;
+                    let sym = self.symbol(name);
+                    if named.chunks(2).any(|p: &[u32]| p[0] == sym) {
+                        return self.err("Duplicate argument.");
+                    }
+                    let e = self.space_expression()?;
+                    named.extend([sym, e]);
+                    self.ws()?;
+                    if self.peek() != b',' {
+                        break;
+                    }
+                    self.at += 1;
+                    continue;
+                }
+                self.at = back;
+            }
+            let e = self.space_expression()?;
+            self.ws()?;
+            if self.s[self.at..].starts_with(b"...") {
+                self.at += 3;
+                self.ws()?;
+                if rest == NONE {
+                    rest = e;
+                } else {
+                    keyword_rest = e;
+                    if self.peek() == b',' {
+                        self.at += 1;
+                        self.ws()?;
+                    }
+                    break;
+                }
+            } else if !named.is_empty() || rest != NONE {
+                return self.err("Positional arguments must come before keyword arguments.");
+            } else {
+                positional.push(e);
+            }
+            if self.peek() != b',' {
+                break;
+            }
+            self.at += 1;
+        }
+        self.expect(b')')?;
+        self.in_parens = was;
+        let p = self.tpl(&positional);
+        let n = self.tpl(&named);
+        Ok(Args { start: p.start, len: p.len, named: n.start, named_len: n.len / 2, rest, keyword_rest })
+    }
+}
+
+pub const NO_TPL: Tpl = Tpl { start: 0, len: 0 };
+pub const NO_ARGS: Args = Args { start: 0, len: 0, named: 0, named_len: 0, rest: NONE, keyword_rest: NONE };
+
+trait ExtendAst {
+    fn extend_from_within_ast(&mut self, e: &Engine, t: Tpl);
+}
+impl ExtendAst for Vec<u32> {
+    fn extend_from_within_ast(&mut self, e: &Engine, t: Tpl) {
+        self.extend_from_slice(&e.ast.extra[t.start as usize..(t.start + t.len) as usize]);
+    }
+}
+
+fn unvendored(name: &str) -> &str {
+    crate::sel::unvendor(name)
+}
+
+fn is_special_function(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    matches!(unvendored(&lower), "calc" | "element" | "expression" | "url" | "and" | "or" | "not" | "clamp")
+}
+
+/// Functions that are always calculations unless a stylesheet defines them.
+pub fn is_calc_name(name: &str) -> bool {
+    matches!(
+        name,
+        "calc" | "clamp" | "hypot" | "sin" | "cos" | "tan" | "asin" | "acos" | "atan" | "atan2" | "sqrt" | "exp"
+            | "sign" | "mod" | "rem" | "pow" | "log"
+    )
+}
+
+/// Offset of `needle`, or the length if absent.
+#[inline]
+fn memchr(needle: u8, s: &[u8]) -> usize {
+    let pattern = u64::from(needle) * 0x0101_0101_0101_0101;
+    let mut i = 0;
+    while i + 8 <= s.len() {
+        let x = u64::from_le_bytes(s[i..i + 8].try_into().unwrap()) ^ pattern;
+        let hit = x.wrapping_sub(0x0101_0101_0101_0101) & !x & 0x8080_8080_8080_8080;
+        if hit != 0 {
+            return i + hit.trailing_zeros() as usize / 8;
+        }
+        i += 8;
+    }
+    s[i..].iter().position(|&b| b == needle).map_or(s.len(), |p| i + p)
+}
