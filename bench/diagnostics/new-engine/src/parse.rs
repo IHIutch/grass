@@ -3,6 +3,7 @@
 
 use crate::ast::*;
 use crate::base::*;
+use crate::slots::Member;
 use crate::syms::*;
 use crate::value::*;
 use crate::Engine;
@@ -26,8 +27,13 @@ struct Frame {
     clears: Vec<Vec<u32>>,
     /// Open loops, outermost first.
     loops: Vec<OpenLoop>,
-    /// Variables read while no local of that name was known, inside loops.
+    /// Variables read or set inside loops while no local of that name was sure
+    /// to exist.
     reads: Vec<u32>,
+    /// Locals that hid another until their scope ended.
+    hid: Vec<u32>,
+    /// Variables that `!global` set in sight of a local of that name.
+    passed: Vec<u32>,
 }
 
 /// A loop has one scope for all its rounds, so a variable set in the body can
@@ -424,6 +430,16 @@ impl<'e, 'a> Parser<'e, 'a> {
         slot
     }
 
+    /// Declares a variable that may not exist when it is read, so its scope
+    /// clears it on entry. No inner block that ran since may have used its slot.
+    fn declare_maybe(&mut self, sym: u32) -> (u32, u32) {
+        let global = self.e.slots.of(self.module, Member::Var, sym);
+        self.frame.next = self.frame.max;
+        let slot = self.declare(sym, global);
+        self.frame.clears.last_mut().unwrap().push(slot);
+        (slot, global)
+    }
+
     fn local(&self, sym: u32) -> Option<&Local> {
         self.frame.locals.iter().rev().find(|l| l.sym == sym)
     }
@@ -472,9 +488,7 @@ impl<'e, 'a> Parser<'e, 'a> {
             let (body, clears) = self.scope(true, |p| {
                 let (scope, reads) = (p.frame.scope, p.frame.reads.len());
                 for &sym in &carried {
-                    let global = p.e.global_slot(p.module, sym);
-                    let slot = p.declare(sym, global);
-                    p.frame.clears.last_mut().unwrap().push(slot);
+                    p.declare_maybe(sym);
                 }
                 slots.extend(vars.iter().map(|&s| p.declare(s, NONE)));
                 p.frame.loops.push(OpenLoop { scope, reads, carried: Vec::new() });
@@ -515,6 +529,13 @@ impl<'e, 'a> Parser<'e, 'a> {
         self.frame.clears.push(Vec::new());
         let block = f(self)?;
         let clears = self.frame.clears.pop().unwrap();
+        for i in mark..self.frame.locals.len() {
+            let sym = self.frame.locals[i].sym;
+            if self.frame.locals[..mark].iter().any(|l| l.sym == sym) {
+                self.frame.hid.push(sym);
+                self.check_hidden(sym)?;
+            }
+        }
         self.frame.locals.truncate(mark);
         self.frame.next = next;
         self.frame.scope -= 1;
@@ -864,13 +885,25 @@ impl<'e, 'a> Parser<'e, 'a> {
         }
         let module = self.module;
         if global || self.at_top() {
-            let g = self.e.global_slot(module, sym);
+            let g = self.e.slots.of(module, Member::Var, sym);
+            if self.local(sym).is_some() {
+                self.frame.passed.push(sym);
+                self.check_hidden(sym)?;
+            }
             if !self.at_top() {
                 self.deep_globals.push(g);
             } else if default && module != 0 {
                 self.e.modules.all[module as usize].configurable.push(sym);
             }
-            return Ok(if default { Stmt::DefaultGlobal(g, value, self.at_top()) } else { Stmt::SetGlobal(g, value) });
+            if !default {
+                return Ok(Stmt::SetGlobal(g, value));
+            }
+            // It looks at the variable in sight, which may be a local one.
+            self.note_read(sym);
+            if let Some(l) = self.local(sym) {
+                return Ok(Stmt::DefaultGlobalOver(g, value, l.slot));
+            }
+            return Ok(Stmt::DefaultGlobal(g, value, self.at_top()));
         }
         let scope = self.frame.scope;
         if let Some(l) = self.local(sym) {
@@ -881,6 +914,7 @@ impl<'e, 'a> Parser<'e, 'a> {
             if !self.flow_only && scope != declared_in {
                 return self.todo("assigning a variable that may not exist from an inner block");
             }
+            self.note_read(sym);
             return Ok(self.set_maybe(slot, global, value, default));
         }
         // An earlier round's value may have been read further up in this loop.
@@ -889,13 +923,12 @@ impl<'e, 'a> Parser<'e, 'a> {
                 l.carried.push(sym);
             }
         }
+        self.note_read(sym);
         if !default && !self.flow_only {
             let slot = self.declare(sym, NONE);
             return Ok(Stmt::SetLocal(slot, value));
         }
-        let global = self.e.global_slot(module, sym);
-        let slot = self.declare(sym, global);
-        self.frame.clears.last_mut().unwrap().push(slot);
+        let (slot, global) = self.declare_maybe(sym);
         Ok(self.set_maybe(slot, global, value, default))
     }
 
@@ -1139,7 +1172,7 @@ impl<'e, 'a> Parser<'e, 'a> {
             self.end_statement()?;
         }
         let module = self.module;
-        let slot = if ns == NONE { self.e.mixin_slot(module, sym) } else { self.ns_ref(ns, sym) };
+        let slot = if ns == NONE { self.e.slots.of(module, Member::Mixin, sym) } else { self.ns_ref(ns, sym) };
         let call = Call { namespaced: ns != NONE, content, ..self.call_to(sym, sym, slot, args) };
         Ok(Stmt::Include(self.push_call(call)))
     }
@@ -1326,9 +1359,9 @@ impl<'e, 'a> Parser<'e, 'a> {
         let id = self.e.ast.callables.len() as u32 - 1;
         let module = self.module;
         Ok(if mixin {
-            Stmt::DefineMixin(self.e.mixin_slot(module, sym), id)
+            Stmt::DefineMixin(self.e.slots.of(module, Member::Mixin, sym), id)
         } else {
-            Stmt::DefineFunction(self.e.function_slot(module, sym), id)
+            Stmt::DefineFunction(self.e.slots.of(module, Member::Function, sym), id)
         })
     }
 
@@ -2115,6 +2148,23 @@ impl<'e, 'a> Parser<'e, 'a> {
         }
     }
 
+    /// After `!global`, Dart Sass may read the global where a local is in
+    /// sight, if an inner block had one of the same name.
+    fn check_hidden(&self, sym: u32) -> R<()> {
+        if self.frame.hid.contains(&sym) && self.frame.passed.contains(&sym) {
+            return self.todo("!global for a variable that is local twice here");
+        }
+        Ok(())
+    }
+
+    /// Notes the use of a variable that a later round of a loop may find in an
+    /// outer block.
+    fn note_read(&mut self, sym: u32) {
+        if !self.frame.loops.is_empty() && self.local(sym).is_none_or(|l| l.global != NONE) {
+            self.frame.reads.push(sym);
+        }
+    }
+
     fn variable_ref(&mut self, sym: u32) -> R<u32> {
         let found = self.local(sym).map(|l| (l.slot, l.global));
         if found.is_none_or(|f| f.1 != NONE)
@@ -2122,15 +2172,13 @@ impl<'e, 'a> Parser<'e, 'a> {
         {
             return self.todo("a variable of sass:math used with `as *`");
         }
+        self.note_read(sym);
         let e = match found {
             Some((slot, NONE)) => Expr::Local(slot),
             Some((slot, global)) => Expr::Maybe(slot, global),
             None => {
                 let module = self.module;
-                if !self.frame.loops.is_empty() {
-                    self.frame.reads.push(sym);
-                }
-                Expr::Global(self.e.global_slot(module, sym))
+                Expr::Global(self.e.slots.of(module, Member::Var, sym))
             }
         };
         Ok(self.push(e))
@@ -2465,7 +2513,7 @@ impl<'e, 'a> Parser<'e, 'a> {
             self.check_exists_call(target, &args)?;
             let sym = self.e.strs.intern_static(target);
             // No stylesheet can replace it, so its slot is one that stays empty.
-            let slot = self.e.function_slot(0, crate::syms::PERCENT);
+            let slot = self.e.slots.of(0, Member::Function, crate::syms::PERCENT);
             let call = Call { quick: quick_for(target, &args), ..self.call_to(sym, sym, slot, args) };
             let call = self.push_call(call);
             return Ok(self.push(Expr::Call(call)));
@@ -2581,7 +2629,7 @@ impl<'e, 'a> Parser<'e, 'a> {
         let sym = self.symbol(text);
         self.check_exists_call(text, &args)?;
         let module = self.module;
-        let slot = self.e.function_slot(module, sym);
+        let slot = self.e.slots.of(module, Member::Function, sym);
         let mut target = (text, sym);
         let star = |m: &&'static str| crate::modules::builtin_function(m, self.e.strs.get(sym));
         if let Some(name) = self.star_builtins.iter().find_map(star) {

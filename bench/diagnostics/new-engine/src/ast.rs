@@ -209,6 +209,9 @@ pub enum Stmt {
     SetGlobal(u32, u32),
     /// Whether it is at the top level, where `with` can replace the default.
     DefaultGlobal(u32, u32, bool),
+    /// The same where a local variable of that name, in the last slot, may
+    /// exist: then only its value decides whether to set the global.
+    DefaultGlobalOver(u32, u32, u32),
     SetMaybe(u32),
     SetNs(u32, u32, bool),
     /// Forget a slot left over from an earlier iteration.

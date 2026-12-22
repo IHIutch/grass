@@ -6,115 +6,13 @@ use crate::ast::*;
 use crate::base::*;
 use crate::out::{Kind, ROOT};
 use crate::parse::Parser;
+use crate::slots::Member;
 use crate::value::*;
 use crate::Engine;
 
 /// Tags in a function slot and in `V::Func`; no tag means a callable id.
 pub const BUILTIN: u32 = 1 << 31;
 pub const PLAIN: u32 = 1 << 30;
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-#[repr(u8)]
-pub enum Member {
-    Var,
-    Function,
-    Mixin,
-}
-
-/// Global names to slots, and what each slot holds now.
-pub struct Slots {
-    table: Vec<(u64, u32)>,
-    count: usize,
-    /// Shortcut for the first module: string id to slot, per kind of member.
-    direct: [Col<u32>; 3],
-    pub globals: Vec<V>,
-    /// Bumped when a global changes.
-    versions: Vec<u32>,
-    pub functions: Vec<u32>,
-    pub mixins: Vec<u32>,
-    /// Module and name of each global.
-    pub variable_names: Vec<(u32, u32)>,
-    /// What each module other than the first names itself.
-    members: Vec<Vec<(Member, u32, u32)>>,
-}
-
-impl Slots {
-    pub fn new() -> Self {
-        Slots {
-            table: vec![(0, NONE); 16],
-            count: 0,
-            direct: [Col::new(NONE), Col::new(NONE), Col::new(NONE)],
-            globals: Vec::with_capacity(2048),
-            versions: Vec::with_capacity(2048),
-            functions: Vec::with_capacity(256),
-            mixins: Vec::with_capacity(256),
-            variable_names: Vec::with_capacity(2048),
-            members: Vec::new(),
-        }
-    }
-
-    pub fn members_of(&self, module: u32) -> &[(Member, u32, u32)] {
-        self.members.get(module as usize).map_or(&[], |m| m)
-    }
-
-    fn add_member(&mut self, module: u32, member: Member, sym: u32, slot: u32) {
-        if module == 0 {
-            self.direct[member as usize].set(sym, slot);
-            return;
-        }
-        if self.members.len() <= module as usize {
-            self.members.resize(module as usize + 1, Vec::new());
-        }
-        self.members[module as usize].push((member, sym, slot));
-    }
-
-    /// The slot for a name, or `Err` with the place to add it.
-    fn find(&self, key: u64) -> Result<u32, usize> {
-        let mask = self.table.len() - 1;
-        let mut at = mix(key, 7) as usize & mask;
-        loop {
-            let (k, slot) = self.table[at];
-            if slot == NONE {
-                return Err(at);
-            }
-            if k == key {
-                return Ok(slot);
-            }
-            at = (at + 1) & mask;
-        }
-    }
-
-    fn insert(&mut self, at: usize, key: u64, slot: u32) {
-        self.table[at] = (key, slot);
-        self.count += 1;
-        if self.count * 2 > self.table.len() {
-            let old = std::mem::take(&mut self.table);
-            self.table = vec![(0, NONE); old.len() * 2];
-            for (k, s) in old {
-                if s != NONE {
-                    let at = self.find(k).unwrap_err();
-                    self.table[at] = (k, s);
-                }
-            }
-        }
-    }
-
-    pub fn key(module: u32, member: Member, sym: u32) -> u64 {
-        u64::from(module) << 34 | (member as u64) << 32 | u64::from(sym)
-    }
-
-    pub fn known(&self, module: u32, member: Member, sym: u32) -> Option<u32> {
-        self.find(Self::key(module, member, sym)).ok()
-    }
-
-    /// Makes a name an alias of an existing slot.
-    pub fn alias(&mut self, module: u32, member: Member, sym: u32, slot: u32) {
-        let key = Self::key(module, member, sym);
-        if let Err(at) = self.find(key) {
-            self.insert(at, key, slot);
-        }
-    }
-}
 
 /// A content block with the frame it was written in.
 #[derive(Clone, Copy)]
@@ -204,7 +102,7 @@ pub struct Memo {
     /// Globals read by the functions running now.
     reads: Vec<u32>,
     /// Per global: the run that last recorded a read of it.
-    seen: Vec<u32>,
+    seen: Col<u32>,
     stamp: u32,
     stamps: u32,
     /// Counts events that make a result unsafe to remember.
@@ -221,7 +119,7 @@ impl Memo {
             args: Vec::with_capacity(2048),
             deps: Vec::with_capacity(1024),
             reads: Vec::with_capacity(256),
-            seen: Vec::new(),
+            seen: Col::new(NONE),
             stamp: 0,
             stamps: 0,
             impure: 0,
@@ -236,26 +134,6 @@ impl Memo {
             self.args.clear();
             self.deps.clear();
         }
-    }
-}
-
-/// The identity of a value: same bits, same value.
-#[inline]
-pub fn bits(v: V) -> (u64, u64) {
-    match v {
-        V::Undef => (0, 0),
-        V::Null => (1, 0),
-        V::Bool(b) => (2, u64::from(b)),
-        V::Num(u, n) => (3 | u64::from(u) << 8, n.to_bits()),
-        V::Slash(i) => (4, u64::from(i)),
-        V::Str(q, i) => (5 | u64::from(q) << 8, u64::from(i)),
-        V::Color(i) => (6, u64::from(i)),
-        V::List(i) => (7, u64::from(i)),
-        V::Map(i) => (8, u64::from(i)),
-        V::Calc(i) => (9, u64::from(i)),
-        V::CalcOp(i) => (10, u64::from(i)),
-        V::Func(i) => (11, u64::from(i)),
-        V::Mixin(i) => (12, u64::from(i)),
     }
 }
 
@@ -276,78 +154,26 @@ pub struct ArgList {
 const MAX_DEPTH: u32 = 400;
 
 impl<'a> Engine<'a> {
-    // ---- slots ----------------------------------------------------------
+    // ---- what functions depend on ----------------------------------------
 
-    pub fn global_slot(&mut self, module: u32, sym: u32) -> u32 {
-        self.slot_of(module, Member::Var, sym)
-    }
-
-    pub fn function_slot(&mut self, module: u32, sym: u32) -> u32 {
-        self.slot_of(module, Member::Function, sym)
-    }
-
-    pub fn mixin_slot(&mut self, module: u32, sym: u32) -> u32 {
-        self.slot_of(module, Member::Mixin, sym)
-    }
-
-    /// The slot of a name. A new name gets a new slot.
+    /// Notes that the functions running now depend on a global.
     #[inline]
-    fn slot_of(&mut self, module: u32, member: Member, sym: u32) -> u32 {
-        if module == 0 {
-            let slot = self.slots.direct[member as usize].get(sym);
-            if slot != NONE {
-                return slot;
-            }
+    pub fn noting_read(&mut self, slot: u32) {
+        if cfg!(not(feature = "no-memo"))
+            && self.run.in_function > 0
+            && self.memo.seen.get(slot) != self.memo.stamp
+        {
+            self.memo.seen.set(slot, self.memo.stamp);
+            self.memo.reads.push(slot);
         }
-        let key = Slots::key(module, member, sym);
-        self.slots.find(key).unwrap_or_else(|at| {
-            let slots = &mut self.slots;
-            let count = match member {
-                Member::Var => {
-                    slots.globals.push(V::Undef);
-                    slots.versions.push(0);
-                    slots.variable_names.push((module, sym));
-                    self.memo.seen.push(NONE);
-                    slots.globals.len()
-                }
-                Member::Function => {
-                    slots.functions.push(NONE);
-                    slots.functions.len()
-                }
-                Member::Mixin => {
-                    slots.mixins.push(NONE);
-                    slots.mixins.len()
-                }
-            };
-            let slot = count as u32 - 1;
-            slots.insert(at, key, slot);
-            slots.add_member(module, member, sym, slot);
-            slot
-        })
     }
 
     #[inline]
-    pub fn set_global(&mut self, slot: u32, v: V) {
-        let old = std::mem::replace(&mut self.slots.globals[slot as usize], v);
-        if bits(old) != bits(v) {
-            self.slots.versions[slot as usize] += 1;
-            self.memo.epoch += 1;
-        }
+    pub fn wrote_global(&mut self, changed: bool) {
+        self.memo.epoch += u32::from(changed);
         if self.run.in_function > 0 {
             self.memo.impure += 1;
         }
-    }
-
-    #[inline]
-    fn read_global(&mut self, slot: u32) -> V {
-        if cfg!(not(feature = "no-memo"))
-            && self.run.in_function > 0
-            && self.memo.seen[slot as usize] != self.memo.stamp
-        {
-            self.memo.seen[slot as usize] = self.memo.stamp;
-            self.memo.reads.push(slot);
-        }
-        self.slots.globals[slot as usize]
     }
 
     // ---- files ----------------------------------------------------------
@@ -531,6 +357,18 @@ impl<'a> Engine<'a> {
                     slot = self.assigned_slot(slot)?;
                     self.set_global(slot, v);
                 }
+                Stmt::DefaultGlobalOver(slot, e, local) => {
+                    let slot = self.assigned_slot(slot)?;
+                    let now = match self.local(local) {
+                        V::Undef => self.read_global(slot),
+                        v => v,
+                    };
+                    if matches!(now, V::Null | V::Undef) {
+                        let v = self.operand(e)?;
+                        let v = self.unslash(v);
+                        self.set_global(slot, v);
+                    }
+                }
                 Stmt::DefaultGlobal(mut slot, e, top) => {
                     if top && !self.modules.config.is_empty() {
                         if let Some(v) = self.take_configured(slot) {
@@ -540,7 +378,7 @@ impl<'a> Engine<'a> {
                         }
                     }
                     slot = self.assigned_slot(slot)?;
-                    if matches!(self.slots.globals[slot as usize], V::Null | V::Undef) {
+                    if matches!(self.read_global(slot), V::Null | V::Undef) {
                         let v = self.operand(e)?;
                         let v = self.unslash(v);
                         self.set_global(slot, v);
@@ -641,9 +479,9 @@ impl<'a> Engine<'a> {
                     let v = self.operand(e)?;
                     return error(self.inspect(v));
                 }
-                Stmt::DefineMixin(slot, id) => self.slots.mixins[slot as usize] = id,
+                Stmt::DefineMixin(slot, id) => self.slots.define_mixin(slot, id),
                 Stmt::DefineFunction(slot, id) => {
-                    self.slots.functions[slot as usize] = id;
+                    self.slots.define_function(slot, id);
                     self.memo.clear();
                 }
                 Stmt::SetNs(r, e, default) => {
@@ -666,7 +504,7 @@ impl<'a> Engine<'a> {
     /// with `as *` if this module has none.
     #[inline]
     fn assigned_slot(&mut self, slot: u32) -> R<u32> {
-        if self.modules.any_stars && matches!(self.slots.globals[slot as usize], V::Undef) {
+        if self.modules.any_stars && matches!(self.read_global(slot), V::Undef) {
             return self.star_assigned(slot);
         }
         Ok(slot)
@@ -684,7 +522,12 @@ impl<'a> Engine<'a> {
     fn set_maybe(&mut self, id: u32) -> R<()> {
         let m = self.ast.maybes[id as usize];
         let local = self.local(m.slot);
-        let global = self.slots.globals[m.global as usize];
+        // Flow control at the top level sets globals that exist already.
+        let existed = m.flow && !matches!(self.read_global(m.global), V::Undef);
+        if m.flow && !existed && self.modules.any_stars && self.star_variable(m.global)?.is_some() {
+            // Dart Sass makes a local or a global one, depending on what ran.
+            return unsupported("assigning a variable of a module used with `as *` in a block");
+        }
         if m.default {
             let now = if matches!(local, V::Undef) { self.variable(m.global)? } else { local };
             if !matches!(now, V::Undef | V::Null) {
@@ -693,7 +536,7 @@ impl<'a> Engine<'a> {
         }
         let v = self.expr(m.value)?;
         let v = self.unslash(v);
-        if matches!(local, V::Undef) && m.flow && !matches!(global, V::Undef) {
+        if existed && matches!(local, V::Undef) {
             self.set_global(m.global, v);
         } else {
             self.set_local(m.slot, v);
@@ -862,7 +705,7 @@ impl<'a> Engine<'a> {
                 let plain = !call.namespaced
                     && !self.modules.any_stars
                     && call.slot != NONE
-                    && self.slots.functions[call.slot as usize] == NONE
+                    && self.slots.function(call.slot) == NONE
                     && call.sym.wrapping_sub(crate::syms::FIRST_BUILTIN) as usize >= crate::builtins::BUILTINS.len()
                     && !self.strs.get(call.name).bytes().any(|b| b.is_ascii_uppercase());
                 if !plain {
@@ -1446,10 +1289,10 @@ impl<'a> Engine<'a> {
             self.ast.calls[at].slot = call.slot;
             self.ast.calls[at].namespaced = false;
         }
-        let mut id = self.slots.mixins[call.slot as usize];
+        let mut id = self.slots.mixin(call.slot);
         if id == NONE && self.modules.any_stars {
             if let Some(slot) = self.star_slot(call.module, Member::Mixin, call.sym, call.slot)? {
-                id = self.slots.mixins[slot as usize];
+                id = self.slots.mixin(slot);
             }
         }
         if id == NONE {
@@ -1581,7 +1424,7 @@ impl<'a> Engine<'a> {
                     if entry.epoch != self.memo.epoch {
                         let fresh = self.memo.deps[deps..deps + len]
                             .iter()
-                            .all(|&(slot, version)| self.slots.versions[slot as usize] == version);
+                            .all(|&(slot, version)| self.slots.version(slot) == version);
                         if !fresh {
                             return None;
                         }
@@ -1605,7 +1448,7 @@ impl<'a> Engine<'a> {
         let deps = self.memo.deps.len();
         for i in reads..self.memo.reads.len() {
             let slot = self.memo.reads[i];
-            let dep = (slot, self.slots.versions[slot as usize]);
+            let dep = (slot, self.slots.version(slot));
             if !self.memo.deps[deps..].contains(&dep) {
                 self.memo.deps.push(dep);
             }
@@ -1655,7 +1498,7 @@ impl<'a> Engine<'a> {
         self.price_of_a_name(call.sym);
         let quick = call.quick;
         if quick != Quick::No
-            && self.slots.functions[call.slot as usize] == NONE
+            && self.slots.function(call.slot) == NONE
             && !(self.modules.any_stars && self.star_function(id)?)
         {
             let call = &self.ast.calls[id as usize];
@@ -1699,10 +1542,10 @@ impl<'a> Engine<'a> {
             let name = self.text_of(call.dynamic_name)?;
             return self.plain_call(name, &call.args);
         }
-        let mut f = self.slots.functions[call.slot as usize];
+        let mut f = self.slots.function(call.slot);
         if f == NONE && self.modules.any_stars {
             if let Some(slot) = self.star_slot(call.module, Member::Function, call.sym, call.slot)? {
-                f = self.slots.functions[slot as usize];
+                f = self.slots.function(slot);
             }
         }
         if f & (BUILTIN | PLAIN) == 0 {
@@ -1804,11 +1647,11 @@ impl<'a> Engine<'a> {
     /// The function a name refers to now: a tagged id for `V::Func`.
     pub fn find_function(&mut self, sym: u32) -> R<Option<u32>> {
         let module = self.modules.caller;
-        let mut slot = self.function_slot(module, sym);
-        if self.slots.functions[slot as usize] == NONE && self.modules.any_stars {
+        let mut slot = self.slots.of(module, Member::Function, sym);
+        if self.slots.function(slot) == NONE && self.modules.any_stars {
             slot = self.star_slot(module, Member::Function, sym, slot)?.unwrap_or(slot);
         }
-        let f = self.slots.functions[slot as usize];
+        let f = self.slots.function(slot);
         if f != NONE {
             return Ok(Some(f));
         }
@@ -1828,17 +1671,17 @@ impl<'a> Engine<'a> {
     }
 
     pub fn global_exists(&mut self, sym: u32) -> R<bool> {
-        let slot = self.global_slot(self.modules.caller, sym);
+        let slot = self.slots.of(self.modules.caller, Member::Var, sym);
         Ok(!matches!(self.variable(slot)?, V::Undef))
     }
 
     pub fn mixin_exists(&mut self, sym: u32) -> R<bool> {
         let module = self.modules.caller;
-        let mut slot = self.mixin_slot(module, sym);
-        if self.slots.mixins[slot as usize] == NONE && self.modules.any_stars {
+        let mut slot = self.slots.of(module, Member::Mixin, sym);
+        if self.slots.mixin(slot) == NONE && self.modules.any_stars {
             slot = self.star_slot(module, Member::Mixin, sym, slot)?.unwrap_or(slot);
         }
-        Ok(self.slots.mixins[slot as usize] != NONE)
+        Ok(self.slots.mixin(slot) != NONE)
     }
 
     /// The value of a global, which `as *` may supply. Undef if none does.

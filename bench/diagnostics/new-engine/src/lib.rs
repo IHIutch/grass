@@ -17,6 +17,7 @@ mod modules;
 mod out;
 mod parse;
 mod sel;
+mod slots;
 mod syms;
 mod value;
 
@@ -89,7 +90,7 @@ pub struct Engine<'a> {
     pub ast: ast::Ast,
     pub sels: sel::Sels,
     pub media: media::MediaTable,
-    slots: eval::Slots,
+    slots: slots::Slots,
     run: eval::Run<'a>,
     memo: eval::Memo,
     modules: modules::Modules,
@@ -123,7 +124,7 @@ impl<'a> Engine<'a> {
             ast: ast::Ast::new(),
             sels: sel::Sels::new(),
             media: media::MediaTable::default(),
-            slots: eval::Slots::new(),
+            slots: slots::Slots::new(),
             run: eval::Run::new(),
             memo: eval::Memo::new(),
             modules: modules::Modules::new(),

@@ -997,3 +997,23 @@ pub fn write_quoted(out: &mut Vec<u8>, s: &str) {
     }
     out.push(quote as u8);
 }
+
+/// The identity of a value: same bits, same value.
+#[inline]
+pub fn bits(v: V) -> (u64, u64) {
+    match v {
+        V::Undef => (0, 0),
+        V::Null => (1, 0),
+        V::Bool(b) => (2, u64::from(b)),
+        V::Num(u, n) => (3 | u64::from(u) << 8, n.to_bits()),
+        V::Slash(i) => (4, u64::from(i)),
+        V::Str(q, i) => (5 | u64::from(q) << 8, u64::from(i)),
+        V::Color(i) => (6, u64::from(i)),
+        V::List(i) => (7, u64::from(i)),
+        V::Map(i) => (8, u64::from(i)),
+        V::Calc(i) => (9, u64::from(i)),
+        V::CalcOp(i) => (10, u64::from(i)),
+        V::Func(i) => (11, u64::from(i)),
+        V::Mixin(i) => (12, u64::from(i)),
+    }
+}

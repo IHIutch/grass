@@ -7,7 +7,7 @@
 
 use crate::ast::*;
 use crate::base::*;
-use crate::eval::Member;
+use crate::slots::Member;
 use crate::value::*;
 use crate::Engine;
 
@@ -248,7 +248,7 @@ impl<'a> Engine<'a> {
         self.memo_impure();
         self.memo.clear();
         for (member, sym, _) in self.exports(module) {
-            if self.slots.known(now, member, sym).is_some_and(|own| self.defined(member, own)) {
+            if self.slots.known(now, member, sym).is_some_and(|own| self.slots.defined(member, own)) {
                 return error("This module and the new module both define a member of the same name.");
             }
         }
@@ -346,7 +346,7 @@ impl<'a> Engine<'a> {
     fn is_configurable(&self, module: u32, sym: u32) -> bool {
         self.modules.all[module as usize].configurable.contains(&sym)
             || self.slots.known(FORWARDED | module, Member::Var, sym).is_some_and(|slot| {
-                let (owner, name) = self.slots.variable_names[slot as usize];
+                let (owner, name) = self.slots.variable_name(slot);
                 self.modules.all[owner as usize].configurable.contains(&name)
             })
     }
@@ -464,15 +464,6 @@ impl<'a> Engine<'a> {
         self.strs.get(sym).starts_with('-')
     }
 
-    /// Whether a slot holds something now.
-    fn defined(&self, member: Member, slot: u32) -> bool {
-        match member {
-            Member::Var => !matches!(self.slots.globals[slot as usize], V::Undef),
-            Member::Function => self.slots.functions[slot as usize] != NONE,
-            Member::Mixin => self.slots.mixins[slot as usize] != NONE,
-        }
-    }
-
     /// Every member that users of a module see.
     fn exports(&self, module: u32) -> Vec<(Member, u32, u32)> {
         let m = &self.modules.all[module as usize];
@@ -481,10 +472,10 @@ impl<'a> Engine<'a> {
             .members_of(module)
             .iter()
             .copied()
-            .filter(|&(member, sym, slot)| self.defined(member, slot) && !self.is_private(sym))
+            .filter(|&(member, sym, slot)| self.slots.defined(member, slot) && !self.is_private(sym))
             .collect();
         for &(member, sym, slot) in &m.forwarded {
-            let shadowed = self.slots.known(module, member, sym).is_some_and(|own| self.defined(member, own));
+            let shadowed = self.slots.known(module, member, sym).is_some_and(|own| self.slots.defined(member, own));
             if !shadowed && !self.is_private(sym) {
                 all.push((member, sym, slot));
             }
@@ -497,7 +488,7 @@ impl<'a> Engine<'a> {
         if self.is_private(sym) {
             return None;
         }
-        let own = self.slots.known(module, member, sym).filter(|&s| self.defined(member, s));
+        let own = self.slots.known(module, member, sym).filter(|&s| self.slots.defined(member, s));
         own.or_else(|| self.slots.known(FORWARDED | module, member, sym))
     }
 
@@ -551,7 +542,7 @@ impl<'a> Engine<'a> {
     /// `star_slot` for a variable known only by its own slot.
     #[cold]
     pub fn star_variable(&mut self, slot: u32) -> R<Option<u32>> {
-        let (module, sym) = self.slots.variable_names[slot as usize];
+        let (module, sym) = self.slots.variable_name(slot);
         self.star_slot(module, Member::Var, sym, slot)
     }
 
@@ -567,7 +558,7 @@ impl<'a> Engine<'a> {
     #[cold]
     pub fn star_assigned(&mut self, slot: u32) -> R<u32> {
         let Some(found) = self.star_variable(slot)? else { return Ok(slot) };
-        let (module, sym) = self.slots.variable_names[slot as usize];
+        let (module, sym) = self.slots.variable_name(slot);
         for &star in &self.modules.all[module as usize].stars {
             if self.slots.known(FORWARDED | star, Member::Var, sym).is_some_and(|s| s != found) {
                 return unsupported("assigning a variable that hides a forwarded one");
@@ -579,7 +570,7 @@ impl<'a> Engine<'a> {
     /// A value `with` gives to a variable that is about to get its default.
     #[cold]
     pub fn take_configured(&mut self, slot: u32) -> Option<V> {
-        let (_, sym) = self.slots.variable_names[slot as usize];
+        let (_, sym) = self.slots.variable_name(slot);
         let at = self.modules.config.iter().position(|c| c.0 == sym)?;
         let (_, v) = self.modules.config.remove(at);
         (!matches!(v, V::Null)).then_some(v)

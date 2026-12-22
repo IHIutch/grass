@@ -43,6 +43,10 @@ fn refuses_what_it_does_not_support() {
         ".a, .a { b: c } .d { @extend .a }",
         ":is(.a,\n.b) { c: d } .e { @extend .a }",
         ".c { x: y } .a.b { @extend .c } .a.b.d { @extend .c } .a { @extend .b }",
+        // Variables whose block Dart Sass picks by what ran before.
+        "a { @each $i in 1 2 { @each $q in b { c: inspect($z); $z: 1 } $z: null } }",
+        "$w: 6; a { @each $i in 1 2 { @each $q in a { b: $w; $w: 1 !default } $w: 3 } }",
+        "a { @each $z in a b { @each $z in c { b: $z } $z: 8 !global; c: $z } }",
         // Errors that Dart Sass reports only if the code runs.
         "@if false { a { b: calc(1px+2px) } }",
         "@if false { a { b: if(1, 2) } }",
@@ -97,6 +101,8 @@ fn refuses_other_syntaxes() {
     let error = run(&[("b.scss", "@import 'a';"), ("a.import.scss", "a { b: c }")]).unwrap_err();
     assert!(error.starts_with("unsupported"), "{error}");
     let error = run(&[("b.scss", "@import 'a';"), ("a.scss", "@use 'c';"), ("c.scss", "a { b: c }")]).unwrap_err();
+    assert!(error.starts_with("unsupported"), "{error}");
+    let error = run(&[("b.scss", "@use 'a' as *; @if true { $x: 2 }"), ("a.scss", "$x: 1;")]).unwrap_err();
     assert!(error.starts_with("unsupported"), "{error}");
 }
 
@@ -159,6 +165,23 @@ fn rejects_invalid_code_anywhere() {
 fn function_results_follow_globals() {
     let source = "$x: 1; @function f($a) { @return $a + $x } a { b: f(1); $x: 5 !global; c: f(1); $x: 1 !global; d: f(1) }";
     assert_eq!(css(source), "a {\n  b: 2;\n  c: 6;\n  d: 2;\n}\n");
+    // Whether `!default` sets anything depends on the variable too.
+    let source = "$x: 1; @function f() { $x: 5 !default !global; @return 1 } a { b: f() } $x: null; c { d: f(); e: $x }";
+    assert_eq!(css(source), "a {\n  b: 1;\n}\n\nc {\n  d: 1;\n  e: 5;\n}\n");
+}
+
+/// Which variable a name means, in blocks and loops.
+#[test]
+fn finds_the_variable_in_sight() {
+    // A variable that may not exist does not get what an earlier block left.
+    let source = "$y: 5; @function g($a) { @each $q in 1 { $z: 6 } $y: 7 !default; @return $y $a } a { b: g(3) }";
+    assert_eq!(css(source), "a {\n  b: 5 3;\n}\n");
+    // `!default !global` looks at a local variable first.
+    let source = "$x: 1; @function f() { $x: null; $x: 2 !default !global; @return 1 } a { b: f(); c: $x }";
+    assert_eq!(css(source), "a {\n  b: 1;\n  c: 2;\n}\n");
+    // The second round of the outer loop finds what the first one set.
+    let source = "$w: 6; a { @each $i in 1 2 { @each $q in a { @each $r in a { b: $w } } $w: 3 } }";
+    assert_eq!(css(source), "a {\n  b: 6;\n  b: 3;\n}\n");
 }
 
 /// Equal colors share an id, but keep the way each was written.
