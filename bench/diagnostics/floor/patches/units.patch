@@ -1,0 +1,531 @@
+diff --git a/crates/compiler/src/evaluate/function_cache.rs b/crates/compiler/src/evaluate/function_cache.rs
+index 145e5751..5e801e6d 100644
+--- a/crates/compiler/src/evaluate/function_cache.rs
++++ b/crates/compiler/src/evaluate/function_cache.rs
+@@ -81,6 +81,8 @@ pub(crate) struct Tracker {
+     /// what any name resolves to.
+     modules_epoch: Cell<u64>,
+     names: RefCell<Names>,
++    /// Measurement only: what each top-level unit reads, writes and costs.
++    pub units: UnitLog,
+ }
+ 
+ #[derive(Debug, Default)]
+@@ -127,6 +129,9 @@ impl Tracker {
+     /// scopes, whether or not it was found.
+     #[inline]
+     pub fn read(&self, name: Identifier) {
++        if self.units.deps {
++            self.units.note(b'R', name);
++        }
+         if self.is_recording() {
+             self.record_read(name);
+         }
+@@ -142,6 +147,9 @@ impl Tracker {
+     /// callable was declared or assigned.
+     #[inline(never)]
+     pub fn wrote(&self, name: Identifier) {
++        if self.units.deps {
++            self.units.note(b'W', name);
++        }
+         let epoch = self.next_epoch();
+         self.names.borrow_mut().wrote(name, epoch);
+     }
+@@ -149,6 +157,7 @@ impl Tracker {
+     /// Reports that an environment gained modules whose members it makes
+     /// available without a namespace or forwards.
+     pub fn modules_changed(&self) {
++        self.units.modules.set(self.units.modules.get() + 1);
+         let epoch = self.next_epoch();
+         self.modules_epoch.set(epoch);
+     }
+@@ -156,6 +165,7 @@ impl Tracker {
+     /// Reports that members of one module are now also known by names starting
+     /// with `prefix`.
+     pub fn members_prefixed(&self, prefix: &str) {
++        self.units.prefixed(prefix);
+         let prefixes = &mut self.names.borrow_mut().prefixes;
+         if !prefix.is_empty() && !prefixes.iter().any(|known| known == prefix) {
+             prefixes.push(prefix.to_owned());
+@@ -246,6 +256,11 @@ impl Tracker {
+     /// Reports the dependencies of a reused result, as running the function
+     /// again would have.
+     fn read_all(&self, dependencies: &Dependencies) {
++        if self.units.deps {
++            for name in &dependencies.names {
++                self.units.note(b'R', *name);
++            }
++        }
+         if self.is_recording() {
+             let mut names = self.names.borrow_mut();
+             for name in &dependencies.names {
+@@ -609,6 +624,14 @@ pub(crate) struct PendingResult {
+ }
+ 
+ impl FunctionCache {
++    /// Measurement only: drops every result, as a worker without a shared
++    /// cache would start.
++    pub fn forget(&mut self) {
++        for function in &mut self.functions {
++            function.results.clear();
++        }
++    }
++
+     /// Looks for the result of calling `function`, whose arguments have just
+     /// been bound in the innermost scope of `env`.
+     ///
+@@ -824,3 +847,237 @@ mod tests {
+         assert_eq!(hits(&returns_map(17)), 1);
+     }
+ }
++
++/// Measurement only (plan 006, step 2). `FLOOR_UNITS` selects what a compile
++/// writes to the file named by `FLOOR_OUT`, one tab-separated line per event:
++///
++/// - `time`: when each segment starts and ends;
++/// - `root`: how long the entry stylesheet took to evaluate, and nothing else;
++/// - `deps`: also each name's first read and first write in each segment.
++///
++/// A segment is one top-level statement of any stylesheet, or one iteration of
++/// a loop that is itself such a statement. Segments nest: an `@import` contains
++/// the segments of the file it loads. Reads and writes go to the innermost one.
++#[derive(Debug)]
++pub(crate) struct UnitLog {
++    on: bool,
++    root: bool,
++    pub deps: bool,
++    /// Empty the loop's own scope between iterations, to show whether one
++    /// iteration sees another's local variables.
++    pub isolate: bool,
++    /// Forget cached function results when a file or an iteration starts.
++    pub cold: bool,
++    /// Set while the statement about to run is a top-level loop.
++    pub loop_next: Cell<bool>,
++    modules: Cell<u64>,
++    inner: RefCell<UnitLogInner>,
++}
++
++#[derive(Debug, Default)]
++struct UnitLogInner {
++    out: String,
++    /// When the compile started, in [`ticks`].
++    epoch: Option<u64>,
++    /// In `time` mode. Written out at the end, so that formatting is not timed.
++    marks: Vec<Mark>,
++    next: u32,
++    open: Vec<OpenSegment>,
++    files: u32,
++}
++
++#[derive(Debug)]
++struct Mark {
++    segment: u32,
++    index: u32,
++    kind: &'static str,
++    at: u64,
++}
++
++/// The CPU's own clock, which costs far less to read than `Instant`. Font
++/// Awesome has 2,000 loop iterations of about a microsecond.
++#[inline(always)]
++fn ticks() -> u64 {
++    let now: u64;
++    // SAFETY: reads a counter that every aarch64 process may read.
++    unsafe { std::arch::asm!("mrs {}, cntvct_el0", out(reg) now, options(nomem, nostack)) };
++    now
++}
++
++/// Nanoseconds since `start`.
++fn since(start: u64, now: u64) -> u64 {
++    let frequency: u64;
++    // SAFETY: as above.
++    unsafe { std::arch::asm!("mrs {}, cntfrq_el0", out(reg) frequency, options(nomem, nostack)) };
++    (now - start) * 1_000_000_000 / frequency
++}
++
++#[derive(Debug)]
++struct OpenSegment {
++    id: u32,
++    seen: rustc_hash::FxHashSet<(u8, Identifier)>,
++    effects: u64,
++    epochs: u64,
++    modules: u64,
++}
++
++impl Default for UnitLog {
++    fn default() -> Self {
++        let mode = std::env::var("FLOOR_UNITS").unwrap_or_default();
++        let has = |flag: &str| mode.split(',').any(|m| m == flag);
++        Self {
++            on: has("time") || has("deps"),
++            root: has("root"),
++            deps: has("deps"),
++            isolate: has("isolate"),
++            cold: has("cold"),
++            loop_next: Cell::new(false),
++            modules: Cell::new(0),
++            inner: RefCell::new(UnitLogInner {
++                // Growing it would be timed.
++                marks: Vec::with_capacity(if has("time") { 1 << 14 } else { 0 }),
++                ..UnitLogInner::default()
++            }),
++        }
++    }
++}
++
++impl UnitLog {
++    #[inline(never)]
++    fn note(&self, what: u8, name: Identifier) {
++        use std::fmt::Write;
++        let UnitLogInner { out, open, .. } = &mut *self.inner.borrow_mut();
++        if let Some(segment) = open.last_mut() {
++            if segment.seen.insert((what, name)) {
++                name.with_str(|name| {
++                    writeln!(out, "{}\t{}\t{name}", what as char, segment.id).unwrap();
++                });
++            }
++        }
++    }
++
++    fn prefixed(&self, prefix: &str) {
++        if self.deps {
++            let out = &mut self.inner.borrow_mut().out;
++            out.push_str(&format!("P\t0\t{prefix}\n"));
++        }
++    }
++
++    pub fn file(&self, url: &std::path::Path) {
++        if self.on || self.root {
++            let inner = &mut *self.inner.borrow_mut();
++            inner.epoch.get_or_insert_with(ticks);
++            inner.files += 1;
++            let parent = inner.open.last().map_or(0, |s| s.id);
++            if !self.on {
++                // `root` mode has no segments to attach the file to.
++            } else if self.deps {
++                let line = format!("F\t{parent}\t{}\t{}\n", inner.files, url.display());
++                inner.out.push_str(&line);
++            } else {
++                inner.marks.push(Mark {
++                    segment: parent,
++                    index: 0,
++                    kind: "file",
++                    at: 0,
++                });
++            }
++        }
++    }
++
++    /// Ends one stylesheet. The outermost one writes the log.
++    pub fn end_file(&self) {
++        let inner = &mut *self.inner.borrow_mut();
++        inner.files -= u32::from(self.root);
++        if (self.on && inner.open.is_empty()) || (self.root && inner.files == 0) {
++            let start = inner.epoch.unwrap();
++            let total = since(start, ticks());
++            for Mark { segment, index, kind, at } in inner.marks.drain(..) {
++                let line = match kind {
++                    "file" => format!("F\t{segment}\t0\t-\n"),
++                    "end" => format!("C\t{segment}\t{}\n", since(start, at)),
++                    _ => format!("S\t{segment}\t{kind}\t{index}\t\t{}\n", since(start, at)),
++                };
++                inner.out.push_str(&line);
++            }
++            inner.out.push_str(&format!("T\t0\t{total}\n"));
++            use std::io::Write;
++            let path = std::env::var("FLOOR_OUT").expect("FLOOR_OUT");
++            let mut file = std::fs::OpenOptions::new()
++                .create(true)
++                .append(true)
++                .open(path)
++                .unwrap();
++            file.write_all(inner.out.as_bytes()).unwrap();
++            file.write_all(b"E\t0\n").unwrap();
++            inner.out.clear();
++        }
++    }
++}
++
++impl Tracker {
++    /// Starts a segment. `describe` says what it is, and is only asked in
++    /// `deps` mode.
++    pub fn open_segment(&self, kind: &'static str, index: usize, describe: impl FnOnce() -> String) {
++        use std::fmt::Write;
++        if !self.units.on {
++            return;
++        }
++        let text = if self.units.deps {
++            describe()
++        } else {
++            String::new()
++        };
++        let inner = &mut *self.units.inner.borrow_mut();
++        inner.next += 1;
++        let id = inner.next;
++        inner.open.push(OpenSegment {
++            id,
++            seen: Default::default(),
++            effects: self.effects.get(),
++            epochs: self.epoch.get(),
++            modules: self.units.modules.get(),
++        });
++        if !self.units.deps {
++            inner.marks.push(Mark {
++                segment: id,
++                index: index as u32,
++                kind,
++                at: ticks(),
++            });
++            return;
++        }
++        writeln!(inner.out, "S\t{id}\t{kind}\t{index}\t{text}\t{}", since(inner.epoch.unwrap(), ticks())).unwrap();
++    }
++
++    /// Ends the innermost segment. `extends` and `nodes` are how many
++    /// extensions and root-level CSS nodes it added.
++    pub fn close_segment(&self, extends: usize, nodes: usize) {
++        use std::fmt::Write;
++        if !self.units.on {
++            return;
++        }
++        let at = ticks();
++        let inner = &mut *self.units.inner.borrow_mut();
++        let segment = inner.open.pop().unwrap();
++        if !self.units.deps {
++            inner.marks.push(Mark {
++                segment: segment.id,
++                index: 0,
++                kind: "end",
++                at,
++            });
++            return;
++        }
++        let now = since(inner.epoch.unwrap(), at);
++        let writes = self.epoch.get() - segment.epochs;
++        let effects = self.effects.get() - segment.effects - writes;
++        let modules = self.units.modules.get() - segment.modules;
++        let id = segment.id;
++        writeln!(
++            inner.out,
++            "C\t{id}\t{now}\t{writes}\t{modules}\t{effects}\t{extends}\t{nodes}"
++        )
++        .unwrap();
++    }
++}
+diff --git a/crates/compiler/src/evaluate/visitor.rs b/crates/compiler/src/evaluate/visitor.rs
+index d512da3c..a260b47a 100644
+--- a/crates/compiler/src/evaluate/visitor.rs
++++ b/crates/compiler/src/evaluate/visitor.rs
+@@ -371,6 +371,7 @@ pub struct Visitor<'a> {
+     deepest_recursion: usize,
+     /// Results of functions called earlier in this compile.
+     pub(super) function_cache: FunctionCache,
++    unit_counts: Vec<(usize, usize)>,
+     /// Nesting depth of plain style-rule bodies (`a { b { c { ... } } }`).
+     /// This is a *separate* recursion source from `recursion_depth` above —
+     /// callable invocation and style-rule nesting can each contribute depth
+@@ -410,10 +411,12 @@ macro_rules! try_in_scope {
+ /// than a generic method or an iterator enum: sharing the loop either of
+ /// those ways measured 0.2-0.5% more instructions on USWDS and Bulma.
+ macro_rules! each_loop {
+-    ($visitor:ident, $each_stmt:expr, $items:expr, |$item:pat_param| $bind:block) => {{
++    ($visitor:ident, $each_stmt:expr, $top:expr, $items:expr, |$item:pat_param| $bind:block) => {{
+         let mut result = None;
++        let mut iteration = 0;
+ 
+         'items: for $item in $items {
++            $visitor.next_iteration($top, &mut iteration);
+             $bind
+ 
+             for stmt in $each_stmt.body.iter() {
+@@ -424,11 +427,34 @@ macro_rules! each_loop {
+                 }
+             }
+         }
++        $visitor.end_iterations($top, iteration);
+ 
+         result
+     }};
+ }
+ 
++/// Measurement only: the mixins a statement declares (`+name`), and the ones it
++/// may include (`name`), as nothing reports mixin lookups to the tracker. A
++/// declaration comes just before what its body includes. Names come from the
++/// syntax tree, so includes that never ran are listed too.
++fn mixin_names(stmt: &AstStmt<'static>) -> String {
++    let text = format!("{stmt:?}");
++    let mut names = Vec::new();
++    let quoted = |rest: &str| rest.split('"').nth(1).unwrap_or_default().to_owned();
++    let mut rest = text.as_str();
++    while let Some(at) = rest.find("Ast") {
++        rest = &rest[at + 3..];
++        if let Some(body) = rest.strip_prefix("Include { namespace: ") {
++            // The namespace's own identifier comes before `name: `.
++            let body = &body[body.find("name: ").unwrap_or(0)..];
++            names.push(quoted(body));
++        } else if let Some(body) = rest.strip_prefix("Mixin { name: ") {
++            names.push(format!("+{}", quoted(body)));
++        }
++    }
++    names.join(" ")
++}
++
+ impl<'a> Visitor<'a> {
+     pub fn new(
+         path: &Path,
+@@ -526,6 +552,7 @@ impl<'a> Visitor<'a> {
+             recursion_depth: 0,
+             deepest_recursion: 0,
+             function_cache: FunctionCache::default(),
++            unit_counts: Vec::new(),
+             style_rule_recursion_depth: 0,
+         }
+     }
+@@ -613,10 +640,26 @@ impl<'a> Visitor<'a> {
+             self.emit_deprecation(*deprecation, *span, || Ok(message.clone()))?;
+         }
+ 
+-        for stmt in style_sheet.body {
++        self.env.tracker().units.file(&style_sheet.url);
++        if self.env.tracker().units.cold {
++            self.function_cache.forget();
++        }
++        for (index, stmt) in style_sheet.body.iter().enumerate() {
++            let kind = match stmt {
++                AstStmt::ImportRule(..) | AstStmt::Use(..) | AstStmt::Forward(..) => "load",
++                AstStmt::Each(..) | AstStmt::For(..) => "loop",
++                AstStmt::Mixin(..) | AstStmt::FunctionDecl(..) | AstStmt::VariableDecl(..) => {
++                    "declare"
++                }
++                _ => "other",
++            };
++            self.open_unit(kind, index, || mixin_names(stmt));
++            self.env.tracker().units.loop_next.set(kind == "loop");
+             let result = self.visit_stmt(stmt)?;
++            self.close_unit();
+             debug_assert!(result.is_none());
+         }
++        self.env.tracker().units.end_file();
+ 
+         self.current_import_path = old_import_path;
+         self.is_plain_css = was_in_plain_css;
+@@ -4669,6 +4712,7 @@ impl<'a> Visitor<'a> {
+     }
+ 
+     fn visit_each_stmt(&mut self, each_stmt: &AstEach<'static>) -> SassResult<Option<Value>> {
++        let top = self.env.tracker().units.loop_next.replace(false);
+         let list = self.visit_expr_ref(&each_stmt.list)?;
+ 
+         // dart binds each loop variable with the list expression as its
+@@ -4694,17 +4738,17 @@ impl<'a> Visitor<'a> {
+         // body cannot change what is iterated.
+         let result = match list {
+             Value::Map(map) => match map.try_into_entries() {
+-                Ok(entries) => each_loop!(self, each_stmt, entries, |(key, value)| {
++                Ok(entries) => each_loop!(self, each_stmt, top, entries, |(key, value)| {
+                     try_in_scope!(self, self.bind_each_entry(each_stmt, key.node, value));
+                 }),
+-                Err(map) => each_loop!(self, each_stmt, map.iter(), |(key, value)| {
++                Err(map) => each_loop!(self, each_stmt, top, map.iter(), |(key, value)| {
+                     try_in_scope!(
+                         self,
+                         self.bind_each_entry(each_stmt, key.node.clone(), value.clone())
+                     );
+                 }),
+             },
+-            list => each_loop!(self, each_stmt, list.as_list(), |val| {
++            list => each_loop!(self, each_stmt, top, list.as_list(), |val| {
+                 try_in_scope!(self, self.bind_each_element(each_stmt, val));
+             }),
+         };
+@@ -4714,6 +4758,55 @@ impl<'a> Visitor<'a> {
+         Ok(result)
+     }
+ 
++    /// Measurement only: ends the previous iteration's segment and starts the
++    /// next one, if the loop is a top-level statement.
++    fn next_iteration(&mut self, top: bool, iteration: &mut usize) {
++        if top {
++            self.end_iterations(top, *iteration);
++            if self.env.tracker().units.isolate && *iteration > 0 {
++                self.env.scopes.innermost_variables().borrow_mut().clear();
++                self.env.scopes.last_variable_index.set(None);
++            }
++            if self.env.tracker().units.cold {
++                self.function_cache.forget();
++            }
++            let index = *iteration;
++            self.open_unit("iteration", index, String::new);
++            *iteration += 1;
++        }
++    }
++
++    fn end_iterations(&mut self, top: bool, iterations: usize) {
++        if top && iterations > 0 {
++            self.close_unit();
++        }
++    }
++
++    fn unit_counts(&self) -> (usize, usize) {
++        if self.env.tracker().units.deps {
++            (
++                self.extender.extensions_where_target(|_| true).len(),
++                self.css_tree.child_count(CssTree::ROOT),
++            )
++        } else {
++            (0, 0)
++        }
++    }
++
++    fn open_unit(&mut self, kind: &'static str, index: usize, describe: impl FnOnce() -> String) {
++        let counts = self.unit_counts();
++        self.unit_counts.push(counts);
++        self.env.tracker().open_segment(kind, index, describe);
++    }
++
++    fn close_unit(&mut self) {
++        let (extends, nodes) = self.unit_counts.pop().unwrap();
++        let now = self.unit_counts();
++        self.env
++            .tracker()
++            .close_segment(now.0.saturating_sub(extends), now.1.saturating_sub(nodes));
++    }
++
+     fn bind_each_element(&mut self, each_stmt: &AstEach<'static>, val: Value) -> SassResult<()> {
+         if let [var] = each_stmt.variables {
+             let val = self.without_slash(val, || each_stmt.list_span)?;
+@@ -4765,6 +4858,8 @@ impl<'a> Visitor<'a> {
+     }
+ 
+     fn visit_for_stmt(&mut self, for_stmt: AstFor<'static>) -> SassResult<Option<Value>> {
++        let top = self.env.tracker().units.loop_next.replace(false);
++        let mut iteration = 0;
+         let from_span = for_stmt.from.span;
+         let to_span = for_stmt.to.span;
+         // dart binds the loop variable with the `from` expression as its
+@@ -4822,6 +4917,7 @@ impl<'a> Visitor<'a> {
+ 
+         let mut i = from;
+         'outer: while i != to {
++            self.next_iteration(top, &mut iteration);
+             self.env.scopes_mut().insert_var_last(
+                 for_stmt.variable.node,
+                 Value::Dimension(SassNumber {
+@@ -4841,6 +4937,7 @@ impl<'a> Visitor<'a> {
+ 
+             i += direction;
+         }
++        self.end_iterations(top, iteration);
+ 
+         self.env.scope_exit();
+ 
+@@ -4848,6 +4945,9 @@ impl<'a> Visitor<'a> {
+     }
+ 
+     fn visit_while_stmt(&mut self, while_stmt: &AstWhile<'static>) -> SassResult<Option<Value>> {
++        // The condition carries the loop from one iteration to the next, so a
++        // top-level `@while` stays a single segment.
++        self.env.tracker().units.loop_next.set(false);
+         if !self.env.at_root()
+             && numeric_loop::run(&mut self.env, while_stmt, self.options.source_map)
+         {

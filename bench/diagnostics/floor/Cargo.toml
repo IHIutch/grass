@@ -1,0 +1,29 @@
+# Measurement only. Kept out of the main workspace so nothing here ships.
+[package]
+name = "floor"
+version = "0.0.0"
+edition = "2021"
+rust-version = "1.88"
+publish = false
+
+[workspace]
+
+[[bin]]
+name = "probe"
+path = "src/probe.rs"
+
+[[bin]]
+name = "native"
+path = "src/native.rs"
+
+[dependencies]
+grass = { path = "../../../crates/lib" }
+mimalloc = { version = "0.1", default-features = false }
+
+# The same settings as Grass's own release build.
+[profile.release]
+debug = 1
+panic = "abort"
+lto = true
+codegen-units = 1
+strip = "symbols"

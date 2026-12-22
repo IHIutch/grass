@@ -1,0 +1,778 @@
+project,unit,label,needs unit,needed label,also by last writer,names,first names
+bootstrap,1,scss/bootstrap.scss,0,scss/mixins/_banner.scss,True,1,bsBanner
+bootstrap,3,scss/_variables.scss,2,scss/_functions.scss,True,14,-assert-ascending -assert-starts-at-zero -luminance-list add color-contrast contrast-ratio divide luminance
+bootstrap,4,scss/_variables-dark.scss,3,scss/_variables.scss,True,55,accordion-button-active-icon-dark accordion-button-icon-dark accordion-icon-active-color-dark accordion-icon-color-dark body-bg-dark body-color-dark body-emphasis-color-dark body-secondary-bg-dark
+bootstrap,5,scss/_maps.scss,2,scss/_functions.scss,True,3,map-loop rgba-css-var to-rgb
+bootstrap,5,scss/_maps.scss,3,scss/_variables.scss,True,60,black blue body-bg body-color danger-bg-subtle danger-bg-subtle-dark danger-border-subtle danger-border-subtle-dark
+bootstrap,6,scss/_mixins.scss,2,scss/_functions.scss,False,1,divide
+bootstrap,6,scss/_mixins.scss,3,scss/_variables.scss,True,1,enable-rfs
+bootstrap,7,scss/_utilities.scss,2,scss/_functions.scss,True,2,map-loop rgba-css-var
+bootstrap,7,scss/_utilities.scss,3,scss/_variables.scss,True,18,black border-widths font-sizes font-weight-bold font-weight-bolder font-weight-light font-weight-lighter font-weight-medium
+bootstrap,7,scss/_utilities.scss,5,scss/_maps.scss,True,9,negative-spacers theme-colors-rgb utilities-bg-colors utilities-bg-subtle utilities-border-colors utilities-border-subtle utilities-links-underline utilities-text-colors
+bootstrap,9,scss/_root.scss,2,scss/_functions.scss,True,2,divide to-rgb
+bootstrap,9,scss/_root.scss,3,scss/_variables.scss,True,75,black blue body-bg body-bg-dark body-color body-color-dark body-emphasis-color body-emphasis-color-dark
+bootstrap,9,scss/_root.scss,5,scss/_maps.scss,True,7,theme-colors-bg-subtle theme-colors-bg-subtle-dark theme-colors-border-subtle theme-colors-border-subtle-dark theme-colors-rgb theme-colors-text theme-colors-text-dark
+bootstrap,9,scss/_root.scss,6,scss/_mixins.scss,True,13,-rfs-media-query -rfs-media-query-rule -rfs-rule border-radius box-shadow color-mode divide rfs
+bootstrap,10,scss/_reboot.scss,2,scss/_functions.scss,False,1,divide
+bootstrap,10,scss/_reboot.scss,3,scss/_variables.scss,True,48,black border-radius border-radius-sm code-font-size dt-font-weight enable-button-pointers enable-rfs enable-rounded
+bootstrap,10,scss/_reboot.scss,6,scss/_mixins.scss,True,21,-rfs-media-query -rfs-media-query-rule -rfs-rule border-radius divide font-size rfs rfs-base-value
+bootstrap,11,scss/_type.scss,2,scss/_functions.scss,False,1,divide
+bootstrap,11,scss/_type.scss,3,scss/_variables.scss,True,3,display-font-sizes lead-font-size lead-font-weight
+bootstrap,11,scss/_type.scss,6,scss/_mixins.scss,True,11,-rfs-media-query -rfs-media-query-rule -rfs-rule divide font-size rfs rfs-base-value rfs-fluid-value
+bootstrap,12,scss/_type.scss[0],2,scss/_functions.scss,False,1,divide
+bootstrap,12,scss/_type.scss[0],3,scss/_variables.scss,True,5,display-font-family display-font-style display-font-weight display-line-height enable-rfs
+bootstrap,12,scss/_type.scss[0],6,scss/_mixins.scss,True,19,-rfs-media-query -rfs-media-query-rule -rfs-rule divide font-size rfs rfs-base-value rfs-breakpoint
+bootstrap,12,scss/_type.scss[0],11,scss/_type.scss,True,1,(loop)
+bootstrap,13,scss/_type.scss[1],2,scss/_functions.scss,False,1,divide
+bootstrap,13,scss/_type.scss[1],3,scss/_variables.scss,True,5,display-font-family display-font-style display-font-weight display-line-height enable-rfs
+bootstrap,13,scss/_type.scss[1],6,scss/_mixins.scss,True,19,-rfs-media-query -rfs-media-query-rule -rfs-rule divide font-size rfs rfs-base-value rfs-breakpoint
+bootstrap,13,scss/_type.scss[1],11,scss/_type.scss,True,1,(loop)
+bootstrap,14,scss/_type.scss[2],2,scss/_functions.scss,False,1,divide
+bootstrap,14,scss/_type.scss[2],3,scss/_variables.scss,True,5,display-font-family display-font-style display-font-weight display-line-height enable-rfs
+bootstrap,14,scss/_type.scss[2],6,scss/_mixins.scss,True,19,-rfs-media-query -rfs-media-query-rule -rfs-rule divide font-size rfs rfs-base-value rfs-breakpoint
+bootstrap,14,scss/_type.scss[2],11,scss/_type.scss,True,1,(loop)
+bootstrap,15,scss/_type.scss[3],2,scss/_functions.scss,False,1,divide
+bootstrap,15,scss/_type.scss[3],3,scss/_variables.scss,True,5,display-font-family display-font-style display-font-weight display-line-height enable-rfs
+bootstrap,15,scss/_type.scss[3],6,scss/_mixins.scss,True,19,-rfs-media-query -rfs-media-query-rule -rfs-rule divide font-size rfs rfs-base-value rfs-breakpoint
+bootstrap,15,scss/_type.scss[3],11,scss/_type.scss,True,1,(loop)
+bootstrap,16,scss/_type.scss[4],2,scss/_functions.scss,False,1,divide
+bootstrap,16,scss/_type.scss[4],3,scss/_variables.scss,True,5,display-font-family display-font-style display-font-weight display-line-height enable-rfs
+bootstrap,16,scss/_type.scss[4],6,scss/_mixins.scss,True,19,-rfs-media-query -rfs-media-query-rule -rfs-rule divide font-size rfs rfs-base-value rfs-breakpoint
+bootstrap,16,scss/_type.scss[4],11,scss/_type.scss,True,1,(loop)
+bootstrap,18,scss/_type.scss,2,scss/_functions.scss,False,1,divide
+bootstrap,18,scss/_type.scss,3,scss/_variables.scss,True,6,blockquote-font-size blockquote-footer-color blockquote-footer-font-size blockquote-margin-y initialism-font-size list-inline-padding
+bootstrap,18,scss/_type.scss,6,scss/_mixins.scss,True,12,-rfs-media-query -rfs-media-query-rule -rfs-rule divide font-size list-unstyled rfs rfs-base-value
+bootstrap,19,scss/_images.scss,3,scss/_variables.scss,True,13,border-radius box-shadow enable-rounded enable-shadows figure-caption-color figure-caption-font-size spacer thumbnail-bg
+bootstrap,19,scss/_images.scss,6,scss/_mixins.scss,True,11,-rfs-media-query -rfs-media-query-rule -rfs-rule border-radius box-shadow font-size img-fluid rfs
+bootstrap,20,scss/_containers.scss,3,scss/_variables.scss,True,5,container-max-widths container-padding-x enable-container-classes grid-breakpoints prefix
+bootstrap,20,scss/_containers.scss,6,scss/_mixins.scss,True,4,breakpoint-infix breakpoint-min make-container media-breakpoint-up
+bootstrap,21,scss/_grid.scss,2,scss/_functions.scss,False,1,divide
+bootstrap,21,scss/_grid.scss,3,scss/_variables.scss,True,7,enable-cssgrid enable-grid-classes grid-breakpoints grid-columns grid-gutter-width grid-row-columns prefix
+bootstrap,21,scss/_grid.scss,5,scss/_maps.scss,True,1,gutters
+bootstrap,21,scss/_grid.scss,6,scss/_mixins.scss,True,12,breakpoint-infix breakpoint-min divide make-col make-col-auto make-col-offset make-col-ready make-cssgrid
+bootstrap,22,scss/_tables.scss,3,scss/_variables.scss,True,22,prefix spacer table-accent-bg table-active-bg table-active-color table-bg table-border-color table-border-width
+bootstrap,22,scss/_tables.scss,6,scss/_mixins.scss,True,1,table-variant
+bootstrap,23,scss/_tables.scss[0],2,scss/_functions.scss,True,6,-luminance-list color-contrast contrast-ratio divide luminance opaque
+bootstrap,23,scss/_tables.scss[0],3,scss/_variables.scss,True,14,black blue body-bg color-contrast-dark color-contrast-light green min-contrast-ratio prefix
+bootstrap,23,scss/_tables.scss[0],6,scss/_mixins.scss,True,2,divide table-variant
+bootstrap,23,scss/_tables.scss[0],22,scss/_tables.scss,True,1,(loop)
+bootstrap,24,scss/_tables.scss[1],2,scss/_functions.scss,True,6,-luminance-list color-contrast contrast-ratio divide luminance opaque
+bootstrap,24,scss/_tables.scss[1],3,scss/_variables.scss,True,14,black blue body-bg color-contrast-dark color-contrast-light green min-contrast-ratio prefix
+bootstrap,24,scss/_tables.scss[1],6,scss/_mixins.scss,True,2,divide table-variant
+bootstrap,24,scss/_tables.scss[1],22,scss/_tables.scss,True,1,(loop)
+bootstrap,25,scss/_tables.scss[2],2,scss/_functions.scss,True,6,-luminance-list color-contrast contrast-ratio divide luminance opaque
+bootstrap,25,scss/_tables.scss[2],3,scss/_variables.scss,True,14,black blue body-bg color-contrast-dark color-contrast-light green min-contrast-ratio prefix
+bootstrap,25,scss/_tables.scss[2],6,scss/_mixins.scss,True,2,divide table-variant
+bootstrap,25,scss/_tables.scss[2],22,scss/_tables.scss,True,1,(loop)
+bootstrap,26,scss/_tables.scss[3],2,scss/_functions.scss,True,6,-luminance-list color-contrast contrast-ratio divide luminance opaque
+bootstrap,26,scss/_tables.scss[3],3,scss/_variables.scss,True,14,black blue body-bg color-contrast-dark color-contrast-light green min-contrast-ratio prefix
+bootstrap,26,scss/_tables.scss[3],6,scss/_mixins.scss,True,2,divide table-variant
+bootstrap,26,scss/_tables.scss[3],22,scss/_tables.scss,True,1,(loop)
+bootstrap,27,scss/_tables.scss[4],2,scss/_functions.scss,True,6,-luminance-list color-contrast contrast-ratio divide luminance opaque
+bootstrap,27,scss/_tables.scss[4],3,scss/_variables.scss,True,14,black blue body-bg color-contrast-dark color-contrast-light green min-contrast-ratio prefix
+bootstrap,27,scss/_tables.scss[4],6,scss/_mixins.scss,True,2,divide table-variant
+bootstrap,27,scss/_tables.scss[4],22,scss/_tables.scss,True,1,(loop)
+bootstrap,28,scss/_tables.scss[5],2,scss/_functions.scss,True,6,-luminance-list color-contrast contrast-ratio divide luminance opaque
+bootstrap,28,scss/_tables.scss[5],3,scss/_variables.scss,True,14,black blue body-bg color-contrast-dark color-contrast-light green min-contrast-ratio prefix
+bootstrap,28,scss/_tables.scss[5],6,scss/_mixins.scss,True,2,divide table-variant
+bootstrap,28,scss/_tables.scss[5],22,scss/_tables.scss,True,1,(loop)
+bootstrap,29,scss/_tables.scss[6],2,scss/_functions.scss,True,6,-luminance-list color-contrast contrast-ratio divide luminance opaque
+bootstrap,29,scss/_tables.scss[6],3,scss/_variables.scss,True,14,black blue body-bg color-contrast-dark color-contrast-light green min-contrast-ratio prefix
+bootstrap,29,scss/_tables.scss[6],6,scss/_mixins.scss,True,2,divide table-variant
+bootstrap,29,scss/_tables.scss[6],22,scss/_tables.scss,True,1,(loop)
+bootstrap,30,scss/_tables.scss[7],2,scss/_functions.scss,True,6,-luminance-list color-contrast contrast-ratio divide luminance opaque
+bootstrap,30,scss/_tables.scss[7],3,scss/_variables.scss,True,14,black blue body-bg color-contrast-dark color-contrast-light green min-contrast-ratio prefix
+bootstrap,30,scss/_tables.scss[7],6,scss/_mixins.scss,True,2,divide table-variant
+bootstrap,30,scss/_tables.scss[7],22,scss/_tables.scss,True,1,(loop)
+bootstrap,31,scss/_tables.scss,3,scss/_variables.scss,True,1,grid-breakpoints
+bootstrap,31,scss/_tables.scss,6,scss/_mixins.scss,True,1,media-breakpoint-down
+bootstrap,38,scss/_forms.scss,2,scss/_functions.scss,True,4,add divide escape-svg str-replace
+bootstrap,38,scss/_forms.scss,3,scss/_variables.scss,True,175,border-radius box-shadow btn-transition color-mode-type enable-dark-mode enable-gradients enable-reduced-motion enable-rounded
+bootstrap,38,scss/_forms.scss,6,scss/_mixins.scss,True,21,-rfs-media-query -rfs-media-query-rule -rfs-rule border-end-radius border-radius border-start-radius box-shadow color-mode
+bootstrap,39,scss/_buttons.scss,2,scss/_functions.scss,False,1,divide
+bootstrap,39,scss/_buttons.scss,3,scss/_variables.scss,True,26,border-radius box-shadow btn-border-radius btn-border-width btn-box-shadow btn-color btn-disabled-opacity btn-focus-width
+bootstrap,39,scss/_buttons.scss,6,scss/_mixins.scss,True,17,-rfs-media-query -rfs-media-query-rule -rfs-rule border-radius box-shadow button-variant divide font-size
+bootstrap,40,scss/_buttons.scss[0],2,scss/_functions.scss,True,8,-luminance-list color-contrast contrast-ratio divide luminance opaque shade-color to-rgb
+bootstrap,40,scss/_buttons.scss[0],3,scss/_variables.scss,True,14,black blue btn-active-bg-shade-amount btn-active-border-shade-amount btn-active-box-shadow btn-hover-bg-shade-amount btn-hover-border-shade-amount color-contrast-dark
+bootstrap,40,scss/_buttons.scss[0],6,scss/_mixins.scss,True,2,button-variant divide
+bootstrap,40,scss/_buttons.scss[0],39,scss/_buttons.scss,True,1,(loop)
+bootstrap,41,scss/_buttons.scss[1],2,scss/_functions.scss,True,8,-luminance-list color-contrast contrast-ratio divide luminance opaque shade-color to-rgb
+bootstrap,41,scss/_buttons.scss[1],3,scss/_variables.scss,True,14,black blue btn-active-bg-shade-amount btn-active-border-shade-amount btn-active-box-shadow btn-hover-bg-shade-amount btn-hover-border-shade-amount color-contrast-dark
+bootstrap,41,scss/_buttons.scss[1],6,scss/_mixins.scss,True,2,button-variant divide
+bootstrap,41,scss/_buttons.scss[1],39,scss/_buttons.scss,True,1,(loop)
+bootstrap,42,scss/_buttons.scss[2],2,scss/_functions.scss,True,8,-luminance-list color-contrast contrast-ratio divide luminance opaque shade-color to-rgb
+bootstrap,42,scss/_buttons.scss[2],3,scss/_variables.scss,True,14,black blue btn-active-bg-shade-amount btn-active-border-shade-amount btn-active-box-shadow btn-hover-bg-shade-amount btn-hover-border-shade-amount color-contrast-dark
+bootstrap,42,scss/_buttons.scss[2],6,scss/_mixins.scss,True,2,button-variant divide
+bootstrap,42,scss/_buttons.scss[2],39,scss/_buttons.scss,True,1,(loop)
+bootstrap,43,scss/_buttons.scss[3],2,scss/_functions.scss,True,8,-luminance-list color-contrast contrast-ratio divide luminance opaque tint-color to-rgb
+bootstrap,43,scss/_buttons.scss[3],3,scss/_variables.scss,True,14,black blue btn-active-bg-tint-amount btn-active-border-tint-amount btn-active-box-shadow btn-hover-bg-tint-amount btn-hover-border-tint-amount color-contrast-dark
+bootstrap,43,scss/_buttons.scss[3],6,scss/_mixins.scss,True,2,button-variant divide
+bootstrap,43,scss/_buttons.scss[3],39,scss/_buttons.scss,True,1,(loop)
+bootstrap,44,scss/_buttons.scss[4],2,scss/_functions.scss,True,8,-luminance-list color-contrast contrast-ratio divide luminance opaque tint-color to-rgb
+bootstrap,44,scss/_buttons.scss[4],3,scss/_variables.scss,True,14,black blue btn-active-bg-tint-amount btn-active-border-tint-amount btn-active-box-shadow btn-hover-bg-tint-amount btn-hover-border-tint-amount color-contrast-dark
+bootstrap,44,scss/_buttons.scss[4],6,scss/_mixins.scss,True,2,button-variant divide
+bootstrap,44,scss/_buttons.scss[4],39,scss/_buttons.scss,True,1,(loop)
+bootstrap,45,scss/_buttons.scss[5],2,scss/_functions.scss,True,8,-luminance-list color-contrast contrast-ratio divide luminance opaque shade-color to-rgb
+bootstrap,45,scss/_buttons.scss[5],3,scss/_variables.scss,True,14,black blue btn-active-bg-shade-amount btn-active-border-shade-amount btn-active-box-shadow btn-hover-bg-shade-amount btn-hover-border-shade-amount color-contrast-dark
+bootstrap,45,scss/_buttons.scss[5],6,scss/_mixins.scss,True,2,button-variant divide
+bootstrap,45,scss/_buttons.scss[5],39,scss/_buttons.scss,True,1,(loop)
+bootstrap,46,scss/_buttons.scss[6],2,scss/_functions.scss,True,8,-luminance-list color-contrast contrast-ratio divide luminance opaque shade-color to-rgb
+bootstrap,46,scss/_buttons.scss[6],3,scss/_variables.scss,True,14,black blue btn-active-bg-shade-amount btn-active-border-shade-amount btn-active-box-shadow btn-hover-bg-shade-amount btn-hover-border-shade-amount color-contrast-dark
+bootstrap,46,scss/_buttons.scss[6],6,scss/_mixins.scss,True,2,button-variant divide
+bootstrap,46,scss/_buttons.scss[6],39,scss/_buttons.scss,True,1,(loop)
+bootstrap,47,scss/_buttons.scss[7],2,scss/_functions.scss,True,8,-luminance-list color-contrast contrast-ratio divide luminance opaque tint-color to-rgb
+bootstrap,47,scss/_buttons.scss[7],3,scss/_variables.scss,True,14,black blue btn-active-bg-tint-amount btn-active-border-tint-amount btn-active-box-shadow btn-hover-bg-tint-amount btn-hover-border-tint-amount color-contrast-dark
+bootstrap,47,scss/_buttons.scss[7],6,scss/_mixins.scss,True,2,button-variant divide
+bootstrap,47,scss/_buttons.scss[7],39,scss/_buttons.scss,True,1,(loop)
+bootstrap,48,scss/_buttons.scss,3,scss/_variables.scss,True,1,theme-colors
+bootstrap,48,scss/_buttons.scss,6,scss/_mixins.scss,True,1,button-outline-variant
+bootstrap,57,scss/_buttons.scss,2,scss/_functions.scss,False,1,divide
+bootstrap,57,scss/_buttons.scss,3,scss/_variables.scss,True,17,btn-border-radius-lg btn-border-radius-sm btn-font-size-lg btn-font-size-sm btn-link-color btn-link-disabled-color btn-link-focus-shadow-rgb btn-link-hover-color
+bootstrap,57,scss/_buttons.scss,6,scss/_mixins.scss,True,11,-rfs-media-query -rfs-media-query-rule -rfs-rule button-size divide rfs rfs-base-value rfs-fluid-value
+bootstrap,58,scss/_transitions.scss,3,scss/_variables.scss,True,5,enable-reduced-motion enable-transitions transition-collapse transition-collapse-width transition-fade
+bootstrap,58,scss/_transitions.scss,6,scss/_mixins.scss,True,1,transition
+bootstrap,59,scss/_dropdown.scss,2,scss/_functions.scss,False,1,divide
+bootstrap,59,scss/_dropdown.scss,3,scss/_variables.scss,True,36,border-radius box-shadow caret-spacing caret-vertical-align caret-width dropdown-bg dropdown-border-color dropdown-border-radius
+bootstrap,59,scss/_dropdown.scss,6,scss/_mixins.scss,True,22,-rfs-media-query -rfs-media-query-rule -rfs-rule border-bottom-radius border-radius border-top-radius box-shadow caret
+bootstrap,66,scss/_dropdown.scss,2,scss/_functions.scss,False,1,divide
+bootstrap,66,scss/_dropdown.scss,3,scss/_variables.scss,True,24,border-radius caret-spacing caret-vertical-align caret-width dropdown-dark-bg dropdown-dark-border-color dropdown-dark-box-shadow dropdown-dark-color
+bootstrap,66,scss/_dropdown.scss,6,scss/_mixins.scss,True,19,-rfs-media-query -rfs-media-query-rule -rfs-rule border-radius caret caret-down caret-end caret-start
+bootstrap,67,scss/_button-group.scss,3,scss/_variables.scss,True,10,border-radius box-shadow btn-active-box-shadow btn-border-radius btn-border-width btn-padding-x btn-padding-x-lg btn-padding-x-sm
+bootstrap,67,scss/_button-group.scss,6,scss/_mixins.scss,True,7,border-bottom-radius border-end-radius border-radius border-start-radius border-top-radius box-shadow valid-radius
+bootstrap,68,scss/_nav.scss,3,scss/_variables.scss,True,31,border-radius enable-gradients enable-reduced-motion enable-rounded enable-transitions font-weight-bold link-decoration link-hover-decoration
+bootstrap,68,scss/_nav.scss,6,scss/_mixins.scss,True,12,-rfs-media-query -rfs-media-query-rule -rfs-rule border-radius border-top-radius font-size gradient-bg rfs
+bootstrap,69,scss/_navbar.scss,2,scss/_functions.scss,True,2,escape-svg str-replace
+bootstrap,69,scss/_navbar.scss,3,scss/_variables.scss,True,47,border-radius box-shadow color-mode-type container-max-widths enable-dark-mode enable-deprecation-messages enable-gradients enable-reduced-motion
+bootstrap,69,scss/_navbar.scss,6,scss/_mixins.scss,True,18,-rfs-media-query -rfs-media-query-rule -rfs-rule border-radius box-shadow breakpoint-infix breakpoint-min breakpoint-next
+bootstrap,70,scss/_card.scss,3,scss/_variables.scss,True,26,border-radius box-shadow card-bg card-border-color card-border-radius card-border-width card-box-shadow card-cap-bg
+bootstrap,70,scss/_card.scss,6,scss/_mixins.scss,True,9,border-bottom-radius border-end-radius border-radius border-start-radius border-top-radius box-shadow breakpoint-min media-breakpoint-up
+bootstrap,71,scss/_accordion.scss,2,scss/_functions.scss,True,3,divide escape-svg str-replace
+bootstrap,71,scss/_accordion.scss,3,scss/_variables.scss,True,32,accordion-bg accordion-body-padding-x accordion-body-padding-y accordion-border-color accordion-border-radius accordion-border-width accordion-button-active-bg accordion-button-active-color
+bootstrap,71,scss/_accordion.scss,6,scss/_mixins.scss,True,17,-rfs-media-query -rfs-media-query-rule -rfs-rule border-bottom-radius border-radius border-top-radius color-mode divide
+bootstrap,72,scss/_breadcrumb.scss,2,scss/_functions.scss,True,1,escape-svg
+bootstrap,72,scss/_breadcrumb.scss,3,scss/_variables.scss,True,14,border-radius breadcrumb-active-color breadcrumb-bg breadcrumb-border-radius breadcrumb-divider breadcrumb-divider-color breadcrumb-divider-flipped breadcrumb-font-size
+bootstrap,72,scss/_breadcrumb.scss,6,scss/_mixins.scss,True,9,-rfs-media-query -rfs-media-query-rule -rfs-rule border-radius font-size rfs rfs-fluid-value rfs-value
+bootstrap,73,scss/_pagination.scss,2,scss/_functions.scss,False,1,divide
+bootstrap,73,scss/_pagination.scss,3,scss/_variables.scss,True,39,border-radius enable-gradients enable-reduced-motion enable-rounded enable-transitions font-size-lg font-size-sm link-decoration
+bootstrap,73,scss/_pagination.scss,6,scss/_mixins.scss,True,19,-rfs-media-query -rfs-media-query-rule -rfs-rule border-end-radius border-radius border-start-radius divide font-size
+bootstrap,74,scss/_badge.scss,3,scss/_variables.scss,True,10,badge-border-radius badge-color badge-font-size badge-font-weight badge-padding-x badge-padding-y border-radius enable-gradients
+bootstrap,74,scss/_badge.scss,6,scss/_mixins.scss,True,10,-rfs-media-query -rfs-media-query-rule -rfs-rule border-radius font-size gradient-bg rfs rfs-fluid-value
+bootstrap,75,scss/_alert.scss,3,scss/_variables.scss,True,12,alert-border-radius alert-border-width alert-dismissible-padding-r alert-link-font-weight alert-margin-bottom alert-padding-x alert-padding-y border-radius
+bootstrap,75,scss/_alert.scss,6,scss/_mixins.scss,True,2,border-radius valid-radius
+bootstrap,85,scss/_progress.scss,2,scss/_functions.scss,False,1,divide
+bootstrap,85,scss/_progress.scss,3,scss/_variables.scss,True,17,border-radius box-shadow enable-reduced-motion enable-rounded enable-shadows enable-transitions prefix progress-bar-animation-timing
+bootstrap,85,scss/_progress.scss,6,scss/_mixins.scss,True,16,-rfs-media-query -rfs-media-query-rule -rfs-rule border-radius box-shadow divide font-size gradient-striped
+bootstrap,86,scss/_list-group.scss,3,scss/_variables.scss,True,22,border-radius enable-rounded grid-breakpoints link-decoration list-group-action-active-bg list-group-action-active-color list-group-action-color list-group-action-hover-color
+bootstrap,86,scss/_list-group.scss,6,scss/_mixins.scss,True,7,border-bottom-radius border-bottom-start-radius border-radius border-top-end-radius border-top-radius media-breakpoint-up valid-radius
+bootstrap,87,scss/_list-group.scss[0],3,scss/_variables.scss,True,3,enable-rounded grid-breakpoints prefix
+bootstrap,87,scss/_list-group.scss[0],6,scss/_mixins.scss,True,6,border-bottom-start-radius border-top-end-radius breakpoint-infix breakpoint-min media-breakpoint-up valid-radius
+bootstrap,87,scss/_list-group.scss[0],86,scss/_list-group.scss,True,1,(loop)
+bootstrap,88,scss/_list-group.scss[1],3,scss/_variables.scss,True,3,enable-rounded grid-breakpoints prefix
+bootstrap,88,scss/_list-group.scss[1],6,scss/_mixins.scss,True,6,border-bottom-start-radius border-top-end-radius breakpoint-infix breakpoint-min media-breakpoint-up valid-radius
+bootstrap,88,scss/_list-group.scss[1],86,scss/_list-group.scss,True,1,(loop)
+bootstrap,89,scss/_list-group.scss[2],3,scss/_variables.scss,True,3,enable-rounded grid-breakpoints prefix
+bootstrap,89,scss/_list-group.scss[2],6,scss/_mixins.scss,True,6,border-bottom-start-radius border-top-end-radius breakpoint-infix breakpoint-min media-breakpoint-up valid-radius
+bootstrap,89,scss/_list-group.scss[2],86,scss/_list-group.scss,True,1,(loop)
+bootstrap,90,scss/_list-group.scss[3],3,scss/_variables.scss,True,3,enable-rounded grid-breakpoints prefix
+bootstrap,90,scss/_list-group.scss[3],6,scss/_mixins.scss,True,6,border-bottom-start-radius border-top-end-radius breakpoint-infix breakpoint-min media-breakpoint-up valid-radius
+bootstrap,90,scss/_list-group.scss[3],86,scss/_list-group.scss,True,1,(loop)
+bootstrap,91,scss/_list-group.scss[4],3,scss/_variables.scss,True,3,enable-rounded grid-breakpoints prefix
+bootstrap,91,scss/_list-group.scss[4],6,scss/_mixins.scss,True,6,border-bottom-start-radius border-top-end-radius breakpoint-infix breakpoint-min media-breakpoint-up valid-radius
+bootstrap,91,scss/_list-group.scss[4],86,scss/_list-group.scss,True,1,(loop)
+bootstrap,92,scss/_list-group.scss[5],3,scss/_variables.scss,True,3,enable-rounded grid-breakpoints prefix
+bootstrap,92,scss/_list-group.scss[5],6,scss/_mixins.scss,True,6,border-bottom-start-radius border-top-end-radius breakpoint-infix breakpoint-min media-breakpoint-up valid-radius
+bootstrap,92,scss/_list-group.scss[5],86,scss/_list-group.scss,True,1,(loop)
+bootstrap,93,scss/_list-group.scss,3,scss/_variables.scss,True,4,border-radius enable-rounded prefix theme-colors
+bootstrap,93,scss/_list-group.scss,6,scss/_mixins.scss,True,2,border-radius valid-radius
+bootstrap,103,scss/_close.scss,2,scss/_functions.scss,True,2,escape-svg str-replace
+bootstrap,103,scss/_close.scss,3,scss/_variables.scss,True,19,border-radius btn-close-bg btn-close-color btn-close-disabled-opacity btn-close-filter btn-close-filter-dark btn-close-focus-opacity btn-close-focus-shadow
+bootstrap,103,scss/_close.scss,6,scss/_mixins.scss,True,3,border-radius color-mode valid-radius
+bootstrap,104,scss/_toasts.scss,2,scss/_functions.scss,False,1,divide
+bootstrap,104,scss/_toasts.scss,3,scss/_variables.scss,True,18,border-radius enable-rounded prefix toast-background-color toast-border-color toast-border-radius toast-border-width toast-box-shadow
+bootstrap,104,scss/_toasts.scss,6,scss/_mixins.scss,True,14,-rfs-media-query -rfs-media-query-rule -rfs-rule border-radius border-top-radius divide font-size rfs
+bootstrap,105,scss/_modal.scss,3,scss/_variables.scss,True,41,border-radius box-shadow enable-reduced-motion enable-rounded enable-shadows enable-transitions grid-breakpoints modal-backdrop-bg
+bootstrap,105,scss/_modal.scss,6,scss/_mixins.scss,True,10,border-bottom-radius border-radius border-top-radius box-shadow breakpoint-min media-breakpoint-down media-breakpoint-up overlay-backdrop
+bootstrap,113,scss/_tooltip.scss,2,scss/_functions.scss,False,1,divide
+bootstrap,113,scss/_tooltip.scss,3,scss/_variables.scss,True,19,border-radius enable-deprecation-messages enable-rounded font-family-base font-weight-normal line-height-base prefix tooltip-arrow-height
+bootstrap,113,scss/_tooltip.scss,6,scss/_mixins.scss,True,15,-rfs-media-query -rfs-media-query-rule -rfs-rule border-radius deprecate divide font-size reset-text
+bootstrap,114,scss/_popover.scss,2,scss/_functions.scss,False,1,divide
+bootstrap,114,scss/_popover.scss,3,scss/_variables.scss,True,27,border-radius box-shadow enable-rounded enable-shadows font-family-base font-weight-normal line-height-base popover-arrow-height
+bootstrap,114,scss/_popover.scss,6,scss/_mixins.scss,True,16,-rfs-media-query -rfs-media-query-rule -rfs-rule border-radius border-top-radius box-shadow divide font-size
+bootstrap,115,scss/_carousel.scss,2,scss/_functions.scss,True,2,escape-svg str-replace
+bootstrap,115,scss/_carousel.scss,3,scss/_variables.scss,True,33,carousel-caption-color carousel-caption-color-dark carousel-caption-padding-y carousel-caption-spacer carousel-caption-width carousel-control-color carousel-control-hover-opacity carousel-control-icon-filter
+bootstrap,115,scss/_carousel.scss,6,scss/_mixins.scss,True,3,clearfix color-mode transition
+bootstrap,116,scss/_spinners.scss,3,scss/_variables.scss,True,10,enable-reduced-motion prefix spinner-animation-speed spinner-border-width spinner-border-width-sm spinner-height spinner-height-sm spinner-vertical-align
+bootstrap,117,scss/_offcanvas.scss,3,scss/_variables.scss,True,14,grid-breakpoints offcanvas-bg-color offcanvas-border-color offcanvas-border-width offcanvas-box-shadow offcanvas-color offcanvas-horizontal-width offcanvas-padding-x
+bootstrap,118,scss/_offcanvas.scss[0],3,scss/_variables.scss,True,1,grid-breakpoints
+bootstrap,118,scss/_offcanvas.scss[0],6,scss/_mixins.scss,True,3,breakpoint-infix breakpoint-min breakpoint-next
+bootstrap,118,scss/_offcanvas.scss[0],117,scss/_offcanvas.scss,True,1,(loop)
+bootstrap,119,scss/_offcanvas.scss[1],3,scss/_variables.scss,True,1,grid-breakpoints
+bootstrap,119,scss/_offcanvas.scss[1],6,scss/_mixins.scss,True,3,breakpoint-infix breakpoint-min breakpoint-next
+bootstrap,119,scss/_offcanvas.scss[1],117,scss/_offcanvas.scss,True,1,(loop)
+bootstrap,120,scss/_offcanvas.scss[2],3,scss/_variables.scss,True,1,grid-breakpoints
+bootstrap,120,scss/_offcanvas.scss[2],6,scss/_mixins.scss,True,3,breakpoint-infix breakpoint-min breakpoint-next
+bootstrap,120,scss/_offcanvas.scss[2],117,scss/_offcanvas.scss,True,1,(loop)
+bootstrap,121,scss/_offcanvas.scss[3],3,scss/_variables.scss,True,1,grid-breakpoints
+bootstrap,121,scss/_offcanvas.scss[3],6,scss/_mixins.scss,True,3,breakpoint-infix breakpoint-min breakpoint-next
+bootstrap,121,scss/_offcanvas.scss[3],117,scss/_offcanvas.scss,True,1,(loop)
+bootstrap,122,scss/_offcanvas.scss[4],3,scss/_variables.scss,True,1,grid-breakpoints
+bootstrap,122,scss/_offcanvas.scss[4],6,scss/_mixins.scss,True,3,breakpoint-infix breakpoint-min breakpoint-next
+bootstrap,122,scss/_offcanvas.scss[4],117,scss/_offcanvas.scss,True,1,(loop)
+bootstrap,123,scss/_offcanvas.scss[5],3,scss/_variables.scss,True,1,grid-breakpoints
+bootstrap,123,scss/_offcanvas.scss[5],6,scss/_mixins.scss,True,3,breakpoint-infix breakpoint-min breakpoint-next
+bootstrap,123,scss/_offcanvas.scss[5],117,scss/_offcanvas.scss,True,1,(loop)
+bootstrap,124,scss/_offcanvas.scss,3,scss/_variables.scss,True,2,box-shadow grid-breakpoints
+bootstrap,124,scss/_offcanvas.scss,6,scss/_mixins.scss,True,4,box-shadow media-breakpoint-down media-breakpoint-up transition
+bootstrap,125,scss/_offcanvas.scss[0],3,scss/_variables.scss,True,6,box-shadow enable-reduced-motion enable-shadows enable-transitions grid-breakpoints prefix
+bootstrap,125,scss/_offcanvas.scss[0],6,scss/_mixins.scss,True,8,box-shadow breakpoint-infix breakpoint-max breakpoint-min breakpoint-next media-breakpoint-down media-breakpoint-up transition
+bootstrap,125,scss/_offcanvas.scss[0],124,scss/_offcanvas.scss,True,1,(loop)
+bootstrap,126,scss/_offcanvas.scss[1],3,scss/_variables.scss,True,6,box-shadow enable-reduced-motion enable-shadows enable-transitions grid-breakpoints prefix
+bootstrap,126,scss/_offcanvas.scss[1],6,scss/_mixins.scss,True,8,box-shadow breakpoint-infix breakpoint-max breakpoint-min breakpoint-next media-breakpoint-down media-breakpoint-up transition
+bootstrap,126,scss/_offcanvas.scss[1],124,scss/_offcanvas.scss,True,1,(loop)
+bootstrap,127,scss/_offcanvas.scss[2],3,scss/_variables.scss,True,6,box-shadow enable-reduced-motion enable-shadows enable-transitions grid-breakpoints prefix
+bootstrap,127,scss/_offcanvas.scss[2],6,scss/_mixins.scss,True,8,box-shadow breakpoint-infix breakpoint-max breakpoint-min breakpoint-next media-breakpoint-down media-breakpoint-up transition
+bootstrap,127,scss/_offcanvas.scss[2],124,scss/_offcanvas.scss,True,1,(loop)
+bootstrap,128,scss/_offcanvas.scss[3],3,scss/_variables.scss,True,6,box-shadow enable-reduced-motion enable-shadows enable-transitions grid-breakpoints prefix
+bootstrap,128,scss/_offcanvas.scss[3],6,scss/_mixins.scss,True,8,box-shadow breakpoint-infix breakpoint-max breakpoint-min breakpoint-next media-breakpoint-down media-breakpoint-up transition
+bootstrap,128,scss/_offcanvas.scss[3],124,scss/_offcanvas.scss,True,1,(loop)
+bootstrap,129,scss/_offcanvas.scss[4],3,scss/_variables.scss,True,6,box-shadow enable-reduced-motion enable-shadows enable-transitions grid-breakpoints prefix
+bootstrap,129,scss/_offcanvas.scss[4],6,scss/_mixins.scss,True,8,box-shadow breakpoint-infix breakpoint-max breakpoint-min breakpoint-next media-breakpoint-down media-breakpoint-up transition
+bootstrap,129,scss/_offcanvas.scss[4],124,scss/_offcanvas.scss,True,1,(loop)
+bootstrap,130,scss/_offcanvas.scss[5],3,scss/_variables.scss,True,6,box-shadow enable-reduced-motion enable-shadows enable-transitions grid-breakpoints prefix
+bootstrap,130,scss/_offcanvas.scss[5],6,scss/_mixins.scss,True,8,box-shadow breakpoint-infix breakpoint-max breakpoint-min breakpoint-next media-breakpoint-down media-breakpoint-up transition
+bootstrap,130,scss/_offcanvas.scss[5],124,scss/_offcanvas.scss,True,1,(loop)
+bootstrap,131,scss/_offcanvas.scss,3,scss/_variables.scss,True,4,offcanvas-backdrop-bg offcanvas-backdrop-opacity prefix zindex-offcanvas-backdrop
+bootstrap,131,scss/_offcanvas.scss,6,scss/_mixins.scss,True,1,overlay-backdrop
+bootstrap,132,scss/_placeholders.scss,3,scss/_variables.scss,True,3,black placeholder-opacity-max placeholder-opacity-min
+bootstrap,134,scss/_helpers.scss,2,scss/_functions.scss,True,9,-luminance-list color-contrast contrast-ratio divide luminance opaque shade-color tint-color
+bootstrap,134,scss/_helpers.scss,3,scss/_variables.scss,True,27,aspect-ratios black blue color-contrast-dark color-contrast-light enable-important-utilities enable-reduced-motion enable-transitions
+bootstrap,134,scss/_helpers.scss,6,scss/_mixins.scss,True,8,breakpoint-infix breakpoint-min clearfix divide media-breakpoint-up text-truncate transition visually-hidden
+bootstrap,136,scss/utilities/_api.scss,3,scss/_variables.scss,True,1,grid-breakpoints
+bootstrap,136,scss/utilities/_api.scss,6,scss/_mixins.scss,True,2,generate-utility media-breakpoint-up
+bootstrap,137,scss/utilities/_api.scss[0],2,scss/_functions.scss,False,1,divide
+bootstrap,137,scss/utilities/_api.scss[0],3,scss/_variables.scss,True,4,enable-important-utilities enable-rfs grid-breakpoints prefix
+bootstrap,137,scss/utilities/_api.scss[0],6,scss/_mixins.scss,True,12,breakpoint-infix breakpoint-min divide generate-utility media-breakpoint-up rfs-base-value rfs-breakpoint rfs-factor
+bootstrap,137,scss/utilities/_api.scss[0],7,scss/_utilities.scss,True,1,utilities
+bootstrap,137,scss/utilities/_api.scss[0],136,scss/utilities/_api.scss,True,1,(loop)
+bootstrap,138,scss/utilities/_api.scss[1],3,scss/_variables.scss,True,2,enable-important-utilities grid-breakpoints
+bootstrap,138,scss/utilities/_api.scss[1],6,scss/_mixins.scss,True,4,breakpoint-infix breakpoint-min generate-utility media-breakpoint-up
+bootstrap,138,scss/utilities/_api.scss[1],7,scss/_utilities.scss,True,1,utilities
+bootstrap,138,scss/utilities/_api.scss[1],136,scss/utilities/_api.scss,True,1,(loop)
+bootstrap,139,scss/utilities/_api.scss[2],3,scss/_variables.scss,True,2,enable-important-utilities grid-breakpoints
+bootstrap,139,scss/utilities/_api.scss[2],6,scss/_mixins.scss,True,4,breakpoint-infix breakpoint-min generate-utility media-breakpoint-up
+bootstrap,139,scss/utilities/_api.scss[2],7,scss/_utilities.scss,True,1,utilities
+bootstrap,139,scss/utilities/_api.scss[2],136,scss/utilities/_api.scss,True,1,(loop)
+bootstrap,140,scss/utilities/_api.scss[3],3,scss/_variables.scss,True,2,enable-important-utilities grid-breakpoints
+bootstrap,140,scss/utilities/_api.scss[3],6,scss/_mixins.scss,True,4,breakpoint-infix breakpoint-min generate-utility media-breakpoint-up
+bootstrap,140,scss/utilities/_api.scss[3],7,scss/_utilities.scss,True,1,utilities
+bootstrap,140,scss/utilities/_api.scss[3],136,scss/utilities/_api.scss,True,1,(loop)
+bootstrap,141,scss/utilities/_api.scss[4],3,scss/_variables.scss,True,2,enable-important-utilities grid-breakpoints
+bootstrap,141,scss/utilities/_api.scss[4],6,scss/_mixins.scss,True,4,breakpoint-infix breakpoint-min generate-utility media-breakpoint-up
+bootstrap,141,scss/utilities/_api.scss[4],7,scss/_utilities.scss,True,1,utilities
+bootstrap,141,scss/utilities/_api.scss[4],136,scss/utilities/_api.scss,True,1,(loop)
+bootstrap,142,scss/utilities/_api.scss[5],3,scss/_variables.scss,True,2,enable-important-utilities grid-breakpoints
+bootstrap,142,scss/utilities/_api.scss[5],6,scss/_mixins.scss,True,4,breakpoint-infix breakpoint-min generate-utility media-breakpoint-up
+bootstrap,142,scss/utilities/_api.scss[5],7,scss/_utilities.scss,True,1,utilities
+bootstrap,142,scss/utilities/_api.scss[5],136,scss/utilities/_api.scss,True,1,(loop)
+bootstrap,143,scss/utilities/_api.scss,2,scss/_functions.scss,False,1,divide
+bootstrap,143,scss/utilities/_api.scss,3,scss/_variables.scss,True,3,enable-important-utilities enable-rfs grid-breakpoints
+bootstrap,143,scss/utilities/_api.scss,6,scss/_mixins.scss,True,13,breakpoint-infix breakpoint-min divide generate-utility rfs-base-value rfs-breakpoint rfs-factor rfs-fluid-value
+bootstrap,143,scss/utilities/_api.scss,7,scss/_utilities.scss,True,1,utilities
+tabler,3,core/scss/bootstrap/_root.scss,1,core/scss/_config.scss,True,91,-rfs-media-query -rfs-media-query-rule -rfs-rule black body-bg body-bg-dark body-color body-color-dark
+tabler,4,core/scss/bootstrap/_reboot.scss,1,core/scss/_config.scss,True,60,-rfs-media-query -rfs-media-query-rule -rfs-rule black border-radius border-radius-sm code-font-size divide
+tabler,5,core/scss/bootstrap/_type.scss,1,core/scss/_config.scss,True,14,-rfs-media-query -rfs-media-query-rule -rfs-rule display-font-sizes divide font-size lead-font-size lead-font-weight
+tabler,6,core/scss/bootstrap/_type.scss[0],1,core/scss/_config.scss,True,16,-rfs-media-query -rfs-media-query-rule -rfs-rule display-font-family display-font-style display-font-weight display-line-height divide
+tabler,6,core/scss/bootstrap/_type.scss[0],5,core/scss/bootstrap/_type.scss,True,1,(loop)
+tabler,7,core/scss/bootstrap/_type.scss[1],1,core/scss/_config.scss,True,16,-rfs-media-query -rfs-media-query-rule -rfs-rule display-font-family display-font-style display-font-weight display-line-height divide
+tabler,7,core/scss/bootstrap/_type.scss[1],5,core/scss/bootstrap/_type.scss,True,1,(loop)
+tabler,8,core/scss/bootstrap/_type.scss[2],1,core/scss/_config.scss,True,16,-rfs-media-query -rfs-media-query-rule -rfs-rule display-font-family display-font-style display-font-weight display-line-height divide
+tabler,8,core/scss/bootstrap/_type.scss[2],5,core/scss/bootstrap/_type.scss,True,1,(loop)
+tabler,9,core/scss/bootstrap/_type.scss[3],1,core/scss/_config.scss,True,16,-rfs-media-query -rfs-media-query-rule -rfs-rule display-font-family display-font-style display-font-weight display-line-height divide
+tabler,9,core/scss/bootstrap/_type.scss[3],5,core/scss/bootstrap/_type.scss,True,1,(loop)
+tabler,10,core/scss/bootstrap/_type.scss[4],1,core/scss/_config.scss,True,16,-rfs-media-query -rfs-media-query-rule -rfs-rule display-font-family display-font-style display-font-weight display-line-height divide
+tabler,10,core/scss/bootstrap/_type.scss[4],5,core/scss/bootstrap/_type.scss,True,1,(loop)
+tabler,11,core/scss/bootstrap/_type.scss[5],1,core/scss/_config.scss,True,16,-rfs-media-query -rfs-media-query-rule -rfs-rule display-font-family display-font-style display-font-weight display-line-height divide
+tabler,11,core/scss/bootstrap/_type.scss[5],5,core/scss/bootstrap/_type.scss,True,1,(loop)
+tabler,12,core/scss/bootstrap/_type.scss,1,core/scss/_config.scss,True,18,-rfs-media-query -rfs-media-query-rule -rfs-rule blockquote-font-size blockquote-footer-color blockquote-footer-font-size blockquote-margin-y divide
+tabler,13,core/scss/bootstrap/_images.scss,1,core/scss/_config.scss,True,22,-rfs-media-query -rfs-media-query-rule -rfs-rule border-radius box-shadow enable-rounded enable-shadows figure-caption-color
+tabler,14,core/scss/bootstrap/_containers.scss,1,core/scss/_config.scss,True,9,breakpoint-infix breakpoint-min container-max-widths container-padding-x enable-container-classes grid-breakpoints make-container media-breakpoint-up
+tabler,15,core/scss/bootstrap/_grid.scss,1,core/scss/_config.scss,True,20,breakpoint-infix breakpoint-min divide enable-cssgrid enable-grid-classes grid-breakpoints grid-columns grid-gutter-width
+tabler,16,core/scss/bootstrap/_tables.scss,1,core/scss/_config.scss,True,23,prefix spacer table-accent-bg table-active-bg table-active-color table-bg table-border-color table-border-width
+tabler,17,core/scss/bootstrap/_tables.scss[0],1,core/scss/_config.scss,True,18,-luminance-list black body-bg color-contrast color-contrast-dark color-contrast-light contrast-ratio divide
+tabler,17,core/scss/bootstrap/_tables.scss[0],16,core/scss/bootstrap/_tables.scss,True,1,(loop)
+tabler,18,core/scss/bootstrap/_tables.scss[1],1,core/scss/_config.scss,True,18,-luminance-list black body-bg color-contrast color-contrast-dark color-contrast-light contrast-ratio divide
+tabler,18,core/scss/bootstrap/_tables.scss[1],16,core/scss/bootstrap/_tables.scss,True,1,(loop)
+tabler,19,core/scss/bootstrap/_tables.scss[2],1,core/scss/_config.scss,True,18,-luminance-list black body-bg color-contrast color-contrast-dark color-contrast-light contrast-ratio divide
+tabler,19,core/scss/bootstrap/_tables.scss[2],16,core/scss/bootstrap/_tables.scss,True,1,(loop)
+tabler,20,core/scss/bootstrap/_tables.scss[3],1,core/scss/_config.scss,True,18,-luminance-list black body-bg color-contrast color-contrast-dark color-contrast-light contrast-ratio divide
+tabler,20,core/scss/bootstrap/_tables.scss[3],16,core/scss/bootstrap/_tables.scss,True,1,(loop)
+tabler,21,core/scss/bootstrap/_tables.scss[4],1,core/scss/_config.scss,True,18,-luminance-list black body-bg color-contrast color-contrast-dark color-contrast-light contrast-ratio divide
+tabler,21,core/scss/bootstrap/_tables.scss[4],16,core/scss/bootstrap/_tables.scss,True,1,(loop)
+tabler,22,core/scss/bootstrap/_tables.scss[5],1,core/scss/_config.scss,True,18,-luminance-list black body-bg color-contrast color-contrast-dark color-contrast-light contrast-ratio divide
+tabler,22,core/scss/bootstrap/_tables.scss[5],16,core/scss/bootstrap/_tables.scss,True,1,(loop)
+tabler,23,core/scss/bootstrap/_tables.scss[6],1,core/scss/_config.scss,True,18,-luminance-list black body-bg color-contrast color-contrast-dark color-contrast-light contrast-ratio divide
+tabler,23,core/scss/bootstrap/_tables.scss[6],16,core/scss/bootstrap/_tables.scss,True,1,(loop)
+tabler,24,core/scss/bootstrap/_tables.scss[7],1,core/scss/_config.scss,True,18,-luminance-list black body-bg color-contrast color-contrast-dark color-contrast-light contrast-ratio divide
+tabler,24,core/scss/bootstrap/_tables.scss[7],16,core/scss/bootstrap/_tables.scss,True,1,(loop)
+tabler,25,core/scss/bootstrap/_tables.scss,1,core/scss/_config.scss,True,2,grid-breakpoints media-breakpoint-down
+tabler,32,core/scss/bootstrap/_forms.scss,1,core/scss/_config.scss,True,197,-rfs-media-query -rfs-media-query-rule -rfs-rule add border-end-radius border-radius border-start-radius box-shadow
+tabler,33,core/scss/bootstrap/_buttons.scss,1,core/scss/_config.scss,True,41,-rfs-media-query -rfs-media-query-rule -rfs-rule border-radius box-shadow btn-border-radius btn-border-width btn-box-shadow
+tabler,55,core/scss/bootstrap/_buttons.scss,1,core/scss/_config.scss,True,2,button-outline-variant theme-colors
+tabler,77,core/scss/bootstrap/_buttons.scss,1,core/scss/_config.scss,True,28,-rfs-media-query -rfs-media-query-rule -rfs-rule btn-border-radius-lg btn-border-radius-sm btn-font-size-lg btn-font-size-sm btn-link-color
+tabler,78,core/scss/bootstrap/_transitions.scss,1,core/scss/_config.scss,True,6,enable-reduced-motion enable-transitions transition transition-collapse transition-collapse-width transition-fade
+tabler,79,core/scss/bootstrap/_dropdown.scss,1,core/scss/_config.scss,True,51,-rfs-media-query -rfs-media-query-rule -rfs-rule border-bottom-radius border-radius border-top-radius box-shadow caret
+tabler,86,core/scss/bootstrap/_dropdown.scss,1,core/scss/_config.scss,True,37,-rfs-media-query -rfs-media-query-rule -rfs-rule border-radius caret caret-spacing caret-vertical-align caret-width
+tabler,87,core/scss/bootstrap/_button-group.scss,1,core/scss/_config.scss,True,15,border-bottom-radius border-end-radius border-radius border-start-radius border-top-radius box-shadow btn-active-box-shadow btn-border-radius
+tabler,88,core/scss/bootstrap/_nav.scss,1,core/scss/_config.scss,True,42,-rfs-media-query -rfs-media-query-rule -rfs-rule border-radius border-top-radius enable-gradients enable-reduced-motion enable-rounded
+tabler,89,core/scss/bootstrap/_navbar.scss,1,core/scss/_config.scss,True,65,-rfs-media-query -rfs-media-query-rule -rfs-rule border-radius box-shadow breakpoint-infix breakpoint-min breakpoint-next
+tabler,90,core/scss/bootstrap/_card.scss,1,core/scss/_config.scss,True,33,border-bottom-radius border-end-radius border-radius border-start-radius border-top-radius box-shadow breakpoint-min card-bg
+tabler,91,core/scss/bootstrap/_pagination.scss,1,core/scss/_config.scss,True,57,-rfs-media-query -rfs-media-query-rule -rfs-rule border-end-radius border-radius border-start-radius divide enable-gradients
+tabler,92,core/scss/bootstrap/_progress.scss,1,core/scss/_config.scss,True,31,-rfs-media-query -rfs-media-query-rule -rfs-rule border-radius box-shadow divide enable-reduced-motion enable-rounded
+tabler,93,core/scss/bootstrap/_list-group.scss,1,core/scss/_config.scss,True,28,border-bottom-radius border-bottom-start-radius border-radius border-top-end-radius border-top-radius enable-rounded grid-breakpoints link-decoration
+tabler,94,core/scss/bootstrap/_list-group.scss[0],1,core/scss/_config.scss,True,9,border-bottom-start-radius border-top-end-radius breakpoint-infix breakpoint-min enable-rounded grid-breakpoints media-breakpoint-up prefix
+tabler,94,core/scss/bootstrap/_list-group.scss[0],93,core/scss/bootstrap/_list-group.scss,True,1,(loop)
+tabler,95,core/scss/bootstrap/_list-group.scss[1],1,core/scss/_config.scss,True,9,border-bottom-start-radius border-top-end-radius breakpoint-infix breakpoint-min enable-rounded grid-breakpoints media-breakpoint-up prefix
+tabler,95,core/scss/bootstrap/_list-group.scss[1],93,core/scss/bootstrap/_list-group.scss,True,1,(loop)
+tabler,96,core/scss/bootstrap/_list-group.scss[2],1,core/scss/_config.scss,True,9,border-bottom-start-radius border-top-end-radius breakpoint-infix breakpoint-min enable-rounded grid-breakpoints media-breakpoint-up prefix
+tabler,96,core/scss/bootstrap/_list-group.scss[2],93,core/scss/bootstrap/_list-group.scss,True,1,(loop)
+tabler,97,core/scss/bootstrap/_list-group.scss[3],1,core/scss/_config.scss,True,9,border-bottom-start-radius border-top-end-radius breakpoint-infix breakpoint-min enable-rounded grid-breakpoints media-breakpoint-up prefix
+tabler,97,core/scss/bootstrap/_list-group.scss[3],93,core/scss/bootstrap/_list-group.scss,True,1,(loop)
+tabler,98,core/scss/bootstrap/_list-group.scss[4],1,core/scss/_config.scss,True,9,border-bottom-start-radius border-top-end-radius breakpoint-infix breakpoint-min enable-rounded grid-breakpoints media-breakpoint-up prefix
+tabler,98,core/scss/bootstrap/_list-group.scss[4],93,core/scss/bootstrap/_list-group.scss,True,1,(loop)
+tabler,99,core/scss/bootstrap/_list-group.scss[5],1,core/scss/_config.scss,True,9,border-bottom-start-radius border-top-end-radius breakpoint-infix breakpoint-min enable-rounded grid-breakpoints media-breakpoint-up prefix
+tabler,99,core/scss/bootstrap/_list-group.scss[5],93,core/scss/bootstrap/_list-group.scss,True,1,(loop)
+tabler,100,core/scss/bootstrap/_list-group.scss,1,core/scss/_config.scss,True,5,border-radius enable-rounded prefix theme-colors valid-radius
+tabler,123,core/scss/bootstrap/_toasts.scss,1,core/scss/_config.scss,True,31,-rfs-media-query -rfs-media-query-rule -rfs-rule border-radius border-top-radius divide enable-rounded font-size
+tabler,124,core/scss/bootstrap/_modal.scss,1,core/scss/_config.scss,True,49,border-bottom-radius border-radius border-top-radius box-shadow breakpoint-min enable-reduced-motion enable-rounded enable-shadows
+tabler,132,core/scss/bootstrap/_tooltip.scss,1,core/scss/_config.scss,True,33,-rfs-media-query -rfs-media-query-rule -rfs-rule border-radius deprecate divide enable-deprecation-messages enable-rounded
+tabler,133,core/scss/bootstrap/_popover.scss,1,core/scss/_config.scss,True,41,-rfs-media-query -rfs-media-query-rule -rfs-rule border-radius border-top-radius box-shadow divide enable-rounded
+tabler,134,core/scss/bootstrap/_carousel.scss,1,core/scss/_config.scss,True,38,carousel-caption-color carousel-caption-color-dark carousel-caption-padding-y carousel-caption-spacer carousel-caption-width carousel-control-color carousel-control-hover-opacity carousel-control-icon-filter
+tabler,135,core/scss/bootstrap/_spinners.scss,1,core/scss/_config.scss,True,10,enable-reduced-motion prefix spinner-animation-speed spinner-border-width spinner-border-width-sm spinner-height spinner-height-sm spinner-vertical-align
+tabler,136,core/scss/bootstrap/_offcanvas.scss,1,core/scss/_config.scss,True,14,grid-breakpoints offcanvas-bg-color offcanvas-border-color offcanvas-border-width offcanvas-box-shadow offcanvas-color offcanvas-horizontal-width offcanvas-padding-x
+tabler,137,core/scss/bootstrap/_offcanvas.scss[0],1,core/scss/_config.scss,True,4,breakpoint-infix breakpoint-min breakpoint-next grid-breakpoints
+tabler,137,core/scss/bootstrap/_offcanvas.scss[0],136,core/scss/bootstrap/_offcanvas.scss,True,1,(loop)
+tabler,138,core/scss/bootstrap/_offcanvas.scss[1],1,core/scss/_config.scss,True,4,breakpoint-infix breakpoint-min breakpoint-next grid-breakpoints
+tabler,138,core/scss/bootstrap/_offcanvas.scss[1],136,core/scss/bootstrap/_offcanvas.scss,True,1,(loop)
+tabler,139,core/scss/bootstrap/_offcanvas.scss[2],1,core/scss/_config.scss,True,4,breakpoint-infix breakpoint-min breakpoint-next grid-breakpoints
+tabler,139,core/scss/bootstrap/_offcanvas.scss[2],136,core/scss/bootstrap/_offcanvas.scss,True,1,(loop)
+tabler,140,core/scss/bootstrap/_offcanvas.scss[3],1,core/scss/_config.scss,True,4,breakpoint-infix breakpoint-min breakpoint-next grid-breakpoints
+tabler,140,core/scss/bootstrap/_offcanvas.scss[3],136,core/scss/bootstrap/_offcanvas.scss,True,1,(loop)
+tabler,141,core/scss/bootstrap/_offcanvas.scss[4],1,core/scss/_config.scss,True,4,breakpoint-infix breakpoint-min breakpoint-next grid-breakpoints
+tabler,141,core/scss/bootstrap/_offcanvas.scss[4],136,core/scss/bootstrap/_offcanvas.scss,True,1,(loop)
+tabler,142,core/scss/bootstrap/_offcanvas.scss[5],1,core/scss/_config.scss,True,4,breakpoint-infix breakpoint-min breakpoint-next grid-breakpoints
+tabler,142,core/scss/bootstrap/_offcanvas.scss[5],136,core/scss/bootstrap/_offcanvas.scss,True,1,(loop)
+tabler,143,core/scss/bootstrap/_offcanvas.scss,1,core/scss/_config.scss,True,5,box-shadow grid-breakpoints media-breakpoint-down media-breakpoint-up transition
+tabler,144,core/scss/bootstrap/_offcanvas.scss[0],1,core/scss/_config.scss,True,13,box-shadow breakpoint-infix breakpoint-max breakpoint-min breakpoint-next enable-reduced-motion enable-shadows enable-transitions
+tabler,144,core/scss/bootstrap/_offcanvas.scss[0],143,core/scss/bootstrap/_offcanvas.scss,True,1,(loop)
+tabler,145,core/scss/bootstrap/_offcanvas.scss[1],1,core/scss/_config.scss,True,13,box-shadow breakpoint-infix breakpoint-max breakpoint-min breakpoint-next enable-reduced-motion enable-shadows enable-transitions
+tabler,145,core/scss/bootstrap/_offcanvas.scss[1],143,core/scss/bootstrap/_offcanvas.scss,True,1,(loop)
+tabler,146,core/scss/bootstrap/_offcanvas.scss[2],1,core/scss/_config.scss,True,13,box-shadow breakpoint-infix breakpoint-max breakpoint-min breakpoint-next enable-reduced-motion enable-shadows enable-transitions
+tabler,146,core/scss/bootstrap/_offcanvas.scss[2],143,core/scss/bootstrap/_offcanvas.scss,True,1,(loop)
+tabler,147,core/scss/bootstrap/_offcanvas.scss[3],1,core/scss/_config.scss,True,13,box-shadow breakpoint-infix breakpoint-max breakpoint-min breakpoint-next enable-reduced-motion enable-shadows enable-transitions
+tabler,147,core/scss/bootstrap/_offcanvas.scss[3],143,core/scss/bootstrap/_offcanvas.scss,True,1,(loop)
+tabler,148,core/scss/bootstrap/_offcanvas.scss[4],1,core/scss/_config.scss,True,13,box-shadow breakpoint-infix breakpoint-max breakpoint-min breakpoint-next enable-reduced-motion enable-shadows enable-transitions
+tabler,148,core/scss/bootstrap/_offcanvas.scss[4],143,core/scss/bootstrap/_offcanvas.scss,True,1,(loop)
+tabler,149,core/scss/bootstrap/_offcanvas.scss[5],1,core/scss/_config.scss,True,13,box-shadow breakpoint-infix breakpoint-max breakpoint-min breakpoint-next enable-reduced-motion enable-shadows enable-transitions
+tabler,149,core/scss/bootstrap/_offcanvas.scss[5],143,core/scss/bootstrap/_offcanvas.scss,True,1,(loop)
+tabler,150,core/scss/bootstrap/_offcanvas.scss,1,core/scss/_config.scss,True,5,offcanvas-backdrop-bg offcanvas-backdrop-opacity overlay-backdrop prefix zindex-offcanvas-backdrop
+tabler,151,core/scss/bootstrap/_placeholders.scss,1,core/scss/_config.scss,True,3,black placeholder-opacity-max placeholder-opacity-min
+tabler,152,core/scss/bootstrap/utilities/_api.scss,1,core/scss/_config.scss,True,3,generate-utility grid-breakpoints media-breakpoint-up
+tabler,153,core/scss/bootstrap/utilities/_api.scss[0],1,core/scss/_config.scss,True,8,breakpoint-infix breakpoint-min enable-important-utilities generate-utility grid-breakpoints media-breakpoint-up prefix utilities
+tabler,153,core/scss/bootstrap/utilities/_api.scss[0],152,core/scss/bootstrap/utilities/_api.scss,True,1,(loop)
+tabler,154,core/scss/bootstrap/utilities/_api.scss[1],1,core/scss/_config.scss,True,7,breakpoint-infix breakpoint-min enable-important-utilities generate-utility grid-breakpoints media-breakpoint-up utilities
+tabler,154,core/scss/bootstrap/utilities/_api.scss[1],152,core/scss/bootstrap/utilities/_api.scss,True,1,(loop)
+tabler,155,core/scss/bootstrap/utilities/_api.scss[2],1,core/scss/_config.scss,True,7,breakpoint-infix breakpoint-min enable-important-utilities generate-utility grid-breakpoints media-breakpoint-up utilities
+tabler,155,core/scss/bootstrap/utilities/_api.scss[2],152,core/scss/bootstrap/utilities/_api.scss,True,1,(loop)
+tabler,156,core/scss/bootstrap/utilities/_api.scss[3],1,core/scss/_config.scss,True,7,breakpoint-infix breakpoint-min enable-important-utilities generate-utility grid-breakpoints media-breakpoint-up utilities
+tabler,156,core/scss/bootstrap/utilities/_api.scss[3],152,core/scss/bootstrap/utilities/_api.scss,True,1,(loop)
+tabler,157,core/scss/bootstrap/utilities/_api.scss[4],1,core/scss/_config.scss,True,7,breakpoint-infix breakpoint-min enable-important-utilities generate-utility grid-breakpoints media-breakpoint-up utilities
+tabler,157,core/scss/bootstrap/utilities/_api.scss[4],152,core/scss/bootstrap/utilities/_api.scss,True,1,(loop)
+tabler,158,core/scss/bootstrap/utilities/_api.scss[5],1,core/scss/_config.scss,True,7,breakpoint-infix breakpoint-min enable-important-utilities generate-utility grid-breakpoints media-breakpoint-up utilities
+tabler,158,core/scss/bootstrap/utilities/_api.scss[5],152,core/scss/bootstrap/utilities/_api.scss,True,1,(loop)
+tabler,159,core/scss/bootstrap/utilities/_api.scss,1,core/scss/_config.scss,True,8,breakpoint-infix breakpoint-min enable-important-utilities generate-utility grid-breakpoints rfs-breakpoint rfs-mq-value utilities
+tabler,160,core/scss/_props.scss,1,core/scss/_config.scss,True,1303,-luminance-list accordion-bg accordion-body-padding-x accordion-body-padding-y accordion-border-color accordion-border-radius accordion-border-width accordion-button-active-bg
+tabler,161,core/scss/fonts/_webfonts.scss,1,core/scss/_config.scss,True,3,font-google font-google-monospaced font-icons
+tabler,161,core/scss/fonts/_webfonts.scss,160,core/scss/_props.scss,True,2,font-google font-google-monospaced
+tabler,162,core/scss/fonts/_geist.scss,1,core/scss/_config.scss,True,1,assets-base
+tabler,163,core/scss/layout/_root.scss,1,core/scss/_config.scss,True,26,active-bg border-active-color border-active-color-dark border-active-color-translucent border-color border-color-dark border-color-translucent border-color-translucent-dark
+tabler,163,core/scss/layout/_root.scss,160,core/scss/_props.scss,True,2,breakpoint-max media-breakpoint-down
+tabler,165,core/scss/layout/_core.scss,1,core/scss/_config.scss,True,18,body-letter-spacing border-radius breakpoint-min color-transparent container-max-widths dark enable-reduced-motion enable-rounded
+tabler,165,core/scss/layout/_core.scss,160,core/scss/_props.scss,True,9,border-radius breakpoint-min color-transparent media-breakpoint-up media-print scrollbar to-percentage transition
+tabler,166,core/scss/layout/_navbar.scss,1,core/scss/_config.scss,True,36,add border-radius breakpoint-infix breakpoint-max breakpoint-min breakpoint-next container-padding-x enable-navbar-vertical
+tabler,166,core/scss/layout/_navbar.scss,160,core/scss/_props.scss,True,11,add border-radius breakpoint-infix breakpoint-max breakpoint-min breakpoint-next media-breakpoint-down media-breakpoint-up
+tabler,167,core/scss/layout/_page.scss,1,core/scss/_config.scss,True,15,breakpoint-min card-border-color grid-breakpoints h1-font-size h1-line-height h5-font-size h5-line-height media-breakpoint-up
+tabler,167,core/scss/layout/_page.scss,160,core/scss/_props.scss,True,4,breakpoint-min media-breakpoint-up media-print subheader
+tabler,168,core/scss/layout/_footer.scss,1,core/scss/_config.scss,True,6,footer-bg footer-border-color footer-color footer-padding-y media-print prefix
+tabler,168,core/scss/layout/_footer.scss,160,core/scss/_props.scss,True,1,media-print
+tabler,169,core/scss/layout/_dark.scss,1,core/scss/_config.scss,True,11,autodark-image body-emphasis-color-dark color-mode color-mode-type color-transparent darken-dark enable-dark-mode lighten-dark
+tabler,169,core/scss/layout/_dark.scss,160,core/scss/_props.scss,True,5,autodark-image color-mode color-transparent to-percentage to-rgb
+tabler,170,core/scss/ui/_accordion.scss,1,core/scss/_config.scss,True,14,accordion-body-padding-x accordion-body-padding-y accordion-border-radius accordion-button-active-color accordion-button-bg accordion-button-padding-y accordion-inner-border-radius border-bottom-radius
+tabler,170,core/scss/ui/_accordion.scss,160,core/scss/_props.scss,True,4,border-bottom-radius border-radius border-top-radius valid-radius
+tabler,171,core/scss/ui/_alerts.scss,1,core/scss/_config.scss,True,11,alert-link-font-weight alert-margin-bottom alert-padding-x alert-padding-y border-radius color-transparent enable-rounded prefix
+tabler,171,core/scss/ui/_alerts.scss,160,core/scss/_props.scss,True,5,border-radius color-transparent theme-colors to-percentage valid-radius
+tabler,193,core/scss/ui/_avatars.scss,1,core/scss/_config.scss,True,14,avatar-bg avatar-border-radius avatar-brand-size avatar-font-size avatar-icon-size avatar-size avatar-sizes avatar-status-size
+tabler,193,core/scss/ui/_avatars.scss,160,core/scss/_props.scss,True,2,border-radius valid-radius
+tabler,201,core/scss/ui/_avatars.scss,1,core/scss/_config.scss,True,5,avatar-list-spacing avatar-size avatar-sizes elements-list prefix
+tabler,201,core/scss/ui/_avatars.scss,160,core/scss/_props.scss,True,2,avatar-list-spacing elements-list
+tabler,209,core/scss/ui/_avatars.scss,1,core/scss/_config.scss,True,10,border-radius enable-reduced-motion enable-rounded enable-transitions form-check-input-bg h6-font-size prefix transition
+tabler,209,core/scss/ui/_avatars.scss,160,core/scss/_props.scss,True,3,border-radius transition valid-radius
+tabler,210,core/scss/ui/_badges.scss,1,core/scss/_config.scss,True,15,badge-bg-color badge-border-radius badge-color badge-empty-size badge-font-size badge-font-size-lg badge-font-size-sm badge-font-weight
+tabler,210,core/scss/ui/_badges.scss,160,core/scss/_props.scss,True,3,border-radius elements-list valid-radius
+tabler,211,core/scss/ui/_breadcrumbs.scss,1,core/scss/_config.scss,True,26,-rfs-media-query -rfs-media-query-rule -rfs-rule border-radius breadcrumb-active-color breadcrumb-active-font-weight breadcrumb-bg breadcrumb-border-radius
+tabler,211,core/scss/ui/_breadcrumbs.scss,160,core/scss/_props.scss,True,13,-rfs-media-query -rfs-media-query-rule -rfs-rule border-radius breadcrumb-bg breadcrumb-border-radius breadcrumb-font-size escape-svg
+tabler,215,core/scss/ui/_buttons.scss,1,core/scss/_config.scss,True,13,active-bg active-border-color active-color border-radius btn-border-color enable-rounded input-btn-icon-size link-hover-color
+tabler,215,core/scss/ui/_buttons.scss,160,core/scss/_props.scss,True,3,border-radius theme-colors valid-radius
+tabler,216,core/scss/ui/_buttons.scss[0],1,core/scss/_config.scss,True,3,btn-active-box-shadow prefix white
+tabler,216,core/scss/ui/_buttons.scss[0],215,core/scss/ui/_buttons.scss,True,1,(loop)
+tabler,217,core/scss/ui/_buttons.scss[1],1,core/scss/_config.scss,True,3,btn-active-box-shadow prefix white
+tabler,217,core/scss/ui/_buttons.scss[1],215,core/scss/ui/_buttons.scss,True,1,(loop)
+tabler,218,core/scss/ui/_buttons.scss[2],1,core/scss/_config.scss,True,3,btn-active-box-shadow prefix white
+tabler,218,core/scss/ui/_buttons.scss[2],215,core/scss/ui/_buttons.scss,True,1,(loop)
+tabler,219,core/scss/ui/_buttons.scss[3],1,core/scss/_config.scss,True,3,btn-active-box-shadow prefix white
+tabler,219,core/scss/ui/_buttons.scss[3],215,core/scss/ui/_buttons.scss,True,1,(loop)
+tabler,220,core/scss/ui/_buttons.scss[4],1,core/scss/_config.scss,True,3,btn-active-box-shadow prefix white
+tabler,220,core/scss/ui/_buttons.scss[4],215,core/scss/ui/_buttons.scss,True,1,(loop)
+tabler,221,core/scss/ui/_buttons.scss[5],1,core/scss/_config.scss,True,3,btn-active-box-shadow prefix white
+tabler,221,core/scss/ui/_buttons.scss[5],215,core/scss/ui/_buttons.scss,True,1,(loop)
+tabler,222,core/scss/ui/_buttons.scss[6],1,core/scss/_config.scss,True,3,btn-active-box-shadow prefix white
+tabler,222,core/scss/ui/_buttons.scss[6],215,core/scss/ui/_buttons.scss,True,1,(loop)
+tabler,223,core/scss/ui/_buttons.scss[7],1,core/scss/_config.scss,True,3,btn-active-box-shadow prefix white
+tabler,223,core/scss/ui/_buttons.scss[7],215,core/scss/ui/_buttons.scss,True,1,(loop)
+tabler,224,core/scss/ui/_buttons.scss[8],1,core/scss/_config.scss,True,3,btn-active-box-shadow prefix white
+tabler,224,core/scss/ui/_buttons.scss[8],215,core/scss/ui/_buttons.scss,True,1,(loop)
+tabler,225,core/scss/ui/_buttons.scss[9],1,core/scss/_config.scss,True,3,btn-active-box-shadow prefix white
+tabler,225,core/scss/ui/_buttons.scss[9],215,core/scss/ui/_buttons.scss,True,1,(loop)
+tabler,226,core/scss/ui/_buttons.scss[10],1,core/scss/_config.scss,True,3,btn-active-box-shadow prefix white
+tabler,226,core/scss/ui/_buttons.scss[10],215,core/scss/ui/_buttons.scss,True,1,(loop)
+tabler,227,core/scss/ui/_buttons.scss[11],1,core/scss/_config.scss,True,3,btn-active-box-shadow prefix white
+tabler,227,core/scss/ui/_buttons.scss[11],215,core/scss/ui/_buttons.scss,True,1,(loop)
+tabler,228,core/scss/ui/_buttons.scss[12],1,core/scss/_config.scss,True,3,btn-active-box-shadow prefix white
+tabler,228,core/scss/ui/_buttons.scss[12],215,core/scss/ui/_buttons.scss,True,1,(loop)
+tabler,229,core/scss/ui/_buttons.scss[13],1,core/scss/_config.scss,True,3,btn-active-box-shadow prefix white
+tabler,229,core/scss/ui/_buttons.scss[13],215,core/scss/ui/_buttons.scss,True,1,(loop)
+tabler,230,core/scss/ui/_buttons.scss[14],1,core/scss/_config.scss,True,3,btn-active-box-shadow prefix white
+tabler,230,core/scss/ui/_buttons.scss[14],215,core/scss/ui/_buttons.scss,True,1,(loop)
+tabler,231,core/scss/ui/_buttons.scss[15],1,core/scss/_config.scss,True,3,btn-active-box-shadow prefix white
+tabler,231,core/scss/ui/_buttons.scss[15],215,core/scss/ui/_buttons.scss,True,1,(loop)
+tabler,232,core/scss/ui/_buttons.scss[16],1,core/scss/_config.scss,True,3,btn-active-box-shadow prefix white
+tabler,232,core/scss/ui/_buttons.scss[16],215,core/scss/ui/_buttons.scss,True,1,(loop)
+tabler,233,core/scss/ui/_buttons.scss[17],1,core/scss/_config.scss,True,3,btn-active-box-shadow prefix white
+tabler,233,core/scss/ui/_buttons.scss[17],215,core/scss/ui/_buttons.scss,True,1,(loop)
+tabler,234,core/scss/ui/_buttons.scss[18],1,core/scss/_config.scss,True,3,btn-active-box-shadow prefix white
+tabler,234,core/scss/ui/_buttons.scss[18],215,core/scss/ui/_buttons.scss,True,1,(loop)
+tabler,235,core/scss/ui/_buttons.scss[19],1,core/scss/_config.scss,True,3,btn-active-box-shadow prefix white
+tabler,235,core/scss/ui/_buttons.scss[19],215,core/scss/ui/_buttons.scss,True,1,(loop)
+tabler,236,core/scss/ui/_buttons.scss[20],1,core/scss/_config.scss,True,3,btn-active-box-shadow prefix white
+tabler,236,core/scss/ui/_buttons.scss[20],215,core/scss/ui/_buttons.scss,True,1,(loop)
+tabler,237,core/scss/ui/_buttons.scss[21],1,core/scss/_config.scss,True,3,btn-active-box-shadow prefix white
+tabler,237,core/scss/ui/_buttons.scss[21],215,core/scss/ui/_buttons.scss,True,1,(loop)
+tabler,238,core/scss/ui/_buttons.scss[22],1,core/scss/_config.scss,True,3,btn-active-box-shadow prefix white
+tabler,238,core/scss/ui/_buttons.scss[22],215,core/scss/ui/_buttons.scss,True,1,(loop)
+tabler,239,core/scss/ui/_buttons.scss[23],1,core/scss/_config.scss,True,3,btn-active-box-shadow prefix white
+tabler,239,core/scss/ui/_buttons.scss[23],215,core/scss/ui/_buttons.scss,True,1,(loop)
+tabler,240,core/scss/ui/_buttons.scss[24],1,core/scss/_config.scss,True,3,btn-active-box-shadow prefix white
+tabler,240,core/scss/ui/_buttons.scss[24],215,core/scss/ui/_buttons.scss,True,1,(loop)
+tabler,241,core/scss/ui/_buttons.scss[25],1,core/scss/_config.scss,True,3,btn-active-box-shadow prefix white
+tabler,241,core/scss/ui/_buttons.scss[25],215,core/scss/ui/_buttons.scss,True,1,(loop)
+tabler,242,core/scss/ui/_buttons.scss[26],1,core/scss/_config.scss,True,3,btn-active-box-shadow prefix white
+tabler,242,core/scss/ui/_buttons.scss[26],215,core/scss/ui/_buttons.scss,True,1,(loop)
+tabler,243,core/scss/ui/_buttons.scss[27],1,core/scss/_config.scss,True,3,btn-active-box-shadow prefix white
+tabler,243,core/scss/ui/_buttons.scss[27],215,core/scss/ui/_buttons.scss,True,1,(loop)
+tabler,244,core/scss/ui/_buttons.scss[28],1,core/scss/_config.scss,True,3,btn-active-box-shadow prefix white
+tabler,244,core/scss/ui/_buttons.scss[28],215,core/scss/ui/_buttons.scss,True,1,(loop)
+tabler,245,core/scss/ui/_buttons.scss[29],1,core/scss/_config.scss,True,3,btn-active-box-shadow prefix white
+tabler,245,core/scss/ui/_buttons.scss[29],215,core/scss/ui/_buttons.scss,True,1,(loop)
+tabler,246,core/scss/ui/_buttons.scss[30],1,core/scss/_config.scss,True,3,btn-active-box-shadow prefix white
+tabler,246,core/scss/ui/_buttons.scss[30],215,core/scss/ui/_buttons.scss,True,1,(loop)
+tabler,247,core/scss/ui/_buttons.scss[31],1,core/scss/_config.scss,True,3,btn-active-box-shadow prefix white
+tabler,247,core/scss/ui/_buttons.scss[31],215,core/scss/ui/_buttons.scss,True,1,(loop)
+tabler,248,core/scss/ui/_buttons.scss[32],1,core/scss/_config.scss,True,3,btn-active-box-shadow prefix white
+tabler,248,core/scss/ui/_buttons.scss[32],215,core/scss/ui/_buttons.scss,True,1,(loop)
+tabler,249,core/scss/ui/_buttons.scss[33],1,core/scss/_config.scss,True,3,btn-active-box-shadow prefix white
+tabler,249,core/scss/ui/_buttons.scss[33],215,core/scss/ui/_buttons.scss,True,1,(loop)
+tabler,250,core/scss/ui/_buttons.scss[34],1,core/scss/_config.scss,True,3,btn-active-box-shadow prefix white
+tabler,250,core/scss/ui/_buttons.scss[34],215,core/scss/ui/_buttons.scss,True,1,(loop)
+tabler,251,core/scss/ui/_buttons.scss[35],1,core/scss/_config.scss,True,3,btn-active-box-shadow prefix white
+tabler,251,core/scss/ui/_buttons.scss[35],215,core/scss/ui/_buttons.scss,True,1,(loop)
+tabler,252,core/scss/ui/_buttons.scss[36],1,core/scss/_config.scss,True,3,btn-active-box-shadow prefix white
+tabler,252,core/scss/ui/_buttons.scss[36],215,core/scss/ui/_buttons.scss,True,1,(loop)
+tabler,253,core/scss/ui/_buttons.scss,1,core/scss/_config.scss,True,17,border-radius elements-list enable-rounded input-btn-font-size-xl input-btn-icon-size-lg input-btn-icon-size-sm input-btn-icon-size-xl input-btn-line-height-lg
+tabler,253,core/scss/ui/_buttons.scss,160,core/scss/_props.scss,True,4,border-radius elements-list media-print valid-radius
+tabler,254,core/scss/ui/_button-group.scss,1,core/scss/_config.scss,True,1,input-box-shadow
+tabler,255,core/scss/ui/_calendars.scss,1,core/scss/_config.scss,True,12,border-radius color-transparent enable-reduced-motion enable-rounded enable-transitions font-size-sm prefix to-percentage
+tabler,255,core/scss/ui/_calendars.scss,160,core/scss/_props.scss,True,5,border-radius color-transparent to-percentage transition valid-radius
+tabler,256,core/scss/ui/_carousel.scss,1,core/scss/_config.scss,True,16,border-radius box-shadow breakpoint-min carousel-indicator-dot-width carousel-indicator-height carousel-indicator-hit-area-height carousel-indicator-spacer carousel-indicator-thumb-opacity
+tabler,256,core/scss/ui/_carousel.scss,160,core/scss/_props.scss,True,5,border-radius box-shadow breakpoint-min media-breakpoint-up valid-radius
+tabler,257,core/scss/ui/_cards.scss,1,core/scss/_config.scss,True,34,active-bg border-end-radius border-radius border-start-radius breakpoint-min card-border-color card-border-radius card-border-width
+tabler,257,core/scss/ui/_cards.scss,160,core/scss/_props.scss,True,9,border-end-radius border-radius border-start-radius breakpoint-min media-breakpoint-up media-print theme-colors transition
+tabler,283,core/scss/ui/_cards.scss,1,core/scss/_config.scss,True,1,prefix
+tabler,284,core/scss/ui/_close.scss,1,core/scss/_config.scss,True,17,border-radius btn-close-bg btn-close-disabled-opacity btn-close-focus-opacity btn-close-focus-shadow btn-close-hover-opacity btn-close-opacity btn-close-padding-x
+tabler,284,core/scss/ui/_close.scss,160,core/scss/_props.scss,True,5,border-radius escape-svg media-print str-replace valid-radius
+tabler,285,core/scss/ui/_dropdowns.scss,1,core/scss/_config.scss,True,12,dropdown-max-width dropdown-min-width dropdown-padding-y dropdown-scrollable-height h5-font-size h5-line-height icon-size line-height-base
+tabler,285,core/scss/ui/_dropdowns.scss,160,core/scss/_props.scss,True,3,media-print subheader subtract
+tabler,286,core/scss/ui/_datagrid.scss,1,core/scss/_config.scss,True,6,datagrid-item-width datagrid-padding h5-font-size h5-line-height prefix subheader
+tabler,286,core/scss/ui/_datagrid.scss,160,core/scss/_props.scss,True,1,subheader
+tabler,287,core/scss/ui/_empty.scss,1,core/scss/_config.scss,True,10,border-radius breakpoint-min enable-rounded grid-breakpoints h2-font-size h2-line-height headings-font-weight media-breakpoint-up
+tabler,287,core/scss/ui/_empty.scss,160,core/scss/_props.scss,True,4,border-radius breakpoint-min media-breakpoint-up valid-radius
+tabler,288,core/scss/ui/_grid.scss,1,core/scss/_config.scss,True,4,container-padding-x container-variations make-container prefix
+tabler,288,core/scss/ui/_grid.scss,160,core/scss/_props.scss,True,1,make-container
+tabler,293,core/scss/ui/_grid.scss,1,core/scss/_config.scss,True,4,cards-grid-gap prefix spacer spacers
+tabler,302,core/scss/ui/_grid.scss,1,core/scss/_config.scss,True,2,spacer spacers
+tabler,303,core/scss/ui/_grid.scss[0],1,core/scss/_config.scss,True,1,prefix
+tabler,303,core/scss/ui/_grid.scss[0],302,core/scss/ui/_grid.scss,True,1,(loop)
+tabler,304,core/scss/ui/_grid.scss[1],1,core/scss/_config.scss,True,1,prefix
+tabler,304,core/scss/ui/_grid.scss[1],302,core/scss/ui/_grid.scss,True,1,(loop)
+tabler,305,core/scss/ui/_grid.scss[2],1,core/scss/_config.scss,True,1,prefix
+tabler,305,core/scss/ui/_grid.scss[2],302,core/scss/ui/_grid.scss,True,1,(loop)
+tabler,306,core/scss/ui/_grid.scss[3],1,core/scss/_config.scss,True,1,prefix
+tabler,306,core/scss/ui/_grid.scss[3],302,core/scss/ui/_grid.scss,True,1,(loop)
+tabler,307,core/scss/ui/_grid.scss[4],1,core/scss/_config.scss,True,1,prefix
+tabler,307,core/scss/ui/_grid.scss[4],302,core/scss/ui/_grid.scss,True,1,(loop)
+tabler,308,core/scss/ui/_grid.scss[5],1,core/scss/_config.scss,True,1,prefix
+tabler,308,core/scss/ui/_grid.scss[5],302,core/scss/ui/_grid.scss,True,1,(loop)
+tabler,309,core/scss/ui/_grid.scss[6],1,core/scss/_config.scss,True,1,prefix
+tabler,309,core/scss/ui/_grid.scss[6],302,core/scss/ui/_grid.scss,True,1,(loop)
+tabler,310,core/scss/ui/_grid.scss[7],1,core/scss/_config.scss,True,1,prefix
+tabler,310,core/scss/ui/_grid.scss[7],302,core/scss/ui/_grid.scss,True,1,(loop)
+tabler,312,core/scss/ui/_icons.scss,1,core/scss/_config.scss,True,4,font-size-base icon-stroke-width line-height-base prefix
+tabler,313,core/scss/ui/_images.scss,1,core/scss/_config.scss,True,2,aspect-ratios prefix
+tabler,328,core/scss/ui/_forms.scss,1,core/scss/_config.scss,True,23,black border-radius breakpoint-max enable-reduced-motion enable-rounded enable-transitions form-check-input-bg form-secondary-color
+tabler,328,core/scss/ui/_forms.scss,160,core/scss/_props.scss,True,5,border-radius breakpoint-max media-breakpoint-down transition valid-radius
+tabler,329,core/scss/ui/forms/_form-icon.scss,1,core/scss/_config.scss,True,2,input-height prefix
+tabler,330,core/scss/ui/forms/_form-colorinput.scss,1,core/scss/_config.scss,True,17,border-radius enable-reduced-motion enable-rounded enable-transitions escape-svg escaped-characters form-check-input-checked-bg-image form-check-input-checked-bg-image-dark
+tabler,330,core/scss/ui/forms/_form-colorinput.scss,160,core/scss/_props.scss,True,5,border-radius escape-svg str-replace transition valid-radius
+tabler,331,core/scss/ui/forms/_form-imagecheck.scss,1,core/scss/_config.scss,True,24,border-radius enable-reduced-motion enable-rounded enable-transitions escape-svg escaped-characters font-size-sm form-check-input-bg
+tabler,331,core/scss/ui/forms/_form-imagecheck.scss,160,core/scss/_props.scss,True,5,border-radius escape-svg str-replace transition valid-radius
+tabler,332,core/scss/ui/forms/_form-selectgroup.scss,1,core/scss/_config.scss,True,36,active-bg active-border-color active-color border-radius card-spacer-x card-spacer-y enable-reduced-motion enable-rounded
+tabler,332,core/scss/ui/forms/_form-selectgroup.scss,160,core/scss/_props.scss,True,5,border-radius escape-svg str-replace transition valid-radius
+tabler,333,core/scss/ui/forms/_form-custom.scss,1,core/scss/_config.scss,True,3,form-file-button-bg form-file-button-hover-bg prefix
+tabler,334,core/scss/ui/forms/_form-check.scss,1,core/scss/_config.scss,True,11,enable-reduced-motion enable-transitions form-check-input-box-shadow form-check-input-width form-check-min-height form-switch-height h5-font-size prefix
+tabler,334,core/scss/ui/forms/_form-check.scss,160,core/scss/_props.scss,True,1,transition
+tabler,335,core/scss/ui/forms/_validation.scss,1,core/scss/_config.scss,True,2,form-validation-states prefix
+tabler,336,core/scss/ui/forms/_validation.scss[0],335,core/scss/ui/forms/_validation.scss,True,1,(loop)
+tabler,337,core/scss/ui/forms/_validation.scss[1],335,core/scss/ui/forms/_validation.scss,True,1,(loop)
+tabler,338,core/scss/ui/_legend.scss,1,core/scss/_config.scss,True,7,border-radius enable-rounded legend-bg legend-border-radius legend-size prefix valid-radius
+tabler,338,core/scss/ui/_legend.scss,160,core/scss/_props.scss,True,2,border-radius valid-radius
+tabler,339,core/scss/ui/_lists.scss,1,core/scss/_config.scss,True,16,border-width-wide component-active-bg dropdown-link-hover-bg enable-reduced-motion enable-transitions gray-500 h5-font-size list-group-active-bg
+tabler,339,core/scss/ui/_lists.scss,160,core/scss/_props.scss,True,1,transition
+tabler,340,core/scss/ui/_loaders.scss,1,core/scss/_config.scss,True,6,blue border-radius enable-rounded loader-size prefix valid-radius
+tabler,340,core/scss/ui/_loaders.scss,160,core/scss/_props.scss,True,2,border-radius valid-radius
+tabler,342,core/scss/ui/_modals.scss,1,core/scss/_config.scss,True,24,border-radius color-transparent enable-reduced-motion enable-rounded enable-transitions h3-font-size headings-color headings-font-weight
+tabler,342,core/scss/ui/_modals.scss,160,core/scss/_props.scss,True,7,border-radius color-transparent media-print scrollbar to-percentage transition valid-radius
+tabler,343,core/scss/ui/_nav.scss,1,core/scss/_config.scss,True,20,caret caret-spacing caret-vertical-align caret-width color-transparent enable-reduced-motion enable-transitions nav-bordered-border-color
+tabler,343,core/scss/ui/_nav.scss,160,core/scss/_props.scss,True,4,caret color-transparent to-percentage transition
+tabler,344,core/scss/ui/_stars.scss,1,core/scss/_config.scss,True,2,gray-400 h5-font-size
+tabler,345,core/scss/ui/_pagination.scss,1,core/scss/_config.scss,True,8,border-radius enable-rounded h3-font-size link-color media-print pagination-disabled-color prefix valid-radius
+tabler,345,core/scss/ui/_pagination.scss,160,core/scss/_props.scss,True,3,border-radius media-print valid-radius
+tabler,346,core/scss/ui/_popovers.scss,1,core/scss/_config.scss,False,1,media-print
+tabler,346,core/scss/ui/_popovers.scss,160,core/scss/_props.scss,True,1,media-print
+tabler,347,core/scss/ui/_progress.scss,1,core/scss/_config.scss,True,10,border-radius enable-reduced-motion enable-rounded enable-transitions prefix progress-height text-truncate transition
+tabler,347,core/scss/ui/_progress.scss,160,core/scss/_props.scss,True,4,border-radius text-truncate transition valid-radius
+tabler,348,core/scss/ui/_ribbons.scss,1,core/scss/_config.scss,True,12,border-radius card-ribbon-border-radius card-ribbon-font-size card-ribbon-margin color-transparent enable-extra-colors enable-rounded extra-colors
+tabler,348,core/scss/ui/_ribbons.scss,160,core/scss/_props.scss,True,4,border-radius color-transparent to-percentage valid-radius
+tabler,349,core/scss/ui/_markdown.scss,1,core/scss/_config.scss,True,9,border-radius breakpoint-min enable-rounded grid-breakpoints h3-font-size headings-font-weight media-breakpoint-up prefix
+tabler,349,core/scss/ui/_markdown.scss,160,core/scss/_props.scss,True,4,border-radius breakpoint-min media-breakpoint-up valid-radius
+tabler,350,core/scss/ui/_placeholder.scss,1,core/scss/_config.scss,True,4,border-radius enable-rounded prefix valid-radius
+tabler,350,core/scss/ui/_placeholder.scss,160,core/scss/_props.scss,True,2,border-radius valid-radius
+tabler,351,core/scss/ui/_segmented.scss,1,core/scss/_config.scss,True,5,border-radius enable-rounded prefix transition-time valid-radius
+tabler,351,core/scss/ui/_segmented.scss,160,core/scss/_props.scss,True,2,border-radius valid-radius
+tabler,352,core/scss/ui/_steps.scss,1,core/scss/_config.scss,True,5,extra-colors prefix steps-border-width steps-color steps-inactive-color
+tabler,365,core/scss/ui/_steps.scss,1,core/scss/_config.scss,True,4,border-radius enable-rounded prefix valid-radius
+tabler,365,core/scss/ui/_steps.scss,160,core/scss/_props.scss,True,2,border-radius valid-radius
+tabler,366,core/scss/ui/_status.scss,1,core/scss/_config.scss,True,12,border-radius color-transparent enable-rounded font-size-base prefix social-colors status-height text-secondary
+tabler,366,core/scss/ui/_status.scss,160,core/scss/_props.scss,True,6,border-radius color-transparent theme-colors to-percentage to-rgb valid-radius
+tabler,404,core/scss/ui/_status.scss,1,core/scss/_config.scss,True,6,border-radius enable-rounded prefix status-dot-size text-secondary valid-radius
+tabler,404,core/scss/ui/_status.scss,160,core/scss/_props.scss,True,2,border-radius valid-radius
+tabler,405,core/scss/ui/_switch-icon.scss,1,core/scss/_config.scss,True,6,btn-disabled-opacity enable-reduced-motion enable-transitions icon-size transition transition-time
+tabler,405,core/scss/ui/_switch-icon.scss,160,core/scss/_props.scss,True,1,transition
+tabler,406,core/scss/ui/_tables.scss,1,core/scss/_config.scss,True,24,breakpoint-infix breakpoint-max breakpoint-min enable-reduced-motion enable-transitions grid-breakpoints h5-font-size h5-line-height
+tabler,406,core/scss/ui/_tables.scss,160,core/scss/_props.scss,True,7,breakpoint-infix breakpoint-max breakpoint-min media-breakpoint-down media-print subheader transition
+tabler,407,core/scss/ui/_tags.scss,1,core/scss/_config.scss,True,7,border-radius border-width elements-list enable-rounded h6-font-size prefix valid-radius
+tabler,407,core/scss/ui/_tags.scss,160,core/scss/_props.scss,True,3,border-radius elements-list valid-radius
+tabler,408,core/scss/ui/_toasts.scss,1,core/scss/_config.scss,True,6,alert-border-color alert-border-width alert-shadow media-print prefix theme-colors
+tabler,408,core/scss/ui/_toasts.scss,160,core/scss/_props.scss,True,2,media-print theme-colors
+tabler,430,core/scss/ui/_toolbar.scss,1,core/scss/_config.scss,False,1,media-print
+tabler,430,core/scss/ui/_toolbar.scss,160,core/scss/_props.scss,True,1,media-print
+tabler,431,core/scss/ui/_tracking.scss,1,core/scss/_config.scss,True,7,border-radius enable-rounded prefix tracking-border-radius tracking-gap-width tracking-height valid-radius
+tabler,431,core/scss/ui/_tracking.scss,160,core/scss/_props.scss,True,2,border-radius valid-radius
+tabler,432,core/scss/ui/_timeline.scss,1,core/scss/_config.scss,True,5,avatar-size border-radius enable-rounded prefix valid-radius
+tabler,432,core/scss/ui/_timeline.scss,160,core/scss/_props.scss,True,2,border-radius valid-radius
+tabler,433,core/scss/ui/_type.scss,1,core/scss/_config.scss,True,26,border-radius color-transparent enable-reduced-motion enable-rounded enable-transitions h5-font-size h5-line-height headings-font-weight
+tabler,433,core/scss/ui/_type.scss,160,core/scss/_props.scss,True,7,border-radius color-transparent scrollbar subheader to-percentage transition valid-radius
+tabler,436,core/scss/ui/_type.scss,1,core/scss/_config.scss,True,4,border-radius enable-rounded prefix valid-radius
+tabler,436,core/scss/ui/_type.scss,160,core/scss/_props.scss,True,2,border-radius valid-radius
+tabler,437,core/scss/ui/_charts.scss,1,core/scss/_config.scss,True,1,h6-font-size
+tabler,438,core/scss/ui/_offcanvas.scss,1,core/scss/_config.scss,True,5,h3-font-size media-print offcanvas-padding-x offcanvas-padding-y prefix
+tabler,438,core/scss/ui/_offcanvas.scss,160,core/scss/_props.scss,True,1,media-print
+tabler,439,core/scss/ui/_chat.scss,1,core/scss/_config.scss,True,4,border-radius enable-rounded prefix valid-radius
+tabler,439,core/scss/ui/_chat.scss,160,core/scss/_props.scss,True,2,border-radius valid-radius
+tabler,440,core/scss/ui/_signature.scss,1,core/scss/_config.scss,True,4,border-radius enable-rounded prefix valid-radius
+tabler,440,core/scss/ui/_signature.scss,160,core/scss/_props.scss,True,2,border-radius valid-radius
+tabler,441,core/scss/ui/_patterns.scss,1,core/scss/_config.scss,True,2,prefix theme-colors
+tabler,441,core/scss/ui/_patterns.scss,160,core/scss/_props.scss,True,1,theme-colors
+tabler,450,core/scss/ui/_patterns.scss[8],1,core/scss/_config.scss,True,1,prefix
+tabler,450,core/scss/ui/_patterns.scss[8],441,core/scss/ui/_patterns.scss,True,1,(loop)
+tabler,468,core/scss/helpers/_index.scss,1,core/scss/_config.scss,True,8,clearfix grid-breakpoints hr-opacity media-breakpoint-up text-truncate visually-hidden vr-border-width zindex-fixed
+tabler,468,core/scss/helpers/_index.scss,160,core/scss/_props.scss,True,4,clearfix media-breakpoint-up text-truncate visually-hidden
+tabler,475,core/scss/helpers/_index.scss,1,core/scss/_config.scss,True,2,aspect-ratios prefix
+tabler,489,core/scss/helpers/_index.scss,1,core/scss/_config.scss,True,1,prefix
+tabler,490,core/scss/utils/_background.scss,1,core/scss/_config.scss,True,3,dark light white
+tabler,491,core/scss/utils/_colors.scss,1,core/scss/_config.scss,True,2,theme-colors white
+tabler,491,core/scss/utils/_colors.scss,160,core/scss/_props.scss,True,1,theme-colors
+tabler,492,core/scss/utils/_colors.scss[0],1,core/scss/_config.scss,True,16,-luminance-list black color-contrast color-contrast-dark color-contrast-light contrast-ratio divide enable-important-utilities
+tabler,492,core/scss/utils/_colors.scss[0],160,core/scss/_props.scss,True,8,-luminance-list color-contrast contrast-ratio divide luminance opaque shade-color to-rgb
+tabler,492,core/scss/utils/_colors.scss[0],491,core/scss/utils/_colors.scss,True,1,(loop)
+tabler,493,core/scss/utils/_colors.scss[1],1,core/scss/_config.scss,True,16,-luminance-list black color-contrast color-contrast-dark color-contrast-light contrast-ratio divide enable-important-utilities
+tabler,493,core/scss/utils/_colors.scss[1],160,core/scss/_props.scss,True,8,-luminance-list color-contrast contrast-ratio divide luminance opaque shade-color to-rgb
+tabler,493,core/scss/utils/_colors.scss[1],491,core/scss/utils/_colors.scss,True,1,(loop)
+tabler,494,core/scss/utils/_colors.scss[2],1,core/scss/_config.scss,True,16,-luminance-list black color-contrast color-contrast-dark color-contrast-light contrast-ratio divide enable-important-utilities
+tabler,494,core/scss/utils/_colors.scss[2],160,core/scss/_props.scss,True,8,-luminance-list color-contrast contrast-ratio divide luminance opaque shade-color to-rgb
+tabler,494,core/scss/utils/_colors.scss[2],491,core/scss/utils/_colors.scss,True,1,(loop)
+tabler,495,core/scss/utils/_colors.scss[3],1,core/scss/_config.scss,True,16,-luminance-list black color-contrast color-contrast-dark color-contrast-light contrast-ratio divide enable-important-utilities
+tabler,495,core/scss/utils/_colors.scss[3],160,core/scss/_props.scss,True,8,-luminance-list color-contrast contrast-ratio divide luminance opaque shade-color to-rgb
+tabler,495,core/scss/utils/_colors.scss[3],491,core/scss/utils/_colors.scss,True,1,(loop)
+tabler,496,core/scss/utils/_colors.scss[4],1,core/scss/_config.scss,True,16,-luminance-list black color-contrast color-contrast-dark color-contrast-light contrast-ratio divide enable-important-utilities
+tabler,496,core/scss/utils/_colors.scss[4],160,core/scss/_props.scss,True,8,-luminance-list color-contrast contrast-ratio divide luminance opaque shade-color to-rgb
+tabler,496,core/scss/utils/_colors.scss[4],491,core/scss/utils/_colors.scss,True,1,(loop)
+tabler,497,core/scss/utils/_colors.scss[5],1,core/scss/_config.scss,True,16,-luminance-list black color-contrast color-contrast-dark color-contrast-light contrast-ratio divide enable-important-utilities
+tabler,497,core/scss/utils/_colors.scss[5],160,core/scss/_props.scss,True,8,-luminance-list color-contrast contrast-ratio divide luminance opaque shade-color to-rgb
+tabler,497,core/scss/utils/_colors.scss[5],491,core/scss/utils/_colors.scss,True,1,(loop)
+tabler,498,core/scss/utils/_colors.scss[6],1,core/scss/_config.scss,True,16,-luminance-list black color-contrast color-contrast-dark color-contrast-light contrast-ratio divide enable-important-utilities
+tabler,498,core/scss/utils/_colors.scss[6],160,core/scss/_props.scss,True,8,-luminance-list color-contrast contrast-ratio divide luminance opaque tint-color to-rgb
+tabler,498,core/scss/utils/_colors.scss[6],491,core/scss/utils/_colors.scss,True,1,(loop)
+tabler,499,core/scss/utils/_colors.scss[7],1,core/scss/_config.scss,True,16,-luminance-list black color-contrast color-contrast-dark color-contrast-light contrast-ratio divide enable-important-utilities
+tabler,499,core/scss/utils/_colors.scss[7],160,core/scss/_props.scss,True,8,-luminance-list color-contrast contrast-ratio divide luminance opaque shade-color to-rgb
+tabler,499,core/scss/utils/_colors.scss[7],491,core/scss/utils/_colors.scss,True,1,(loop)
+tabler,500,core/scss/utils/_colors.scss[8],1,core/scss/_config.scss,True,16,-luminance-list black color-contrast color-contrast-dark color-contrast-light contrast-ratio divide enable-important-utilities
+tabler,500,core/scss/utils/_colors.scss[8],160,core/scss/_props.scss,True,8,-luminance-list color-contrast contrast-ratio divide luminance opaque shade-color to-rgb
+tabler,500,core/scss/utils/_colors.scss[8],491,core/scss/utils/_colors.scss,True,1,(loop)
+tabler,501,core/scss/utils/_colors.scss[9],1,core/scss/_config.scss,True,16,-luminance-list black color-contrast color-contrast-dark color-contrast-light contrast-ratio divide enable-important-utilities
+tabler,501,core/scss/utils/_colors.scss[9],160,core/scss/_props.scss,True,8,-luminance-list color-contrast contrast-ratio divide luminance opaque shade-color to-rgb
+tabler,501,core/scss/utils/_colors.scss[9],491,core/scss/utils/_colors.scss,True,1,(loop)
+tabler,502,core/scss/utils/_colors.scss[10],1,core/scss/_config.scss,True,16,-luminance-list black color-contrast color-contrast-dark color-contrast-light contrast-ratio divide enable-important-utilities
+tabler,502,core/scss/utils/_colors.scss[10],160,core/scss/_props.scss,True,8,-luminance-list color-contrast contrast-ratio divide luminance opaque shade-color to-rgb
+tabler,502,core/scss/utils/_colors.scss[10],491,core/scss/utils/_colors.scss,True,1,(loop)
+tabler,503,core/scss/utils/_colors.scss[11],1,core/scss/_config.scss,True,16,-luminance-list black color-contrast color-contrast-dark color-contrast-light contrast-ratio divide enable-important-utilities
+tabler,503,core/scss/utils/_colors.scss[11],160,core/scss/_props.scss,True,8,-luminance-list color-contrast contrast-ratio divide luminance opaque shade-color to-rgb
+tabler,503,core/scss/utils/_colors.scss[11],491,core/scss/utils/_colors.scss,True,1,(loop)
+tabler,504,core/scss/utils/_colors.scss[12],1,core/scss/_config.scss,True,16,-luminance-list black color-contrast color-contrast-dark color-contrast-light contrast-ratio divide enable-important-utilities
+tabler,504,core/scss/utils/_colors.scss[12],160,core/scss/_props.scss,True,8,-luminance-list color-contrast contrast-ratio divide luminance opaque shade-color to-rgb
+tabler,504,core/scss/utils/_colors.scss[12],491,core/scss/utils/_colors.scss,True,1,(loop)
+tabler,505,core/scss/utils/_colors.scss[13],1,core/scss/_config.scss,True,16,-luminance-list black color-contrast color-contrast-dark color-contrast-light contrast-ratio divide enable-important-utilities
+tabler,505,core/scss/utils/_colors.scss[13],160,core/scss/_props.scss,True,8,-luminance-list color-contrast contrast-ratio divide luminance opaque shade-color to-rgb
+tabler,505,core/scss/utils/_colors.scss[13],491,core/scss/utils/_colors.scss,True,1,(loop)
+tabler,506,core/scss/utils/_colors.scss[14],1,core/scss/_config.scss,True,16,-luminance-list black color-contrast color-contrast-dark color-contrast-light contrast-ratio divide enable-important-utilities
+tabler,506,core/scss/utils/_colors.scss[14],160,core/scss/_props.scss,True,8,-luminance-list color-contrast contrast-ratio divide luminance opaque shade-color to-rgb
+tabler,506,core/scss/utils/_colors.scss[14],491,core/scss/utils/_colors.scss,True,1,(loop)
+tabler,507,core/scss/utils/_colors.scss[15],1,core/scss/_config.scss,True,16,-luminance-list black color-contrast color-contrast-dark color-contrast-light contrast-ratio divide enable-important-utilities
+tabler,507,core/scss/utils/_colors.scss[15],160,core/scss/_props.scss,True,8,-luminance-list color-contrast contrast-ratio divide luminance opaque shade-color to-rgb
+tabler,507,core/scss/utils/_colors.scss[15],491,core/scss/utils/_colors.scss,True,1,(loop)
+tabler,508,core/scss/utils/_colors.scss[16],1,core/scss/_config.scss,True,16,-luminance-list black color-contrast color-contrast-dark color-contrast-light contrast-ratio divide enable-important-utilities
+tabler,508,core/scss/utils/_colors.scss[16],160,core/scss/_props.scss,True,8,-luminance-list color-contrast contrast-ratio divide luminance opaque shade-color to-rgb
+tabler,508,core/scss/utils/_colors.scss[16],491,core/scss/utils/_colors.scss,True,1,(loop)
+tabler,509,core/scss/utils/_colors.scss[17],1,core/scss/_config.scss,True,16,-luminance-list black color-contrast color-contrast-dark color-contrast-light contrast-ratio divide enable-important-utilities
+tabler,509,core/scss/utils/_colors.scss[17],160,core/scss/_props.scss,True,8,-luminance-list color-contrast contrast-ratio divide luminance opaque shade-color to-rgb
+tabler,509,core/scss/utils/_colors.scss[17],491,core/scss/utils/_colors.scss,True,1,(loop)
+tabler,510,core/scss/utils/_colors.scss[18],1,core/scss/_config.scss,True,16,-luminance-list black color-contrast color-contrast-dark color-contrast-light contrast-ratio divide enable-important-utilities
+tabler,510,core/scss/utils/_colors.scss[18],160,core/scss/_props.scss,True,8,-luminance-list color-contrast contrast-ratio divide luminance opaque shade-color to-rgb
+tabler,510,core/scss/utils/_colors.scss[18],491,core/scss/utils/_colors.scss,True,1,(loop)
+tabler,511,core/scss/utils/_colors.scss[19],1,core/scss/_config.scss,True,16,-luminance-list black color-contrast color-contrast-dark color-contrast-light contrast-ratio divide enable-important-utilities
+tabler,511,core/scss/utils/_colors.scss[19],160,core/scss/_props.scss,True,8,-luminance-list color-contrast contrast-ratio divide luminance opaque shade-color to-rgb
+tabler,511,core/scss/utils/_colors.scss[19],491,core/scss/utils/_colors.scss,True,1,(loop)
+tabler,512,core/scss/utils/_colors.scss[20],1,core/scss/_config.scss,True,16,-luminance-list black color-contrast color-contrast-dark color-contrast-light contrast-ratio divide enable-important-utilities
+tabler,512,core/scss/utils/_colors.scss[20],160,core/scss/_props.scss,True,8,-luminance-list color-contrast contrast-ratio divide luminance opaque shade-color to-rgb
+tabler,512,core/scss/utils/_colors.scss[20],491,core/scss/utils/_colors.scss,True,1,(loop)
+tabler,513,core/scss/utils/_colors.scss[21],1,core/scss/_config.scss,True,16,-luminance-list black color-contrast color-contrast-dark color-contrast-light contrast-ratio divide enable-important-utilities
+tabler,513,core/scss/utils/_colors.scss[21],160,core/scss/_props.scss,True,8,-luminance-list color-contrast contrast-ratio divide luminance opaque tint-color to-rgb
+tabler,513,core/scss/utils/_colors.scss[21],491,core/scss/utils/_colors.scss,True,1,(loop)
+tabler,514,core/scss/utils/_colors.scss,1,core/scss/_config.scss,False,1,theme-colors
+tabler,514,core/scss/utils/_colors.scss,160,core/scss/_props.scss,True,1,theme-colors
+tabler,536,core/scss/utils/_colors.scss,1,core/scss/_config.scss,True,1,gray-colors
+tabler,548,core/scss/utils/_colors.scss,1,core/scss/_config.scss,True,1,social-colors
+tabler,565,core/scss/utils/_colors.scss,1,core/scss/_config.scss,True,5,color-transparent modal-backdrop-bg modal-backdrop-opacity prefix to-percentage
+tabler,565,core/scss/utils/_colors.scss,160,core/scss/_props.scss,True,2,color-transparent to-percentage
+tabler,567,core/scss/utils/_sizing.scss,1,core/scss/_config.scss,True,2,size-spacers spacers
+tabler,600,core/scss/utils/_shadow.scss,1,core/scss/_config.scss,True,3,box-shadow box-shadow-lg box-shadow-sm
+tabler,600,core/scss/utils/_shadow.scss,160,core/scss/_props.scss,True,1,box-shadow
+bulma,2,sass/themes/_index.scss,1,sass/utilities/_index.scss,True,51,block-spacing buildHslaString buildVarName bulma-theme bulmaColorBrightness bulmaColorLuminance bulmaStringToNumber class-prefix
+bulma,3,sass/base/_index.scss,1,sass/utilities/_index.scss,True,6,buildVarName cssvars-prefix getVar register-var register-vars variables-host
+bulma,4,sass/elements/_index.scss,1,sass/utilities/_index.scss,True,11,aspect-ratios breakpoints buildVarName class-prefix colors control cssvars-prefix getVar
+bulma,4,sass/elements/_index.scss,3,sass/base/_index.scss,True,13,arrow between block breakpoint center delete from loader
+bulma,5,sass/form/_index.scss,1,sass/utilities/_index.scss,True,14,buildVarName class-prefix colors control-large control-medium control-padding-horizontal control-radius-small control-small
+bulma,5,sass/form/_index.scss,3,sass/base/_index.scss,True,3,mobile placeholder tablet
+bulma,6,sass/components/_index.scss,1,sass/utilities/_index.scss,True,11,buildVarName class-prefix colors cssvars-prefix desktop getVar register-var register-vars
+bulma,6,sass/components/_index.scss,3,sass/base/_index.scss,True,11,burger desktop fa from ltr-position mobile overflow-touch reset
+bulma,7,sass/grid/_index.scss,1,sass/utilities/_index.scss,True,14,buildVarName class-prefix cssvars-prefix desktop fullhd fullhd-enabled getVar getVarWithBackup
+bulma,7,sass/grid/_index.scss,3,sass/base/_index.scss,True,11,container-from container-until desktop desktop-only fullhd mobile tablet tablet-only
+bulma,8,sass/layout/_index.scss,1,sass/utilities/_index.scss,True,14,buildVarName class-prefix colors cssvars-prefix desktop fullhd fullhd-enabled gap
+bulma,8,sass/layout/_index.scss,3,sass/base/_index.scss,True,7,desktop fullhd mobile tablet until-fullhd until-widescreen widescreen
+bulma,9,sass/base/skeleton.scss,1,sass/utilities/_index.scss,True,7,buildVarName class-prefix cssvars-prefix getVar register-var register-vars variables-host
+bulma,9,sass/base/skeleton.scss,3,sass/base/_index.scss,True,1,placeholder
+bulma,10,sass/helpers/_index.scss,1,sass/utilities/_index.scss,True,27,aspect-ratios buildVarName class-prefix colors cssvars-prefix desktop family-code family-monospace
+bulma,10,sass/helpers/_index.scss,3,sass/base/_index.scss,True,10,clearfix desktop desktop-only fullhd mobile tablet tablet-only touch
+uswds,4,uswds-typography/_index.scss,2,uswds-global/_index.scss,True,163,add-color-icon all-color-shortcodes all-type-scale assignments-theme-color at-media at-media-max border-box-sizing button-unstyled
+uswds,5,usa-accordion/src/styles/_index.scss,2,uswds-global/_index.scss,True,84,add-background-svg add-color-icon all-color-shortcodes all-type-scale assignments-theme-color border-box-sizing border-high-contrast button-unstyled
+uswds,6,usa-alert/src/styles/_index.scss,2,uswds-global/_index.scss,True,91,add-alert-icon add-color-icon add-slim-alert-icon alert-icon-gap alert-icon-optical-adjust-left alert-icon-optical-adjust-top alert-slim-icon-optical-adjust-left alert-slim-icon-padding
+uswds,7,usa-banner/src/styles/_index.scss,2,uswds-global/_index.scss,True,124,add-color-icon add-no-sr-only add-responsive-site-margins add-sr-only all-color-shortcodes all-type-scale append-important assignments-theme-color
+uswds,8,usa-breadcrumb/src/styles/_index.scss,2,uswds-global/_index.scss,True,89,add-color-icon all-color-shortcodes all-type-scale assignments-theme-color at-media at-media-max calculate-grade color
+uswds,9,usa-button-group/src/styles/_index.scss,2,uswds-global/_index.scss,True,22,all-color-shortcodes at-media color de-list get-last get-uswds-value has-important map-deep-get
+uswds,10,usa-button/src/styles/_index.scss,2,uswds-global/_index.scss,True,83,all-color-shortcodes all-type-scale assignments-theme-color at-media border-box-sizing border-high-contrast border-high-contrast-disabled button-disabled
+uswds,11,usa-card/src/styles/_index.scss,2,uswds-global/_index.scss,True,117,add-aspect add-aspect-children add-list-reset all-color-shortcodes all-type-scale append-important assignments-theme-color at-media
+uswds,12,usa-checklist/src/styles/_index.scss,2,uswds-global/_index.scss,True,39,add-background-svg add-checkbox-placeholder add-list-reset add-success-mark all-type-scale border-box-sizing de-list ff
+uswds,13,usa-collection/src/styles/_index.scss,2,uswds-global/_index.scss,True,67,all-color-shortcodes all-type-scale at-media border-n border-utilities color de-list ff
+uswds,14,usa-embed-container/src/styles/_index.scss,2,uswds-global/_index.scss,True,8,add-aspect add-aspect-children de-list get-last has-important project-aspect-padding project-aspect-ratios unpack
+uswds,15,usa-footer/src/styles/_index.scss,2,uswds-global/_index.scss,True,108,add-color-icon add-list-reset add-responsive-site-margins all-color-shortcodes all-type-scale append-important assignments-theme-color at-media
+uswds,16,usa-form/src/styles/_index.scss,2,uswds-global/_index.scss,True,50,all-color-shortcodes all-type-scale at-media border-box-sizing button-unstyled color de-list ff
+uswds,17,usa-graphic-list/src/styles/_index.scss,2,uswds-global/_index.scss,True,48,all-type-scale at-media border-box-sizing de-list ff font-family font-size font-weight
+uswds,18,usa-header/src/styles/_index.scss,2,uswds-global/_index.scss,True,87,add-bar add-responsive-site-margins add-sr-only all-color-shortcodes all-type-scale append-important at-media at-media-max
+uswds,19,usa-hero/src/styles/_index.scss,2,uswds-global/_index.scss,True,55,all-color-shortcodes all-type-scale at-media border-box-sizing color de-list ff font-family
+uswds,20,usa-icon-list/src/styles/_index.scss,2,uswds-global/_index.scss,True,47,all-color-shortcodes all-project-colors all-type-scale at-media color de-list ff font-family
+uswds,22,usa-identifier/src/styles/_index.scss,2,uswds-global/_index.scss,True,92,add-list-reset add-responsive-site-margins all-color-shortcodes all-type-scale assignments-theme-color at-media calculate-grade color
+uswds,23,usa-in-page-navigation/src/styles/_index.scss,2,uswds-global/_index.scss,True,87,add-bar all-color-shortcodes all-type-scale assignments-theme-color at-media border-box-sizing calculate-grade color
+uswds,24,usa-language-selector/src/styles/_index.scss,2,uswds-global/_index.scss,True,53,add-list-reset all-color-shortcodes all-type-scale append-important at-media color de-list flex-utililies
+uswds,25,usa-layout-docs/src/styles/_index.scss,2,uswds-global/_index.scss,True,15,at-media grid-col number-to-token number-to-value our-breakpoints project-spacing-standard rem-to-user-em smart-quote
+uswds,26,usa-layout-grid/src/styles/_index.scss,2,uswds-global/_index.scss,True,56,add-responsive-site-margins append-important at-media calc-gap-offset custom-breakpoints de-list flex-utililies get-last
+uswds,27,usa-media-block/src/styles/_index.scss,2,uswds-global/_index.scss,True,17,de-list flex-utililies get-last get-uswds-value has-important map-deep-get media-block-img number-to-token
+uswds,28,usa-modal/src/styles/_index.scss,2,uswds-global/_index.scss,True,70,add-sr-only all-color-shortcodes all-type-scale assignments-theme-color at-media calculate-grade color color-token-assignment
+uswds,29,usa-nav/src/styles/_index.scss,2,uswds-global/_index.scss,True,99,add-bar add-color-icon add-list-reset all-color-shortcodes all-type-scale append-important at-media at-media-max
+uswds,29,usa-nav/src/styles/_index.scss,15,usa-footer/src/styles/_index.scss,False,1,-chevron-icon-defaults
+uswds,30,usa-pagination/src/styles/_index.scss,2,uswds-global/_index.scss,True,74,add-list-reset all-color-shortcodes all-type-scale assignments-theme-color at-media border-high-contrast calculate-grade color
+uswds,30,usa-pagination/src/styles/_index.scss,29,usa-nav/src/styles/_index.scss,True,1,our-breakpoints
+uswds,31,usa-process-list/src/styles/_index.scss,2,uswds-global/_index.scss,True,62,all-color-shortcodes all-type-scale append-important color de-list family ff flex-utililies
+uswds,32,usa-search/src/styles/_index.scss,2,uswds-global/_index.scss,True,64,add-color-icon all-color-shortcodes all-type-scale at-media border-box-sizing calculate-grade clearfix color
+uswds,32,usa-search/src/styles/_index.scss,29,usa-nav/src/styles/_index.scss,True,1,our-breakpoints
+uswds,33,usa-section/src/styles/_index.scss,2,uswds-global/_index.scss,True,49,all-color-shortcodes assignments-theme-color at-media border-box-sizing calculate-grade color color-token-assignment color-token-family
+uswds,33,usa-section/src/styles/_index.scss,29,usa-nav/src/styles/_index.scss,True,1,our-breakpoints
+uswds,34,usa-sidenav/src/styles/_index.scss,2,uswds-global/_index.scss,True,53,add-bar all-color-shortcodes all-type-scale at-media border-box-sizing color de-list ff
+uswds,34,usa-sidenav/src/styles/_index.scss,29,usa-nav/src/styles/_index.scss,True,1,our-breakpoints
+uswds,35,usa-site-alert/src/styles/_index.scss,2,uswds-global/_index.scss,True,99,add-alert-icon add-color-icon add-slim-alert-icon alert-icon-gap alert-icon-optical-adjust-left alert-icon-optical-adjust-top alert-slim-icon-optical-adjust-left alert-slim-icon-padding
+uswds,35,usa-site-alert/src/styles/_index.scss,29,usa-nav/src/styles/_index.scss,True,1,our-breakpoints
+uswds,36,usa-skipnav/src/styles/_index.scss,2,uswds-global/_index.scss,True,47,all-color-shortcodes all-type-scale border-box-sizing color de-list ff focus-outline font-family
+uswds,37,usa-step-indicator/src/styles/_index.scss,2,uswds-global/_index.scss,True,69,all-color-shortcodes all-type-scale append-important at-media color de-list family ff
+uswds,37,usa-step-indicator/src/styles/_index.scss,29,usa-nav/src/styles/_index.scss,True,1,our-breakpoints
+uswds,38,usa-summary-box/src/styles/_index.scss,2,uswds-global/_index.scss,True,71,all-color-shortcodes all-type-scale assignments-theme-color border-box-sizing calculate-grade color color-token-assignment color-token-family
+uswds,39,usa-table/src/styles/_index.scss,2,uswds-global/_index.scss,True,100,all-color-shortcodes all-type-scale at-media-max border-box-sizing button-unstyled color color-token-family color-token-grade
+uswds,39,usa-table/src/styles/_index.scss,29,usa-nav/src/styles/_index.scss,True,1,our-breakpoints
+uswds,40,usa-tag/src/styles/_index.scss,2,uswds-global/_index.scss,True,33,all-color-shortcodes all-type-scale border-box-sizing color de-list ff font-family font-size
+uswds,41,usa-tooltip/src/styles/_index.scss,2,uswds-global/_index.scss,True,27,all-color-shortcodes all-type-scale color de-list font-size get-uswds-value map-deep-get normalize-type-scale
+uswds,42,uswds-form-controls/_index.scss,2,uswds-global/_index.scss,True,131,-checkbox-and-radio-colors active-input-colors active-tile-colors add-background-svg add-color-icon add-label-styles add-list-reset all-color-shortcodes
+uswds,42,uswds-form-controls/_index.scss,29,usa-nav/src/styles/_index.scss,True,1,our-breakpoints
+uswds,44,uswds-utilities/src/styles/_index.scss,2,uswds-global/_index.scss,True,767,add-aspect add-aspect-children add-aspect-settings-complete add-list-reset add-list-reset-settings-complete add-utility-declaration align-items-manual-values align-items-palettes
+uswds,44,uswds-utilities/src/styles/_index.scss,29,usa-nav/src/styles/_index.scss,True,1,our-breakpoints
+font-awesome,13,scss/_sizing.scss,1,scss/_core.scss,True,2,fa-size sizes
+font-awesome,20,scss/_widths.scss,1,scss/_core.scss,True,2,css-prefix fw-width
+font-awesome,21,scss/_list.scss,1,scss/_core.scss,True,3,css-prefix li-margin li-width
+font-awesome,22,scss/_bordered.scss,1,scss/_core.scss,True,7,border-box-sizing border-color border-padding border-radius border-style border-width css-prefix
+font-awesome,23,scss/_pulled.scss,1,scss/_core.scss,True,2,css-prefix pull-margin
+font-awesome,24,scss/_animated.scss,1,scss/_core.scss,True,1,css-prefix
+font-awesome,25,scss/_rotated-flipped.scss,1,scss/_core.scss,True,1,css-prefix
+font-awesome,26,scss/_stacked.scss,1,scss/_core.scss,True,5,css-prefix inverse stack-vertical-align stack-width stack-z-index
+font-awesome,27,scss/_icons.scss,1,scss/_core.scss,True,1,icons
+font-awesome,602,scss/_icons.scss[574],1,scss/_core.scss,True,2,css-prefix icon-property
+font-awesome,602,scss/_icons.scss[574],27,scss/_icons.scss,True,1,(loop)
+font-awesome,924,scss/_icons.scss[896],1,scss/_core.scss,True,2,css-prefix icon-property
+font-awesome,924,scss/_icons.scss[896],27,scss/_icons.scss,True,1,(loop)
+font-awesome,1498,scss/_icons.scss[1470],1,scss/_core.scss,True,2,css-prefix icon-property
+font-awesome,1498,scss/_icons.scss[1470],27,scss/_icons.scss,True,1,(loop)
+font-awesome,1820,scss/_icons.scss[1792],1,scss/_core.scss,True,2,css-prefix icon-property
+font-awesome,1820,scss/_icons.scss[1792],27,scss/_icons.scss,True,1,(loop)

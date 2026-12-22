@@ -1,0 +1,6 @@
+project,low ms,low with reading ms,high ms,high / low with reading,low as share of plain Grass,plain Grass ms,loading ms,evaluation ms,after evaluation ms,gain with 8 workers,predicted engine ms,hopeful engine ms,cautious engine ms,predicted overlap ms,hopeful overlap ms,cautious overlap ms
+bootstrap,0.206,0.813,15.19,19,0.0114,17.97,5.02,11.49,1.46,4.47,7.8,3.9,12.6,4.3,2.1,6.7
+tabler,0.349,1.384,26.90,19,0.0111,31.51,8.83,19.08,3.60,5.26,13.8,6.9,22.3,7.7,3.8,12.0
+bulma,0.250,0.765,36.57,48,0.0058,43.10,5.15,34.48,3.47,1.59,18.1,9.1,29.6,13.0,6.5,21.1
+uswds,0.547,4.850,71.67,15,0.0068,80.84,23.00,50.27,7.57,1.54,35.4,17.7,57.0,28.3,14.2,45.3
+font-awesome,0.122,0.216,4.36,20,0.0236,5.14,2.19,2.47,0.48,3.97,2.3,1.2,3.7,1.6,0.8,2.5
