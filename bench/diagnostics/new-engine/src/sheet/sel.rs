@@ -179,15 +179,21 @@ impl P<'_> {
             self.at += 1;
         }
     }
+    /// Skips an escape that stays as it is. Dart Sass writes the others in
+    /// another way: letters without the backslash, for example.
+    fn escape(&mut self) -> R<()> {
+        match self.s.get(self.at + 1) {
+            Some(&c) if c.is_ascii_punctuation() && !is_name(c) => self.at += 2,
+            _ => return unsupported("this escape in a selector"),
+        }
+        Ok(())
+    }
     fn ident(&mut self) -> R<(usize, usize)> {
         let start = self.at;
         while self.at < self.s.len() {
             let c = self.s[self.at];
             if c == b'\\' {
-                match self.s.get(self.at + 1) {
-                    Some(n) if !n.is_ascii_hexdigit() && !is_space(*n) => self.at += 2,
-                    _ => return unsupported("hex escapes in selectors"),
-                }
+                self.escape()?;
             } else if is_name(c) {
                 self.at += 1;
             } else {
@@ -380,7 +386,11 @@ impl Sels {
                     }
                     p.at += 1;
                     while is_name(p.peek()) || p.peek() == b'\\' {
-                        p.at += 1;
+                        if p.peek() == b'\\' {
+                            p.escape()?;
+                        } else {
+                            p.at += 1;
+                        }
                     }
                     self.simple_static(v, &p.text[start..p.at], SimpleKind::Parent, NONE)
                 }

@@ -825,7 +825,7 @@ impl<'a> Parser<'_, 'a> {
         self.at += 1;
         if !self.peek().is_ascii_hexdigit() {
             // `#foo` is an unquoted string.
-            if !self.starts_ident() {
+            if !self.starts_interp_ident() {
                 return self.no_ident();
             }
             let t = self.interp_ident()?;

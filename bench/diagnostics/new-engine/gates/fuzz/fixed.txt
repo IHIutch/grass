@@ -344,3 +344,20 @@ $q: media; @media print { a { @at-root (without: #{$q}) { b: c } } }
 a { @at-root (foo: media) { b { c: d } } }
 === at-root/include-rule
 @mixin m { @at-root .z { @content } } @media print { a { @include m { b: c; &:hover { d: e } } } }
+=== escape/kept-in-selector
+.a\:b, .w-1\/2 { c: d; &\:e { f: g } &-x\.5 { h: i } }
+=== escape/letter-in-selector
+.a\g, #\_b, c:d\-e, f[g\-h] { i: j }
+=== escape/letter-in-suffix
+.a { &\-e { b: c } &\31 { d: e } }
+=== hash/interpolation
+a { b: ##{c}; d: ##{1 + 1}2; e: #-#{f}g }
+=== extend/too-many
+#i%p + %p { @extend .c }
+.c .c { @extend %p }
+=== combinator/leading
+a { > & { b: c } @at-root > d { e: f } }
+=== calculation/tight-slash
+a { b: calc(1em +/1vw) }
+=== namespace/assignment-order
+nope.$x: function-exists("f", "list")

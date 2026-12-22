@@ -115,6 +115,11 @@ struct Rule {
     changed: bool,
 }
 
+/// A few selectors that extend each other can give more results than anyone can
+/// wait for. Dart Sass then runs on or crashes. Bulma needs 584.
+const MOST_WORK: usize = 100_000;
+const TOO_MUCH: &str = "an @extend that gives this many selectors";
+
 struct Extender<'e, 'a> {
     v: &'e mut Values<'a>,
     sels: &'e mut Sels,
@@ -141,6 +146,8 @@ struct Extender<'e, 'a> {
     /// What runs now, and the rule it changes, for the message about a clash.
     step: Option<(Step, u32)>,
     module: usize,
+    /// How many ways to combine selectors were tried.
+    work: usize,
     /// A compound that nothing else equals.
     base: [u32; 1],
 }
@@ -199,6 +206,11 @@ fn is_comb(t: u32) -> bool {
 
 fn adjacent_combinators(tokens: &[u32]) -> bool {
     tokens.windows(2).any(|w| is_comb(w[0]) && is_comb(w[1]))
+}
+
+/// How many items `paths` gives for these choices.
+fn size<T>(choices: &[Vec<T>]) -> usize {
+    choices.iter().fold(choices.len(), |n, choice| n.saturating_mul(choice.len()))
 }
 
 /// Every way to take one item from each choice; the last choice varies slowest.
@@ -608,6 +620,10 @@ impl<'a> Extender<'_, 'a> {
         }
         choices.push(chunks(&mut one, &mut two, VecDeque::is_empty));
         choices.extend(last);
+        self.work = self.work.saturating_add(size(&choices));
+        if self.work > MOST_WORK {
+            return None;
+        }
         choices.retain(|c| !c.is_empty());
         Some(paths(&choices).into_iter().map(|p| p.concat()).collect())
     }
@@ -974,6 +990,10 @@ impl<'a> Extender<'_, 'a> {
         let Some(options) = options else { return Ok(None) };
         let mut result = Vec::new();
         let mut first = true;
+        self.work = self.work.saturating_add(size(&options));
+        if self.work > MOST_WORK {
+            return unsupported(TOO_MUCH);
+        }
         for path in paths(&options) {
             let line_break = complex.line_break || path.iter().any(|p| p.1);
             // A lone part goes into the result as it is, so what was written in
@@ -986,6 +1006,9 @@ impl<'a> Extender<'_, 'a> {
                 }
                 first = false;
             }
+        }
+        if self.work > MOST_WORK {
+            return unsupported(TOO_MUCH);
         }
         Ok(Some(result))
     }
@@ -1684,6 +1707,7 @@ impl Extends {
             stores,
             origins: Vec::new(),
             module: 0,
+            work: 0,
             base: [base],
         };
         let mut index: Ids<u32> = Ids::default();
@@ -1732,6 +1756,9 @@ impl Extends {
             for rule in store.rules.iter().filter(|r| r.changed) {
                 changed.insert(rule.nodes, x.add_list(&rule.selector));
             }
+        }
+        if x.work > MOST_WORK {
+            return unsupported(TOO_MUCH);
         }
         for i in 0..end {
             let n = out.nodes[i as usize];

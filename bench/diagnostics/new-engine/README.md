@@ -1,22 +1,23 @@
 # A new engine, to see how fast a correct compile can be
 
-A research prototype for plan 007. It will not ship. It shares no code with
-Grass and compiles unmodified Bootstrap and Bulma to the same bytes as Grass and
-Dart Sass 1.101.0.
+A research prototype for plans 007 and 009. It will not ship. It shares no code
+with Grass and compiles unmodified Bootstrap, Bulma and Grafana to the same bytes
+as Grass and Dart Sass 1.101.0.
 
-| | Grass | New engine | Faster | M instructions | Memory added | Target |
-|---|---:|---:|---:|---:|---:|---|
-| Gate 1: Bootstrap's configuration | 2.49 ms | 0.70 ms | **3.6×** | 35.4 → 8.3 | 3.1 → 1.3 MiB | 3×: passed |
-| Gate 2: Bootstrap through its helpers | 10.76 ms | 2.50 ms | **4.3×** | 141.5 → 29.8 | 8.5 → 2.9 MiB | 4×: passed |
-| Gate 3: all of Bootstrap | 17.17 ms | 3.54 ms | **4.85×** | 227.5 → 46.0 | 11.3 → 3.6 MiB | 5×: **missed by 3%** |
-| All of Bulma | 42.30 ms | 8.79 ms | **4.8×** | 568.9 → 127.9 | 17.8 → 8.6 MiB | none set |
+**It stays fast when it does all the work** (plan 009). Until then the engine
+skipped the positions in errors, the warnings and the source maps. It now makes
+all three as Dart Sass does, and meets every speed target:
 
-"Memory added" is how far one compile raises the peak above the loaded files.
+| Times as fast as Grass | Bootstrap | Bulma | Grafana |
+|---|---:|---:|---:|
+| CSS only | 4.55× | 4.41× | 3.51× |
+| with warnings | **4.25×** | **4.43×** | **3.32×** |
+| with warnings and source map | **4.12×** | **4.64×** | **3.05×** |
+| target for the two rows in bold | 3.5× | 3.5× | 3× |
 
-**Grass does work that the new engine skips.** The engine evaluates `@warn` and
-`@debug` but does not deliver them. It has no deprecation warnings and no source maps. We
-did not measure what these would cost. The [full list](#what-it-leaves-out) is
-below.
+It is far from complete. It passes 5,158 of the 13,888 cases of sass-spec, the
+shared test suite of Sass, and refuses the other 8,730. The
+[recommendation](#recommendation) is to go on.
 
 ## Where plan 009 starts
 
@@ -32,7 +33,7 @@ for remembered results (#152), and the four small features added since:
 ## What plan 009 added
 
 **Errors** have the text, the marked source and the stack trace of Dart Sass.
-All 1,202 sass-spec cases where the engine reports an error match the expected
+All 1,207 sass-spec cases where the engine reports an error match the expected
 text in full.
 
 **Warnings and `@debug`** also have the text, place and trace of Dart Sass, with
@@ -40,9 +41,12 @@ its limit of five deprecation warnings of a kind and the closing count. Those of
 the three projects are the same to the byte, also with `--verbose`: 330 for
 Bootstrap. So are those of every sass-spec case the engine accepts.
 
-A message that points to where a variable got its value needs more than an
-ordinary compile keeps. The engine then compiles once more and tracks it. None of
-the three projects needs that.
+**Source maps** are those of Dart Sass: the same files, and each of the 8,674
+mappings of Bootstrap, 15,452 of Bulma and 4,297 of Grafana.
+
+A message or a mapping that points to where a variable got its value needs more
+than an ordinary compile keeps. The engine tracks it for a source map, and for a
+message it compiles once more. None of the three projects needs that.
 
 | M instructions | Bootstrap | Bulma | Grafana |
 |---|---:|---:|---:|
@@ -50,38 +54,109 @@ the three projects needs that.
 | positions and traces in errors | 47.97 (+2.8%) | 134.72 (+4.3%) | 12.24 (+1.8%) |
 | `@warn` and `@debug` | 47.96 (0%) | 134.72 (0%) | 12.25 (0%) |
 | deprecations, not collected | 49.03 (+2.2%) | 138.81 (+3.0%) | 12.50 (+2.0%) |
-| deprecations, collected | 52.00 (+6.1%) | 139.31 (+0.4%) | 13.04 (+4.3%) |
+| source maps, not made | 49.65 (+1.3%) | 140.06 (+0.9%) | 12.77 (+2.1%) |
+| **all of it, for CSS only** | **+6.4%** | **+8.4%** | **+6.1%** |
+| warnings, collected | 52.52 (+5.8%) | 140.43 (+0.3%) | 13.15 (+3.0%) |
+| and the source map, made | 60.17 (+14.6%) | 156.77 (+11.6%) | 15.71 (+19.5%) |
 
-Messages differ from Dart Sass in these known cases, which only random
-stylesheets found:
+Each percentage is against the row before it. For Grass, collecting costs 0 to
+0.4% and the source map 13 to 20%.
 
-- A color whose channels are not whole numbers can differ in the last digit.
-- If a program breaks two rules, one of them an `@extend` across media queries,
-  the engine may report the other one.
+### How close it is to the targets
+
+Grass at `e4ecce89`, 100 rounds, no profile-guided build on either side. "p95"
+is the time that 95% of the rounds stay under, and "memory" is how far one
+compile raises the peak above the loaded files. "Target" says how far above it
+the result is.
+
+| | | Grass | New engine | Faster | Target | p95 | M instructions | Memory (MiB) |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| CSS only | Bootstrap | 17.92 ms | 3.93 ms | 4.55× | | 18.85 → 4.13 | 227.6 → 49.7 | 11.3 → 3.8 |
+| | Bulma | 43.72 ms | 9.92 ms | 4.41× | | 45.66 → 10.45 | 558.5 → 140.1 | 17.9 → 8.9 |
+| | Grafana | 3.38 ms | 0.96 ms | 3.51× | | 3.59 → 1.05 | 44.9 → 12.8 | 4.4 → 1.7 |
+| with warnings | Bootstrap | 18.00 ms | 4.24 ms | **4.25×** | +21% | 18.63 → 4.51 | 228.6 → 52.5 | 11.5 → 3.8 |
+| | Bulma | 43.66 ms | 9.87 ms | **4.43×** | +27% | 45.09 → 10.25 | 558.5 → 140.4 | 17.9 → 8.9 |
+| | Grafana | 3.36 ms | 1.01 ms | **3.32×** | +11% | 3.58 → 1.10 | 45.0 → 13.2 | 4.4 → 1.8 |
+| with warnings and map | Bootstrap | 20.11 ms | 4.88 ms | **4.12×** | +18% | 20.90 → 5.13 | 261.3 → 60.2 | 12.0 → 4.2 |
+| | Bulma | 50.50 ms | 10.88 ms | **4.64×** | +33% | 51.91 → 11.41 | 671.7 → 156.8 | 18.2 → 9.6 |
+| | Grafana | 3.80 ms | 1.25 ms | **3.05×** | +2% | 4.44 → 1.45 | 50.7 → 15.7 | 5.1 → 2.0 |
+
+What this showed:
+
+- **Positions and warnings are cheap** when nobody reads them. They need a table
+  next to the syntax tree, and no change to how values are stored.
+- **Source maps cost the most**, and Grafana is the closest to its target because
+  it has the most to map for the work it does: 336 mappings per million
+  instructions of the CSS alone, against 175 for Bootstrap and 110 for Bulma.
+- **The first version of source maps was far slower**: 3.29× for Bootstrap, 3.94×
+  for Bulma and 2.03× for Grafana. Each mapping into another file had scanned that
+  whole file for text that is not ASCII. Remembering the answer and finding line
+  breaks 8 bytes at a time gave most of the gain. Profiles of Grafana showed
+  both, so it is no longer a project that nothing was tuned for, but neither
+  change is specific to it. This was the one round of fixes the plan allows.
+
+**The two engines do not give the same messages and maps**, so the ratios are not
+exact comparisons:
+
+- Grass passes on the text and place of a warning. The engine also draws the
+  marked source and the stack trace.
+- Grass has no limit of five. It gives all 330 warnings of Bootstrap, where the
+  engine gives 21 like Dart Sass. If the engine also makes all 330 in full, it is
+  **3.37×** as fast on Bootstrap (3.34× with a source map), 4 to 5% under the
+  target. The other two projects do not change. Each of these warnings costs
+  about 47,000 instructions. We have not tried to lower that.
+- Grass's source maps are marked as a prototype. They lack 3 to 5% of Dart
+  Sass's mappings, and up to 55 per project point somewhere else.
+
+### Known differences from Dart Sass
+
+Only random stylesheets found these:
+
+- A color whose channels are not whole numbers can differ in the last digit in a
+  message.
+- On a stylesheet that is broken in an unusual way, or in two ways, the engine may
+  give another error than Dart Sass. This happened 7 times in the last 22,600
+  random stylesheets, 7,000 of which had a deliberate mistake. Both rejected
+  all 7.
+- A few selectors that extend each other can give more results than anyone can
+  wait for. Dart Sass then runs on or stops with "Bad state: No element", which is
+  a crash. The engine refuses above 100,000 steps. Bulma needs 584.
 
 ## Recommendation
 
-**Grow this engine into a replacement for Grass's evaluator, in stages, and stop
-if the first stage gives the speed back.**
+**Go on to plan 010**, which tests whether the parts of Sass that may break the
+design fit in it.
 
-- **The gain holds on a second project.** Bootstrap uses `@import` and Bulma uses
-  modules. When Bulma first compiled, the engine was tuned only for Bootstrap and
-  was 1.8× as fast as Grass (23.6 against 42.7 ms). Two changes made for Bulma,
-  one id for equal colors and direct calls with named arguments, brought it to
-  3.9×. A faster way to store values, which helps both projects, brought it to
-  4.8×. A third project, Grafana, started at 3.6× without any work for it.
+- **The first risk is gone.** Plan 007 said that positions, warnings and source
+  maps must come first, because they touch everything. They fit without changing it, cost 6 to 8% when unused, and match Dart Sass.
+- **The lead is 3 to 4.6 times with the work done**, so there is room for what is
+  still missing. The room differs: 18% or more above target on Bootstrap and
+  Bulma, 2% on Grafana with source maps. Measure that one after every step.
+- **Correctness is on track, but it needed the random stylesheets.** They found
+  wrong CSS that no project and no sass-spec case shows, most recently for
+  escaped letters in selectors (`.a\g`), which the engine now refuses.
+- **5,183 of the 8,730 refused cases are about colors**, and most of those need
+  color spaces. They are the largest single step to a complete compiler. Another
+  898 are `sass:selector`, 413 calculations and 351 `sass:math`.
 - **It cannot be moved over in pieces.** Grass already has the two ideas that are
   easiest to move, remembered function results and direct numeric loops. With all
-  its reuse turned off, the new engine is still 2.6× as fast as Grass on
-  Bootstrap. What remains is how everything is stored, and that is one design.
-- **The first stage must be the omitted work that touches everything**: source
-  positions, deprecation warnings with stack traces, and source maps. Go on only
-  if Bootstrap and Bulma both stay at 3.5× or more. That limit is a judgement.
-- **It is far from complete.** It refuses 8,703 of the 13,490 sass-spec cases.
-  Most need more built-in functions, above all color spaces, which add work but
-  should not change the design.
+  its reuse turned off, the new engine of plan 007 was still 2.6× as fast as Grass
+  on Bootstrap. What remains is how everything is stored, and that is one design.
 
 If a rewrite of that size is not wanted, the answer is to stop, not to copy parts.
+
+## What plan 007 measured
+
+The sections from here to [Other projects](#other-projects) are from before
+plan 009, when the engine skipped positions, warnings and source maps. Grass was
+at `66bd5692`.
+
+| | Grass | New engine | Faster | M instructions | Memory added | Target |
+|---|---:|---:|---:|---:|---:|---|
+| Gate 1: Bootstrap's configuration | 2.49 ms | 0.70 ms | **3.6×** | 35.4 → 8.3 | 3.1 → 1.3 MiB | 3×: passed |
+| Gate 2: Bootstrap through its helpers | 10.76 ms | 2.50 ms | **4.3×** | 141.5 → 29.8 | 8.5 → 2.9 MiB | 4×: passed |
+| Gate 3: all of Bootstrap | 17.17 ms | 3.54 ms | **4.85×** | 227.5 → 46.0 | 11.3 → 3.6 MiB | 5×: **missed by 3%** |
+| All of Bulma | 42.30 ms | 8.79 ms | **4.8×** | 568.9 → 127.9 | 17.8 → 8.6 MiB | none set |
 
 ## How the time compares
 
@@ -192,6 +267,10 @@ files inside each layer:
 | `sheet` | selectors, media queries, `@extend`, output | open and close blocks, print in the last one |
 | `engine` | runs the program | compile |
 
+Plan 009 added `report`, which draws the source a message is about, and `restate`,
+which prints an expression as warnings quote it. Only `engine` and the parser use
+them. The source maps are in `sheet`.
+
 | | One `Engine` | Layers | |
 |---|---:|---:|---:|
 | Bootstrap | 3.65 ms, 46.0 M | 3.67 ms, 46.3 M | +0.6% time, +0.7% instructions |
@@ -252,16 +331,17 @@ of 33. With one agent for each version, small differences here mean nothing.
 
 ## Other projects
 
-Tried without tuning, in the state after gate 3. "Now" is where each one stops
-after the work for Bulma.
+Tried without tuning. The engine stops at the first thing it does not support.
 
-| Project | First stop | Now |
+| Project | First stop in plan 007 | Now |
 |---|---|---|
 | Bulma | modules | same CSS as Grass |
-| Tabler | `if(sass(...): ...; else: ...)` | a plain CSS `@import` |
+| Grafana | modules | same CSS as Grass |
+| Tabler | `if(sass(...): ...; else: ...)` | a selector that ends with a combinator |
 | Font Awesome | modules | a line break inside `:is(...)` |
-| govuk-frontend, Grafana | modules | `list.slash()` |
+| govuk-frontend | modules | an escape in an identifier |
 | Mastodon | modules | a custom property over several lines |
+| reveal.js | not tried | `meta.load-css()` |
 | Vuetify, Quasar | not tried | the indented syntax |
 
 USWDS, AdminLTE, video.js, Minimal Mistakes and Just the Docs need files that the
@@ -269,35 +349,31 @@ corpus cache did not have, and fail in both engines.
 
 ## What it leaves out
 
-**Skipped silently**, so the times above do not include it:
-
-- deprecation warnings
-- the text of `@warn` and `@debug` (the values are evaluated)
-- source maps
-
-**Refused with an "unsupported" error**, so that the engine does not guess:
+Nothing is skipped silently. The engine refuses these with an "unsupported" error,
+so that it does not guess:
 
 - files: indented syntax, plain CSS, import-only files, `pkg:` URLs, `@import` in
   a block or of a file that uses modules, `@forward` of a `sass:` module
-- modules: `meta.load-css()`, `meta.apply()`, `$module` arguments, and two rare
-  forms of comments and assignments
+- modules: `meta.load-css()`, `meta.apply()`, and two rare forms of comments and
+  assignments
 - `hwb()` and color spaces other than RGB and HSL, missing channels, relative
   colors
-- `sass:selector`, `math.pow()` and other advanced math, `list.slash()`,
+- `sass:selector`, `math.pow()` and other advanced math,
   `map.deep-merge()`, `random()`, `unique-id()`, `call()` with a string
 - calculations: `round()` with a step, and all but the common functions
-- the CSS conditions of `if()`, some `@supports` and `@media` forms, `@at-root`
-  queries, mixins and functions defined in a block
-- selectors with namespaces, line breaks in the argument of an extended
-  pseudo-class, and extending a rule that names a selector twice
+- the CSS conditions of `if()`, some `@supports` and `@media` forms, mixins
+  and functions defined in a block
+- selectors with namespaces or with an escaped letter or digit, those that start
+  or end with a combinator (Dart Sass warns about them), line breaks in the
+  argument of an extended pseudo-class, and extending a rule that names a
+  selector twice
 - an `@extend` whose result depends on where in the source a selector was
   written, which Dart Sass keeps track of and this engine does not, and a rule
   that extends itself and something else
 - variables whose block Dart Sass picks by what ran before: some assignments in
   a block inside a loop, `!global` where a local one is in sight, and `@if` around
   a variable of a module used with `as *`
-- UTF-16 files, and errors that Dart Sass reports only if the code runs, such as
-  `calc(1px+2px)`
+- UTF-16 files, and an empty URL
 
 `tests/engine.rs` has a case for each group, not for every form.
 
@@ -308,32 +384,27 @@ corpus cache did not have, and fail in both engines.
 - **Bulma**: identical to Grass and Dart Sass (763,884 bytes).
 - **Changed settings**, one at a time: 48 of 48 for Bootstrap and 30 of 30 for
   Bulma are identical to both.
-- **sass-spec**, against the results it expects of Dart Sass: of 13,490 cases,
-  3,659 give the expected CSS and 1,121 fail where an error is expected (600 with
-  the same message). 8,703 are refused, and Dart Sass itself does not pass 7. None
-  gives wrong CSS, accepts invalid input or rejects valid input.
-- **Random stylesheets**, against Dart Sass, on the final engine: 12,848 made
-  from new seeds. None gives wrong CSS.
-
-  | | Made | Same CSS | Refused | Fail in both | Ran out of time |
-  |---|---:|---:|---:|---:|---:|
-  | `@extend`, 1,400 of them across modules | 2,338 | 943 | 872 | 522 | 1 |
-  | colors | 800 | 800 | 0 | 0 | 0 |
-  | nested rules, numeric loops | 910 | 368 | 162 | 380 | 0 |
-  | functions that read and set globals | 2,800 | 2,337 | 388 | 0 | 75 |
-  | variables in nested blocks and mixins | 6,000 | 1,002 | 4,003 | 995 | 0 |
-
-  The generators are not in the repository.
+- **Messages and source maps** of the three projects are those of Dart Sass.
+- **sass-spec**: 5,158 of 13,888 cases pass, 3,951 with the expected CSS and
+  1,207 with the expected error text. 8,730 are refused, which counts as a
+  failure. None gives wrong CSS, accepts invalid input or rejects valid input.
+  `gates/spec-passing.txt` names those that pass, and losing one fails the check.
+- **Random stylesheets**, against Dart Sass: CSS, every message and every mapping.
+  The last full run made 14,143 cases from a new seed. No CSS, warning or mapping
+  is wrong, and 2 errors have another text. Dart Sass compiles 11,718 of the
+  cases, the engine refuses 2,249, and in 209 Dart Sass ran out of time, most of
+  them with `@extend`. Two more runs, of 6,000 broken stylesheets and 2,500 with
+  `@extend` across modules, gave 5 more errors with another text.
 - **Settings of every timing**: same process, one thread, files in memory,
-  mimalloc for both, a fresh compile per run including cleanup, 60 rounds that
-  alternate the engines after 6 warm-ups. The first table is the first of three
-  runs, and the medians of the others are within 1.3% of it. Gate 3 gives 4.85×,
+  mimalloc for both, a fresh compile per run including cleanup, 60 rounds or more
+  that alternate the engines after 6 warm-ups. The table of plan 007 is the first
+  of three runs, and the medians of the others are within 1.3% of it. Gate 3 gives 4.85×,
   4.87× and 4.85×, and Bulma 4.81×, 4.80× and 4.75×. The 95th percentiles for the
   new engine are 0.79, 2.58, 3.71 and 9.04 ms, against 2.82, 10.90, 17.78 and
   43.86 ms for Grass.
 
-**The checks can still miss something.** Bootstrap, Bulma, every setting and
-sass-spec all passed while the engine still gave wrong CSS for these:
+**The checks can still miss something.** In plan 007, Bootstrap, Bulma, every
+setting and sass-spec all passed while the engine still gave wrong CSS for these:
 
 ```scss
 @while $i <= 3 { $last: $i; $i: $i + 1 }              // $last kept its old value
@@ -342,7 +413,8 @@ sass-spec all passed while the engine still gave wrong CSS for these:
 ```
 
 Random stylesheets found them, the last two only after a generator was written
-for functions and globals. A real replacement needs such a check from the start.
+for functions and globals. In plan 009 they found two more: `-4 % 0.5` gave `-0`,
+and `.a\g` kept its backslash. The generators are now part of the repository.
 
 ## Where Grass differs from Dart Sass
 
@@ -362,7 +434,7 @@ Found on the way, and not fixed here:
 
 ## Run it again
 
-Measured on an Apple M1 Pro with macOS 15.6.1, Grass at `66bd5692`. The scripts
+Measured on an Apple M1 Pro with macOS 15.6.1. The scripts
 need macOS for `lockf` and its instruction counts. Builds and timings wait for
 `/tmp/grass-heavy.lock`, so that no two of them run at once. Do not run the
 checks while something is being timed.
@@ -371,9 +443,14 @@ checks while something is being timed.
 cd bench/diagnostics/new-engine
 corpus=/path/to/bench/real-world/.cache
 gates/all.sh $corpus /path/to/sass-spec/spec   # builds, then every check (25 s)
-gates/time.sh $corpus                          # the first table (20 s)
+gates/fuzz.sh 7 1000                           # random stylesheets from seed 7 (1 min)
+gates/time.sh $corpus                          # the table of plan 007 (20 s)
+./target/release/compare time --mode map --root $corpus/bulma --entry bulma.scss
 gates/shares.sh $corpus                        # what each rule is worth (6 min)
 ```
+
+`--mode` is `quiet`, `messages`, `map` or `verbose` (every warning). Grafana's
+entry is `public/sass/grafana.dark.scss`, with `--load-path public/sass`.
 
 | File | What it does |
 |---|---|
@@ -381,7 +458,10 @@ gates/shares.sh $corpus                        # what each rule is worth (6 min)
 | [src/files.rs](src/files.rs) | Finds the files that `@use` and `@import` name |
 | [src/vars](src/vars) | The names of each module, `@use` and `@forward`, and remembered results |
 | [src/program/parse](src/program/parse) | Parses a file and turns variables into slots |
-| [src/sheet](src/sheet) | Selectors, `@extend`, the output buffer and the order of rules |
+| [src/sheet](src/sheet) | Selectors, `@extend`, the output buffer, the order of rules and source maps |
 | [src/engine/eval.rs](src/engine/eval.rs) | Runs the program |
 | [src/engine/loops.rs](src/engine/loops.rs) | Runs numeric `@while` loops directly |
+| [src/engine/messages.rs](src/engine/messages.rs) | Warnings and `@debug` |
+| [src/report.rs](src/report.rs) | Draws the marked source and the stack trace |
+| [gates/fuzz](gates/fuzz) | Makes random stylesheets and compares them with Dart Sass |
 | [harness](harness) | Compares and times the two engines |

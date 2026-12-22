@@ -109,3 +109,21 @@ export function syntax({below, rarely, pick, times}) {
     ])(),
   };
 }
+
+// Names with escapes, wherever a name can be.
+export function escapes({below, rarely, pick, times}) {
+  const part = () => pick(['a', 'b', '-', '_', '1', 'é', '\\:', '\\/', '\\.', '\\+', '\\-', '\\g', '\\_', '\\é', '\\31 ', '\\{', '\\@']);
+  const kept = () => pick(['a', 'b', '-c', '_d', '\\:', '\\/', '\\.', '\\+', '\\(', '\\,', '\\&', '\\#', '\\!']);
+  const name = () => pick(['a', 'b', 'é', '-x', '\\:']) + times(below(3), rarely(4) ? part : kept).join('');
+  const names = times(3, name), one = () => pick(names);
+  const simple = () => pick([one, () => `.${one()}`, () => `#${one()}`, () => `.x:${one()}`, () => `.x:not(.${one()})`,
+    () => `x[${one()}]`, () => `x[y=${one()}]`, () => `%${one()}`, () => `.x::${one()}`])();
+  const value = () => pick([one, () => `#${one()}`, () => `#{'${one()}'}`, () => `##{${one()}}`, () => `"${one()}"`, () => `str-length(${one()})`])();
+  const block = depth => `{${times(1 + below(2), () => {
+    const kind = below(depth > 1 ? 2 : 5);
+    if (kind < 2) return `p: ${value()};`;
+    if (kind === 2) return `&${pick(['', '-', '.'])}${one()} ${block(depth + 1)}`;
+    return kind === 3 ? `@extend ${pick(['.', '%'])}${one()} !optional;` : `${simple()} ${block(depth + 1)}`;
+  }).join(' ')}}`;
+  return {'a.scss': times(1 + below(3), () => `${simple()}${rarely(3) ? ` ${simple()}` : ''} ${block(0)}\n`).join('')};
+}
