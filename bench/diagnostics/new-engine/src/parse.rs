@@ -2780,7 +2780,7 @@ impl ExtendAst for Vec<u32> {
 
 /// The shortcut for a call to a built-in function, if it has one.
 fn quick_for(name: &str, args: &Args) -> Quick {
-    if args.named_len > 0 || args.rest != NONE {
+    if cfg!(feature = "no-quick-calls") || args.named_len > 0 || args.rest != NONE {
         return Quick::No;
     }
     match (name, args.len) {

@@ -672,6 +672,10 @@ impl<'a> Engine<'a> {
     /// Equal colors get the same id, so that a function called again with an
     /// equal color is found to have run before.
     pub fn color(&mut self, c: Color) -> V {
+        if cfg!(feature = "no-color-ids") {
+            self.colors.push(c);
+            return V::Color(self.colors.len() as u32 - 1);
+        }
         let bits = |c: &Color| {
             let [x, y, z] = c.ch.map(f64::to_bits);
             [x, y, z, c.alpha.to_bits(), (c.space as u64) << 32 | u64::from(c.format)]

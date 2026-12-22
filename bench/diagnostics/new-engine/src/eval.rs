@@ -211,8 +211,6 @@ pub struct Memo {
     pub impure: u32,
     /// Moves when any global changes.
     epoch: u32,
-    pub hits: u32,
-    pub misses: u32,
 }
 
 impl Memo {
@@ -228,8 +226,6 @@ impl Memo {
             stamps: 0,
             impure: 0,
             epoch: 0,
-            hits: 0,
-            misses: 0,
         }
     }
 
@@ -440,7 +436,7 @@ impl<'a> Engine<'a> {
     /// current file.
     pub fn resolve(&self, url: &str, import: bool) -> R<String> {
         let from = self.strs.get(self.run.file);
-        let dir = from.rfind('/').map_or("", |i| &from[..i]);
+        let dir = from.rfind('/').map_or("", |i| if i == 0 { "/" } else { &from[..i] });
         if let Some(found) = self.resolve_in(dir, url, import)? {
             return Ok(found);
         }
@@ -454,7 +450,7 @@ impl<'a> Engine<'a> {
 
     fn resolve_in(&self, dir: &str, url: &str, import: bool) -> R<Option<String>> {
         // Nothing to normalize: the directory of a known file and plain names.
-        if !dir.is_empty() && !url.is_empty() && !url.starts_with('/') && !url.contains("//") && !url.contains("./") {
+        if dir.len() > 1 && !url.is_empty() && !url.starts_with('/') && !url.contains("//") && !url.contains("./") {
             let mut path = String::with_capacity(dir.len() + url.len() + 8);
             for part in [dir, "/", url] {
                 path.push_str(part);
@@ -836,6 +832,9 @@ impl<'a> Engine<'a> {
     /// Reports whether it is blank, or None if the expression is another kind
     /// and was not evaluated.
     fn append_direct(&mut self, e: u32) -> R<Option<bool>> {
+        if cfg!(feature = "no-direct-printing") {
+            return Ok(None);
+        }
         let mark = self.scratch.len();
         match self.ast.exprs[e as usize] {
             Expr::Text(false, t) => {
@@ -1466,6 +1465,7 @@ impl<'a> Engine<'a> {
     fn include(&mut self, call: u32) -> R<()> {
         let at = call as usize;
         let mut call = self.ast.calls[at];
+        self.price_of_a_name(call.sym);
         if call.namespaced {
             // Only looked up once: a defined member stays where it is.
             call.slot = self.ns_target(call.slot, Member::Mixin)?;
@@ -1596,7 +1596,6 @@ impl<'a> Engine<'a> {
         loop {
             let e = self.memo.table[at];
             if e == NONE {
-                self.memo.misses += 1;
                 return None;
             }
             let entry = &self.memo.entries[e as usize];
@@ -1610,7 +1609,6 @@ impl<'a> Engine<'a> {
                             .iter()
                             .all(|&(slot, version)| self.slots.versions[slot as usize] == version);
                         if !fresh {
-                            self.memo.misses += 1;
                             return None;
                         }
                         self.memo.entries[e as usize].epoch = self.memo.epoch;
@@ -1621,7 +1619,6 @@ impl<'a> Engine<'a> {
                             self.read_global(slot);
                         }
                     }
-                    self.memo.hits += 1;
                     return Some(self.memo.entries[e as usize].result);
                 }
             }
@@ -1681,6 +1678,7 @@ impl<'a> Engine<'a> {
 
     fn call(&mut self, id: u32) -> R<V> {
         let call = &self.ast.calls[id as usize];
+        self.price_of_a_name(call.sym);
         let quick = call.quick;
         if quick != Quick::No
             && self.slots.functions[call.slot as usize] == NONE
@@ -1872,6 +1870,7 @@ impl<'a> Engine<'a> {
     /// The value of a global, which `as *` may supply. Undef if none does.
     #[inline]
     fn variable(&mut self, slot: u32) -> R<V> {
+        self.price_of_a_name(slot);
         let v = self.read_global(slot);
         if matches!(v, V::Undef) && self.modules.any_stars {
             if let Some(slot) = self.star_variable(slot)? {
@@ -1883,12 +1882,23 @@ impl<'a> Engine<'a> {
 
     // ---- expressions ----------------------------------------------------
 
+    /// One hash lookup, if the build asks for what names would cost.
+    #[inline(always)]
+    fn price_of_a_name(&self, name: u32) {
+        if cfg!(feature = "name-lookups") {
+            std::hint::black_box(self.slots.known(std::hint::black_box(0), Member::Var, name));
+        }
+    }
+
     /// `expr`, without a call for a literal or a local variable.
     #[inline(always)]
     pub fn operand(&mut self, e: u32) -> R<V> {
         match self.ast.exprs[e as usize] {
             Expr::Lit(l) => Ok(self.ast.lits[l as usize]),
-            Expr::Local(slot) if !matches!(self.local(slot), V::Undef) => Ok(self.local(slot)),
+            Expr::Local(slot) if !matches!(self.local(slot), V::Undef) => {
+                self.price_of_a_name(slot);
+                Ok(self.local(slot))
+            }
             _ => self.expr(e),
         }
     }
