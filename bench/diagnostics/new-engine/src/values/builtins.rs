@@ -423,6 +423,12 @@ pub static BUILTINS: &[Builtin] = &[
     f("math.abs", NUMBER, 1, |e, a| rounding(e, a, f64::abs)),
     rest("math.min", &[], 1, |e, a| extreme(e, a, true)),
     rest("math.max", &[], 1, |e, a| extreme(e, a, false)),
+    rest("list.slash", &[], 0, |e, a| {
+        if a.len() < 2 {
+            return error("At least two elements are required.");
+        }
+        Ok(e.list(a, Sep::Slash, false))
+    }),
     rest("map.set", &["map", "key"], 3, |e, a| {
         let map = the_map(e, a[0], "map")?;
         let entry = e.entry(a[a.len() - 2], a[a.len() - 1]);
@@ -743,7 +749,7 @@ fn channels(e: &mut Values, v: V, name: &str) -> R<Result<Vec<V>, V>> {
         return error("$channels must be an unbracketed, space-separated list.");
     }
     let mut out = list.items().to_vec();
-    if out.iter().any(|&v| matches!(v.k(), K::Str(false, id) if e.text(id).contains('/') || ["none", "from"].iter().any(|w| e.text(id).eq_ignore_ascii_case(w)))) {
+    if out.iter().chain(&alpha).any(|&v| matches!(v.k(), K::Str(false, id) if e.text(id).contains('/') || ["none", "from"].iter().any(|w| e.text(id).eq_ignore_ascii_case(w)))) {
         return unsupported(format!("this form of {name}()"));
     }
     if out.len() > 3 {

@@ -15,6 +15,21 @@ fn css(source: &str) -> String {
     run(&[("a.scss", source)]).unwrap()
 }
 
+/// Compares the CSS of each source with what Dart Sass 1.101.0 prints.
+fn gives(cases: &[(&str, &str)]) {
+    for (source, expected) in cases {
+        assert_eq!(run(&[("a.scss", source)]).as_deref(), Ok(*expected), "{source}");
+    }
+}
+
+/// Expects an error that is not about what the engine lacks.
+fn rejects(sources: &[&str]) {
+    for source in sources {
+        let error = run(&[("a.scss", source)]).expect_err(source);
+        assert!(!error.starts_with("unsupported"), "{source}: {error}");
+    }
+}
+
 /// Everything the README lists as unsupported must say so.
 #[test]
 fn refuses_what_it_does_not_support() {
@@ -71,6 +86,8 @@ fn refuses_what_it_does_not_support() {
         "a { b: color(srgb 1 0 0) }",
         "a { b: hwb(0 0% 0%) }",
         "a { b: rgb(none 0 0) }",
+        "@use 'sass:list'; a { b: rgb(list.slash(1 2 3, none)) }",
+        "a { b: round($number: 1.5) }",
         "a { b: rgb(from red r g b) }",
         "a { b: mix(red, blue, $method: oklch) }",
         "a { b: selector-append('a', 'b') }",
@@ -79,7 +96,6 @@ fn refuses_what_it_does_not_support() {
         "a { b: get-function('x', $module: 'y') }",
         "@use 'sass:math'; a { b: math.pow(2, 3) }",
         "@use 'sass:math'; a { b: math.div(a, b) }",
-        "@use 'sass:list'; a { b: list.slash(1, 2) }",
         "@use 'sass:map'; a { b: map.deep-merge((a: 1), (b: 2)) }",
         "@use 'sass:color'; a { b: color.to-space(red, hsl) }",
         "@use 'sass:color'; a { b: color.channel(red, 'hue', $space: oklch) }",
@@ -149,25 +165,20 @@ fn follows_dart_sass_where_grass_does_not() {
         ("a { b: red(adjust-color(#cde, $lightness: 40%)) }", "a {\n  b: 357;\n}\n"),
         ("a { b: 1702531.44580078125 }", "a {\n  b: 1702531.4458007812;\n}\n"),
     ];
-    for (source, expected) in cases {
-        assert_eq!(css(source), expected, "{source}");
-    }
+    gives(&cases);
 }
 
 /// Errors in code that never runs count too.
 #[test]
 fn rejects_invalid_code_anywhere() {
-    for source in [
+    rejects(&[
         "@if false { b: c; }",
         "@if false { @extend .x; }",
         "@media print { @media screen { b: c } }",
         "@mixin m { a {{ b: c } } }",
         "a { b: 1 --2.5 }",
         ".a { b: c; @extend .zz; @extend .zz; }",
-    ] {
-        let error = run(&[("a.scss", source)]).expect_err(source);
-        assert!(!error.starts_with("unsupported"), "{source}: {error}");
-    }
+    ]);
 }
 
 /// A remembered result must not survive a change of what the function read.
@@ -215,4 +226,21 @@ fn modules_configure_forward_and_extend() {
 fn extend_only_reaches_used_modules() {
     let error = run(&[("a.scss", "@use 'b'; .t { x: y }"), ("b.scss", "c { @extend .t }")]).unwrap_err();
     assert!(error.starts_with("The target selector was not found."), "{error}");
+}
+
+#[test]
+fn slash_makes_a_slash_separated_list() {
+    gives(&[
+        ("@use 'sass:list'; a { b: list.slash(1/2, 3 4, (5, 6)) }", "a {\n  b: 0.5 / 3 4 / 5, 6;\n}\n"),
+        ("@use 'sass:list'; a { b: list.slash((1 2)...); c: list.slash(1, null, 3) }", "a {\n  b: 1 / 2;\n  c: 1 / 3;\n}\n"),
+        ("@use 'sass:list' as *; a { b: slash(1, 2); c: separator(slash(1, 2)) }", "a {\n  b: 1 / 2;\n  c: slash;\n}\n"),
+        ("@use 'sass:list'; a { b: rgb(list.slash(1 2 3, 0.5)) }", "a {\n  b: rgba(1, 2, 3, 0.5);\n}\n"),
+        // Only the module has it.
+        ("a { b: slash(1, 2) }", "a {\n  b: slash(1, 2);\n}\n"),
+    ]);
+    rejects(&[
+        "@use 'sass:list'; a { b: list.slash(1) }",
+        "@use 'sass:list'; a { b: list.slash($a: 1, $b: 2) }",
+        "@use 'sass:list'; a { b: list.slash(1, 2, $c: 3) }",
+    ]);
 }

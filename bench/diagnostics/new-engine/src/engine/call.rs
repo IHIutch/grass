@@ -109,7 +109,7 @@ pub fn place(v: &Values, b: &Builtin, mut list: ArgList) -> R<Vec<V>> {
         let name = v.text(sym);
         let Some(at) = b.params.iter().position(|p| *p == name) else {
             let color = b.params.first().is_some_and(|p| *p == "color") || matches!(b.name, "rgb" | "rgba" | "hsl" | "hsla");
-            if color || b.name == "map-merge" || b.rest {
+            if color || b.name == "map-merge" || b.calc.is_some() || b.rest && !b.params.is_empty() {
                 return unsupported(format!("{}() with an argument named ${name}", b.name));
             }
             return error(format!("No parameter named ${name}."));
