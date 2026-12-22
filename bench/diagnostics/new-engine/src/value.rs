@@ -43,9 +43,12 @@ pub struct List {
     pub len: u32,
     pub sep: Sep,
     pub brackets: bool,
-    /// Keyword map of an argument list, or NONE for an ordinary list.
+    /// Keyword map of an argument list, NO_KEYWORDS if it has none, or NONE
+    /// for an ordinary list.
     pub keywords: u32,
 }
+
+pub const NO_KEYWORDS: u32 = u32::MAX - 1;
 
 /// Same sharing scheme as `List`: keys, values and key hashes side by side.
 #[derive(Clone, Copy)]
@@ -69,6 +72,10 @@ struct Header {
 }
 
 impl List {
+    pub fn is_args(&self) -> bool {
+        self.keywords != NONE
+    }
+
     #[inline]
     pub fn items<'x>(&self) -> &'x [V] {
         // SAFETY: `ptr` points at `len` initialised items in the compile's
@@ -717,7 +724,7 @@ impl<'a> Engine<'a> {
             V::Bool(b) => out.extend_from_slice(if b { b"true" } else { b"false" }),
             V::Num(u, n) => {
                 out.extend_from_slice(b"calc(");
-                self.write_calc_num(out, u, n);
+                self.write_calc_num(out, u, n)?;
                 out.push(b')');
             }
             V::Slash(s) => {

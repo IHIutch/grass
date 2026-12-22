@@ -119,6 +119,27 @@ pub fn hash_bytes(s: &[u8]) -> u64 {
     mix(h ^ a, b)
 }
 
+/// Equality without a call, for strings that are nearly always short.
+#[inline]
+fn same_bytes(a: &[u8], b: &[u8]) -> bool {
+    let n = a.len();
+    if n != b.len() {
+        return false;
+    }
+    if n < 8 {
+        return a.iter().zip(b).all(|(x, y)| x == y);
+    }
+    let word = |s: &[u8], i: usize| u64::from_le_bytes(s[i..i + 8].try_into().unwrap());
+    let mut i = 0;
+    while i + 8 < n {
+        if word(a, i) != word(b, i) {
+            return false;
+        }
+        i += 8;
+    }
+    word(a, n - 8) == word(b, n - 8)
+}
+
 /// Interned strings: equal text has an equal id.
 pub struct Strs<'a> {
     pub bump: &'a Bump,
@@ -160,7 +181,7 @@ impl<'a> Strs<'a> {
             if id == NONE {
                 break;
             }
-            if t == tag && self.items[id as usize].as_bytes() == s {
+            if t == tag && same_bytes(self.items[id as usize].as_bytes(), s) {
                 return id;
             }
             at = (at + 1) & self.mask;
@@ -226,6 +247,17 @@ pub fn is_space(c: u8) -> bool {
     CLASS[c as usize] & 4 != 0
 }
 
+/// Whether a binary operator can start with this.
+#[inline]
+pub fn is_operator(c: u8) -> bool {
+    CLASS[c as usize] & 8 != 0
+}
+/// Whether this always ends a value.
+#[inline]
+pub fn ends_value(c: u8) -> bool {
+    CLASS[c as usize] & 16 != 0
+}
+
 static CLASS: [u8; 256] = {
     let mut t = [0u8; 256];
     let mut i = 0;
@@ -234,7 +266,9 @@ static CLASS: [u8; 256] = {
         let start = c.is_ascii_alphabetic() || c == b'_' || c >= 0x80;
         t[i] = start as u8
             | ((start || c.is_ascii_digit() || c == b'-') as u8) << 1
-            | (matches!(c, b' ' | b'\t' | b'\n' | b'\r' | 0x0c) as u8) << 2;
+            | (matches!(c, b' ' | b'\t' | b'\n' | b'\r' | 0x0c) as u8) << 2
+            | (matches!(c, b'=' | b'!' | b'<' | b'>' | b'+' | b'-' | b'*' | b'/' | b'%' | b'a' | b'o') as u8) << 3
+            | (matches!(c, b';' | b'}' | b')' | b']' | b'{' | b':' | b',') as u8) << 4;
         i += 1;
     }
     t

@@ -39,6 +39,8 @@ pub struct Parser<'e, 'a> {
     src: &'a str,
     pub at: usize,
     module: u32,
+    /// Offset of this file in the text of the whole program.
+    base: u32,
     frame: Frame,
     kind: In,
     /// Only `@if` and loops enclose this point.
@@ -47,18 +49,20 @@ pub struct Parser<'e, 'a> {
     in_calc: bool,
     has_content: bool,
     tmp: Vec<Stmt>,
+    pool: Vec<Vec<u32>>,
     depth: u32,
     seen_non_use: bool,
 }
 
 impl<'e, 'a> Parser<'e, 'a> {
-    pub fn new(e: &'e mut Engine<'a>, src: &'a str, module: u32) -> Self {
+    pub fn new(e: &'e mut Engine<'a>, src: &'a str, module: u32, base: u32) -> Self {
         Parser {
             e,
             s: src.as_bytes(),
             src,
             at: usize::from(src.starts_with('\u{feff}')) * 3,
             module,
+            base,
             frame: Frame::default(),
             kind: In::File,
             flow_only: true,
@@ -66,6 +70,7 @@ impl<'e, 'a> Parser<'e, 'a> {
             in_calc: false,
             has_content: false,
             tmp: Vec::with_capacity(64),
+            pool: Vec::new(),
             depth: 0,
             seen_non_use: false,
         }
@@ -162,8 +167,9 @@ impl<'e, 'a> Parser<'e, 'a> {
         self.starts_ident() || self.peek_at(n) == b'#' && self.peek_at(n + 1) == b'{'
     }
 
+    #[inline]
     fn ident(&mut self) -> R<&'a str> {
-        if !self.starts_ident() {
+        if !is_name_start(self.peek()) && !self.starts_ident() {
             return self.err("Expected identifier.");
         }
         let start = self.at;
@@ -174,24 +180,24 @@ impl<'e, 'a> Parser<'e, 'a> {
     #[inline]
     fn name_rest(&mut self) -> R<()> {
         loop {
-            let c = self.peek();
-            if is_name(c) {
+            while self.at < self.s.len() && is_name(self.s[self.at]) {
                 self.at += 1;
-            } else if c == b'\\' {
-                let next = self.peek_at(1);
-                if next.is_ascii_hexdigit() || is_space(next) || next == 0 {
-                    return self.todo("hex escapes in identifiers");
-                }
-                self.at += 2;
-            } else {
+            }
+            if self.peek() != b'\\' {
                 return Ok(());
             }
+            let next = self.peek_at(1);
+            if next.is_ascii_hexdigit() || is_space(next) || next == 0 {
+                return self.todo("hex escapes in identifiers");
+            }
+            self.at += 2;
         }
     }
 
     /// The id variables, functions and mixins go by: `_` and `-` are equal.
+    #[inline]
     fn symbol(&mut self, name: &'a str) -> u32 {
-        if name.as_bytes().contains(&b'_') {
+        if name.bytes().fold(false, |u, b| u | (b == b'_')) {
             self.e.strs.intern(&name.replace('_', "-"))
         } else {
             self.e.strs.intern_static(name)
@@ -204,6 +210,19 @@ impl<'e, 'a> Parser<'e, 'a> {
         let start = self.e.ast.extra.len() as u32;
         self.e.ast.extra.extend_from_slice(parts);
         Tpl { start, len: parts.len() as u32 }
+    }
+
+    /// An empty list from the pool.
+    fn vec(&mut self) -> Vec<u32> {
+        self.pool.pop().unwrap_or_else(|| Vec::with_capacity(16))
+    }
+
+    /// Stores a list from the pool as a template and gives it back.
+    fn tpl_of(&mut self, mut parts: Vec<u32>) -> Tpl {
+        let t = self.tpl(&parts);
+        parts.clear();
+        self.pool.push(parts);
+        t
     }
 
     fn part(&mut self, parts: &mut Vec<u32>, from: usize, to: usize) {
@@ -228,7 +247,7 @@ impl<'e, 'a> Parser<'e, 'a> {
     }
 
     fn interp_ident(&mut self) -> R<Tpl> {
-        let mut parts = Vec::new();
+        let mut parts = self.vec();
         let mut from = self.at;
         loop {
             self.name_rest()?;
@@ -245,12 +264,12 @@ impl<'e, 'a> Parser<'e, 'a> {
         if parts.is_empty() {
             return self.err("Expected identifier.");
         }
-        Ok(self.tpl(&parts))
+        Ok(self.tpl_of(parts))
     }
 
     /// Text up to `{`, `;` or `}`, with interpolation. Trims the end.
     fn raw_until_block(&mut self) -> R<Tpl> {
-        let mut parts = Vec::new();
+        let mut parts = self.vec();
         let mut from = self.at;
         let mut brackets = 0;
         loop {
@@ -295,7 +314,7 @@ impl<'e, 'a> Parser<'e, 'a> {
         while parts.last().is_some_and(|&p| p & EXPR == 0 && self.e.strs.get(p).trim_end().is_empty()) {
             parts.pop();
         }
-        Ok(self.tpl(&parts))
+        Ok(self.tpl_of(parts))
     }
 
     /// A string copied as written, quotes and escapes included.
@@ -464,7 +483,7 @@ impl<'e, 'a> Parser<'e, 'a> {
         let start = self.at;
         let line = self.s[..start].iter().rposition(|&b| b == b'\n').map_or(0, |i| i + 1);
         let same_line = self.s[line..start].iter().any(|&b| !is_space(b));
-        let mut parts = Vec::new();
+        let mut parts = self.vec();
         let mut from = start;
         self.at += 2;
         loop {
@@ -485,8 +504,8 @@ impl<'e, 'a> Parser<'e, 'a> {
             }
         }
         self.part(&mut parts, from, self.at);
-        let text = self.tpl(&parts);
-        let c = Comment { text, column: (start - line) as u32, start: start as u32, same_line };
+        let text = self.tpl_of(parts);
+        let c = Comment { text, column: (start - line) as u32, start: self.base + start as u32, same_line };
         self.e.ast.comments.push(c);
         Ok(Stmt::Comment(self.e.ast.comments.len() as u32 - 1))
     }
@@ -497,8 +516,9 @@ impl<'e, 'a> Parser<'e, 'a> {
         if self.peek() != b'{' {
             return self.err("expected \"{\".");
         }
+        let open = self.at;
         let body = self.block(false)?;
-        Ok(Stmt::Rule(sel, body, self.at as u32 - 1))
+        Ok(Stmt::Rule(sel, body, self.base + open as u32, self.base + self.at as u32))
     }
 
     fn declaration_or_rule(&mut self) -> R<Stmt> {
@@ -531,10 +551,10 @@ impl<'e, 'a> Parser<'e, 'a> {
         self.at += 1;
         if self.s[start..].starts_with(b"--") {
             let parts = self.raw_value()?;
-            let value = self.tpl(&parts);
+            let value = self.tpl_of(parts);
             self.e.ast.exprs.push(Expr::Text(false, value));
             let value = self.e.ast.exprs.len() as u32 - 1;
-            let end = self.at as u32;
+            let end = self.base + self.at as u32;
             self.end_statement()?;
             self.e.ast.decls.push(Decl { name, value, end });
             return Ok(Stmt::CustomDecl(self.e.ast.decls.len() as u32 - 1));
@@ -553,7 +573,7 @@ impl<'e, 'a> Parser<'e, 'a> {
         if self.peek() != b'{' {
             value = self.expression()?;
         }
-        let end = self.at as u32;
+        let end = self.base + self.at as u32;
         self.e.ast.decls.push(Decl { name, value, end });
         let decl = self.e.ast.decls.len() as u32 - 1;
         self.ws()?;
@@ -596,7 +616,7 @@ impl<'e, 'a> Parser<'e, 'a> {
 
     /// The value of a custom property: tokens as written.
     fn raw_value(&mut self) -> R<Vec<u32>> {
-        let mut parts = Vec::new();
+        let mut parts = self.vec();
         let mut from = self.at;
         let mut brackets: Vec<u8> = Vec::new();
         loop {
@@ -1266,7 +1286,7 @@ impl<'e, 'a> Parser<'e, 'a> {
 
     /// Media queries as text whose parenthesised features are expressions.
     fn media_queries(&mut self) -> R<Tpl> {
-        let mut parts = Vec::new();
+        let mut parts = self.vec();
         let space = self.e.strs.intern_static(" ");
         loop {
             self.ws()?;
@@ -1292,7 +1312,7 @@ impl<'e, 'a> Parser<'e, 'a> {
         if parts.is_empty() {
             return self.err("Expected media query.");
         }
-        Ok(self.tpl(&parts))
+        Ok(self.tpl_of(parts))
     }
 
     fn media_feature(&mut self, parts: &mut Vec<u32>) -> R<()> {
@@ -1333,7 +1353,7 @@ impl<'e, 'a> Parser<'e, 'a> {
     }
 
     fn supports_condition(&mut self) -> R<Tpl> {
-        let mut parts = Vec::new();
+        let mut parts = self.vec();
         loop {
             self.ws()?;
             match self.peek() {
@@ -1382,7 +1402,7 @@ impl<'e, 'a> Parser<'e, 'a> {
         if parts.is_empty() {
             return self.err("expected \"(\".");
         }
-        Ok(self.tpl(&parts))
+        Ok(self.tpl_of(parts))
     }
 
     // ---- expressions ----------------------------------------------------
@@ -1406,6 +1426,20 @@ impl<'e, 'a> Parser<'e, 'a> {
         }
     }
 
+    fn literals(&self, items: &[u32]) -> Option<Vec<V>> {
+        if !items.iter().all(|&e| matches!(self.e.ast.exprs[e as usize], Expr::Lit(_))) {
+            return None;
+        }
+        items.iter().map(|&e| self.literal(e)).collect()
+    }
+
+    fn list_of(&mut self, mut items: Vec<u32>, sep: Sep) -> u32 {
+        let e = self.list(&items, sep, false);
+        items.clear();
+        self.pool.push(items);
+        e
+    }
+
     /// A comma list, space list or single expression.
     fn expression(&mut self) -> R<u32> {
         self.expression_until(false)
@@ -1417,7 +1451,8 @@ impl<'e, 'a> Parser<'e, 'a> {
         if self.peek() != b',' {
             return Ok(first);
         }
-        let mut items = vec![first];
+        let mut items = self.vec();
+        items.push(first);
         while self.peek() == b',' {
             self.at += 1;
             self.ws()?;
@@ -1427,7 +1462,7 @@ impl<'e, 'a> Parser<'e, 'a> {
             items.push(self.space_list(stop_at_to, false)?);
             self.ws()?;
         }
-        Ok(self.list(&items, Sep::Comma, false))
+        Ok(self.list_of(items, Sep::Comma))
     }
 
     /// One argument: everything up to a comma.
@@ -1441,11 +1476,7 @@ impl<'e, 'a> Parser<'e, 'a> {
     }
 
     fn list(&mut self, items: &[u32], sep: Sep, brackets: bool) -> u32 {
-        let constant: Option<Vec<V>> = items
-            .iter()
-            .map(|&i| self.literal(i))
-            .collect();
-        if let Some(values) = constant {
+        if let Some(values) = self.literals(items) {
             let v = self.e.list(&values, sep, brackets);
             return self.lit(v);
         }
@@ -1455,10 +1486,11 @@ impl<'e, 'a> Parser<'e, 'a> {
     }
 
     fn ends_expression(&self) -> bool {
-        matches!(self.peek(), b';' | b'}' | b')' | b']' | b'{' | b':' | b',')
+        let c = self.peek();
+        ends_value(c)
             || self.at >= self.s.len()
-            || self.peek() == b'!' && matches!(self.word_after_bang(), "default" | "global")
-            || self.s[self.at..].starts_with(b"...")
+            || c == b'!' && matches!(self.word_after_bang(), "default" | "global")
+            || c == b'.' && self.s[self.at..].starts_with(b"...")
     }
 
     fn word_after_bang(&self) -> &'a str {
@@ -1489,6 +1521,7 @@ impl<'e, 'a> Parser<'e, 'a> {
                 break;
             }
             if items.is_empty() {
+                items = self.vec();
                 items.push(first);
             }
             let next = self.binary(0, media)?;
@@ -1498,7 +1531,7 @@ impl<'e, 'a> Parser<'e, 'a> {
         if items.is_empty() {
             Ok(first)
         } else {
-            Ok(self.list(&items, Sep::Space, false))
+            Ok(self.list_of(items, Sep::Space))
         }
     }
 
@@ -1512,6 +1545,9 @@ impl<'e, 'a> Parser<'e, 'a> {
         loop {
             let after = self.at;
             self.ws()?;
+            if !is_operator(self.peek()) {
+                return Ok(left);
+            }
             let spaced = self.at > after;
             let (level, len) = match self.peek() {
                 b'=' if self.peek_at(1) == b'=' => (3, 2),
@@ -1759,9 +1795,10 @@ impl<'e, 'a> Parser<'e, 'a> {
             }
             let t = self.interp_ident()?;
             let hash = self.e.strs.intern_static("#");
-            let mut parts = vec![hash];
+            let mut parts = self.vec();
+            parts.push(hash);
             parts.extend_from_within_ast(self.e, t);
-            let t = self.tpl(&parts);
+            let t = self.tpl_of(parts);
             return Ok(self.push(Expr::Text(false, t)));
         }
         while self.peek().is_ascii_hexdigit() {
@@ -1775,9 +1812,10 @@ impl<'e, 'a> Parser<'e, 'a> {
             }
             let t = self.interp_ident()?;
             let hash = self.e.strs.intern_static("#");
-            let mut parts = vec![hash];
+            let mut parts = self.vec();
+            parts.push(hash);
             parts.extend_from_within_ast(self.e, t);
-            let t = self.tpl(&parts);
+            let t = self.tpl_of(parts);
             return Ok(self.push(Expr::Text(false, t)));
         }
         let text = &self.src[start..self.at];
@@ -1813,7 +1851,7 @@ impl<'e, 'a> Parser<'e, 'a> {
     fn quoted_template(&mut self) -> R<Tpl> {
         let quote = self.peek();
         self.at += 1;
-        let mut parts = Vec::new();
+        let mut parts = self.vec();
         let mut from = self.at;
         let mut decoded: Option<String> = None;
         loop {
@@ -1830,7 +1868,7 @@ impl<'e, 'a> Parser<'e, 'a> {
                 }
                 if c == quote {
                     self.at += 1;
-                    return Ok(self.tpl(&parts));
+                    return Ok(self.tpl_of(parts));
                 }
                 let e = self.interpolation()?;
                 parts.push(e);
@@ -1884,7 +1922,8 @@ impl<'e, 'a> Parser<'e, 'a> {
         let e = if self.peek() == b':' {
             self.map(first)?
         } else if self.peek() == b',' {
-            let mut items = vec![first];
+            let mut items = self.vec();
+        items.push(first);
             while self.peek() == b',' {
                 self.at += 1;
                 self.ws()?;
@@ -1894,7 +1933,7 @@ impl<'e, 'a> Parser<'e, 'a> {
                 items.push(self.space_expression()?);
                 self.ws()?;
             }
-            self.list(&items, Sep::Comma, false)
+            self.list_of(items, Sep::Comma)
         } else if self.in_calc {
             self.push(Expr::Paren(first))
         } else {
@@ -1906,7 +1945,7 @@ impl<'e, 'a> Parser<'e, 'a> {
     }
 
     fn map(&mut self, first: u32) -> R<u32> {
-        let mut pairs = Vec::new();
+        let mut pairs = self.vec();
         let mut key = first;
         loop {
             self.expect(b':')?;
@@ -1925,13 +1964,14 @@ impl<'e, 'a> Parser<'e, 'a> {
             key = self.space_expression()?;
             self.ws()?;
         }
-        let constant: Option<Vec<V>> = pairs.iter().map(|&e| self.literal(e)).collect();
-        if let Some(values) = constant {
+        if let Some(values) = self.literals(&pairs) {
             if let Ok(v) = self.e.map_from_pairs(&values) {
+                pairs.clear();
+                self.pool.push(pairs);
                 return Ok(self.lit(v));
             }
         }
-        let t = self.tpl(&pairs);
+        let t = self.tpl_of(pairs);
         Ok(self.push(Expr::Map(t.start, t.len / 2)))
     }
 
@@ -2033,6 +2073,14 @@ impl<'e, 'a> Parser<'e, 'a> {
         self.in_calc = was_calc;
         let name = self.e.strs.intern_static(text);
         let sym = self.symbol(text);
+        if text == "variable-exists" && !self.frame.locals.is_empty() {
+            // Locals have no names when the program runs.
+            let name = (args.len == 1).then(|| self.literal(self.e.ast.extra[args.start as usize])).flatten();
+            match name {
+                Some(V::Str(_, id)) if self.local(id).is_none() && !self.e.strs.get(id).contains('_') => {}
+                _ => return self.todo("variable-exists() where a local variable may match"),
+            }
+        }
         let module = self.module;
         let slot = self.e.function_slot(module, sym);
         let call =
@@ -2107,7 +2155,7 @@ impl<'e, 'a> Parser<'e, 'a> {
                 b')' => {
                     self.at += 1;
                     self.part(&mut parts, from, self.at);
-                    let t = self.tpl(&parts);
+                    let t = self.tpl_of(parts);
                     return Ok(Some(self.push(Expr::Text(false, t))));
                 }
                 c if is_space(c) => {
@@ -2130,7 +2178,7 @@ impl<'e, 'a> Parser<'e, 'a> {
     fn arguments(&mut self) -> R<Args> {
         self.expect(b'(')?;
         let was = std::mem::replace(&mut self.in_parens, false);
-        let (mut positional, mut named) = (Vec::new(), Vec::new());
+        let (mut positional, mut named) = (self.vec(), self.vec());
         let (mut rest, mut keyword_rest) = (NONE, NONE);
         loop {
             self.ws()?;
@@ -2191,8 +2239,8 @@ impl<'e, 'a> Parser<'e, 'a> {
         }
         self.expect(b')')?;
         self.in_parens = was;
-        let p = self.tpl(&positional);
-        let n = self.tpl(&named);
+        let p = self.tpl_of(positional);
+        let n = self.tpl_of(named);
         Ok(Args { start: p.start, len: p.len, named: n.start, named_len: n.len / 2, rest, keyword_rest })
     }
 }

@@ -17,6 +17,8 @@ pub struct Query {
 #[derive(Default)]
 pub struct MediaTable {
     pub lists: Vec<Vec<Query>>,
+    /// Each list as printed.
+    pub texts: Vec<u32>,
     /// Text id to index in `lists`.
     pub by_text: Vec<(u32, u32)>,
 }
@@ -122,8 +124,7 @@ impl<'a> Engine<'a> {
                 _ => {}
             }
         }
-        let id = self.media.lists.len() as u32;
-        self.media.lists.push(queries);
+        let id = self.add_media(queries);
         self.media.by_text.push((text, id));
         Ok(id)
     }
@@ -208,8 +209,10 @@ impl<'a> Engine<'a> {
         Ok(q)
     }
 
-    /// Merges two query lists. `None` when CSS cannot express the result.
-    pub fn merge_media(&mut self, outer: u32, inner: u32) -> Option<Vec<Query>> {
+    /// Merges the queries of a nested rule into those around it. Returns the
+    /// new list, or NONE if nothing can match, and every query it came from.
+    /// `None` when CSS cannot express the result.
+    pub fn merge_media(&mut self, outer: u32, inner: u32, mut sources: Vec<u32>) -> Option<(u32, Vec<u32>)> {
         let mut out = Vec::new();
         for a in &self.media.lists[outer as usize] {
             for b in &self.media.lists[inner as usize] {
@@ -220,22 +223,23 @@ impl<'a> Engine<'a> {
                 }
             }
         }
+        if out.is_empty() {
+            return Some((NONE, sources));
+        }
         for q in &mut out {
             q.text = self.strs.intern(&q.print());
         }
-        Some(out)
+        for list in [outer, inner] {
+            sources.extend(self.media.lists[list as usize].iter().map(|q| q.text));
+        }
+        Some((self.add_media(out), sources))
     }
 
-    /// Prints a query list and makes it findable by its text.
-    pub fn media_text(&mut self, queries: Vec<Query>) -> (u32, u32) {
+    fn add_media(&mut self, queries: Vec<Query>) -> u32 {
         let text = queries.iter().map(|q| self.strs.get(q.text)).collect::<Vec<_>>().join(", ");
         let text = self.strs.intern(&text);
-        if let Some(&(_, id)) = self.media.by_text.iter().find(|m| m.0 == text) {
-            return (text, id);
-        }
         self.media.lists.push(queries);
-        let id = self.media.lists.len() as u32 - 1;
-        self.media.by_text.push((text, id));
-        (text, id)
+        self.media.texts.push(text);
+        self.media.lists.len() as u32 - 1
     }
 }

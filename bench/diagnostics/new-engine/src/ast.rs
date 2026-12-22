@@ -194,8 +194,8 @@ pub enum Stmt {
     SetNs(u32, u32, bool),
     /// Forget a slot left over from an earlier iteration.
     Clear(u32),
-    /// Selector text, body, offset of the closing brace.
-    Rule(Tpl, Block, u32),
+    /// Selector text, body, offsets of `{` and of the end.
+    Rule(Tpl, Block, u32, u32),
     /// Run of (condition or NONE, body start, body length) in `extra`.
     If(u32, u32),
     Each(u32),
@@ -241,7 +241,6 @@ pub struct Use {
     pub hide: bool,
 }
 
-#[derive(Default)]
 pub struct Ast {
     pub exprs: Vec<Expr>,
     pub lits: Vec<V>,
@@ -258,4 +257,27 @@ pub struct Ast {
     pub comments: Vec<Comment>,
     pub decls: Vec<Decl>,
     pub uses: Vec<Use>,
+}
+
+impl Ast {
+    /// Room for a large project, so the columns rarely move as they grow.
+    pub fn new() -> Self {
+        Ast {
+            exprs: Vec::with_capacity(1 << 16),
+            lits: Vec::with_capacity(1 << 15),
+            extra: Vec::with_capacity(1 << 16),
+            stmts: Vec::with_capacity(1 << 15),
+            calls: Vec::with_capacity(1 << 13),
+            ns_refs: Vec::new(),
+            lists: Vec::with_capacity(1 << 12),
+            params: Vec::with_capacity(1 << 10),
+            callables: Vec::with_capacity(1 << 10),
+            eaches: Vec::with_capacity(256),
+            fors: Vec::new(),
+            maybes: Vec::with_capacity(256),
+            comments: Vec::with_capacity(256),
+            decls: Vec::with_capacity(1 << 13),
+            uses: Vec::new(),
+        }
+    }
 }

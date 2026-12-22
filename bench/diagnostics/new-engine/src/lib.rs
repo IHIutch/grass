@@ -9,6 +9,7 @@ mod calc;
 mod color;
 mod eval;
 mod extend;
+mod loops;
 mod media;
 mod out;
 mod parse;
@@ -18,12 +19,26 @@ mod value;
 
 use base::*;
 use std::collections::HashMap;
+use std::hash::{BuildHasherDefault, Hasher};
 use value::*;
+
+#[derive(Default)]
+struct PathHasher(u64);
+
+impl Hasher for PathHasher {
+    fn write(&mut self, bytes: &[u8]) {
+        self.0 = mix(self.0 ^ hash_bytes(bytes), 11);
+    }
+    fn write_u8(&mut self, _: u8) {}
+    fn finish(&self) -> u64 {
+        self.0
+    }
+}
 
 /// Source files, already in memory.
 #[derive(Default)]
 pub struct FileTree {
-    files: HashMap<String, Vec<u8>>,
+    files: HashMap<String, Vec<u8>, BuildHasherDefault<PathHasher>>,
 }
 
 impl FileTree {
@@ -49,6 +64,7 @@ pub struct Engine<'a> {
     tree: &'a FileTree,
     load_paths: &'a [String],
     pub strs: Strs<'a>,
+    color_ids: syms::ColorIds,
     // Values.
     pub lists: Vec<List>,
     pub maps: Vec<Map>,
@@ -64,9 +80,41 @@ pub struct Engine<'a> {
     slots: eval::Slots,
     run: eval::Run,
     memo: eval::Memo,
+    loops: Vec<loops::Loop>,
+    /// Text under construction. Users append and cut back to where they began.
+    pub scratch: Vec<u8>,
     // Output.
     pub out: out::Out,
     /// Selector of the current style rule, or NONE.
     pub rule: u32,
     extends: Vec<extend::Extend>,
+}
+
+impl<'a> Engine<'a> {
+    fn new(tree: &'a FileTree, load_paths: &'a [String], bump: &'a Bump) -> Self {
+        Engine {
+            tree,
+            load_paths,
+            strs: Strs::new(bump),
+            color_ids: [255; 512],
+            lists: Vec::with_capacity(4096),
+            maps: Vec::with_capacity(1024),
+            colors: Vec::with_capacity(1024),
+            slashes: Vec::with_capacity(64),
+            calcs: Vec::with_capacity(256),
+            calc_ops: Vec::with_capacity(256),
+            units: Vec::new(),
+            ast: ast::Ast::new(),
+            sels: sel::Sels::new(),
+            media: media::MediaTable::default(),
+            slots: eval::Slots::new(),
+            run: eval::Run::new(),
+            memo: eval::Memo::new(),
+            loops: Vec::new(),
+            scratch: Vec::with_capacity(4096),
+            out: out::Out::new(),
+            rule: NONE,
+            extends: Vec::new(),
+        }
+    }
 }
