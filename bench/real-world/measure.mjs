@@ -226,8 +226,11 @@ async function measureMode(session, record, mode) {
   // Only compare valid outputs. These checks need no Dart Sass reference.
   if (!errors.length) {
     const revisions = ["base", "candidate"].map(role => revisionLabel(builds, role)).join(" and ");
+    // Intended warning changes land between the revisions of a full comparison,
+    // so report them there. A PR must not change diagnostics unnoticed.
     if (!candidate.result.stderr.equals(base.result.stderr)) {
-      errors.push("CLI preflight diagnostics differ between " + revisions);
+      if (session.config.routine) errors.push("CLI preflight diagnostics differ between " + revisions);
+      else record.diagnosticsDiffer = true;
     }
     if (base.map && !base.map.equals(candidate.map)) {
       errors.push("Serialized source map bytes differ in preflight between " + revisions);
