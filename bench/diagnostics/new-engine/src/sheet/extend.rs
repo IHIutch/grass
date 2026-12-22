@@ -11,7 +11,8 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::hash::{BuildHasherDefault, Hasher};
 
-use super::out::{Kind, Out, Sheet, ROOT};
+use super::modules::ModuleGraph;
+use super::out::{Kind, Out, ROOT};
 use super::sel::*;
 use crate::values::*;
 
@@ -35,7 +36,7 @@ type Pairs = HashSet<(u32, u32), BuildHasherDefault<IdHasher>>;
 
 /// One `@extend` as it ran.
 #[derive(Clone, Copy)]
-pub struct Extend {
+struct Extend {
     /// Rules before this node existed when the `@extend` ran.
     at: u32,
     /// The first output node of the rule that contains it.
@@ -111,18 +112,8 @@ struct Rule {
     changed: bool,
 }
 
-/// How modules use each other, which decides how far an `@extend` reaches.
-pub struct ModuleGraph {
-    /// Output nodes from this one on belong to this module.
-    pub marks: Vec<(u32, u32)>,
-    /// The modules each module uses.
-    pub upstream: Vec<Vec<u32>>,
-    /// Every module before those it uses.
-    pub users_first: Vec<usize>,
-}
-
 struct Extender<'e, 'a> {
-    strs: &'e mut Strs<'a>,
+    v: &'e mut Values<'a>,
     sels: &'e mut Sels,
     out: &'e mut Out,
     /// The modules each module uses.
@@ -194,7 +185,6 @@ enum New<'n> {
     /// These, by target.
     Many(&'n Ids<Sources>),
 }
-
 
 fn is_comb(t: u32) -> bool {
     t >= COMB
@@ -296,7 +286,7 @@ impl<'a> Extender<'_, 'a> {
     // ---- simple selectors -----------------------------------------------
 
     fn kind(&self, simple: u32) -> SimpleKind {
-        self.sels.simples[simple as usize].kind
+        self.sels.simple_at(simple).kind
     }
 
     fn is_pseudo(&self, simple: u32) -> bool {
@@ -304,12 +294,12 @@ impl<'a> Extender<'_, 'a> {
     }
 
     fn has_argument_list(&self, simple: u32) -> bool {
-        self.sels.simples[simple as usize].inner != NONE
+        self.sels.simple_at(simple).inner != NONE
     }
 
     /// The name of a pseudo selector without colons and argument.
     fn name(&self, simple: u32) -> &'a str {
-        let text = self.sels.simple_text(self.strs, simple).trim_start_matches(':');
+        let text = self.sels.simple_text(self.v, simple).trim_start_matches(':');
         text.split('(').next().unwrap()
     }
 
@@ -341,13 +331,13 @@ impl<'a> Extender<'_, 'a> {
 
     fn compound(&mut self, simples: &[u32]) -> R<u32> {
         for &s in simples {
-            let simple = self.sels.simples[s as usize];
+            let simple = self.sels.simple_at(s);
             if simple.kind == SimpleKind::PseudoElement {
                 // `:before` equals `::before` but has another id here.
-                let text = self.strs.get(simple.text);
+                let text = self.v.text(simple.text);
                 if !text.starts_with("::") {
-                    let modern = self.strs.intern(&format!(":{text}"));
-                    if self.sels.by_text.get(modern) != NONE {
+                    let modern = self.v.intern(&format!(":{text}"));
+                    if self.sels.has_simple(modern) {
                         return unsupported("@extend with both :before and ::before");
                     }
                 }
@@ -1160,13 +1150,13 @@ impl<'a> Extender<'_, 'a> {
         if list.iter().skip(1).any(|c| c.line_break) {
             return unsupported("a line break inside a pseudo-class argument");
         }
-        let simple = self.sels.simples[s as usize];
-        let old = self.strs.get(simple.text);
+        let simple = self.sels.simple_at(s);
+        let old = self.v.text(simple.text);
         let mut text = old.as_bytes()[..=old.find('(').unwrap()].to_vec();
         let inner = self.add_list(list);
-        self.sels.write_selector(self.strs, &mut text, inner, None);
+        self.sels.write_selector(self.v, &mut text, inner, None);
         text.push(b')');
-        let id = self.sels.simple(self.strs, std::str::from_utf8(&text).unwrap(), simple.kind, inner);
+        let id = self.sels.simple(self.v, std::str::from_utf8(&text).unwrap(), simple.kind, inner);
         if list.iter().any(|c| c.original) {
             self.inner_original.insert(id);
         }
@@ -1511,7 +1501,7 @@ impl<'a> Extender<'_, 'a> {
             }
         }
         if let Some((target, _)) = unmatched.first() {
-            let target = self.sels.simple_text(self.strs, *target);
+            let target = self.sels.simple_text(self.v, *target);
             return error(format!(
                 "The target selector was not found.\nUse \"@extend {target} !optional\" to avoid this error."
             ));
@@ -1549,47 +1539,56 @@ fn merge_runs(one: &[u32], two: &[u32]) -> Option<Tokens> {
     }
 }
 
-impl Sheet {
-    /// Adds an `@extend` in the rule of `node`, inside the media query list
-    /// `media` or NONE.
-    pub fn add_extend(&mut self, strs: &mut Strs, text: u32, optional: bool, node: u32, media: u32, module: u32) -> R<()> {
-        let n = &self.out.nodes[node as usize];
+/// Where an `@extend` stands.
+pub struct Site {
+    /// Node of the rule around it.
+    pub node: u32,
+    /// Text of the media queries around it, or NONE.
+    pub media: u32,
+    pub module: u32,
+}
+
+/// The `@extend`s of a compile, in the order they ran.
+#[derive(Default)]
+pub struct Extends(Vec<Extend>);
+
+impl Extends {
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    pub fn add(&mut self, v: &mut Values, sels: &mut Sels, out: &Out, text: u32, optional: bool, site: Site) -> R<()> {
+        let Site { node, media, module } = site;
+        let n = &out.nodes[node as usize];
         let rule = if n.b == NONE { node } else { n.b };
-        let media = match media {
-            NONE => NONE,
-            list => self.media.texts[list as usize],
-        };
-        let list = self.sels.parse_selector(strs, text)?;
-        for c in self.sels.complexes_of(list).to_vec() {
-            let tokens = self.sels.tokens_of(c);
+        let list = sels.parse_selector(v, text)?;
+        for &c in sels.complexes_of(list) {
+            let tokens = sels.tokens_of(c);
             if tokens.iter().any(|&t| is_comb(t)) {
                 return error("complex selectors may not be extended.");
             }
             let &[target] = tokens else {
                 return error("compound selectors may no longer be extended.");
             };
-            if self.sels.simples[target as usize].kind == SimpleKind::Parent {
+            if sels.simple_at(target).kind == SimpleKind::Parent {
                 return error("Parent selectors aren't allowed here.");
             }
-            self.extends.push(Extend { at: self.out.nodes.len() as u32, module, rule, target, optional, media });
+            self.0.push(Extend { at: out.nodes.len() as u32, module, rule, target, optional, media });
         }
         Ok(())
     }
 
-    pub(super) fn run_extends(&mut self, strs: &mut Strs, modules: impl FnOnce() -> ModuleGraph) -> R<()> {
-        if self.extends.is_empty() {
-            return Ok(());
-        }
-        let extends = std::mem::take(&mut self.extends);
-        let modules = modules();
-        let base = self.sels.simple(strs, "%", SimpleKind::Placeholder, NONE);
+    /// Gives every extended rule its final selector.
+    pub fn run(&self, v: &mut Values, sels: &mut Sels, out: &mut Out, modules: &ModuleGraph) -> R<()> {
+        let extends = &self.0;
+        let base = sels.simple(v, "%", SimpleKind::Placeholder, NONE);
         let stores: Vec<Store> = modules.upstream.iter().map(|_| Store::default()).collect();
         let mut marks = modules.marks.iter().peekable();
         let mut now = 0;
         let mut x = Extender {
-            strs,
-            sels: &mut self.sels,
-            out: &mut self.out,
+            v,
+            sels,
+            out,
             upstream: &modules.upstream,
             compounds: Slices::default(),
             complexes: Slices::default(),
@@ -1605,8 +1604,9 @@ impl Sheet {
         };
         let mut index: Ids<u32> = Ids::default();
         // Which selector lists mention a target: 0 not yet known, 1 no, 2 yes.
-        let mut known: Vec<u8> = vec![0; x.sels.lists.len()];
-        let mut targets = vec![false; x.sels.simples.len()];
+        let (simples, lists) = x.sels.counts();
+        let mut known: Vec<u8> = vec![0; lists];
+        let mut targets = vec![false; simples];
         extends.iter().for_each(|e| targets[e.target as usize] = true);
         let mut next = 0;
         let end = x.out.nodes.len() as u32;
@@ -1649,10 +1649,10 @@ impl Sheet {
             }
         }
         for i in 0..end {
-            let n = self.out.nodes[i as usize];
+            let n = out.nodes[i as usize];
             if n.kind == Kind::Rule {
                 if let Some(&sel) = changed.get(&if n.b == NONE { i } else { n.b }) {
-                    self.out.nodes[i as usize].a = sel;
+                    out.nodes[i as usize].a = sel;
                 }
             }
         }
@@ -1665,7 +1665,7 @@ fn mentions(sels: &Sels, list: u32, targets: &[bool], known: &mut [u8]) -> bool 
         let found = sels.complexes_of(list).iter().any(|&c| {
             sels.tokens_of(c).iter().any(|&t| {
                 !is_comb(t) && {
-                    let inner = sels.simples[t as usize].inner;
+                    let inner = sels.simple_at(t).inner;
                     targets.get(t as usize) == Some(&true) || inner != NONE && mentions(sels, inner, targets, known)
                 }
             })

@@ -1,7 +1,7 @@
 //! Legacy colors: RGB, HSL and HWB.
 
-use super::base::*;
-use super::value::*;
+use super::base::NONE;
+use super::number::*;
 
 pub static NAMES: [(&str, u32); 148] = [
     ("aliceblue", 0xf0f8ff), ("antiquewhite", 0xfaebd7), ("aqua", 0x00ffff), ("aquamarine", 0x7fffd4),
@@ -65,6 +65,30 @@ fn name_of(rgb: u32) -> Option<&'static str> {
         return None;
     }
     NAMES.iter().find(|n| n.1 == rgb).map(|n| n.0)
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[repr(u8)]
+pub enum Space {
+    Rgb,
+    Hsl,
+    Hwb,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Color {
+    pub space: Space,
+    pub ch: [f64; 3],
+    pub alpha: f64,
+    /// How to print it: NONE to infer, FORMAT_FN for the color function
+    /// notation, else the string id of the source text.
+    pub format: u32,
+}
+pub const FORMAT_FN: u32 = u32::MAX - 1;
+
+/// The value of a color name in lower case.
+pub fn named(name: &str) -> Option<u32> {
+    NAMES.iter().find(|n| n.0 == name).map(|n| n.1)
 }
 
 impl Color {
@@ -182,13 +206,10 @@ fn hsl_to_rgb([h, s, l]: [f64; 3]) -> [f64; 3] {
     [hue + 1.0 / 3.0, hue, hue - 1.0 / 3.0].map(|h| hue_channel(m1, m2, h) * 255.0)
 }
 
-impl Values<'_> {
-    pub fn write_color(&self, out: &mut Vec<u8>, id: u32, inspect: bool) {
-        let c = &self.colors[id as usize];
-        if c.format < FORMAT_FN {
-            out.extend_from_slice(self.strs.get(c.format).as_bytes());
-            return;
-        }
+impl Color {
+    /// Writes a color that has no source text of its own.
+    pub fn write(&self, out: &mut Vec<u8>, inspect: bool) {
+        let c = self;
         let opaque = fuzzy_eq(c.alpha, 1.0);
         let write = if inspect { write_exact } else { write_f64 };
         if inspect && c.space == Space::Hwb {

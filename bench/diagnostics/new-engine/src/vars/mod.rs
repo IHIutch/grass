@@ -1,251 +1,200 @@
-//! Global variables and the function results that depend on them. The two are
-//! one layer because a result is only right while the globals it read are
-//! unchanged: every read and every write has to pass through here.
+//! What names stand for: variables, functions and mixins at the top level of
+//! modules, and the function results that depend on them.
+//!
+//! These are one layer because a result is only right while the globals it
+//! read are unchanged, and because `@use` can make a name mean something else:
+//! every read and every write has to pass through here. `slots` finds and
+//! holds, `modules` knows who sees what, `results` remembers.
 
+mod modules;
+mod results;
 mod slots;
 
 use crate::values::*;
-pub use slots::{Member, Slots};
-
-/// The build without this rule runs every call.
-const ON: bool = cfg!(not(feature = "no-memo"));
-
-struct Entry {
-    hash: u64,
-    callable: u32,
-    args: u32,
-    args_len: u32,
-    deps: u32,
-    deps_len: u32,
-    /// The last moment every dependency was known to be unchanged.
-    epoch: u32,
-    result: V,
-}
-
-/// A function call that is running.
-pub struct Running {
-    hash: u64,
-    callable: u32,
-    /// Where its arguments are in `Vars::args`.
-    args: u32,
-    args_len: u32,
-    /// What to go back to.
-    stamp: u32,
-    reads: usize,
-    impure: u32,
-}
+pub use modules::{Config, Forward, NsRef, Passed, VARIABLE};
+use modules::Modules;
+use results::Results;
+pub use results::Running;
+pub use slots::Member;
+use slots::Slots;
 
 pub struct Vars {
-    pub slots: Slots,
-    table: Vec<u32>,
-    entries: Vec<Entry>,
-    args: Vec<V>,
-    /// (global slot, version)
-    deps: Vec<(u32, u32)>,
-    /// Globals read by the functions running now.
-    reads: Vec<u32>,
-    /// Per global: the run that last recorded a read of it.
-    seen: Col<u32>,
-    stamp: u32,
-    stamps: u32,
-    /// Functions running now.
-    running: u32,
-    /// Counts events that make a result unsafe to remember.
-    impure: u32,
-    /// Moves when any global changes.
-    epoch: u32,
+    slots: Slots,
+    results: Results,
+    modules: Modules,
 }
 
 impl Vars {
     pub fn new() -> Self {
-        Vars {
-            slots: Slots::new(),
-            table: vec![NONE; 1 << 12],
-            entries: Vec::with_capacity(1024),
-            args: Vec::with_capacity(2048),
-            deps: Vec::with_capacity(1024),
-            reads: Vec::with_capacity(256),
-            seen: Col::new(NONE),
-            stamp: 0,
-            stamps: 0,
-            running: 0,
-            impure: 0,
-            epoch: 0,
+        Vars { slots: Slots::new(), results: Results::new(), modules: Modules::new() }
+    }
+
+    /// The slot of a name at the top level of a module.
+    #[inline]
+    pub fn slot(&mut self, module: u32, member: Member, name: u32) -> u32 {
+        self.slots.of(module, member, name)
+    }
+
+    /// One hash lookup, if the build asks for what names would cost.
+    #[inline(always)]
+    pub fn price_of_a_name(&self, name: u32) {
+        if cfg!(feature = "name-lookups") {
+            std::hint::black_box(self.slots.known(std::hint::black_box(0), Member::Var, name));
         }
     }
 
     // ---- variables ------------------------------------------------------
 
-    /// The value of a global. The functions running now depend on it.
+    /// The value of a slot. The functions running now depend on it.
     #[inline]
-    pub fn read_global(&mut self, slot: u32) -> V {
-        self.note_read(slot);
+    pub fn read(&mut self, slot: u32) -> V {
+        self.results.note_read(slot);
         self.slots.value(slot)
     }
 
-    #[inline(never)]
-    fn note_read(&mut self, slot: u32) {
-        if ON && self.running > 0 && self.seen.get(slot) != self.stamp {
-            self.seen.set(slot, self.stamp);
-            self.reads.push(slot);
+    /// The value of a variable, which `as *` may supply. Undef if none does.
+    #[inline]
+    pub fn variable(&mut self, v: &Values, slot: u32) -> R<V> {
+        let value = self.read(slot);
+        if value.is_undef() && self.modules.any_stars() {
+            if let Some(slot) = self.modules.star_variable(&self.slots, v, slot)? {
+                return Ok(self.read(slot));
+            }
         }
+        Ok(value)
     }
 
     #[inline]
-    pub fn set_global(&mut self, slot: u32, v: V) {
-        self.epoch += u32::from(self.slots.set(slot, v));
-        if self.running > 0 {
-            self.impure += 1;
+    pub fn set(&mut self, slot: u32, value: V) {
+        self.results.note_write(self.slots.set(slot, value));
+    }
+
+    /// The slot that an assignment to a variable sets: that of a module used
+    /// with `as *` if this module has none.
+    #[inline]
+    pub fn assigned(&mut self, v: &Values, slot: u32) -> R<u32> {
+        if self.modules.any_stars() && self.read(slot).is_undef() {
+            return self.modules.star_assigned(&self.slots, v, slot);
+        }
+        Ok(slot)
+    }
+
+    // ---- functions and mixins -------------------------------------------
+
+    /// The id of the function or mixin `sym` of `module`, which has this slot
+    /// there. `as *` may supply it. NONE if nothing does.
+    #[inline]
+    pub fn callable(&mut self, v: &Values, member: Member, module: u32, sym: u32, slot: u32) -> R<u32> {
+        let id = self.slots.callable(member, slot);
+        if id == NONE && self.modules.any_stars() {
+            if let Some(slot) = self.modules.star(&self.slots, v, module, member, sym, slot)? {
+                return Ok(self.slots.callable(member, slot));
+            }
+        }
+        Ok(id)
+    }
+
+    pub fn define(&mut self, member: Member, slot: u32, id: u32) {
+        self.slots.define(member, slot, id);
+        if member == Member::Function {
+            // Results may have used the old one.
+            self.results.forget();
         }
     }
 
-    // ---- function results -----------------------------------------------
-
     pub fn in_function(&self) -> bool {
-        self.running > 0
+        self.results.in_function()
     }
 
     /// The functions running now did something that repeating their result
     /// would not repeat.
     pub fn impure(&mut self) {
-        self.impure += 1;
-    }
-
-    /// Drops every result, as when a function gets another definition.
-    pub fn forget(&mut self) {
-        if !self.entries.is_empty() {
-            self.table.fill(NONE);
-            self.entries.clear();
-            self.args.clear();
-            self.deps.clear();
-        }
+        self.results.impure();
     }
 
     /// The result of a call if it is known. Otherwise the call runs until
     /// `leave_function`.
     #[inline]
     pub fn enter_function(&mut self, callable: u32, args: &[V]) -> Result<V, Running> {
-        let mut hash = u64::from(callable);
-        if ON {
-            for v in args {
-                let (a, b) = v.words();
-                hash = mix(hash ^ a, b);
-            }
-            if let Some(v) = self.find(hash, callable, args) {
-                return Ok(v);
-            }
-        }
-        self.stamps += 1;
-        let call = Running {
-            hash,
-            callable,
-            args: self.args.len() as u32,
-            args_len: args.len() as u32,
-            stamp: std::mem::replace(&mut self.stamp, self.stamps),
-            reads: self.reads.len(),
-            impure: self.impure,
-        };
-        if ON {
-            self.args.extend_from_slice(args);
-        }
-        self.running += 1;
-        Err(call)
+        self.results.enter(&self.slots, callable, args)
     }
 
-    /// Ends a call and remembers its result, if that is safe.
     #[inline]
     pub fn leave_function(&mut self, call: Running, result: V) {
-        self.running -= 1;
-        self.stamp = call.stamp;
-        if ON && self.impure == call.impure {
-            self.remember(call, result);
-        }
-        if self.running == 0 {
-            self.reads.clear();
-        }
+        self.results.leave(&self.slots, call, result);
     }
 
-    fn find(&mut self, hash: u64, callable: u32, args: &[V]) -> Option<V> {
-        let mask = self.table.len() - 1;
-        let mut at = hash as usize & mask;
-        loop {
-            let e = self.table[at];
-            if e == NONE {
-                return None;
-            }
-            let entry = &self.entries[e as usize];
-            if entry.hash == hash && entry.callable == callable && entry.args_len as usize == args.len() {
-                let key = &self.args[entry.args as usize..entry.args as usize + args.len()];
-                if key == args {
-                    let (deps, len) = (entry.deps as usize, entry.deps_len as usize);
-                    if entry.epoch != self.epoch {
-                        let fresh = self.deps[deps..deps + len]
-                            .iter()
-                            .all(|&(slot, version)| self.slots.version(slot) == version);
-                        if !fresh {
-                            return None;
-                        }
-                        self.entries[e as usize].epoch = self.epoch;
-                    }
-                    if self.running > 0 {
-                        for i in deps..deps + len {
-                            let slot = self.deps[i].0;
-                            self.read_global(slot);
-                        }
-                    }
-                    return Some(self.entries[e as usize].result);
-                }
-            }
-            at = (at + 1) & mask;
-        }
+    // ---- modules --------------------------------------------------------
+
+    /// The module whose top level is running.
+    pub fn module(&self) -> u32 {
+        self.modules.now()
     }
 
-    fn remember(&mut self, call: Running, result: V) {
-        let deps = self.deps.len();
-        for i in call.reads..self.reads.len() {
-            let slot = self.reads[i];
-            let dep = (slot, self.slots.version(slot));
-            if !self.deps[deps..].contains(&dep) {
-                self.deps.push(dep);
-            }
+    /// The module of a path, if it was loaded before. That is an error if
+    /// `config` asks for something else.
+    pub fn loaded(&self, path: u32, config: &Config) -> R<Option<u32>> {
+        self.modules.loaded(&self.slots, path, config)
+    }
+
+    /// Runs the next module until `leave_module`.
+    pub fn enter_module(&mut self, path: u32, config: Config) {
+        self.modules.enter(path, config);
+    }
+
+    /// Ends the module. Returns the configuration that nothing used.
+    pub fn leave_module(&mut self) -> Config {
+        self.modules.leave()
+    }
+
+    /// Lets the running module use another one; `ns` is NONE for `as *`.
+    pub fn use_module(&mut self, v: &Values, ns: u32, module: u32) -> R<()> {
+        if ns == NONE {
+            self.results.impure();
+            self.results.forget();
         }
-        let entry = Entry {
-            hash: call.hash,
-            callable: call.callable,
-            args: call.args,
-            args_len: call.args_len,
-            deps: deps as u32,
-            deps_len: (self.deps.len() - deps) as u32,
-            epoch: self.epoch,
-            result,
-        };
-        let mask = self.table.len() - 1;
-        let mut at = call.hash as usize & mask;
-        loop {
-            let e = self.table[at];
-            if e == NONE {
-                break;
-            }
-            // A stale entry for the same call makes way.
-            let old = &self.entries[e as usize];
-            if old.hash == call.hash && old.callable == call.callable {
-                self.entries[e as usize] = entry;
-                return;
-            }
-            at = (at + 1) & mask;
-        }
-        self.table[at] = self.entries.len() as u32;
-        self.entries.push(entry);
-        if self.entries.len() * 2 > self.table.len() {
-            let size = self.table.len() * 4;
-            self.table = vec![NONE; size];
-            for (i, e) in self.entries.iter().enumerate() {
-                let mut at = e.hash as usize & (size - 1);
-                while self.table[at] != NONE {
-                    at = (at + 1) & (size - 1);
-                }
-                self.table[at] = i as u32;
-            }
-        }
+        self.modules.uses(&self.slots, v, ns, module)
+    }
+
+    /// The slot that `ns.name` stands for.
+    pub fn named(&self, v: &Values, r: NsRef, member: Member) -> R<u32> {
+        self.modules.named(&self.slots, v, r, member)
+    }
+
+    /// The slot that an assignment to `ns.name` sets.
+    pub fn named_assigned(&self, v: &Values, r: NsRef) -> R<u32> {
+        self.modules.named_assigned(&self.slots, v, r)
+    }
+
+    /// The configuration that `with` gives.
+    pub fn configure(&mut self, values: Vec<(u32, V)>) -> Config {
+        self.modules.configure(values)
+    }
+
+    /// Lets `with` set a variable.
+    pub fn allow_config(&mut self, module: u32, sym: u32) {
+        self.modules.allow_config(module, sym);
+    }
+
+    /// The value `with` gives to a variable that is about to get its default.
+    #[inline]
+    pub fn take_configured(&mut self, slot: u32) -> Option<V> {
+        self.modules.take_configured(&self.slots, slot)
+    }
+
+    /// The part of the running configuration that is meant for a module it is
+    /// about to forward.
+    pub fn pass_config(&self, v: &mut Values, rule: Forward) -> Passed {
+        self.modules.pass_config(v, rule)
+    }
+
+    /// Whether `@forward` has to give a value to a variable in its `with`.
+    pub fn needs_value(&mut self, passed: &mut Passed, sym: u32, default: bool) -> bool {
+        self.modules.needs_value(passed, sym, default)
+    }
+
+    /// Makes the running module forward another one.
+    pub fn forward(&mut self, v: &mut Values, rule: Forward, module: u32, passed: &Passed, left: &Config) -> R<()> {
+        self.modules.forward(&mut self.slots, v, rule, module, passed, left)
     }
 }

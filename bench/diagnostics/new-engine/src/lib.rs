@@ -3,7 +3,7 @@
 //! implement. See README.md.
 //!
 //! Each layer uses only the ones before it:
-//! `values`, `vars`, `program`, `sheet`, `engine`.
+//! `values`, `files`, `vars`, `program`, `sheet`, `engine`.
 
 #![allow(clippy::needless_range_loop)]
 

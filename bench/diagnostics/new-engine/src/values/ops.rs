@@ -1,12 +1,8 @@
-//! Operators, and the text of values under construction.
+//! Operators.
 
 use super::base::*;
-use super::names::FIRST_BUILTIN;
+use super::number::*;
 use super::value::*;
-
-/// Tags in a function slot and in `V::Func`; no tag means a callable id.
-pub const BUILTIN: u32 = 1 << 31;
-pub const PLAIN: u32 = 1 << 30;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(u8)]
@@ -30,24 +26,6 @@ pub fn truthy(v: V) -> bool {
 }
 
 impl<'a> Values<'a> {
-    /// Appends a value as CSS to the scratch text.
-    #[inline]
-    pub fn scratch_write(&mut self, v: V, quote: bool) -> R<()> {
-        let mut out = std::mem::take(&mut self.scratch);
-        self.write(&mut out, v, false, quote)?;
-        self.scratch = out;
-        Ok(())
-    }
-
-    /// Interns the scratch text after `mark` and removes it.
-    #[inline]
-    pub fn scratch_done(&mut self, mark: usize) -> u32 {
-        // SAFETY: only `str`s and ASCII are ever written.
-        let id = self.strs.intern(unsafe { std::str::from_utf8_unchecked(&self.scratch[mark..]) });
-        self.scratch.truncate(mark);
-        id
-    }
-
     pub fn prefixed(&mut self, op: u8, v: V) -> R<V> {
         if matches!(v.k(), K::Calc(_)) {
             return error(format!("Undefined operation \"{}{}\".", op as char, self.inspect(v)));
@@ -151,14 +129,14 @@ impl<'a> Values<'a> {
             (_, K::Str(q, _)) => q,
             _ => false,
         };
-        let mark = self.scratch.len();
+        let mark = self.draft();
         for v in [a, b] {
             match v.k() {
-                K::Str(_, id) => put(&mut self.scratch, self.strs.get(id).as_bytes()),
-                _ => self.scratch_write(v, true)?,
+                K::Str(_, id) => self.draft_text(id),
+                _ => self.draft_value(v, true)?,
             }
         }
-        Ok(V::Str(quoted, self.scratch_done(mark)))
+        Ok(V::Str(quoted, self.intern_draft(mark)))
     }
 
     /// The unit and value of a number.
@@ -168,33 +146,4 @@ impl<'a> Values<'a> {
             _ => error(format!("{name}{} is not a number.", self.inspect(v))),
         }
     }
-
-    /// The name of a tagged function id.
-    pub fn function_name(&self, f: u32) -> &'a str {
-        self.strs.get(if f & BUILTIN != 0 {
-            FIRST_BUILTIN + (f & !BUILTIN)
-        } else if f & PLAIN != 0 {
-            f & !PLAIN
-        } else {
-            self.callable_names[f as usize]
-        })
-    }
-}
-
-/// `%` takes the sign of the right operand.
-pub fn modulo(a: f64, b: f64) -> f64 {
-    if a.is_infinite() {
-        return f64::NAN;
-    }
-    if b.is_infinite() {
-        return if a.is_sign_negative() == b.is_sign_negative() { a } else { f64::NAN };
-    }
-    if b > 0.0 {
-        return a.rem_euclid(b);
-    }
-    if b == 0.0 {
-        return f64::NAN;
-    }
-    let r = a.rem_euclid(b);
-    if r == 0.0 { 0.0 } else { r + b }
 }

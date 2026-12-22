@@ -2,7 +2,6 @@
 //! register machine. Units are worked out once, when the loop is compiled.
 //! Anything it cannot prove numeric runs the ordinary way.
 
-use super::Engine;
 use crate::program::*;
 use crate::values::*;
 
@@ -55,7 +54,7 @@ struct Var {
     written: bool,
 }
 
-pub struct Loop {
+struct Loop {
     cond: u32,
     vars: Vec<Var>,
     consts: Vec<(u8, f64)>,
@@ -289,19 +288,24 @@ impl Builder<'_> {
     }
 }
 
-impl<'a> Engine<'a> {
-    /// Runs a `@while` loop as arithmetic. False if it has to run normally.
-    pub fn numeric_loop(&mut self, cond: u32, body: Block) -> bool {
+/// The loops compiled so far.
+#[derive(Default)]
+pub struct Loops(Vec<Loop>);
+
+impl Loops {
+    /// Runs a `@while` loop as arithmetic on the variables of the frame at
+    /// hand. False if it has to run normally.
+    pub fn run(&mut self, ast: &Ast, locals: &mut [V], cond: u32, body: Block) -> bool {
         if cfg!(feature = "no-numeric-loops") {
             return false;
         }
         // One compiled version for each combination of units.
         let (mut found, mut versions, mut failed) = (None, 0, 0);
-        for (i, l) in self.loops.iter().enumerate().filter(|(_, l)| l.cond == cond) {
+        for (i, l) in self.0.iter().enumerate().filter(|(_, l)| l.cond == cond) {
             versions += 1;
             if !l.ok {
                 failed += 1;
-            } else if l.vars.iter().all(|v| !v.enters || matches!(self.local(v.slot).k(), K::Num(u, _) if u == v.unit)) {
+            } else if l.vars.iter().all(|v| !v.enters || matches!(locals[v.slot as usize].k(), K::Num(u, _) if u == v.unit)) {
                 found = Some(i);
                 break;
             }
@@ -311,21 +315,21 @@ impl<'a> Engine<'a> {
             None if versions >= 32 || failed >= 8 => return false,
             None => {
                 let out = Loop { cond, vars: Vec::new(), consts: Vec::new(), steps: Vec::new(), ok: true };
-                let mut b = Builder { ast: &self.ast, locals: self.locals(), out, next: 0, nested: 0 };
+                let mut b = Builder { ast, locals, out, next: 0, nested: 0 };
                 b.out.ok = b.while_loop(cond, body).is_some();
                 let done = b.out;
                 let ok = done.ok;
-                self.loops.push(done);
+                self.0.push(done);
                 if !ok {
                     return false;
                 }
-                self.loops.len() - 1
+                self.0.len() - 1
             }
         };
-        let l = &self.loops[i];
+        let l = &self.0[i];
         let mut regs = [0.0f64; REGS];
         for v in &l.vars {
-            regs[v.reg as usize] = match self.local(v.slot).k() {
+            regs[v.reg as usize] = match locals[v.slot as usize].k() {
                 K::Num(_, n) if v.enters => n,
                 _ => f64::from_bits(UNSET),
             };
@@ -334,12 +338,11 @@ impl<'a> Engine<'a> {
             regs[c.0 as usize] = c.1;
         }
         run(&l.steps, &mut regs);
-        for i2 in 0..self.loops[i].vars.len() {
-            let v = self.loops[i].vars[i2];
+        for v in &l.vars {
             let n = regs[v.reg as usize];
             // It stays unset if the loop ended before its first round.
             if v.written && n.to_bits() != UNSET {
-                self.set_local(v.slot, V::Num(v.unit, n));
+                locals[v.slot as usize] = V::Num(v.unit, n);
             }
         }
         true

@@ -1,5 +1,4 @@
 //! Names at the top level of modules: the slot of each, and what it holds now.
-//! Only `Vars` can get at the value of a variable.
 
 use crate::values::*;
 
@@ -148,25 +147,25 @@ impl Slots {
     pub fn defined(&self, member: Member, slot: u32) -> bool {
         match member {
             Member::Var => !self.globals[slot as usize].value.is_undef(),
-            Member::Function => self.function(slot) != NONE,
-            Member::Mixin => self.mixin(slot) != NONE,
+            _ => self.callable(member, slot) != NONE,
         }
     }
 
-    #[inline]
-    pub fn function(&self, slot: u32) -> u32 {
-        self.functions[slot as usize]
+    /// The id of a function or mixin, or NONE.
+    #[inline(always)]
+    pub fn callable(&self, member: Member, slot: u32) -> u32 {
+        match member {
+            Member::Var => unreachable!(),
+            Member::Function => self.functions[slot as usize],
+            Member::Mixin => self.mixins[slot as usize],
+        }
     }
-    #[inline]
-    pub fn mixin(&self, slot: u32) -> u32 {
-        self.mixins[slot as usize]
-    }
-    pub fn define_mixin(&mut self, slot: u32, id: u32) {
-        self.mixins[slot as usize] = id;
-    }
-    /// The caller forgets remembered results, which may have used the old one.
-    pub fn define_function(&mut self, slot: u32, id: u32) {
-        self.functions[slot as usize] = id;
+    pub fn define(&mut self, member: Member, slot: u32, id: u32) {
+        match member {
+            Member::Var => unreachable!(),
+            Member::Function => self.functions[slot as usize] = id,
+            Member::Mixin => self.mixins[slot as usize] = id,
+        }
     }
 
     /// Changes whenever the value of the variable does.
@@ -176,13 +175,13 @@ impl Slots {
     }
 
     #[inline]
-    pub(super) fn value(&self, slot: u32) -> V {
+    pub fn value(&self, slot: u32) -> V {
         self.globals[slot as usize].value
     }
 
     /// Reports whether the value is another one than before.
     #[inline]
-    pub(super) fn set(&mut self, slot: u32, v: V) -> bool {
+    pub fn set(&mut self, slot: u32, v: V) -> bool {
         let global = &mut self.globals[slot as usize];
         let changed = global.value != v;
         global.value = v;

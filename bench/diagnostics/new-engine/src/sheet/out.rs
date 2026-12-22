@@ -3,9 +3,6 @@
 //! nested rule relative to its siblings, not in the order text is produced.
 //! Selectors stay as ids until the end, when every `@extend` is known.
 
-use super::extend::{Extend, ModuleGraph};
-use super::media::MediaTable;
-use super::sel::Sels;
 use crate::values::*;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -50,23 +47,6 @@ pub const ROOT: u32 = 0;
 pub struct Out {
     pub text: Vec<u8>,
     pub nodes: Vec<Node>,
-}
-
-const SPACES: [u8; 64] = [b' '; 64];
-
-pub fn indent(out: &mut Vec<u8>, depth: usize) {
-    let mut n = depth * 2;
-    while n > 64 {
-        out.extend_from_slice(&SPACES);
-        n -= 64;
-    }
-    out.extend_from_slice(&SPACES[..n]);
-}
-
-impl Default for Out {
-    fn default() -> Self {
-        Self::new()
-    }
 }
 
 impl Out {
@@ -120,223 +100,73 @@ impl Out {
         self.nodes[id as usize].group_end = n.group_end;
         id
     }
-}
 
-/// The stylesheet that a compile builds: selectors, media queries, `@extend`s
-/// and output nodes. Its methods get the text table, and know no other value.
-pub struct Sheet {
-    pub sels: Sels,
-    pub media: MediaTable,
-    pub out: Out,
-    pub(super) extends: Vec<Extend>,
-}
-
-impl Sheet {
-    pub fn new() -> Self {
-        Sheet { sels: Sels::new(), media: MediaTable::default(), out: Out::new(), extends: Vec::new() }
-    }
-
-    /// Whether anything visible follows `node` in its parent.
-    #[inline]
-    fn has_following(&self, node: u32) -> R<bool> {
-        if self.out.nodes[node as usize].next == NONE {
-            return Ok(false);
-        }
-        let any = |extended: bool| {
-            let mut at = self.out.nodes[node as usize].next;
-            while at != NONE {
-                if self.node_counts(at, extended) {
-                    return true;
-                }
-                at = self.out.nodes[at as usize].next;
-            }
-            false
-        };
-        // Extensions so far may have revealed a placeholder rule, but they are
-        // only applied at the end.
-        let visible = any(false);
-        if !visible && !self.extends.is_empty() && any(true) {
-            return unsupported("a rule after an at-rule with an extended placeholder");
-        }
-        Ok(visible)
-    }
-
-    /// Visibility while the stylesheet still runs, with or without the rules
-    /// that only an `@extend` can reveal.
-    fn node_counts(&self, node: u32, extended: bool) -> bool {
-        let n = &self.out.nodes[node as usize];
-        match n.kind {
-            Kind::Rule if !extended && self.sels.sel_invisible(n.a) => false,
-            Kind::Rule | Kind::Media | Kind::Supports | Kind::Keyframe => {
-                let mut at = n.first;
-                while at != NONE {
-                    if self.node_counts(at, extended) {
-                        return true;
-                    }
-                    at = self.out.nodes[at as usize].next;
-                }
-                false
-            }
-            _ => true,
-        }
+    pub fn last_child(&self, node: u32) -> u32 {
+        self.nodes[node as usize].last
     }
 
     /// The node that declarations in `parent` go to, which is a fresh copy
     /// if anything was placed after it, even something that prints nothing.
     #[inline]
     pub fn leaf_parent(&mut self, parent: u32) -> u32 {
-        if parent != ROOT && self.out.nodes[parent as usize].next != NONE {
-            self.out.copy(parent)
+        if parent != ROOT && self.nodes[parent as usize].next != NONE {
+            self.copy(parent)
         } else {
             parent
         }
     }
 
-    /// Adds a block below `parent`, first climbing out of nodes that the
-    /// block cannot nest in.
-    pub fn add_block(&mut self, mut parent: u32, kind: Kind, a: u32, b: u32, through: impl Fn(&Self, u32) -> bool) -> R<u32> {
-        while parent != ROOT && through(self, parent) {
-            parent = self.out.nodes[parent as usize].parent;
-        }
-        if parent != ROOT && self.has_following(parent)? {
-            let p = self.out.nodes[parent as usize];
-            let last = self.out.nodes[p.parent as usize].last;
-            let l = self.out.nodes[last as usize];
-            parent = if l.kind == Kind::Media && p.kind == Kind::Media && l.a == p.a {
-                last
-            } else {
-                self.out.copy(parent)
-            };
-        }
-        Ok(self.out.add(parent, kind, a, b))
-    }
-
-    #[inline]
-    pub fn is_rule_node(&self, node: u32) -> bool {
-        self.out.nodes[node as usize].kind == Kind::Rule
-    }
-
-    // ---- final assembly -------------------------------------------------
-
-    pub fn finish(&mut self, strs: &mut Strs, modules: impl FnOnce() -> ModuleGraph) -> R<String> {
-        self.run_extends(strs, modules)?;
-        let mut out = Vec::with_capacity(self.out.text.len() * 3 / 2 + 1024);
-        let mut previous: Option<Node> = None;
-        let mut at = self.out.nodes[0].first;
-        while at != NONE {
-            let node = self.out.nodes[at as usize];
-            at = node.next;
-            if !self.visible(&node) {
-                continue;
-            }
-            if let Some(p) = previous {
-                if p.kind == Kind::AtLeaf {
-                    out.push(b';');
-                }
-                if node.trailing {
-                    out.push(b' ');
-                } else {
-                    out.push(b'\n');
-                    if p.group_end {
-                        out.push(b'\n');
-                    }
-                }
-            }
-            self.write_node(strs, &mut out, &node)?;
-            previous = Some(node);
-        }
-        if let Some(p) = previous {
-            if p.kind == Kind::AtLeaf {
-                out.push(b';');
-            }
+    /// Prints a declaration below `parent`, in the text node before it if
+    /// nothing was written since.
+    pub fn declaration(&mut self, parent: u32, name: [&[u8]; 2], colon: &[u8], value: &[u8]) {
+        let last = self.nodes[parent as usize].last;
+        let here = self.text.len() as u32;
+        let open = |n: &Node| n.kind == Kind::Text && n.b == here;
+        let node = if last != NONE && open(&self.nodes[last as usize]) {
+            last
+        } else {
+            self.add(parent, Kind::Text, here, here)
+        };
+        let n = &mut self.nodes[node as usize];
+        let out = &mut self.text;
+        if n.a != n.b {
             out.push(b'\n');
         }
-        // SAFETY: everything written came from `str`s, never cut inside a
-        // character.
-        let css = unsafe { String::from_utf8_unchecked(out) };
-        if css.is_ascii() {
-            Ok(css)
-        } else {
-            Ok(format!("@charset \"UTF-8\";\n{css}"))
-        }
+        indent(out, n.depth as usize);
+        put(out, name[0]);
+        put(out, name[1]);
+        out.extend_from_slice(colon);
+        put(out, value);
+        out.push(b';');
+        n.b = out.len() as u32;
     }
 
-    fn visible(&self, n: &Node) -> bool {
-        match n.kind {
-            Kind::Rule if self.sels.sel_invisible(n.a) => false,
-            Kind::Rule | Kind::Media | Kind::Supports | Kind::Keyframe => {
-                let mut at = n.first;
-                while at != NONE {
-                    let c = &self.out.nodes[at as usize];
-                    if matches!(c.kind, Kind::Text) || self.visible(c) {
-                        return true;
-                    }
-                    at = c.next;
-                }
-                false
-            }
-            _ => true,
-        }
-    }
-
-    fn write_node<'a>(&self, strs: &Strs<'a>, out: &mut Vec<u8>, n: &Node) -> R<()> {
-        match n.kind {
-            Kind::Text => {
-                out.extend_from_slice(&self.out.text[n.a as usize..n.b as usize]);
-                return Ok(());
-            }
-            Kind::Comment => {
-                let text = &self.out.text[n.a as usize..n.b as usize];
-                let skip = if n.trailing { n.depth as usize * 2 } else { 0 };
-                out.extend_from_slice(&text[skip..]);
-                return Ok(());
-            }
-            _ => indent(out, n.depth as usize),
-        }
-        match n.kind {
-            Kind::Rule => self.sels.write_rule_selector(strs, out, n.a, n.depth as usize)?,
-            Kind::Media => {
-                put(out, b"@media ");
-                put(out, strs.get(n.a).as_bytes());
-            }
-            Kind::Supports => {
-                put(out, b"@supports ");
-                put(out, strs.get(n.a).as_bytes());
-            }
-            _ => put(out, strs.get(n.a).as_bytes()),
-        }
-        if n.kind == Kind::AtLeaf {
-            return Ok(());
-        }
-        put(out, b" {");
-        let (mut previous, mut count) = (None::<Node>, 0);
-        let mut at = n.first;
-        while at != NONE {
-            let child = self.out.nodes[at as usize];
-            at = child.next;
-            if child.kind != Kind::Text && !self.visible(&child) {
+    /// Prints a comment that began at `column` below `parent`.
+    pub fn comment(&mut self, parent: u32, text: &str, column: usize, trailing: bool) -> u32 {
+        let start = self.text.len() as u32;
+        let node = self.add(parent, Kind::Comment, start, start);
+        let n = &mut self.nodes[node as usize];
+        n.trailing = trailing;
+        let depth = n.depth as usize;
+        let out = &mut self.text;
+        indent(out, depth);
+        let mut lines = text.split('\n');
+        put(out, lines.next().unwrap().as_bytes());
+        let rest: Vec<&str> = lines.collect();
+        let blank = |l: &str| l.bytes().all(|b| b == b' ' || b == b'\t');
+        let spaces = |l: &&str| l.bytes().take_while(|b| matches!(b, b' ' | b'\t')).count();
+        let min = rest.iter().filter(|l| !blank(l)).map(spaces).min();
+        let min = min.unwrap_or(0).min(column);
+        for (i, line) in rest.iter().enumerate() {
+            if blank(line) {
+                out.push(if i + 1 == rest.len() { b' ' } else { b'\n' });
                 continue;
             }
-            if previous.is_some_and(|p| p.kind == Kind::AtLeaf) {
-                out.push(b';');
-            }
-            out.push(if child.trailing { b' ' } else { b'\n' });
-            self.write_node(strs, out, &child)?;
-            previous = Some(child);
-            count += 1;
+            out.push(b'\n');
+            indent(out, depth);
+            out.extend_from_slice(&line.as_bytes()[min..]);
         }
-        if let Some(p) = previous {
-            if p.kind == Kind::AtLeaf {
-                out.push(b';');
-            }
-            if count == 1 && p.trailing {
-                out.push(b' ');
-            } else {
-                out.push(b'\n');
-                indent(out, n.depth as usize);
-            }
-        }
-        out.push(b'}');
-        Ok(())
+        n.b = out.len() as u32;
+        node
     }
 }

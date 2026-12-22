@@ -3,7 +3,8 @@
 
 use super::base::*;
 use super::calc::CalcKind;
-use super::names;
+use super::color::*;
+use super::number::*;
 use super::ops::*;
 use super::value::*;
 
@@ -94,7 +95,7 @@ pub static BUILTINS: &[Builtin] = &[
         if u != 0 {
             return error(format!("$number: Expected {} to have no units.", e.inspect(a[0])));
         }
-        Ok(V::Num(names::PERCENT, n * 100.0))
+        Ok(V::Num(PERCENT, n * 100.0))
     }),
     f("ceil", NUMBER, 1, |e, a| rounding(e, a, f64::ceil)),
     f("floor", NUMBER, 1, |e, a| rounding(e, a, f64::floor)),
@@ -115,7 +116,7 @@ pub static BUILTINS: &[Builtin] = &[
     f("nth", &["list", "n"], 2, |e, a| {
         let i = list_index(e, a[1], length(e, a[0]))?;
         if let K::Map(m) = a[0].k() {
-            let entry = e.maps[m as usize].entries()[i];
+            let entry = e.map_at(m).entries()[i];
             return Ok(e.list(&[entry.key, entry.value], Sep::Space, false));
         }
         let list = e.as_list(a[0]);
@@ -143,7 +144,7 @@ pub static BUILTINS: &[Builtin] = &[
         let sep = separator(e, a[2], auto)?;
         let brackets = match a[3].k() {
             K::Undef => x.brackets,
-            K::Str(_, id) if e.strs.get(id) == "auto" => x.brackets,
+            K::Str(_, id) if e.text(id) == "auto" => x.brackets,
             _ => truthy(a[3]),
         };
         let items = [x.items(), y.items()].concat();
@@ -205,17 +206,17 @@ pub static BUILTINS: &[Builtin] = &[
     f("quote", STRING, 1, |e, a| Ok(V::Str(true, string(e, a[0], "string")?.1))),
     f("str-length", STRING, 1, |e, a| {
         let (_, id) = string(e, a[0], "string")?;
-        Ok(V::Num(0, e.strs.get(id).chars().count() as f64))
+        Ok(V::Num(0, e.text(id).chars().count() as f64))
     }),
     f("str-index", &["string", "substring"], 2, |e, a| {
-        let s = e.strs.get(string(e, a[0], "string")?.1);
-        let sub = e.strs.get(string(e, a[1], "substring")?.1);
+        let s = e.text(string(e, a[0], "string")?.1);
+        let sub = e.text(string(e, a[1], "substring")?.1);
         let before = |i: usize| if s.is_ascii() { i } else { s[..i].chars().count() };
         Ok(s.find(sub).map_or(V::Null, |i| V::Num(0, (before(i) + 1) as f64)))
     }),
     f("str-slice", &["string", "start-at", "end-at"], 2, |e, a| {
         let (quoted, id) = string(e, a[0], "string")?;
-        let s = e.strs.get(id);
+        let s = e.text(id);
         let ascii = s.is_ascii();
         let len = if ascii { s.len() } else { s.chars().count() } as i64;
         let start = integer(e, a[1], "start-at")?;
@@ -242,7 +243,7 @@ pub static BUILTINS: &[Builtin] = &[
         let (quoted, id) = string(e, a[0], "string")?;
         let (_, insert) = string(e, a[1], "insert")?;
         let index = integer(e, a[2], "index")?;
-        let s = e.strs.get(id);
+        let s = e.text(id);
         let len = s.chars().count() as i64;
         let at = match index {
             0 => 0,
@@ -250,23 +251,23 @@ pub static BUILTINS: &[Builtin] = &[
             n => (len + n + 1).max(0),
         };
         let at = s.char_indices().nth(at as usize).map_or(s.len(), |c| c.0);
-        let text = format!("{}{}{}", &s[..at], e.strs.get(insert), &s[at..]);
+        let text = format!("{}{}{}", &s[..at], e.text(insert), &s[at..]);
         Ok(e.str(quoted, &text))
     }),
     f("to-upper-case", STRING, 1, |e, a| {
         let (quoted, id) = string(e, a[0], "string")?;
-        let text = e.strs.get(id).to_ascii_uppercase();
+        let text = e.text(id).to_ascii_uppercase();
         Ok(e.str(quoted, &text))
     }),
     f("to-lower-case", STRING, 1, |e, a| {
         let (quoted, id) = string(e, a[0], "string")?;
-        let text = e.strs.get(id).to_ascii_lowercase();
+        let text = e.text(id).to_ascii_lowercase();
         Ok(e.str(quoted, &text))
     }),
     no("unique-id"),
     // Introspection.
     f("type-of", &["value"], 1, |e, a| {
-        Ok(V::Str(false, e.type_ids[type_index(e, a[0])]))
+        Ok(V::Str(false, e.type_name(a[0])))
     }),
     f("inspect", &["value"], 1, |e, a| {
         let mut out = Vec::new();
@@ -275,8 +276,8 @@ pub static BUILTINS: &[Builtin] = &[
         Ok(e.str(false, &text))
     }),
     f("keywords", &["args"], 1, |e, a| match a[0].k() {
-        K::List(l) if e.lists[l as usize].is_args() => {
-            let k = e.lists[l as usize].keywords;
+        K::List(l) if e.list_at(l).is_args() => {
+            let k = e.list_at(l).keywords;
             Ok(if k == NO_KEYWORDS { e.map(&[]) } else { V::Map(k) })
         }
         _ => error(format!("$args: {} is not an argument list.", e.inspect(a[0]))),
@@ -314,15 +315,15 @@ pub static BUILTINS: &[Builtin] = &[
     f("blue", COLOR, 1, |e, a| channel(e, a, 2)),
     f("hue", COLOR, 1, |e, a| {
         let h = color(e, a[0], "color")?.hsl()[0];
-        Ok(V::Num(e.strs.intern("deg"), h))
+        Ok(V::Num(e.intern("deg"), h))
     }),
-    f("saturation", COLOR, 1, |e, a| Ok(V::Num(names::PERCENT, color(e, a[0], "color")?.hsl()[1]))),
-    f("lightness", COLOR, 1, |e, a| Ok(V::Num(names::PERCENT, color(e, a[0], "color")?.hsl()[2]))),
-    f("whiteness", COLOR, 1, |e, a| Ok(V::Num(names::PERCENT, color(e, a[0], "color")?.hwb()[1]))),
-    f("blackness", COLOR, 1, |e, a| Ok(V::Num(names::PERCENT, color(e, a[0], "color")?.hwb()[2]))),
+    f("saturation", COLOR, 1, |e, a| Ok(V::Num(PERCENT, color(e, a[0], "color")?.hsl()[1]))),
+    f("lightness", COLOR, 1, |e, a| Ok(V::Num(PERCENT, color(e, a[0], "color")?.hsl()[2]))),
+    f("whiteness", COLOR, 1, |e, a| Ok(V::Num(PERCENT, color(e, a[0], "color")?.hwb()[1]))),
+    f("blackness", COLOR, 1, |e, a| Ok(V::Num(PERCENT, color(e, a[0], "color")?.hwb()[2]))),
     f("alpha", COLOR, 1, |e, a| {
         if let K::Str(false, id) = a[0].k() {
-            let s = e.strs.get(id);
+            let s = e.text(id);
             let name = s.trim_start_matches(|c: char| c.is_ascii_alphabetic());
             if name.len() < s.len() && name.trim_start().starts_with('=') {
                 let text = format!("alpha({s})");
@@ -429,7 +430,7 @@ pub static BUILTINS: &[Builtin] = &[
             return Ok(e.map_merge(map, &[entry]));
         }
         let K::Map(last) = e.map(&[entry]).k() else { unreachable!() };
-        let last = e.maps[last as usize];
+        let last = e.map_at(last);
         merge_at(e, map, &a[1..a.len() - 2], last)
     }),
     f("color.channel", &["color", "channel", "space"], 2, |e, a| {
@@ -439,7 +440,7 @@ pub static BUILTINS: &[Builtin] = &[
         };
         let space = match a[2].k() {
             K::Undef | K::Null => c.space,
-            K::Str(false, id) => match e.strs.get(id).to_ascii_lowercase().as_str() {
+            K::Str(false, id) => match e.text(id).to_ascii_lowercase().as_str() {
                 "rgb" => Space::Rgb,
                 "hsl" => Space::Hsl,
                 "hwb" => Space::Hwb,
@@ -447,7 +448,7 @@ pub static BUILTINS: &[Builtin] = &[
             },
             _ => return error(format!("$space: Expected {} to be an unquoted string.", e.inspect(a[2]))),
         };
-        let name = e.strs.get(name);
+        let name = e.text(name);
         if name == "alpha" {
             return Ok(V::Num(0, c.alpha));
         }
@@ -462,13 +463,13 @@ pub static BUILTINS: &[Builtin] = &[
         let v = if space == c.space { c.ch[i] } else { c.to(space).ch[i] };
         Ok(match (space, i) {
             (Space::Rgb, _) => V::Num(0, v),
-            (_, 0) => V::Num(e.strs.intern("deg"), v),
+            (_, 0) => V::Num(e.intern("deg"), v),
             // In this order, as Dart Sass rounds.
-            _ => V::Num(names::PERCENT, v * 100.0 / 100.0),
+            _ => V::Num(PERCENT, v * 100.0 / 100.0),
         })
     }),
     f("color.alpha", COLOR, 1, |e, a| match a[0].k() {
-        K::Color(c) => Ok(V::Num(0, e.colors[c as usize].alpha)),
+        K::Color(c) => Ok(V::Num(0, e.color_at(c).alpha)),
         _ => unsupported("color.alpha() without a color"),
     }),
     f("color.grayscale", COLOR, 1, |e, a| match a[0].k() {
@@ -514,13 +515,12 @@ pub fn string(e: &Values, v: V, name: &str) -> R<(bool, u32)> {
 /// A name argument as variables and functions go by it.
 pub fn name_of(e: &mut Values, v: V) -> R<u32> {
     let (_, id) = string(e, v, "name")?;
-    let s = e.strs.get(id);
-    Ok(if s.contains('_') { e.strs.intern(&s.replace('_', "-")) } else { id })
+    Ok(e.symbol_of(id))
 }
 
 fn color(e: &Values, v: V, name: &str) -> R<Color> {
     match v.k() {
-        K::Color(c) => Ok(e.colors[c as usize]),
+        K::Color(c) => Ok(e.color_at(c)),
         _ => error(format!("${name}: {} is not a color.", e.inspect(v))),
     }
 }
@@ -561,14 +561,14 @@ fn bounded(e: &Values, v: V, name: &str, min: f64, max: f64) -> R<f64> {
 
 fn angle(e: &mut Values, v: V, name: &str) -> R<f64> {
     let (u, n) = number_named(e, v, name)?;
-    let deg = e.strs.intern("deg");
+    let deg = e.intern("deg");
     Ok(n * e.unit_factor(u, deg).unwrap_or(1.0))
 }
 
 fn length(e: &Values, v: V) -> u32 {
     match v.k() {
-        K::List(l) => e.lists[l as usize].len,
-        K::Map(m) => e.maps[m as usize].len,
+        K::List(l) => e.list_at(l).len,
+        K::Map(m) => e.map_at(m).len,
         _ => 1,
     }
 }
@@ -594,32 +594,12 @@ fn separator(e: &Values, v: V, auto: Sep) -> R<Sep> {
             _ => error(format!("$separator: {} is not a string.", e.inspect(v))),
         };
     };
-    match e.strs.get(id) {
+    match e.text(id) {
         "auto" => Ok(auto),
         "comma" => Ok(Sep::Comma),
         "space" => Ok(Sep::Space),
         "slash" => Ok(Sep::Slash),
         _ => error("$separator: Must be \"space\", \"comma\", \"slash\", or \"auto\"."),
-    }
-}
-
-pub const TYPES: [&str; 11] =
-    ["null", "bool", "number", "string", "color", "arglist", "list", "map", "calculation", "function", "mixin"];
-
-/// Which of `TYPES` a value has.
-pub fn type_index(e: &Values, v: V) -> usize {
-    match v.k() {
-        K::Undef | K::Null => 0,
-        K::Bool(_) => 1,
-        K::Num(..) | K::Slash(_) => 2,
-        K::Str(..) => 3,
-        K::Color(_) => 4,
-        K::List(l) if e.lists[l as usize].is_args() => 5,
-        K::List(_) => 6,
-        K::Map(_) => 7,
-        K::Calc(_) | K::CalcOp(_) => 8,
-        K::Func(_) => 9,
-        K::Mixin(_) => 10,
     }
 }
 
@@ -695,21 +675,21 @@ fn rounding(e: &mut Values, a: &[V], op: fn(f64) -> f64) -> R<V> {
 // ---- colors ---------------------------------------------------------------
 
 fn css_call(e: &mut Values, name: &str, args: &[V]) -> R<V> {
-    let mark = e.scratch.len();
-    e.scratch.extend_from_slice(name.as_bytes());
-    e.scratch.push(b'(');
+    let mark = e.draft();
+    e.draft_bytes(name.as_bytes());
+    e.draft_bytes(b"(");
     for (i, &v) in args.iter().enumerate() {
         if i > 0 {
-            e.scratch.extend_from_slice(b", ");
+            e.draft_bytes(b", ");
         }
-        e.scratch_write(v, true)?;
+        e.draft_value(v, true)?;
     }
-    e.scratch.push(b')');
-    Ok(V::Str(false, e.scratch_done(mark)))
+    e.draft_bytes(b")");
+    Ok(V::Str(false, e.intern_draft(mark)))
 }
 
 fn is_var(e: &Values, v: V) -> bool {
-    matches!(v.k(), K::Str(false, id) if starts(e.strs.get(id), "var("))
+    matches!(v.k(), K::Str(false, id) if starts(e.text(id), "var("))
 }
 
 fn starts(s: &str, prefix: &str) -> bool {
@@ -721,7 +701,7 @@ fn is_special(e: &Values, v: V) -> bool {
     match v.k() {
         K::Calc(_) => true,
         K::Str(false, id) => {
-            let s = e.strs.get(id);
+            let s = e.text(id);
             ["calc(", "var(", "env(", "min(", "max(", "clamp(", "attr(", "if("].iter().any(|p| starts(s, p))
         }
         _ => false,
@@ -732,7 +712,7 @@ fn unit_or_percent(e: &Values, v: V, name: &str, max: f64) -> R<f64> {
     let (u, n) = number_named(e, v, name)?;
     match u {
         0 => Ok(n),
-        names::PERCENT => Ok(n * max / 100.0),
+        PERCENT => Ok(n * max / 100.0),
         _ => error(format!("${name}: Expected {} to have unit \"%\" or no units.", e.inspect(v))),
     }
 }
@@ -763,7 +743,7 @@ fn channels(e: &mut Values, v: V, name: &str) -> R<Result<Vec<V>, V>> {
         return error("$channels must be an unbracketed, space-separated list.");
     }
     let mut out = list.items().to_vec();
-    if out.iter().any(|&v| matches!(v.k(), K::Str(false, id) if e.strs.get(id).contains('/') || ["none", "from"].iter().any(|w| e.strs.get(id).eq_ignore_ascii_case(w)))) {
+    if out.iter().any(|&v| matches!(v.k(), K::Str(false, id) if e.text(id).contains('/') || ["none", "from"].iter().any(|w| e.text(id).eq_ignore_ascii_case(w)))) {
         return unsupported(format!("this form of {name}()"));
     }
     if out.len() > 3 {
@@ -776,7 +756,7 @@ fn channels(e: &mut Values, v: V, name: &str) -> R<Result<Vec<V>, V>> {
         return error("Missing channel.");
     }
     if let K::Slash(s) = out[2].k() {
-        let (left, right) = (e.slashes[s as usize].left, e.slashes[s as usize].right);
+        let (left, right) = e.slash_parts(s);
         out[2] = left;
         out.push(right);
     } else {
@@ -907,8 +887,8 @@ fn update(e: &mut Values, a: &[V], how: Update) -> R<V> {
     if !a[10].is_unset() {
         // Only where it names the space that the channels imply anyway.
         match a[10].k() {
-            K::Str(false, id) if e.strs.get(id).eq_ignore_ascii_case("rgb") && rgb && !hsl && !hwb && !set(4) => {}
-            K::Str(false, id) if e.strs.get(id).eq_ignore_ascii_case("hsl") && (hsl || set(4)) && !rgb && !hwb => {
+            K::Str(false, id) if e.text(id).eq_ignore_ascii_case("rgb") && rgb && !hsl && !hwb && !set(4) => {}
+            K::Str(false, id) if e.text(id).eq_ignore_ascii_case("hsl") && (hsl || set(4)) && !rgb && !hwb => {
                 if set(4) && c.hsl()[1] < 1e-9 {
                     return unsupported("changing the hue of a gray with $space");
                 }
@@ -931,7 +911,7 @@ fn update(e: &mut Values, a: &[V], how: Update) -> R<V> {
         }
         p[i] = Some(if how == Update::Scale {
             let (u, _) = e.number(a[i], &format!("${name}: "))?;
-            if u != names::PERCENT {
+            if u != PERCENT {
                 return error(format!("${name}: Expected {} to have unit \"%\".", e.inspect(a[i])));
             }
             bounded(e, a[i], name, -100.0, 100.0)? / 100.0
@@ -939,7 +919,7 @@ fn update(e: &mut Values, a: &[V], how: Update) -> R<V> {
             angle(e, a[i], name)?
         } else if i == 9 && how == Update::Change {
             let (u, _) = e.number(a[i], "$alpha: ")?;
-            if u == names::PERCENT {
+            if u == PERCENT {
                 bounded(e, a[i], name, 0.0, 100.0)? / 100.0
             } else {
                 bounded(e, a[i], name, 0.0, 1.0)?

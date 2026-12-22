@@ -1,0 +1,177 @@
+//! Sass numbers: equal within a small distance, and written with ten decimals.
+
+use super::base::put;
+
+#[inline]
+pub fn fuzzy_eq(a: f64, b: f64) -> bool {
+    a == b || ((a - b).abs() <= 1e-11 && (a * 1e11).round() == (b * 1e11).round())
+}
+#[inline]
+pub fn fuzzy_lt(a: f64, b: f64) -> bool {
+    a < b && !fuzzy_eq(a, b)
+}
+#[inline]
+pub fn fuzzy_le(a: f64, b: f64) -> bool {
+    a < b || fuzzy_eq(a, b)
+}
+pub fn fuzzy_int(n: f64) -> Option<i64> {
+    let r = n.round();
+    (n.is_finite() && fuzzy_eq(n, r) && r.abs() < 9e18).then_some(r as i64)
+}
+pub fn fuzzy_round(n: f64) -> f64 {
+    if n > 0.0 {
+        if fuzzy_lt(n % 1.0, 0.5) { n.floor() } else { n.ceil() }
+    } else if fuzzy_le((n % 1.0).abs(), 0.5) {
+        n.ceil()
+    } else {
+        n.floor()
+    }
+}
+
+/// Writes a number as `inspect()` does: with every digit it needs.
+pub fn write_exact(out: &mut Vec<u8>, n: f64) {
+    if !n.is_finite() || n.fract() == 0.0 {
+        write_f64(out, n);
+    } else {
+        put(out, shortest(n).as_bytes());
+    }
+}
+
+/// The shortest decimal that identifies the double. Of two that are equally
+/// close JavaScript takes the even one, which formatting to a fixed number of
+/// digits does too.
+fn shortest(n: f64) -> String {
+    let text = format!("{n:e}");
+    let digits = text.bytes().take_while(|&b| b != b'e').filter(u8::is_ascii_digit).count();
+    let even = format!("{n:.*e}", digits - 1);
+    let exact = if even.parse() == Ok(n) { even } else { text };
+    let (digits, exponent) = exact.split_once('e').unwrap();
+    let decimals = digits.len() as i32 - digits.find('.').map_or(digits.len() as i32, |i| i as i32 + 1);
+    let decimals = decimals - exponent.parse::<i32>().unwrap();
+    // More decimals than the double needs would show digits of its own.
+    format!("{n:.*}", decimals.max(0) as usize)
+}
+
+/// Writes a number as CSS: at most ten decimals, rounding the shortest
+/// decimal that identifies the double.
+pub fn write_f64(out: &mut Vec<u8>, n: f64) {
+    if !n.is_finite() {
+        out.extend_from_slice(if n.is_nan() { b"NaN" } else if n < 0.0 { b"-Infinity" } else { b"Infinity" });
+        return;
+    }
+    let start = out.len();
+    let a = n.abs();
+    if a < 1e5 {
+        if n < 0.0 {
+            out.push(b'-');
+        }
+        let scaled = a * 1e10;
+        let rounded = scaled.round();
+        // Below 1e5 the shortest decimal and the double differ by well under
+        // 0.2 of the tenth decimal, so away from a tie both round alike.
+        if ((scaled - rounded).abs() - 0.5).abs() > 0.2 {
+            let r = rounded as u64;
+            if r == 0 {
+                out.truncate(start);
+                out.push(b'0');
+                return;
+            }
+            let (int, mut frac) = (r / 10_000_000_000, r % 10_000_000_000);
+            write_int(out, int);
+            if frac != 0 {
+                let mut digits = 10;
+                while frac % 100 == 0 {
+                    frac /= 100;
+                    digits -= 2;
+                }
+                if frac % 10 == 0 {
+                    frac /= 10;
+                    digits -= 1;
+                }
+                let at = out.len();
+                out.resize(at + 1 + digits, b'.');
+                for i in (1..=digits).rev() {
+                    out[at + i] = b'0' + (frac % 10) as u8;
+                    frac /= 10;
+                }
+            }
+            return;
+        }
+        out.truncate(start);
+    }
+    write_f64_slow(out, n);
+}
+
+fn write_int(out: &mut Vec<u8>, mut n: u64) {
+    if n < 10 {
+        out.push(b'0' + n as u8);
+        return;
+    }
+    let mut buf = [0u8; 20];
+    let mut at = 20;
+    while n > 0 {
+        at -= 1;
+        buf[at] = b'0' + (n % 10) as u8;
+        n /= 10;
+    }
+    out.extend_from_slice(&buf[at..]);
+}
+
+#[cold]
+fn write_f64_slow(out: &mut Vec<u8>, n: f64) {
+    let a = n.abs();
+    if a.fract() == 0.0 {
+        let text = if a < 9_223_372_036_854_775_808.0 { format!("{a:.0}") } else { format!("{a}") };
+        if n < 0.0 && a != 0.0 {
+            out.push(b'-');
+        }
+        put(out, text.as_bytes());
+        return;
+    }
+    let text = shortest(a);
+    let (int, frac) = text.split_once('.').unwrap_or((&text, ""));
+    let mut digits: Vec<u8> = std::iter::once(b'0').chain(int.bytes()).chain(frac.bytes().take(10)).collect();
+    let point = 1 + int.len();
+    if frac.len() > 10 && frac.as_bytes()[10] >= b'5' {
+        let mut i = digits.len() - 1;
+        while digits[i] == b'9' {
+            digits[i] = b'0';
+            i -= 1;
+        }
+        digits[i] += 1;
+    }
+    while digits.len() > point && digits.last() == Some(&b'0') {
+        digits.pop();
+    }
+    let from = usize::from(digits[0] == b'0');
+    if digits[from..].iter().all(|&d| d == b'0') {
+        out.push(b'0');
+        return;
+    }
+    if n < 0.0 {
+        out.push(b'-');
+    }
+    out.extend_from_slice(&digits[from..point]);
+    if digits.len() > point {
+        out.push(b'.');
+        out.extend_from_slice(&digits[point..]);
+    }
+}
+
+/// `%` takes the sign of the right operand.
+pub fn modulo(a: f64, b: f64) -> f64 {
+    if a.is_infinite() {
+        return f64::NAN;
+    }
+    if b.is_infinite() {
+        return if a.is_sign_negative() == b.is_sign_negative() { a } else { f64::NAN };
+    }
+    if b > 0.0 {
+        return a.rem_euclid(b);
+    }
+    if b == 0.0 {
+        return f64::NAN;
+    }
+    let r = a.rem_euclid(b);
+    if r == 0.0 { 0.0 } else { r + b }
+}

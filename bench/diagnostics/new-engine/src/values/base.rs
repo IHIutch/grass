@@ -157,6 +157,17 @@ pub fn put(out: &mut Vec<u8>, s: &[u8]) {
     }
 }
 
+const SPACES: [u8; 64] = [b' '; 64];
+
+pub fn indent(out: &mut Vec<u8>, depth: usize) {
+    let mut n = depth * 2;
+    while n > 64 {
+        out.extend_from_slice(&SPACES);
+        n -= 64;
+    }
+    out.extend_from_slice(&SPACES[..n]);
+}
+
 /// Appends a few ids.
 #[inline(always)]
 pub fn put_ids(out: &mut Vec<u32>, ids: &[u32]) {
@@ -198,7 +209,7 @@ fn same_bytes(a: &[u8], b: &[u8]) -> bool {
 
 /// Interned strings: equal text has an equal id.
 pub struct Strs<'a> {
-    pub bump: &'a Bump,
+    bump: &'a Bump,
     items: Vec<&'a str>,
     table: Vec<(u32, u32)>,
     mask: usize,
@@ -208,6 +219,11 @@ impl<'a> Strs<'a> {
     pub fn new(bump: &'a Bump) -> Self {
         const SIZE: usize = 1 << 14;
         Strs { bump, items: Vec::with_capacity(8192), table: vec![(0, NONE); SIZE], mask: SIZE - 1 }
+    }
+
+    /// Room that lives as long as the texts.
+    pub fn alloc(&self, size: usize, align: usize) -> *mut u8 {
+        self.bump.alloc(size, align)
     }
 
     #[inline]

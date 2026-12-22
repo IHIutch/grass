@@ -1,0 +1,194 @@
+//! Characters, words, white space and comments.
+
+use super::Parser;
+use crate::values::*;
+
+impl<'a> Parser<'_, 'a> {
+    #[inline]
+    pub(super) fn peek(&self) -> u8 {
+        if self.at < self.s.len() {
+            self.s[self.at]
+        } else {
+            0
+        }
+    }
+    #[inline]
+    pub(super) fn peek_at(&self, n: usize) -> u8 {
+        self.s.get(self.at + n).copied().unwrap_or(0)
+    }
+    pub(super) fn err<T>(&self, message: &str) -> R<T> {
+        let line = 1 + self.s[..self.at.min(self.s.len())].iter().filter(|&&b| b == b'\n').count();
+        error(format!("{message} (line {line})"))
+    }
+    pub(super) fn todo<T>(&self, message: &str) -> R<T> {
+        let line = 1 + self.s[..self.at.min(self.s.len())].iter().filter(|&&b| b == b'\n').count();
+        unsupported(format!("{message} (line {line})"))
+    }
+    /// Dart Sass reports this only when the code runs, and accepts it otherwise.
+    pub(super) fn err_if_run<T>(&self, message: &str) -> R<T> {
+        self.todo(message)
+    }
+    pub(super) fn expect(&mut self, c: u8) -> R<()> {
+        if self.peek() != c {
+            return self.err(&format!("expected \"{}\".", c as char));
+        }
+        self.at += 1;
+        Ok(())
+    }
+
+    /// Skips whitespace and comments.
+    #[inline]
+    pub(super) fn ws(&mut self) -> R<()> {
+        loop {
+            let c = self.peek();
+            if is_space(c) {
+                self.at += 1 + spaces(&self.s[self.at + 1..]);
+            } else if c == b'/' && matches!(self.peek_at(1), b'/' | b'*') {
+                self.comment()?;
+            } else {
+                return Ok(());
+            }
+        }
+    }
+
+    pub(super) fn comment(&mut self) -> R<()> {
+        if self.peek_at(1) == b'/' {
+            self.at += memchr(b'\n', &self.s[self.at..]);
+            return Ok(());
+        }
+        self.at += 2;
+        loop {
+            self.at += memchr(b'*', &self.s[self.at..]);
+            if self.at >= self.s.len() {
+                return self.err("expected more input.");
+            }
+            self.at += 1;
+            if self.peek() == b'/' {
+                self.at += 1;
+                return Ok(());
+            }
+        }
+    }
+
+    pub(super) fn starts_ident(&self) -> bool {
+        self.starts_ident_at(0)
+    }
+    fn starts_ident_at(&self, n: usize) -> bool {
+        let c = self.peek_at(n);
+        is_name_start(c)
+            || c == b'\\'
+            || c == b'-' && (is_name_start(self.peek_at(n + 1)) || matches!(self.peek_at(n + 1), b'-' | b'\\'))
+    }
+    /// Whether an identifier starts here, counting `#{`.
+    pub(super) fn starts_interp_ident(&self) -> bool {
+        let n = usize::from(self.peek() == b'-');
+        self.starts_ident() || self.peek_at(n) == b'#' && self.peek_at(n + 1) == b'{'
+    }
+
+    #[inline]
+    pub(super) fn ident(&mut self) -> R<&'a str> {
+        if !is_name_start(self.peek()) && !self.starts_ident() {
+            return self.err("Expected identifier.");
+        }
+        let start = self.at;
+        self.name_rest()?;
+        Ok(&self.src[start..self.at])
+    }
+
+    #[inline]
+    pub(super) fn name_rest(&mut self) -> R<()> {
+        loop {
+            self.at += name_len(&self.s[self.at..]);
+            if self.peek() != b'\\' {
+                return Ok(());
+            }
+            let next = self.peek_at(1);
+            // An escape a name does not need is dropped from it.
+            if is_name(next) || is_space(next) || next == 0 {
+                return self.todo("this escape in an identifier");
+            }
+            self.at += 2;
+        }
+    }
+
+    /// Scans a word in any case.
+    pub(super) fn scan_word(&mut self, word: &str) -> bool {
+        let found = self.s[self.at..].get(..word.len()).is_some_and(|w| w.eq_ignore_ascii_case(word.as_bytes()))
+            && !is_name(self.peek_at(word.len()))
+            && self.peek_at(word.len()) != b'#';
+        if found {
+            self.at += word.len();
+        }
+        found
+    }
+}
+
+/// How many name characters `s` starts with. Works on eight bytes at a time,
+/// because a loop over single bytes ends in a mispredicted branch.
+#[inline]
+pub fn name_len(s: &[u8]) -> usize {
+    const ONES: u64 = 0x0101_0101_0101_0101;
+    const HIGH: u64 = 0x80 * ONES;
+    // The high bit of each byte that is at least `from`, for bytes below 128.
+    let at_least = |x: u64, from: u8| x + (0x80 - u64::from(from)) * ONES;
+    let mut i = 0;
+    while let Some(word) = s.get(i..i + 8) {
+        let x = u64::from_le_bytes(word.try_into().unwrap());
+        let low = x & !HIGH;
+        let letter = low | (0x20 * ONES);
+        let letters = at_least(letter, b'a') & !at_least(letter, b'z' + 1);
+        let digits = at_least(low, b'0') & !at_least(low, b'9' + 1);
+        let other = |c: u8| !at_least(low ^ (u64::from(c) * ONES), 1);
+        let stop = !(letters | digits | other(b'-') | other(b'_') | x) & HIGH;
+        if stop != 0 {
+            return i + stop.trailing_zeros() as usize / 8;
+        }
+        i += 8;
+    }
+    s[i..].iter().position(|&b| !is_name(b)).map_or(s.len(), |n| i + n)
+}
+
+/// How many spaces `s` starts with, up to eight.
+#[inline]
+pub fn spaces(s: &[u8]) -> usize {
+    match s.get(..8) {
+        Some(word) => {
+            let x = u64::from_le_bytes(word.try_into().unwrap()) ^ 0x2020_2020_2020_2020;
+            x.trailing_zeros() as usize / 8
+        }
+        None => 0,
+    }
+}
+
+/// Offset of `needle`, or the length if absent.
+#[inline]
+pub fn memchr(needle: u8, s: &[u8]) -> usize {
+    let pattern = u64::from(needle) * 0x0101_0101_0101_0101;
+    let mut i = 0;
+    while i + 8 <= s.len() {
+        let x = u64::from_le_bytes(s[i..i + 8].try_into().unwrap()) ^ pattern;
+        let hit = x.wrapping_sub(0x0101_0101_0101_0101) & !x & 0x8080_8080_8080_8080;
+        if hit != 0 {
+            return i + hit.trailing_zeros() as usize / 8;
+        }
+        i += 8;
+    }
+    s[i..].iter().position(|&b| b == needle).map_or(s.len(), |p| i + p)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn finds_the_end_of_a_name() {
+        for c in 0..=255u8 {
+            for at in 0..10 {
+                let mut s = *b"aZ09-_\xc3\xa9zz";
+                s[at] = c;
+                let expected = s.iter().position(|&b| !is_name(b)).unwrap_or(s.len());
+                assert_eq!(name_len(&s), expected, "{s:?}");
+            }
+        }
+    }
+}

@@ -1,6 +1,7 @@
 //! The syntax tree: flat arrays of small `Copy` nodes with 32-bit ids.
 
-use crate::values::{Op, Sep, V};
+use crate::values::{Op, Sep, NONE, V};
+use crate::vars::NsRef;
 
 /// Text with interpolation: a run of `Ast::extra`. Each part is a string id,
 /// or an expression id with `EXPR` set.
@@ -10,6 +11,7 @@ pub struct Tpl {
     pub len: u32,
 }
 pub const EXPR: u32 = 1 << 31;
+pub const NO_TPL: Tpl = Tpl { start: 0, len: 0 };
 
 /// A run of `Ast::stmts`.
 #[derive(Clone, Copy, Debug)]
@@ -73,6 +75,7 @@ pub struct Args {
     pub rest: u32,
     pub keyword_rest: u32,
 }
+pub const NO_ARGS: Args = Args { start: 0, len: 0, named: 0, named_len: 0, rest: NONE, keyword_rest: NONE };
 
 #[derive(Clone, Copy)]
 pub struct Call {
@@ -104,14 +107,6 @@ pub enum Quick {
     MapGet,
     MapHasKey,
     TypeOf,
-}
-
-/// `ns.name`.
-#[derive(Clone, Copy)]
-pub struct NsRef {
-    pub module: u32,
-    pub ns: u32,
-    pub sym: u32,
 }
 
 #[derive(Clone, Copy)]
@@ -241,7 +236,7 @@ pub struct Use {
     /// (variable, expression, is default) triples in `extra`.
     pub with: u32,
     pub with_len: u32,
-    /// `show`/`hide` names in `extra`; variables have `EXPR` set.
+    /// `show`/`hide` names in `extra`; variables have `VARIABLE` set.
     pub names: u32,
     pub names_len: u32,
     pub show: bool,
@@ -266,12 +261,6 @@ pub struct Ast {
     pub uses: Vec<Use>,
 }
 
-impl Default for Ast {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 impl Ast {
     /// Room for a large project, so the columns rarely move as they grow.
     pub fn new() -> Self {
@@ -292,5 +281,10 @@ impl Ast {
             decls: Vec::with_capacity(1 << 13),
             uses: Vec::new(),
         }
+    }
+
+    /// The parts of a template.
+    pub fn parts(&self, t: Tpl) -> &[u32] {
+        &self.extra[t.start as usize..(t.start + t.len) as usize]
     }
 }

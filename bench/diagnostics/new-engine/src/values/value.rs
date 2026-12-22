@@ -1,7 +1,8 @@
 //! Values: two words and `Copy`. Lists, maps and colors live in side tables.
 
 use super::base::*;
-use super::names::ColorIds;
+use super::color::{self, Color};
+use super::number::*;
 
 /// What a value is, for matching on: see `V::k`.
 #[derive(Clone, Copy, Debug)]
@@ -203,25 +204,6 @@ impl Map {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-#[repr(u8)]
-pub enum Space {
-    Rgb,
-    Hsl,
-    Hwb,
-}
-
-#[derive(Clone, Copy, Debug)]
-pub struct Color {
-    pub space: Space,
-    pub ch: [f64; 3],
-    pub alpha: f64,
-    /// How to print it: NONE to infer, FORMAT_FN for the color function
-    /// notation, else the string id of the source text.
-    pub format: u32,
-}
-pub const FORMAT_FN: u32 = u32::MAX - 1;
-
 pub struct SlashNum {
     pub unit: u32,
     pub n: f64,
@@ -250,173 +232,30 @@ pub struct ComplexUnit {
     pub den: Vec<u32>,
 }
 
-#[inline]
-pub fn fuzzy_eq(a: f64, b: f64) -> bool {
-    a == b || ((a - b).abs() <= 1e-11 && (a * 1e11).round() == (b * 1e11).round())
-}
-#[inline]
-pub fn fuzzy_lt(a: f64, b: f64) -> bool {
-    a < b && !fuzzy_eq(a, b)
-}
-#[inline]
-pub fn fuzzy_le(a: f64, b: f64) -> bool {
-    a < b || fuzzy_eq(a, b)
-}
-pub fn fuzzy_int(n: f64) -> Option<i64> {
-    let r = n.round();
-    (n.is_finite() && fuzzy_eq(n, r) && r.abs() < 9e18).then_some(r as i64)
-}
-pub fn fuzzy_round(n: f64) -> f64 {
-    if n > 0.0 {
-        if fuzzy_lt(n % 1.0, 0.5) { n.floor() } else { n.ceil() }
-    } else if fuzzy_le((n % 1.0).abs(), 0.5) {
-        n.ceil()
-    } else {
-        n.floor()
-    }
-}
+const TYPES: [&str; 11] =
+    ["null", "bool", "number", "string", "color", "arglist", "list", "map", "calculation", "function", "mixin"];
 
-/// Writes a number as `inspect()` does: with every digit it needs.
-pub fn write_exact(out: &mut Vec<u8>, n: f64) {
-    if !n.is_finite() || n.fract() == 0.0 {
-        write_f64(out, n);
-    } else {
-        put(out, shortest(n).as_bytes());
-    }
-}
+/// Text id of `%`. That of the empty text is 0.
+pub const PERCENT: u32 = 1;
+/// Text id of the first name that `Values::new` is given.
+pub const FIRST_NAME: u32 = 2;
 
-/// The shortest decimal that identifies the double. Of two that are equally
-/// close JavaScript takes the even one, which formatting to a fixed number of
-/// digits does too.
-fn shortest(n: f64) -> String {
-    let text = format!("{n:e}");
-    let digits = text.bytes().take_while(|&b| b != b'e').filter(u8::is_ascii_digit).count();
-    let even = format!("{n:.*e}", digits - 1);
-    let exact = if even.parse() == Ok(n) { even } else { text };
-    let (digits, exponent) = exact.split_once('e').unwrap();
-    let decimals = digits.len() as i32 - digits.find('.').map_or(digits.len() as i32, |i| i as i32 + 1);
-    let decimals = decimals - exponent.parse::<i32>().unwrap();
-    // More decimals than the double needs would show digits of its own.
-    format!("{n:.*}", decimals.max(0) as usize)
-}
-
-/// Writes a number as CSS: at most ten decimals, rounding the shortest
-/// decimal that identifies the double.
-pub fn write_f64(out: &mut Vec<u8>, n: f64) {
-    if !n.is_finite() {
-        out.extend_from_slice(if n.is_nan() { b"NaN" } else if n < 0.0 { b"-Infinity" } else { b"Infinity" });
-        return;
-    }
-    let start = out.len();
-    let a = n.abs();
-    if a < 1e5 {
-        if n < 0.0 {
-            out.push(b'-');
-        }
-        let scaled = a * 1e10;
-        let rounded = scaled.round();
-        // Below 1e5 the shortest decimal and the double differ by well under
-        // 0.2 of the tenth decimal, so away from a tie both round alike.
-        if ((scaled - rounded).abs() - 0.5).abs() > 0.2 {
-            let r = rounded as u64;
-            if r == 0 {
-                out.truncate(start);
-                out.push(b'0');
-                return;
-            }
-            let (int, mut frac) = (r / 10_000_000_000, r % 10_000_000_000);
-            write_int(out, int);
-            if frac != 0 {
-                let mut digits = 10;
-                while frac % 100 == 0 {
-                    frac /= 100;
-                    digits -= 2;
-                }
-                if frac % 10 == 0 {
-                    frac /= 10;
-                    digits -= 1;
-                }
-                let at = out.len();
-                out.resize(at + 1 + digits, b'.');
-                for i in (1..=digits).rev() {
-                    out[at + i] = b'0' + (frac % 10) as u8;
-                    frac /= 10;
-                }
-            }
-            return;
-        }
-        out.truncate(start);
-    }
-    write_f64_slow(out, n);
-}
-
-fn write_int(out: &mut Vec<u8>, mut n: u64) {
-    if n < 10 {
-        out.push(b'0' + n as u8);
-        return;
-    }
-    let mut buf = [0u8; 20];
-    let mut at = 20;
-    while n > 0 {
-        at -= 1;
-        buf[at] = b'0' + (n % 10) as u8;
-        n /= 10;
-    }
-    out.extend_from_slice(&buf[at..]);
-}
-
-#[cold]
-fn write_f64_slow(out: &mut Vec<u8>, n: f64) {
-    let a = n.abs();
-    if a.fract() == 0.0 {
-        let text = if a < 9_223_372_036_854_775_808.0 { format!("{a:.0}") } else { format!("{a}") };
-        if n < 0.0 && a != 0.0 {
-            out.push(b'-');
-        }
-        put(out, text.as_bytes());
-        return;
-    }
-    let text = shortest(a);
-    let (int, frac) = text.split_once('.').unwrap_or((&text, ""));
-    let mut digits: Vec<u8> = std::iter::once(b'0').chain(int.bytes()).chain(frac.bytes().take(10)).collect();
-    let point = 1 + int.len();
-    if frac.len() > 10 && frac.as_bytes()[10] >= b'5' {
-        let mut i = digits.len() - 1;
-        while digits[i] == b'9' {
-            digits[i] = b'0';
-            i -= 1;
-        }
-        digits[i] += 1;
-    }
-    while digits.len() > point && digits.last() == Some(&b'0') {
-        digits.pop();
-    }
-    let from = usize::from(digits[0] == b'0');
-    if digits[from..].iter().all(|&d| d == b'0') {
-        out.push(b'0');
-        return;
-    }
-    if n < 0.0 {
-        out.push(b'-');
-    }
-    out.extend_from_slice(&digits[from..point]);
-    if digits.len() > point {
-        out.push(b'.');
-        out.extend_from_slice(&digits[point..]);
-    }
-}
+/// Tags in a function slot and in `V::Func`; no tag means a callable id.
+pub const BUILTIN: u32 = 1 << 31;
+pub const PLAIN: u32 = 1 << 30;
 
 /// Every value of a compile, with the text it is made of. Knows nothing of the
 /// program that computes with them.
 pub struct Values<'a> {
-    pub strs: Strs<'a>,
+    pub(super) strs: Strs<'a>,
     /// Text id to the id with `-` for `_`, by which Sass finds names.
-    pub symbols: Col<u32>,
-    pub(super) color_ids: ColorIds,
-    /// Text ids of `builtins::TYPES`.
-    pub type_ids: [u32; 11],
-    pub lists: Vec<List>,
-    pub maps: Vec<Map>,
+    symbols: Col<u32>,
+    /// Text id to index in `color::NAMES`, or 255. Their ids come early.
+    color_ids: [u8; 512],
+    /// Text ids of `TYPES`.
+    type_ids: [u32; 11],
+    lists: Vec<List>,
+    maps: Vec<Map>,
     pub(super) colors: Vec<Color>,
     /// Color ids by hash, for finding an equal color.
     color_table: Vec<u32>,
@@ -425,13 +264,14 @@ pub struct Values<'a> {
     pub(super) calc_ops: Vec<CalcOp>,
     units: Vec<ComplexUnit>,
     /// Names of user functions and mixins, by callable id.
-    pub callable_names: Vec<u32>,
+    pub(super) callable_names: Vec<u32>,
     /// Text under construction. Users append and cut back to where they began.
-    pub scratch: Vec<u8>,
+    pub(super) scratch: Vec<u8>,
 }
 
 impl<'a> Values<'a> {
-    pub fn new(bump: &'a Bump) -> Self {
+    /// `first` are the names that get the first ids, from `FIRST_NAME` on.
+    pub fn new(bump: &'a Bump, first: impl Iterator<Item = &'static str>) -> Self {
         let mut values = Values {
             strs: Strs::new(bump),
             symbols: Col::new(NONE),
@@ -448,8 +288,59 @@ impl<'a> Values<'a> {
             callable_names: Vec::new(),
             scratch: Vec::with_capacity(4096),
         };
-        values.intern_fixed();
+        let strs = &mut values.strs;
+        strs.intern_static("");
+        strs.intern_static("%");
+        first.for_each(|name| {
+            strs.intern_static(name);
+        });
+        for (i, (name, _)) in color::NAMES.iter().enumerate() {
+            values.color_ids[strs.intern_static(name) as usize] = i as u8;
+        }
+        values.type_ids = TYPES.map(|name| strs.intern_static(name));
         values
+    }
+
+    // ---- text -----------------------------------------------------------
+
+    #[inline]
+    pub fn text(&self, id: u32) -> &'a str {
+        self.strs.get(id)
+    }
+
+    #[inline]
+    pub fn intern(&mut self, s: &str) -> u32 {
+        self.strs.intern(s)
+    }
+
+    /// Interns text that already lives as long as the compile.
+    #[inline]
+    pub fn intern_static(&mut self, s: &'a str) -> u32 {
+        self.strs.intern_static(s)
+    }
+
+    /// The id variables, functions and mixins go by: `_` and `-` are equal.
+    #[inline]
+    pub fn symbol(&mut self, name: &'a str) -> u32 {
+        let id = self.strs.intern_static(name);
+        let known = self.symbols.get(id);
+        if known != NONE {
+            return known;
+        }
+        let sym = self.symbol_of(id);
+        self.symbols.set(id, sym);
+        sym
+    }
+
+    /// `symbol` for a text that is not a name in the source.
+    pub fn symbol_of(&mut self, id: u32) -> u32 {
+        let name = self.strs.get(id);
+        if name.contains('_') { self.strs.intern(&name.replace('_', "-")) } else { id }
+    }
+
+    /// Gives the user function or mixin with the next id its name.
+    pub fn name_callable(&mut self, name: u32) {
+        self.callable_names.push(name);
     }
 
     /// The value of a division that remembers its operands.
@@ -459,11 +350,31 @@ impl<'a> Values<'a> {
         V::Slash(self.slashes.len() as u32 - 1)
     }
 
+    /// What it was divided from.
+    pub fn slash_parts(&self, id: u32) -> (V, V) {
+        let s = &self.slashes[id as usize];
+        (s.left, s.right)
+    }
+
     // ---- lists and maps -------------------------------------------------
+
+    #[inline]
+    pub fn list_at(&self, id: u32) -> List {
+        self.lists[id as usize]
+    }
+
+    pub fn color_at(&self, id: u32) -> Color {
+        self.colors[id as usize]
+    }
+
+    #[inline]
+    pub fn map_at(&self, id: u32) -> Map {
+        self.maps[id as usize]
+    }
 
     fn buffer<T>(&self, capacity: usize) -> *mut T {
         let head = std::mem::size_of::<Header>();
-        let ptr = self.strs.bump.alloc(head + capacity * std::mem::size_of::<T>(), 8);
+        let ptr = self.strs.alloc(head + capacity * std::mem::size_of::<T>(), 8);
         // SAFETY: freshly allocated, aligned to 8, large enough.
         unsafe {
             ptr.cast::<Header>().write(Header { used: 0, capacity: capacity as u32 });
@@ -596,6 +507,19 @@ impl<'a> Values<'a> {
     fn temp_list(&mut self, items: &[V], sep: Sep) -> List {
         self.list(items, sep, false);
         self.lists.pop().unwrap()
+    }
+
+    // ---- calculations ---------------------------------------------------
+
+    pub fn new_calc(&mut self, name: u32, args: &[V]) -> V {
+        let ptr = self.strs.alloc(std::mem::size_of_val(args), 8).cast::<V>();
+        // SAFETY: freshly allocated for exactly these items.
+        let kept: &'a [V] = unsafe {
+            std::ptr::copy_nonoverlapping(args.as_ptr(), ptr, args.len());
+            std::slice::from_raw_parts(ptr, args.len())
+        };
+        self.calcs.push(Calc { name, args: kept });
+        V::Calc(self.calcs.len() as u32 - 1)
     }
 
     // ---- units ----------------------------------------------------------
@@ -902,263 +826,42 @@ impl<'a> Values<'a> {
         V::Str(quoted, self.strs.intern(s))
     }
 
-    // ---- text -----------------------------------------------------------
-
-    pub fn is_blank(&self, v: V) -> bool {
-        match v.k() {
-            K::Null => true,
-            K::Str(false, 0) => true,
-            K::List(l) => {
-                let l = self.lists[l as usize];
-                !l.brackets && l.items().iter().all(|&v| self.is_blank(v))
+    /// The color an unquoted word names, printed as written.
+    pub fn named_color(&mut self, id: u32) -> Option<V> {
+        let known = self.color_ids.get(id as usize).copied().unwrap_or(255);
+        let (rgb, alpha) = if known != 255 {
+            (color::NAMES[known as usize].1, 1.0)
+        } else {
+            let text = self.strs.get(id);
+            if text.len() > 20 || !text.bytes().any(|b| b.is_ascii_uppercase()) && text != "transparent" {
+                return None;
             }
-            _ => false,
-        }
-    }
-
-    pub fn inspect(&self, v: V) -> String {
-        let mut out = Vec::new();
-        match self.write(&mut out, v, true, true) {
-            Ok(()) => String::from_utf8_lossy(&out).into_owned(),
-            Err(e) => e.message,
-        }
-    }
-
-    /// Writes a value as CSS, or as Sass source with `inspect`.
-    pub fn write(&self, out: &mut Vec<u8>, v: V, inspect: bool, quote: bool) -> R<()> {
-        match v.k() {
-            K::Num(u, n) if u < UNIT_COMPLEX && n.is_finite() => {
-                if inspect { write_exact(out, n) } else { write_f64(out, n) }
-                put(out, self.strs.get(u).as_bytes());
+            let lower = text.to_ascii_lowercase();
+            if lower == "transparent" {
+                (0, 0.0)
+            } else {
+                (color::named(&lower)?, 1.0)
             }
-            K::Str(quoted, id) => {
-                let s = self.strs.get(id);
-                if quoted && quote {
-                    write_quoted(out, s);
-                } else {
-                    write_unquoted(out, s);
-                }
-            }
-            K::Color(c) => {
-                let color = &self.colors[c as usize];
-                if color.ch.iter().chain([&color.alpha]).any(|n| !n.is_finite()) {
-                    return unsupported("a color with an infinite channel");
-                }
-                self.write_color(out, c, inspect);
-            }
-            K::Null | K::Undef => {
-                if inspect {
-                    put(out, b"null");
-                }
-            }
-            K::Bool(b) => out.extend_from_slice(if b { b"true" } else { b"false" }),
-            K::Num(u, n) => {
-                put(out, b"calc(");
-                self.write_calc_num(out, u, n, inspect)?;
-                out.push(b')');
-            }
-            K::Slash(s) => {
-                let s = &self.slashes[s as usize];
-                self.write(out, s.left, inspect, quote)?;
-                out.push(b'/');
-                self.write(out, s.right, inspect, quote)?;
-            }
-            K::List(l) => return self.write_list(out, self.lists[l as usize], inspect, quote),
-            K::Map(m) => {
-                if !inspect {
-                    return error(format!("{} isn't a valid CSS value.", self.inspect(v)));
-                }
-                out.push(b'(');
-                for (i, e) in self.maps[m as usize].entries().iter().enumerate() {
-                    if i > 0 {
-                        put(out, b", ");
-                    }
-                    self.write_map_part(out, e.key)?;
-                    put(out, b": ");
-                    self.write_map_part(out, e.value)?;
-                }
-                out.push(b')');
-            }
-            K::Calc(c) => {
-                let calc = &self.calcs[c as usize];
-                put(out, self.strs.get(calc.name).as_bytes());
-                out.push(b'(');
-                for (i, &arg) in calc.args.iter().enumerate() {
-                    if i > 0 {
-                        put(out, b", ");
-                    }
-                    self.write_calc_arg(out, arg, inspect)?;
-                }
-                out.push(b')');
-            }
-            K::CalcOp(_) => self.write_calc_arg(out, v, inspect)?,
-            K::Func(f) => {
-                if !inspect {
-                    return error(format!("{} isn't a valid CSS value.", self.inspect(v)));
-                }
-                put(out, b"get-function(");
-                write_quoted(out, self.function_name(f));
-                out.push(b')');
-            }
-            K::Mixin(_) => return unsupported("writing a mixin reference"),
-        }
-        Ok(())
-    }
-
-    fn write_map_part(&self, out: &mut Vec<u8>, v: V) -> R<()> {
-        let parens = match v.k() {
-            K::List(l) => {
-                let l = self.lists[l as usize];
-                l.sep == Sep::Comma && !l.brackets
-            }
-            _ => false,
         };
-        if parens {
-            out.push(b'(');
-        }
-        self.write(out, v, true, true)?;
-        if parens {
-            out.push(b')');
-        }
-        Ok(())
+        let mut c = Color::from_hex(rgb, alpha);
+        c.format = id;
+        Some(self.color(c))
     }
 
-    fn write_list(&self, out: &mut Vec<u8>, list: List, inspect: bool, quote: bool) -> R<()> {
-        if list.brackets {
-            out.push(b'[');
-        } else if list.len == 0 {
-            if !inspect {
-                return error("() isn't a valid CSS value.");
-            }
-            put(out, b"()");
-            return Ok(());
-        }
-        let singleton = inspect && list.len == 1 && matches!(list.sep, Sep::Comma | Sep::Slash);
-        if singleton && !list.brackets {
-            out.push(b'(');
-        }
-        let sep: &[u8] = match list.sep {
-            Sep::Comma => b", ",
-            Sep::Slash => b" / ",
-            _ => b" ",
-        };
-        let mut first = true;
-        for &item in list.items() {
-            if !inspect && self.is_blank(item) {
-                continue;
-            }
-            if !first {
-                put(out, sep);
-            }
-            first = false;
-            let parens = inspect && self.needs_parens(list.sep, item);
-            if parens {
-                out.push(b'(');
-            }
-            self.write(out, item, inspect, quote)?;
-            if parens {
-                out.push(b')');
-            }
-        }
-        if singleton {
-            out.push(if list.sep == Sep::Comma { b',' } else { b'/' });
-            if !list.brackets {
-                out.push(b')');
-            }
-        }
-        if list.brackets {
-            out.push(b']');
-        }
-        Ok(())
+    /// The text id of the name of its type.
+    pub fn type_name(&self, v: V) -> u32 {
+        self.type_ids[match v.k() {
+            K::Undef | K::Null => 0,
+            K::Bool(_) => 1,
+            K::Num(..) | K::Slash(_) => 2,
+            K::Str(..) => 3,
+            K::Color(_) => 4,
+            K::List(l) if self.list_at(l).is_args() => 5,
+            K::List(_) => 6,
+            K::Map(_) => 7,
+            K::Calc(_) | K::CalcOp(_) => 8,
+            K::Func(_) => 9,
+            K::Mixin(_) => 10,
+        }]
     }
-
-    fn needs_parens(&self, outer: Sep, v: V) -> bool {
-        let K::List(l) = v.k() else { return false };
-        let l = self.lists[l as usize];
-        if l.len < 2 || l.brackets {
-            return false;
-        }
-        match outer {
-            Sep::Comma => l.sep == Sep::Comma,
-            Sep::Slash => matches!(l.sep, Sep::Comma | Sep::Slash),
-            _ => l.sep != Sep::Undecided,
-        }
-    }
-}
-
-/// Printable ASCII only, so it can be written as it is.
-#[inline]
-pub fn plain_text(s: &[u8]) -> bool {
-    const ONES: u64 = 0x0101_0101_0101_0101;
-    let odd = |x: u64| (x | x.wrapping_sub(0x20 * ONES)) & (0x80 * ONES) != 0;
-    let mut i = 0;
-    while let Some(word) = s.get(i..i + 8) {
-        if odd(u64::from_le_bytes(word.try_into().unwrap())) {
-            return false;
-        }
-        i += 8;
-    }
-    s[i..].iter().all(|b| (b' '..0x80).contains(b))
-}
-
-pub fn write_unquoted(out: &mut Vec<u8>, s: &str) {
-    // Private-use characters need escapes; newlines collapse to a space.
-    if plain_text(s.as_bytes()) {
-        put(out, s.as_bytes());
-        return;
-    }
-    let mut after_newline = false;
-    for c in s.chars() {
-        match c {
-            '\n' => {
-                out.push(b' ');
-                after_newline = true;
-            }
-            ' ' if after_newline => {}
-            _ => {
-                if is_private_use(c) {
-                    put(out, format!("\\{:x}", c as u32).as_bytes());
-                } else {
-                    put(out, c.encode_utf8(&mut [0; 4]).as_bytes());
-                }
-                after_newline = false;
-            }
-        }
-    }
-}
-
-fn is_private_use(c: char) -> bool {
-    matches!(c as u32, 0xe000..=0xf8ff | 0xf0000..=0xffffd | 0x100000..=0x10fffd)
-}
-
-pub fn write_quoted(out: &mut Vec<u8>, s: &str) {
-    let plain = s.bytes().all(|b| b >= b' ' && b != b'"' && b != b'\\' && b != 0x7f && b < 0xee);
-    if plain {
-        out.push(b'"');
-        put(out, s.as_bytes());
-        out.push(b'"');
-        return;
-    }
-    let has_double = s.contains('"');
-    let quote = if has_double && !s.contains('\'') { '\'' } else { '"' };
-    out.push(quote as u8);
-    let mut chars = s.chars().peekable();
-    while let Some(c) = chars.next() {
-        match c {
-            '\t' => out.push(b'\t'),
-            _ if (c as u32) < 0x20 || c as u32 == 0x7f || is_private_use(c) => {
-                put(out, format!("\\{:x}", c as u32).as_bytes());
-                if chars.peek().is_some_and(|&n| n.is_ascii_hexdigit() || n == ' ' || n == '\t') {
-                    out.push(b' ');
-                }
-            }
-            _ => {
-                if c == '\\' || c == quote {
-                    out.push(b'\\');
-                }
-                put(out, c.encode_utf8(&mut [0; 4]).as_bytes());
-            }
-        }
-    }
-    out.push(quote as u8);
 }
