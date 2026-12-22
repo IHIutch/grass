@@ -189,6 +189,27 @@ layers offer functions for that instead, with nothing ignored or excused:
   no longer know the engine.
 - The parser is three files: characters, expressions, statements.
 
+**It did not make changes easier, as far as one test can tell.** Two fresh agents
+of the same model added the same four features, one to each version, with the same
+instructions: `list.slash()`, plain CSS `@import`, the `$module` argument, and
+`@at-root` in at-rules and with queries. Neither was told of the other.
+
+| | One `Engine` | Layers |
+|---|---:|---:|
+| Tool calls, tokens written | 181, 168k | 179, 177k |
+| Files changed in `src/` | 10 of 17 | 20 of 33 |
+| Lines, without those that only moved | +918 −173 | +1,201 −423 |
+| 135 hidden cases: wrong CSS, refused | 0, 2 | 0, 1 |
+| 16,800 random stylesheets that mix the features: wrong CSS | 21 | 0 |
+| 10,000 random ones for syntax and comments: wrong CSS, refused | 0, 1,830 | 12, 55 |
+| Instructions, Bootstrap and Bulma | +0.4%, +0.4% | +0.6%, +0.5% |
+
+Each result has one bug of its own: an extra empty line after some `@at-root`
+blocks, and a line break kept inside `selector()` in an import. In both versions
+the compiler caught only slips; sass-spec and Dart Sass found the wrong CSS. The
+layers did hold: no layer uses a higher one, and `eval.rs` grew by 7 lines instead
+of 33. With one agent for each version, small differences here mean nothing.
+
 ## Other projects
 
 Tried without tuning, in the state after gate 3. "Now" is where each one stops
