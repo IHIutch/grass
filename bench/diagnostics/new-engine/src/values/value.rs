@@ -243,6 +243,8 @@ pub const FIRST_NAME: u32 = 2;
 /// Tags in a function slot and in `V::Func`; no tag means a callable id.
 pub const BUILTIN: u32 = 1 << 31;
 pub const PLAIN: u32 = 1 << 30;
+/// A function of a built-in module, which `sass_modules` numbers.
+pub const MEMBER: u32 = 1 << 29;
 
 /// Every value of a compile, with the text it is made of. Knows nothing of the
 /// program that computes with them.

@@ -3,6 +3,7 @@
 use super::base::*;
 use super::color::FORMAT_FN;
 use super::number::*;
+use super::sass_modules::member_name;
 use super::value::*;
 
 impl<'a> Values<'a> {
@@ -257,6 +258,9 @@ impl<'a> Values<'a> {
 
     /// The name of a tagged function id.
     pub fn function_name(&self, f: u32) -> &'a str {
+        if f & (BUILTIN | PLAIN | MEMBER) == MEMBER {
+            return member_name(f & !MEMBER);
+        }
         self.text(if f & BUILTIN != 0 {
             FIRST_NAME + (f & !BUILTIN)
         } else if f & PLAIN != 0 {

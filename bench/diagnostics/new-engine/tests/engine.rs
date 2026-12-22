@@ -89,7 +89,8 @@ fn refuses_what_it_does_not_support() {
         "a { b: selector-append('a', 'b') }",
         "a { b: is-superselector('a', 'b') }",
         "a { b: call('x') }",
-        "a { b: get-function('x', $module: 'y') }",
+        "@use 'sass:map'; a { b: call(get-function(deep-merge, $module: map), (a: 1), (b: 2)) }",
+        "@use 'sass:map' as *; a { b: deep-merge((a: 1), (b: 2)) }",
         "@use 'sass:math'; a { b: math.pow(2, 3) }",
         "@use 'sass:math'; a { b: math.div(a, b) }",
         "@use 'sass:map'; a { b: map.deep-merge((a: 1), (b: 2)) }",
@@ -285,4 +286,68 @@ fn keeps_comments_on_their_line() {
         ("a { b: c }\n%d { e: f } /* 1 */", "a {\n  b: c;\n}\n\n/* 1 */\n"),
         ("a { b: c;\n  @at-root { /* 1 */ } }", "a {\n  b: c;\n} /* 1 */\n"),
     ]);
+}
+
+/// `$module` is a namespace of the file with the call. A name counts there as
+/// that module's users see it.
+#[test]
+fn finds_members_of_a_module() {
+    let out = run(&[
+        (
+            "a.scss",
+            "@use 'b';
+            @use 'c' as d;
+            a {
+              b: function-exists(f_g, b) function-exists(-p, b) mixin-exists(m, b) global-variable-exists(v, b);
+              c: function-exists(p-f-g, d) function-exists(f-g, d) mixin-exists(p-m, d) global-variable-exists(p-v, d);
+              d: call(get-function(p-f-g, $module: d), 2) get-function(f-g, $module: b) == get-function(p-f-g, $module: d);
+              e: function-exists(b.name(), b);
+            }",
+        ),
+        (
+            "b.scss",
+            "@use 'sass:map' as b;
+            $v: 1;
+            @function f-g($a) { @return $a * 2 }
+            @function -p() { @return 1 }
+            @function name() { @return to-lower-case('GET') }
+            @mixin m {}",
+        ),
+        ("c.scss", "@forward 'b' as p-* hide p-m;"),
+    ]);
+    let expected = "a {\n  b: true false true true;\n  c: true false false true;\n  d: 4 true;\n  e: false;\n}\n";
+    assert_eq!(out.unwrap(), expected);
+}
+
+#[test]
+fn finds_members_of_built_in_modules() {
+    gives(&[
+        ("@use 'sass:list'; a { b: function-exists(slash, list) function-exists(slash, $module: 'list') function-exists(merge, list) }", "a {\n  b: true true false;\n}\n"),
+        ("@use 'sass:math'; a { b: global-variable-exists(pi, math) global-variable-exists(tau, math) }", "a {\n  b: true false;\n}\n"),
+        ("@use 'sass:meta'; a { b: mixin-exists(load-css, meta) mixin-exists(inspect, meta) }", "a {\n  b: true false;\n}\n"),
+        ("@use 'sass:math' as *; a { b: function-exists(div) global-variable-exists(pi) mixin-exists(div) }", "a {\n  b: true true false;\n}\n"),
+        // Those that the engine lacks exist too.
+        ("@use 'sass:map'; a { b: function-exists(deep-merge, map) inspect(get-function(deep-merge, $module: map)) }", "a {\n  b: true get-function(\"deep-merge\");\n}\n"),
+        // It goes by its name in the module, and is not the global function.
+        ("@use 'sass:map'; a { b: call(get-function(get, $module: map), (c: d), c) inspect(get-function(get, $module: map)) }", "a {\n  b: d get-function(\"get\");\n}\n"),
+        ("@use 'sass:list'; a { b: get-function(nth, $module: list) == get-function(nth) }", "a {\n  b: false;\n}\n"),
+        // The global functions count with any module, but only as they are written.
+        ("@use 'sass:list'; a { b: function-exists(map-get, list) function-exists(map_get, list) function-exists(map_get) }", "a {\n  b: true false false;\n}\n"),
+    ]);
+    rejects(&[
+        "a { b: function-exists(get, map) }",
+        "@use 'sass:map' as m; a { b: global-variable-exists(get, map) }",
+        "@use 'sass:map'; a { b: mixin-exists(get, 1) }",
+        "@use 'sass:map'; a { b: inspect(get-function(slash, $module: map)) }",
+        "@use 'sass:map'; a { b: inspect(get-function(get, $css: true, $module: map)) }",
+    ]);
+}
+
+/// A file with uses of its own doesn't share them with the one that imports
+/// it, which the engine can't tell apart.
+#[test]
+fn refuses_modules_mixed_by_an_import() {
+    let user = "@use 'sass:map'; @import 'b'; a { b: function-exists(get, map) }";
+    let error = run(&[("a.scss", user), ("b.scss", "@use 'sass:list'; c { d: list.nth(1, 1) }")]).unwrap_err();
+    assert!(error.starts_with("unsupported"), "{error}");
 }

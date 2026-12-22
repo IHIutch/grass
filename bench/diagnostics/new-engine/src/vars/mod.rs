@@ -11,7 +11,7 @@ mod results;
 mod slots;
 
 use crate::values::*;
-pub use modules::{Config, Forward, NsRef, Passed, VARIABLE};
+pub use modules::{Config, Forward, NsRef, Passed, Used, VARIABLE};
 use modules::Modules;
 use results::Results;
 pub use results::Running;
@@ -162,6 +162,33 @@ impl Vars {
             self.results.forget();
         }
         self.modules.uses(&self.slots, v, ns, module)
+    }
+
+    /// Lets the running module use a built-in one. `imported` is whether a
+    /// file that it imports does.
+    pub fn use_built_in(&mut self, ns: u32, name: &'static str, imported: bool) {
+        self.modules.use_built_in(ns, name, imported);
+    }
+
+    /// The module that a namespace stands for in `module`.
+    pub fn used_as(&self, v: &Values, module: u32, ns: u32) -> R<Used> {
+        self.modules.used_as(v, module, ns)
+    }
+
+    /// What `has` finds in the built-in modules that `module` uses with `as *`.
+    pub fn star_built_in<T>(&self, module: u32, has: impl Fn(&'static str) -> Option<T>) -> R<Option<T>> {
+        self.modules.star_built_in(module, has)
+    }
+
+    /// Whether users of `module` see such a variable.
+    pub fn has_variable(&self, v: &Values, module: u32, sym: u32) -> bool {
+        self.modules.exported(&self.slots, v, module, Member::Var, sym).is_some()
+    }
+
+    /// The function or mixin of that name that users of `module` see, or NONE.
+    pub fn callable_of(&self, v: &Values, module: u32, member: Member, sym: u32) -> u32 {
+        let slot = self.modules.exported(&self.slots, v, module, member, sym);
+        slot.map_or(NONE, |slot| self.slots.callable(member, slot))
     }
 
     /// The slot that `ns.name` stands for.

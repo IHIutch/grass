@@ -3,7 +3,7 @@
 use super::cursor::*;
 use super::{Local, Parser};
 use crate::program::ast::*;
-use crate::values::sass_modules::{builtin_function, builtin_variable};
+use crate::values::sass_modules::{behaves_as, builtin_function, builtin_variable};
 use crate::values::*;
 use crate::vars::{Member, NsRef};
 
@@ -869,9 +869,10 @@ impl<'a> Parser<'_, 'a> {
         let args = self.arguments()?;
         self.in_calc = was_calc;
         if let Some(module) = builtin {
-            let Some(target) = builtin_function(module, self.v.text(sym)) else {
+            let Some(function) = builtin_function(module, self.v.text(sym)) else {
                 return self.todo(&format!("{module}.{name}()"));
             };
+            let target = behaves_as(function)?;
             self.check_exists_call(target, &args)?;
             let sym = self.v.intern_static(target);
             // No stylesheet can replace it, so its slot is one that stays empty.
@@ -994,10 +995,11 @@ impl<'a> Parser<'_, 'a> {
         let slot = self.vars.slot(module, Member::Function, sym);
         let mut target = (text, sym);
         let star = |m: &&'static str| builtin_function(m, self.v.text(sym));
-        if let Some(name) = self.star_builtins.iter().find_map(star) {
+        if let Some(function) = self.star_builtins.iter().find_map(star) {
             if self.stars {
                 return self.todo("a function of a built-in module used with `as *` next to others");
             }
+            let name = behaves_as(function)?;
             self.check_exists_call(name, &args)?;
             target = (name, self.v.intern_static(name));
         }
