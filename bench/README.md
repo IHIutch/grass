@@ -243,7 +243,7 @@ produced 12 PASS projects and setup ERRORs for `govuk-frontend` and `adminlte`
 because their project-local `npm ci` steps failed; isolated reruns of both
 projects passed, and no corpus byte-diff was reported. The CI workflow was not
 executed locally; its added fetch/build wall time is therefore unverified. The
-local default multi-project build took 175.43 s wall, including both release
+local four-project build took 175.43 s wall, including both release
 compilations.
 
 The held-out gains are within the trained-entry range, and all three held-out

@@ -16,10 +16,16 @@
 //!
 //! - every variable, function or mixin it looks up: [`Tracker::read`];
 //! - every one it declares or assigns: [`Tracker::wrote`];
-//! - modules that become visible: [`Tracker::modules_changed`], and
-//!   [`Tracker::members_prefixed`] if that renames their members;
+//! - modules that an `@import` makes visible: [`Tracker::modules_changed`];
+//! - a prefix that `@forward` gives members: [`Tracker::members_prefixed`];
 //! - anything else it does that can be observed, or reads that can change:
 //!   [`Tracker::effect`].
+//!
+//! `@use ... as *` and `@forward` need no report. A function's closure keeps
+//! the list of global modules it was declared with, and other files see a
+//! forwarded member through an `@import`, which reports that itself, or a
+//! `@use`, which comes before any function that could see the member. Reporting
+//! them would outdate every result each time a file with such a rule loads.
 //!
 //! Three sets of tests guard this rule. `random_programs` compares the output
 //! of generated programs with the cache on and off. `builtin/purity.rs` fails
@@ -30,9 +36,6 @@
 //! fail, except for a few reports that make no difference today. Those keep the
 //! rule simple, and correct if what makes them redundant changes:
 //!
-//! - `@forward` and `@use ... as *` change the modules. Other files see a
-//!   forwarded member through an `@import`, which reports that itself, or a
-//!   `@use`, which comes before any function that could see the member.
 //! - `function-exists()` and `mixin-exists()` with a module, `module-functions()`
 //!   and `module-mixins()` read a module, which never gains functions or mixins
 //!   once it is loaded.
@@ -146,8 +149,8 @@ impl Tracker {
         self.names.borrow_mut().wrote(name, epoch);
     }
 
-    /// Reports that an environment gained modules whose members it makes
-    /// available without a namespace or forwards.
+    /// Reports that an `@import` made the members of forwarded modules
+    /// available to an environment that functions may already have captured.
     pub fn modules_changed(&self) {
         let epoch = self.next_epoch();
         self.modules_epoch.set(epoch);
