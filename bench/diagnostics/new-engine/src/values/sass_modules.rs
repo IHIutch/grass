@@ -28,6 +28,7 @@ pub fn builtin_function(module: &str, name: &str) -> Option<&'static str> {
             ("index", "index"),
             ("separator", "list-separator"),
             ("is-bracketed", "is-bracketed"),
+            ("slash", "list.slash"),
         ],
         "map" => &[
             ("get", "map-get"),
