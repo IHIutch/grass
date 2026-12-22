@@ -28,6 +28,7 @@ dart "$1/bulma" bulma.scss "$1/bulma/bulma.scss" > "$tmp/Bulma" 2>&1 & bulma=$!
 inspect > "$tmp/inspect-output" 2>&1 & inspected=$!
 gates/changes.sh "$B" > "$tmp/settings" 2>&1 & settings=$!
 gates/changes.sh "$1/bulma" gates/bulma-changes.txt > "$tmp/Bulma-settings" 2>&1 & bulma_settings=$!
+gates/messages.sh "$1" > "$tmp/messages" 2>&1 & messages=$!
 gates/spec.sh "$2" > "$tmp/sass-spec" 2>&1 & spec=$!
 "$HOME/.cargo/bin/cargo" test -p new-engine --test engine 2>&1 | grep "^test \|panicked\|^test result: ok" > "$tmp/tests" & tests=$!
 report imports $imports
@@ -37,6 +38,7 @@ report Bulma-Grass $bulma_grass
 report inspect-output $inspected
 report settings $settings
 report Bulma-settings $bulma_settings
+report messages $messages
 report sass-spec $spec && sed 's/^/      /' "$tmp/sass-spec"
 report tests $tests
 gates/fuzz.sh 1 100 > "$tmp/fuzz" 2>&1 & report fuzz $!

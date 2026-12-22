@@ -11,7 +11,7 @@ mod results;
 mod slots;
 
 use crate::values::*;
-pub use modules::{Config, Forward, NsRef, Passed, Used, VARIABLE};
+pub use modules::{Config, Given, Forward, NsRef, Passed, Used, VARIABLE};
 use modules::Modules;
 use results::Results;
 pub use results::Running;
@@ -66,6 +66,14 @@ impl Vars {
     fn star_variable(&mut self, v: &Values, slot: u32) -> R<V> {
         let found = self.modules.star_variable(&self.slots, v, slot)?;
         Ok(found.map_or(V::Undef, |slot| self.read(slot)))
+    }
+
+    /// The slot that `variable` reads.
+    pub fn holder(&mut self, v: &Values, slot: u32) -> u32 {
+        if self.slots.value(slot).is_undef() && self.modules.any_stars() {
+            return self.modules.star_variable(&self.slots, v, slot).ok().flatten().unwrap_or(slot);
+        }
+        slot
     }
 
     #[inline]
@@ -202,7 +210,7 @@ impl Vars {
     }
 
     /// The configuration that `with` gives.
-    pub fn configure(&mut self, values: Vec<(u32, V, Span)>, at: Span) -> Config {
+    pub fn configure(&mut self, values: Vec<Given>, at: Span) -> Config {
         self.modules.configure(values, at)
     }
 
@@ -211,10 +219,16 @@ impl Vars {
         self.modules.allow_config(module, sym);
     }
 
-    /// The value `with` gives to a variable that is about to get its default.
+    /// The value `with` gives to a variable that is about to get its default,
+    /// and its origin.
     #[inline]
-    pub fn take_configured(&mut self, slot: u32) -> Option<V> {
+    pub fn take_configured(&mut self, slot: u32) -> Option<(V, u32)> {
         self.modules.take_configured(&self.slots, slot)
+    }
+
+    /// Whether it would.
+    pub fn is_configured(&self, slot: u32) -> bool {
+        self.modules.is_configured(&self.slots, slot)
     }
 
     /// The part of the running configuration that is meant for a module it is

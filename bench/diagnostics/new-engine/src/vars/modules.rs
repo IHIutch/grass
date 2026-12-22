@@ -56,6 +56,16 @@ impl Forward<'_> {
     }
 }
 
+/// A value that `with` gives to a variable.
+#[derive(Clone, Copy)]
+pub struct Given {
+    pub sym: u32,
+    pub value: V,
+    pub at: Span,
+    /// Where the value was written, for `engine::origins`.
+    pub origin: u32,
+}
+
 /// Values that `with` gives to the variables of a module.
 #[derive(Default)]
 pub struct Config {
@@ -64,8 +74,7 @@ pub struct Config {
     /// The rule with that `with`, unless the module loads with one of its own.
     pub passed_from: Option<Span>,
     at: Option<Span>,
-    /// Each with where it was given.
-    values: Vec<(u32, V, Span)>,
+    values: Vec<Given>,
 }
 
 impl Config {
@@ -77,8 +86,8 @@ impl Config {
     pub fn check_used(&self) -> R<()> {
         match self.values.first() {
             None => Ok(()),
-            Some(&(_, _, at)) => {
-                error_at("This variable was not declared with !default in the @used module.", Marks::at(at))
+            Some(given) => {
+                error_at("This variable was not declared with !default in the @used module.", Marks::at(given.at))
             }
         }
     }
@@ -96,10 +105,10 @@ pub struct Passed {
 }
 
 impl Passed {
-    pub fn set(&mut self, sym: u32, v: V, at: Span) {
-        match self.config.values.iter_mut().find(|c| c.0 == sym) {
-            Some(c) => (c.1, c.2) = (v, at),
-            None => self.config.values.push((sym, v, at)),
+    pub fn set(&mut self, given: Given) {
+        match self.config.values.iter_mut().find(|c| c.sym == given.sym) {
+            Some(c) => *c = given,
+            None => self.config.values.push(given),
         }
     }
 
@@ -198,7 +207,7 @@ impl Modules {
         if m.loading {
             return error("Module loop: this module is already being loaded.");
         }
-        let clash = |c: &(u32, V, Span)| self.is_configurable(slots, at as u32, c.0);
+        let clash = |c: &Given| self.is_configurable(slots, at as u32, c.sym);
         if config.of != m.config_of && config.values.iter().any(clash) {
             return error("This module was already loaded, so it can't be configured using \"with\".");
         }
@@ -255,7 +264,7 @@ impl Modules {
     // ---- configuration --------------------------------------------------
 
     /// The values of the `with` in the rule at `at`.
-    pub fn configure(&mut self, values: Vec<(u32, V, Span)>, at: Span) -> Config {
+    pub fn configure(&mut self, values: Vec<Given>, at: Span) -> Config {
         self.configs += 1;
         Config { of: self.configs, passed_from: None, at: Some(at), values }
     }
@@ -274,15 +283,21 @@ impl Modules {
 
     /// A value `with` gives to a variable that is about to get its default.
     #[inline]
-    pub fn take_configured(&mut self, slots: &Slots, slot: u32) -> Option<V> {
+    pub fn take_configured(&mut self, slots: &Slots, slot: u32) -> Option<(V, u32)> {
         if self.config.is_empty() { None } else { self.take(slots.variable_name(slot).1) }
     }
 
+    /// Whether the configuration has a value for the variable.
+    pub fn is_configured(&self, slots: &Slots, slot: u32) -> bool {
+        let sym = slots.variable_name(slot).1;
+        self.config.values.iter().any(|c| c.sym == sym && !matches!(c.value.k(), K::Null))
+    }
+
     #[cold]
-    fn take(&mut self, sym: u32) -> Option<V> {
-        let at = self.config.values.iter().position(|c| c.0 == sym)?;
-        let (_, v, _) = self.config.values.remove(at);
-        (!matches!(v.k(), K::Null)).then_some(v)
+    fn take(&mut self, sym: u32) -> Option<(V, u32)> {
+        let at = self.config.values.iter().position(|c| c.sym == sym)?;
+        let Given { value, origin, .. } = self.config.values.remove(at);
+        (!matches!(value.k(), K::Null)).then_some((value, origin))
     }
 
     // ---- forwarding -----------------------------------------------------
@@ -292,7 +307,8 @@ impl Modules {
     pub fn pass_config(&self, v: &mut Values, rule: Forward) -> Passed {
         let config = Config { of: self.config.of, passed_from: self.config.at, at: self.config.at, values: Vec::new() };
         let mut passed = Passed { config, origin: Vec::new(), own: Vec::new(), kept: Vec::new() };
-        for &(sym, value, at) in &self.config.values {
+        for given in &self.config.values {
+            let sym = given.sym;
             if !rule.passes(Member::Var, sym) {
                 continue;
             }
@@ -303,7 +319,7 @@ impl Modules {
                     None => continue,
                 },
             };
-            passed.config.values.push((inner, value, at));
+            passed.config.values.push(Given { sym: inner, ..*given });
             passed.origin.push((inner, sym));
         }
         passed
@@ -323,24 +339,24 @@ impl Modules {
             passed.kept.push(sym);
             return true;
         }
-        let Some(&(_, v, _)) = passed.config.values.iter().find(|c| c.0 == sym) else { return true };
+        let Some(&Given { value, .. }) = passed.config.values.iter().find(|c| c.sym == sym) else { return true };
         // Taken over by this rule, so used up either way.
         let outer = passed.origin.iter().find(|o| o.0 == sym).unwrap().1;
-        self.config.values.retain(|c| c.0 != outer);
+        self.config.values.retain(|c| c.sym != outer);
         passed.origin.retain(|o| o.0 != sym);
-        matches!(v.k(), K::Null)
+        matches!(value.k(), K::Null)
     }
 
     /// Makes the running module forward `module`, which left `left` of what
     /// it was passed.
     pub fn forward(&mut self, slots: &mut Slots, v: &mut Values, rule: Forward, module: u32, passed: &Passed, mut left: Config) -> R<()> {
-        let used = |inner: u32| !left.values.iter().any(|l| l.0 == inner);
+        let used = |inner: u32| !left.values.iter().any(|l| l.sym == inner);
         for &(inner, sym) in &passed.origin {
             if used(inner) && !passed.kept.contains(&inner) {
-                self.config.values.retain(|c| c.0 != sym);
+                self.config.values.retain(|c| c.sym != sym);
             }
         }
-        left.values.retain(|l| passed.own.contains(&l.0));
+        left.values.retain(|l| passed.own.contains(&l.sym));
         left.check_used()?;
         for (member, inner, slot) in self.exports(slots, v, module) {
             let sym = match rule.prefix {

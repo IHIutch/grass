@@ -2,12 +2,16 @@
 //! only code that knows them all.
 //!
 //! `eval` runs statements and expressions, which contain each other. `call`
-//! arranges arguments and `loops` runs loops of arithmetic for it. `errors` finds out where an
-//! error happened.
+//! arranges arguments and `loops` runs loops of arithmetic for it. `errors`
+//! finds out where an error happened, `messages` keeps the warnings and
+//! `origins` knows where values were written.
 
 mod call;
 mod errors;
 mod eval;
 mod loops;
+mod messages;
+mod origins;
 
 pub use eval::Engine;
+pub use origins::Track;

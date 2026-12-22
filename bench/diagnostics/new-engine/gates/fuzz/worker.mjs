@@ -27,9 +27,9 @@ function start() {
   return {child, ask: request => new Promise(resolve => { waiting = resolve; child.stdin.write(request); })};
 }
 
-async function run(which, files) {
+async function run(which, files, mode = 'quiet') {
   engine ??= start();
-  const parts = [`${which} ${Object.keys(files).length}\n`];
+  const parts = [`${which} ${mode} ${Object.keys(files).length}\n`];
   for (const [name, text] of Object.entries(files)) {
     parts.push(`${path.join(dir, name)} ${Buffer.byteLength(text)}\n${text}`);
   }
@@ -41,18 +41,23 @@ async function run(which, files) {
     engine.child.kill('SIGKILL');
     engine = null;
   }
-  return result;
+  const messages = result.status === 'refused' ? [] : result.text.split('\0');
+  return {status: result.status, text: messages.pop() ?? result.text, messages};
 }
 
 function dart(files) {
   for (const name of fs.readdirSync(dir)) fs.rmSync(path.join(dir, name));
   for (const [name, text] of Object.entries(files)) fs.writeFileSync(path.join(dir, name), text);
+  // Without a logger it prints each message as its command line does.
+  const print = process.stderr.write, messages = [];
+  process.stderr.write = text => messages.push(text.slice(0, -1));
   try {
-    const {css} = sass.compile(path.join(dir, 'a.scss'),
-      {logger: sass.Logger.silent, alertAscii: true, alertColor: false});
-    return {status: 'css', text: css && css + '\n'};
+    const {css} = sass.compile(path.join(dir, 'a.scss'), {alertAscii: true, alertColor: false, verbose: true});
+    return {status: 'css', text: css && css + '\n', messages};
   } catch (error) {
-    return {status: 'error', text: `Error: ${error.message}`};
+    return {status: 'error', text: `Error: ${error.message}`, messages};
+  } finally {
+    process.stderr.write = print;
   }
 }
 
@@ -62,20 +67,36 @@ const glyphs = {'╷': ',', '│': '|', '╵': "'"};
 const plain = text => text.replace(/[^\s"(]*\/([^\/\s]+\.s?css)/g, '$1').replace(/[╷│╵]/g, c => glyphs[c])
   .replace(/^(  \S+ \d+:\d+) +/gm, '$1  ').trim();
 
+// Written in JavaScript, Dart Sass rounds the digits of large integers.
+const rounded = css => css.replace(/\d{17,}/g, digits => String(+digits));
+
+// The first message that only one of them has, or has there.
+function otherMessage(ours, theirs) {
+  const [a, b] = [theirs, ours].map(answer => answer.messages.map(plain));
+  const at = a.findIndex((text, i) => text !== b[i]);
+  return at < 0 && a.length === b.length ? null : at < 0 ? [undefined, b[a.length]] : [a[at], b[at]];
+}
+
 // Capitals mean that something is wrong.
-function judge(ours, theirs) {
+function judge(ours, theirs, messages = true) {
   if (ours.status === 'refused') return 'refused';
   if (ours.status === 'panic') return 'PANIC';
   if (ours.status === 'hangs') return 'HANGS';
-  if (ours.status === 'css' && theirs.status === 'css') return ours.text === theirs.text ? 'same' : 'DIFFERENT CSS';
-  if (ours.status === 'css') return 'ACCEPTS';
-  if (theirs.status === 'css') return 'REJECTS';
-  return plain(ours.text) === plain(theirs.text) ? 'same error' : 'OTHER ERROR';
+  if (ours.status !== theirs.status) return ours.status === 'css' ? 'ACCEPTS' : 'REJECTS';
+  const css = ours.status === 'css';
+  if (css ? rounded(ours.text) !== rounded(theirs.text) : plain(ours.text) !== plain(theirs.text)) return css ? 'DIFFERENT CSS' : 'OTHER ERROR';
+  if (messages && otherMessage(ours, theirs)) return 'OTHER WARNINGS';
+  return css ? 'same' : 'same error';
 }
 
 // What is wrong with a case, so that a smaller one can show the same.
 function problem(ours, theirs) {
   const kind = judge(ours, theirs);
+  if (kind === 'OTHER WARNINGS') {
+    // Numbers and names change when the case gets smaller.
+    const [a, b] = otherMessage(ours, theirs).map(text => text?.split('\n')[0].replace(/^(\S+?:)\d+/, '$1'));
+    return `${kind}: ${a} | ${b === a ? 'the same elsewhere or in other words' : b}`;
+  }
   if (kind !== 'OTHER ERROR') return kind;
   const place = text => text.match(/\S+ \d+:\d+ /)?.[0];
   const [a, b] = [plain(theirs.text), plain(ours.text)].map(t => t.replace(/line \d+, column \d+ of \S+/, 'line N'));
@@ -86,7 +107,7 @@ function problem(ours, theirs) {
 
 const problemOf = async files => {
   const theirs = dart(files);
-  return problem(await run('new', files), theirs);
+  return problem(await run('new', files, 'verbose'), theirs);
 };
 
 // Everything that can be taken out of a stylesheet: blocks, their braces, and
@@ -132,7 +153,8 @@ parentPort.on('message', async ({files, smaller}) => {
     await shrink(files);
     return parentPort.postMessage({done: true});
   }
-  const theirs = dart(files), ours = await run('new', files), kind = judge(ours, theirs);
-  const grass = /^[A-Z]/.test(kind) ? judge(await run('grass', files), theirs) : undefined;
-  parentPort.postMessage({done: true, kind, problem: problem(ours, theirs), valid: theirs.status === 'css', ours, theirs, grass});
+  const theirs = dart(files), ours = await run('new', files, 'verbose'), kind = judge(ours, theirs);
+  const grass = /^[A-Z]/.test(kind) ? judge(await run('grass', files), theirs, false) : undefined;
+  parentPort.postMessage({done: true, kind, problem: problem(ours, theirs), valid: theirs.status === 'css', ours, theirs, grass,
+    other: kind === 'OTHER WARNINGS' ? otherMessage(ours, theirs) : undefined});
 });

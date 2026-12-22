@@ -167,7 +167,8 @@ pub fn modulo(a: f64, b: f64) -> f64 {
         return if a.is_sign_negative() == b.is_sign_negative() { a } else { f64::NAN };
     }
     if b > 0.0 {
-        return a.rem_euclid(b);
+        // Never -0.
+        return a.rem_euclid(b) + 0.0;
     }
     if b == 0.0 {
         return f64::NAN;

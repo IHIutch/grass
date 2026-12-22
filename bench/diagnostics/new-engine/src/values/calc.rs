@@ -46,7 +46,9 @@ impl<'a> Values<'a> {
         Ok(arg)
     }
 
-    pub fn calc_operate(&mut self, op: Op, a: V, b: V, legacy: bool) -> R<V> {
+    /// `legacy` is the name of the function if it is one that is not always a
+    /// calculation, or `NONE`.
+    pub fn calc_operate(&mut self, op: Op, a: V, b: V, legacy: u32) -> R<V> {
         let (a, mut b) = (self.calc_simplify(a)?, self.calc_simplify(b)?);
         let mut symbol = match op {
             Op::Add => b'+',
@@ -57,8 +59,14 @@ impl<'a> Values<'a> {
         if let (K::Num(u1, _), K::Num(u2, _)) = (a.k(), b.k()) {
             let compute = match op {
                 Op::Mul | Op::Div => true,
-                _ if legacy => self.unit_compatible(u1, u2),
-                _ => u1 == u2 || self.unit_factor(u1, u2).is_some(),
+                _ if u1 == u2 || self.unit_factor(u1, u2).is_some() => true,
+                _ if legacy != NONE && self.unit_compatible(u1, u2) => {
+                    let name = self.text(legacy).to_ascii_lowercase();
+                    let problem = "doesn't allow unitless numbers to be mixed with numbers with units";
+                    self.say_becomes_css(&name, "the", problem);
+                    true
+                }
+                _ => false,
             };
             if compute {
                 return self.binary(op, a, b);
@@ -187,11 +195,22 @@ impl<'a> Values<'a> {
                 whole(self, values)
             }
             CalcKind::Round => match values[0].k() {
-                K::Num(u, n) => Ok(V::Num(u, n.round())),
+                K::Num(u, n) => {
+                    if u != 0 {
+                        let problem = "requires an explicit modulus when rounding numbers with units";
+                        self.say_becomes_css("round", "a", problem);
+                    }
+                    Ok(V::Num(u, n.round()))
+                }
                 _ => whole(self, values),
             },
             CalcKind::Abs => match values[0].k() {
-                K::Num(u, n) => Ok(V::Num(u, n.abs())),
+                K::Num(u, n) => {
+                    if u == PERCENT {
+                        self.say_abs_percent(values[0]);
+                    }
+                    Ok(V::Num(u, n.abs()))
+                }
                 _ => whole(self, values),
             },
             CalcKind::Other => unreachable!(),

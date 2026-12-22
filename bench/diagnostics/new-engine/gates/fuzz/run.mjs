@@ -16,8 +16,9 @@ import {mistakes} from './mistakes.mjs';
 import {nest} from './nest.mjs';
 import {globals, loops, scopes} from './state.mjs';
 import {colors, numbers} from './values.mjs';
+import {warnings} from './warnings.mjs';
 
-const areas = {extendOneFile, extendModules, nest, colors, numbers, loops, globals, scopes, features, syntax, mistakes};
+const areas = {extendOneFile, extendModules, nest, colors, numbers, loops, globals, scopes, features, syntax, warnings, mistakes};
 const [binary, seed, count = '1000', only, number] = process.argv.slice(2);
 if (!seed) throw new Error('usage: run.mjs ENGINE SEED [cases per area] [area] [case number]');
 const sass = process.env.SASS
@@ -38,7 +39,7 @@ function fixed() {
 
 // How many problems of an area to show in full.
 const most = +(process.env.SHOW ?? 3);
-const queue = [], tally = {};
+const queue = [], tally = {}, messages = {};
 function plan(area, index, files) {
   tally[area] ??= {made: 0, distinct: new Set(), valid: 0, kinds: {}, reasons: {}, wrong: []};
   queue.push({area, index, files});
@@ -103,6 +104,12 @@ async function work(runner) {
     seen.made++;
     seen.distinct.add(createHash('md5').update(JSON.stringify(files)).digest('hex'));
     if (result.valid) seen.valid++;
+    if (result.kind?.startsWith('same')) {
+      for (const text of result.theirs.messages) {
+        const kind = text.match(/^DEPRECATION WARNING \[(.*?)\]/)?.[1] ?? text.match(/WARNING|DEBUG/)?.[0];
+        messages[kind] = (messages[kind] ?? 0) + 1;
+      }
+    }
     seen.kinds[result.kind] = (seen.kinds[result.kind] ?? 0) + 1;
     const reasons = [result.kind === 'refused' && result.ours, !result.valid && result.theirs].filter(r => r);
     for (const {status, text} of reasons) {
@@ -120,7 +127,8 @@ async function work(runner) {
     seen.wrong.push({
       problem: result.problem, small: small !== files,
       text: `${area} ${index}: ${result.kind} (Grass: ${result.grass})\n${print(small)}`
-        + `Dart Sass: ${show(answers.theirs)}\nengine:    ${show(answers.ours)}\n`,
+        + (answers.other ? `Dart Sass: ${answers.other[0]}\nengine:    ${answers.other[1]}\n`
+          : `Dart Sass: ${show(answers.theirs)}\nengine:    ${show(answers.ours)}\n`),
     });
   }
   runner.stop();
@@ -142,6 +150,7 @@ for (const [area, seen] of Object.entries(tally)) {
   for (const key in total) total[key] += numbers[key];
 }
 row('all', total);
+console.log('messages that are the same:', Object.entries(messages).map(m => m.join(' ')).join(', ') || 'none');
 for (const [area, {made, valid, wrong, reasons}] of Object.entries(tally)) {
   wrong.sort((a, b) => b.small - a.small);
   for (const {text} of wrong.slice(0, most)) console.log(`\n${text}`);

@@ -2,7 +2,7 @@
 //! underlined, then the calls that led there. The format is that of Dart Sass.
 //! Nothing here runs unless there is something to report.
 
-use crate::files::Sources;
+use crate::files::{width, At, Lines, Sources};
 use crate::values::*;
 
 /// The characters that lines are drawn with.
@@ -56,24 +56,6 @@ pub struct Style {
     pub directory: String,
 }
 
-/// A line and a column, both from zero. Columns count UTF-16 units.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-struct At {
-    line: usize,
-    column: usize,
-}
-
-fn width(text: &str) -> usize {
-    if text.is_ascii() { text.len() } else { text.encode_utf16().count() }
-}
-
-fn position(text: &str, offset: usize) -> At {
-    let before = &text[..offset];
-    let line = before.bytes().filter(|&b| b == b'\n').count();
-    let start = before.rfind('\n').map_or(0, |i| i + 1);
-    At { line, column: width(&before[start..]) }
-}
-
 struct Highlight {
     file: usize,
     start: At,
@@ -124,21 +106,24 @@ impl Style {
     /// The source around some places, with the places marked.
     pub fn highlight(&self, v: &Values, sources: &Sources, marks: &Marks) -> String {
         // Each file with its name and text; other texts are files too.
-        let mut files: Vec<(Option<String>, Option<u32>, &str)> = Vec::new();
+        let mut files: Vec<(Option<String>, Option<u32>, Lines)> = Vec::new();
         let mut highlights = Vec::new();
         let places = std::iter::once((&marks.place, marks.label.clone(), true));
         let others = marks.others.iter().map(|(place, label)| (place, Some(label.clone()), false));
         for (place, label, primary) in places.chain(others) {
-            let (name, path, text, start, end) = match place {
+            let (name, path, text, all, start, end) = match place {
                 Place::Source(span) => {
                     let (path, text, start) = sources.find(span.0);
-                    (Some(self.path(v.text(path))), Some(path), text, start, start + (span.1 - span.0) as usize)
+                    let lines = sources.place(span.0).1;
+                    (Some(self.path(v.text(path))), Some(path), text, lines, start, start + (span.1 - span.0) as usize)
                 }
-                Place::Text { name, text, start, end } => (name.map(str::to_owned), None, &text[..], *start, *end),
+                Place::Text { name, text, start, end } => {
+                    (name.map(str::to_owned), None, &text[..], Lines::new(text), *start, *end)
+                }
             };
             let known = files.iter().position(|f| path.is_some() && f.1 == path || path.is_none() && name.is_some() && f.0 == name);
-            let file = known.unwrap_or_else(|| {
-                files.push((name, path, text));
+                        let file = known.unwrap_or_else(|| {
+                files.push((name, path, all.clone()));
                 files.len() - 1
             });
             // A place that ends at the start of a line ends on the one before.
@@ -149,13 +134,12 @@ impl Style {
                     last -= 1;
                 }
             }
-            highlights.push(Highlight { file, start: position(text, start), end: position(text, last), label, primary });
+            highlights.push(Highlight { file, start: all.at(start), end: all.at(last), label, primary });
         }
         let mut lines: Vec<Line> = Vec::new();
-        for (file, (_, _, text)) in files.iter().enumerate() {
+        for (file, (_, _, all)) in files.iter().enumerate() {
             let mut own: Vec<usize> = (0..highlights.len()).filter(|&h| highlights[h].file == file).collect();
             own.sort_by_key(|&h| (highlights[h].start, highlights[h].end));
-            let all: Vec<&str> = text.split('\n').collect();
             let first = lines.len();
             for &h in &own {
                 let Highlight { start, end, .. } = highlights[h];
@@ -163,7 +147,7 @@ impl Style {
                     if lines[first..].last().is_some_and(|l| number <= l.number) {
                         continue;
                     }
-                    let mut text = all[number].strip_suffix('\r').unwrap_or(all[number]);
+                    let mut text = all.line(number).strip_suffix('\r').unwrap_or(all.line(number));
                     if start == end && start.column == 0 && number + 1 == all.len() && number > 0 {
                         // Dart Sass takes this for the end of the file.
                         text = "";
@@ -199,10 +183,10 @@ impl Style {
             .map(|(place, _)| {
                 let (path, at) = match place {
                     Place::Source(span) => {
-                        let (path, text, start) = sources.find(span.0);
-                        (self.path(v.text(path)), position(text, start))
+                        let (path, _, at) = sources.place(span.0);
+                        (self.path(v.text(path)), at)
                     }
-                    Place::Text { name, text, start, .. } => (name.unwrap_or("-").to_owned(), position(text, *start)),
+                    Place::Text { name, text, start, .. } => (name.unwrap_or("-").to_owned(), Lines::new(text).at(*start)),
                 };
                 format!("{path} {}:{}", at.line + 1, at.column + 1)
             })
@@ -215,12 +199,17 @@ impl Style {
         out
     }
 
+    /// The file and line where a span starts.
+    pub fn line(&self, v: &Values, sources: &Sources, span: Span) -> String {
+        let (path, _, at) = sources.place(span.0);
+        format!("{}:{}", self.path(v.text(path)), at.line + 1)
+    }
+
     /// An error with all that is known about where it comes from.
     pub fn error(&self, v: &Values, sources: &Sources, error: &Error, trace: &[(Place, String)]) -> String {
         let mut out = "Error: ".to_owned();
         if let Some(span) = error.from {
-            let (path, text, start) = sources.find(span.0);
-            let at = position(text, start);
+            let (path, _, at) = sources.place(span.0);
             let path = self.path(v.text(path));
             out.push_str(&format!("From line {}, column {} of {path}: \n", at.line + 1, at.column + 1));
             out.push_str(&self.highlight(v, sources, &Marks::at(span)));

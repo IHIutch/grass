@@ -165,6 +165,14 @@ pub fn builtin_function(module: &str, name: &str) -> Option<u32> {
     Some((m << 8 | at) as u32)
 }
 
+/// The function of a built-in module that is the same as this global one: the
+/// module and its name there.
+pub fn member_like(global: &str) -> Option<(&'static str, &'static str)> {
+    let name = |m: &&(&'static str, &'static [(&'static str, &'static str)])| m.1.iter().find(|f| f.1 == global);
+    let module = MODULES.iter().find(|m| name(m).is_some())?;
+    name(&module).map(|f| (module.0, f.0))
+}
+
 /// Its name in the module.
 pub fn member_name(function: u32) -> &'static str {
     MODULES[function as usize >> 8].1[function as usize & 0xff].0

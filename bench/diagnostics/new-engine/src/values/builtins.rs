@@ -72,7 +72,14 @@ pub static BUILTINS: &[Builtin] = &[
     calc("min", CalcKind::Min, Some(|e, a| extreme(e, a, true))),
     calc("max", CalcKind::Max, Some(|e, a| extreme(e, a, false))),
     calc("round", CalcKind::Round, Some(|e, a| rounding(e, a, f64::round))),
-    calc("abs", CalcKind::Abs, Some(|e, a| rounding(e, a, f64::abs))),
+    calc("abs", CalcKind::Abs, Some(|e, a| {
+        match a[0].k() {
+            K::Num(PERCENT, _) if a.len() == 1 => e.say_abs_percent(a[0]),
+            K::Num(..) if a.len() == 1 => e.say_global("math", "abs"),
+            _ => {}
+        }
+        rounding(e, a, f64::abs)
+    })),
     calc("hypot", CalcKind::Other, None),
     calc("sin", CalcKind::Other, None),
     calc("cos", CalcKind::Other, None),
@@ -114,7 +121,8 @@ pub static BUILTINS: &[Builtin] = &[
     // Lists.
     f("length", &["list"], 1, |e, a| Ok(V::Num(0, f64::from(length(e, a[0]))))),
     f("nth", &["list", "n"], 2, |e, a| {
-        let i = list_index(e, a[1], length(e, a[0]))?;
+        let len = length(e, a[0]);
+        let i = list_index(e, a[1], len)?;
         if let K::Map(m) = a[0].k() {
             let entry = e.map_at(m).entries()[i];
             return Ok(e.list(&[entry.key, entry.value], Sep::Space, false));
@@ -123,7 +131,8 @@ pub static BUILTINS: &[Builtin] = &[
         Ok(list.items()[i])
     }),
     f("set-nth", &["list", "n", "value"], 3, |e, a| {
-        let i = list_index(e, a[1], length(e, a[0]))?;
+        let len = length(e, a[0]);
+        let i = list_index(e, a[1], len)?;
         let list = e.as_list(a[0]);
         let mut items = list.items().to_vec();
         items[i] = a[2];
@@ -317,17 +326,30 @@ pub static BUILTINS: &[Builtin] = &[
     no("oklab"),
     no("oklch"),
     no("color"),
-    f("red", COLOR, 1, |e, a| channel(e, a, 0)),
-    f("green", COLOR, 1, |e, a| channel(e, a, 1)),
-    f("blue", COLOR, 1, |e, a| channel(e, a, 2)),
+    f("red", COLOR, 1, |e, a| channel(e, a, 0, "red")),
+    f("green", COLOR, 1, |e, a| channel(e, a, 1, "green")),
+    f("blue", COLOR, 1, |e, a| channel(e, a, 2, "blue")),
     f("hue", COLOR, 1, |e, a| {
         let h = color(e, a[0], "color")?.hsl()[0];
+        e.say_channel("hue", "hsl");
         Ok(V::Num(e.intern("deg"), h))
     }),
-    f("saturation", COLOR, 1, |e, a| Ok(V::Num(PERCENT, color(e, a[0], "color")?.hsl()[1]))),
-    f("lightness", COLOR, 1, |e, a| Ok(V::Num(PERCENT, color(e, a[0], "color")?.hsl()[2]))),
-    f("color.whiteness", COLOR, 1, |e, a| Ok(V::Num(PERCENT, color(e, a[0], "color")?.hwb()[1]))),
-    f("color.blackness", COLOR, 1, |e, a| Ok(V::Num(PERCENT, color(e, a[0], "color")?.hwb()[2]))),
+    f("saturation", COLOR, 1, |e, a| {
+        let n = color(e, a[0], "color")?.hsl()[1];
+        percentage(e, n, "saturation", "hsl")
+    }),
+    f("lightness", COLOR, 1, |e, a| {
+        let n = color(e, a[0], "color")?.hsl()[2];
+        percentage(e, n, "lightness", "hsl")
+    }),
+    f("color.whiteness", COLOR, 1, |e, a| {
+        let n = color(e, a[0], "color")?.hwb()[1];
+        percentage(e, n, "whiteness", "hwb")
+    }),
+    f("color.blackness", COLOR, 1, |e, a| {
+        let n = color(e, a[0], "color")?.hwb()[2];
+        percentage(e, n, "blackness", "hwb")
+    }),
     f("alpha", COLOR, 1, |e, a| {
         if let K::Str(false, id) = a[0].k() {
             let s = e.text(id);
@@ -337,24 +359,28 @@ pub static BUILTINS: &[Builtin] = &[
                 return Ok(e.str(false, &text));
             }
         }
+        e.say_global("color", "alpha");
         Ok(V::Num(0, color(e, a[0], "color")?.alpha))
     }),
     f("opacity", COLOR, 1, |e, a| match a[0].k() {
         K::Num(..) => css_call(e, "opacity", a),
         _ if is_special(e, a[0]) => css_call(e, "opacity", a),
-        _ => Ok(V::Num(0, color(e, a[0], "color")?.alpha)),
+        _ => {
+            e.say_global("color", "opacity");
+            Ok(V::Num(0, color(e, a[0], "color")?.alpha))
+        }
     }),
     f("mix", &["color1", "color2", "weight", "method"], 2, |e, a| {
         if !a[3].is_unset() {
             return unsupported("mix() with a $method");
         }
         let (x, y) = (color(e, a[0], "color1")?, color(e, a[1], "color2")?);
-        let weight = if a[2].is_undef() { 50.0 } else { bounded(e, a[2], "weight", 0.0, 100.0, Some("%"))? };
+        let weight = weight(e, a[2], 50.0)?;
         let c = mix_colors(&x, &y, weight / 100.0);
         Ok(e.color(c))
     }),
-    f("lighten", AMOUNT, 2, |e, a| shift(e, a, 2, 1.0)),
-    f("darken", AMOUNT, 2, |e, a| shift(e, a, 2, -1.0)),
+    f("lighten", AMOUNT, 2, |e, a| shift(e, a, 2, 1.0, "lighten")),
+    f("darken", AMOUNT, 2, |e, a| shift(e, a, 2, -1.0, "darken")),
     f("saturate", AMOUNT, 1, |e, a| {
         if a[1].is_undef() {
             if !is_special(e, a[0]) {
@@ -362,12 +388,14 @@ pub static BUILTINS: &[Builtin] = &[
             }
             return css_call(e, "saturate", &a[..1]);
         }
-        shift(e, a, 1, 1.0)
+        e.say_global("color", "adjust");
+        shift(e, a, 1, 1.0, "saturate")
     }),
-    f("desaturate", AMOUNT, 2, |e, a| shift(e, a, 1, -1.0)),
+    f("desaturate", AMOUNT, 2, |e, a| shift(e, a, 1, -1.0, "desaturate")),
     f("adjust-hue", &["color", "degrees"], 2, |e, a| {
         let c = color(e, a[0], "color")?;
         let degrees = angle(e, a[1], "degrees")?;
+        e.say_adjust_hue(degrees);
         let [h, s, l] = c.hsl();
         Ok(e.color(Color::from_hsl([h + degrees, s, l], c.alpha, NONE).to(c.space)))
     }),
@@ -383,6 +411,7 @@ pub static BUILTINS: &[Builtin] = &[
         if matches!(a[0].k(), K::Num(..)) || is_special(e, a[0]) {
             return css_call(e, "grayscale", a);
         }
+        e.say_global("color", "grayscale");
         let c = color(e, a[0], "color")?;
         let mut hsl = c.to(Space::Hsl);
         hsl.ch[1] = 0.0;
@@ -398,16 +427,20 @@ pub static BUILTINS: &[Builtin] = &[
             }
             return css_call(e, "invert", &a[..1]);
         }
-        let weight = if a[1].is_undef() { 100.0 } else { bounded(e, a[1], "weight", 0.0, 100.0, Some("%"))? };
+        e.say_global("color", "invert");
+        if !a[1].is_undef() {
+            number_named(e, a[1], "weight")?;
+        }
         let c = color(e, a[0], "color")?;
+        let weight = weight(e, a[1], 100.0)?;
         let [red, green, blue] = c.rgb().map(|v| 255.0 - v);
         let inverse = Color::from_rgb(red, green, blue, c.alpha);
         Ok(e.color(mix_colors(&inverse, &c, weight / 100.0).to(c.space)))
     }),
-    f("opacify", AMOUNT, 2, |e, a| fade(e, a, 1.0)),
-    f("fade-in", AMOUNT, 2, |e, a| fade(e, a, 1.0)),
-    f("transparentize", AMOUNT, 2, |e, a| fade(e, a, -1.0)),
-    f("fade-out", AMOUNT, 2, |e, a| fade(e, a, -1.0)),
+    f("opacify", AMOUNT, 2, |e, a| fade(e, a, 1.0, "opacify")),
+    f("fade-in", AMOUNT, 2, |e, a| fade(e, a, 1.0, "fade-in")),
+    f("transparentize", AMOUNT, 2, |e, a| fade(e, a, -1.0, "transparentize")),
+    f("fade-out", AMOUNT, 2, |e, a| fade(e, a, -1.0, "fade-out")),
     f("adjust-color", UPDATE, 1, |e, a| update(e, a, Update::Adjust)),
     f("scale-color", UPDATE, 1, |e, a| update(e, a, Update::Scale)),
     f("change-color", UPDATE, 1, |e, a| update(e, a, Update::Change)),
@@ -586,8 +619,17 @@ fn bounded(e: &Values, v: V, name: &str, min: f64, max: f64, unit: Option<&str>)
 
 fn angle(e: &mut Values, v: V, name: &str) -> R<f64> {
     let (u, n) = number_named(e, v, name)?;
+    check_angle(e, v, name);
     let deg = e.intern("deg");
     Ok(n * e.unit_factor(u, deg).unwrap_or(1.0))
+}
+
+/// Warns if the unit of an angle is not one of angles.
+fn check_angle(e: &mut Values, v: V, name: &str) {
+    let deg = e.intern("deg");
+    if matches!(v.k(), K::Num(u @ 1.., _) if e.unit_factor(u, deg).is_none()) {
+        e.say_unit(v, name, "deg");
+    }
 }
 
 fn length(e: &Values, v: V) -> u32 {
@@ -598,8 +640,9 @@ fn length(e: &Values, v: V) -> u32 {
     }
 }
 
-fn list_index(e: &Values, n: V, len: u32) -> R<usize> {
+fn list_index(e: &mut Values, n: V, len: u32) -> R<usize> {
     let (_, value) = e.number(n, "$n: ")?;
+    e.say_unitless(n, "n");
     let Some(i) = fuzzy_int(value) else {
         return error(format!("$n: {} is not an int.", e.show(n)));
     };
@@ -853,11 +896,15 @@ fn rgb(e: &mut Values, a: &[V], name: &str) -> R<V> {
     if a.iter().any(|&v| is_special(e, v)) {
         return css_call(e, name, a);
     }
+    // In the order that Dart Sass checks them.
+    for (&v, name) in a.iter().zip(["red", "green", "blue"]) {
+        number_named(e, v, name)?;
+    }
+    let alpha = if a.len() > 3 { clamp(unit_or_percent(e, a[3], "alpha", 1.0)?, 1.0) } else { 1.0 };
     let mut ch = [0.0; 3];
     for (i, n) in ["red", "green", "blue"].into_iter().enumerate() {
         ch[i] = clamp(unit_or_percent(e, a[i], n, 255.0)?, 255.0);
     }
-    let alpha = if a.len() > 3 { clamp(unit_or_percent(e, a[3], "alpha", 1.0)?, 1.0) } else { 1.0 };
     Ok(e.color(Color { space: Space::Rgb, ch, alpha, format: FORMAT_FN }))
 }
 
@@ -882,12 +929,21 @@ fn hsl(e: &mut Values, a: &[V], name: &str) -> R<V> {
     if a.iter().any(|&v| is_special(e, v)) {
         return css_call(e, name, a);
     }
-    let hue = angle(e, a[0], "hue")?;
+    number_named(e, a[0], "hue")?;
     let (_, s) = e.number(a[1], "$saturation: ")?;
     let (_, l) = e.number(a[2], "$lightness: ")?;
     let alpha = if a.len() > 3 { clamp(unit_or_percent(e, a[3], "alpha", 1.0)?, 1.0) } else { 1.0 };
+    e.say_percent(a[1], "saturation");
+    e.say_percent(a[2], "lightness");
+    let hue = angle(e, a[0], "hue")?;
     let s = if s.is_nan() { 0.0 } else { s.max(0.0) };
-    Ok(e.color(Color::from_hsl([hue, s, l], alpha, FORMAT_FN)))
+    Ok(e.color(Color::from_hsl([hue, of_hundred(s), of_hundred(l)], alpha, FORMAT_FN)))
+}
+
+/// The saturation or lightness that `n` percent stand for. Dart Sass computes
+/// this, which can change the last digit.
+fn of_hundred(n: f64) -> f64 {
+    n * 100.0 / 100.0
 }
 
 fn with_alpha(e: &mut Values, c: &Color, alpha: f64) -> V {
@@ -895,9 +951,26 @@ fn with_alpha(e: &mut Values, c: &Color, alpha: f64) -> V {
     e.color(Color::from_rgb(r, g, b, clamp(alpha, 1.0)))
 }
 
-fn channel(e: &mut Values, a: &[V], i: usize) -> R<V> {
+fn channel(e: &mut Values, a: &[V], i: usize, name: &str) -> R<V> {
     let v = color(e, a[0], "color")?.rgb()[i];
+    e.say_channel(name, "rgb");
     Ok(V::Num(0, v.round()))
+}
+
+/// The result of a function that returns the channel `name`.
+fn percentage(e: &mut Values, n: f64, name: &str, space: &str) -> R<V> {
+    e.say_channel(name, space);
+    Ok(V::Num(PERCENT, n))
+}
+
+/// The `$weight` of a mix, or `default` if it is not given.
+fn weight(e: &mut Values, v: V, default: f64) -> R<f64> {
+    if v.is_undef() {
+        return Ok(default);
+    }
+    number_named(e, v, "weight")?;
+    e.say_percent(v, "weight");
+    bounded(e, v, "weight", 0.0, 100.0, Some("%"))
 }
 
 fn mix_colors(a: &Color, b: &Color, weight: f64) -> Color {
@@ -912,17 +985,19 @@ fn mix_colors(a: &Color, b: &Color, weight: f64) -> Color {
 }
 
 /// Adds to saturation (1) or lightness (2). The result is an HSL color.
-fn shift(e: &mut Values, a: &[V], i: usize, sign: f64) -> R<V> {
+fn shift(e: &mut Values, a: &[V], i: usize, sign: f64, function: &str) -> R<V> {
     let c = color(e, a[0], "color")?;
     let amount = bounded(e, a[1], "amount", 0.0, 100.0, None)?;
     let mut hsl = c.to(Space::Hsl);
+    e.say_adjusts(function, UPDATE[4 + i], hsl.ch[i], amount * sign, 100.0);
     hsl.ch[i] = (hsl.ch[i] + amount * sign).clamp(0.0, 100.0);
     Ok(e.color(hsl.to(c.space)))
 }
 
-fn fade(e: &mut Values, a: &[V], sign: f64) -> R<V> {
+fn fade(e: &mut Values, a: &[V], sign: f64, function: &str) -> R<V> {
     let c = color(e, a[0], "color")?;
     let amount = bounded(e, a[1], "amount", 0.0, 1.0, Some(""))?;
+    e.say_adjusts(function, "alpha", c.alpha, amount * sign, 1.0);
     Ok(e.color(Color { alpha: (c.alpha + amount * sign).clamp(0.0, 1.0), format: NONE, ..c }))
 }
 
@@ -972,17 +1047,43 @@ fn update(e: &mut Values, a: &[V], how: Update) -> R<V> {
             }
             bounded(e, a[i], name, -100.0, 100.0, Some("%"))? / 100.0
         } else if i == 4 {
-            angle(e, a[i], name)?
+            let (u, n) = number_named(e, a[i], name)?;
+            let deg = e.intern("deg");
+            n * e.unit_factor(u, deg).unwrap_or(1.0)
         } else if i == 9 && how == Update::Change {
             let (u, _) = e.number(a[i], "$alpha: ")?;
             if u == PERCENT {
                 bounded(e, a[i], name, 0.0, 100.0, Some("%"))? / 100.0
             } else {
+                if u != 0 {
+                    e.say_unit(a[i], "alpha", "%");
+                }
                 bounded(e, a[i], name, 0.0, 1.0, None)?
             }
+        } else if i <= 3 && how == Update::Adjust {
+            unit_or_percent(e, a[i], name, 255.0)?
         } else {
-            e.number(a[i], &format!("${name}: "))?.1
+            let (_, n) = e.number(a[i], &format!("${name}: "))?;
+            if i < 7 { of_hundred(n) } else { n }
         });
+    }
+    if how == Update::Change {
+        for i in (1..4).filter(|&i| set(i)) {
+            p[i] = Some(unit_or_percent(e, a[i], UPDATE[i], 255.0)?);
+        }
+    }
+    // In the order in which Dart Sass looks at them.
+    let order: &[usize] = match how {
+        Update::Adjust => &[4, 5, 6, 9],
+        Update::Change => &[5, 6, 4],
+        Update::Scale => &[],
+    };
+    for &i in order.iter().filter(|&&i| set(i)) {
+        match i {
+            4 => check_angle(e, a[i], "hue"),
+            9 => e.say_unitless(a[i], "alpha"),
+            _ => e.say_percent(a[i], UPDATE[i]),
+        }
     }
     // A channel that is already out of range may not move further out.
     let apply = |now: f64, p: Option<f64>, max: f64, clamp: (bool, bool)| match (p, how) {
@@ -1000,7 +1101,10 @@ fn update(e: &mut Values, a: &[V], how: Update) -> R<V> {
         let [red, green, blue] = [0, 1, 2].map(|i| apply(now[i], p[i + 1], 255.0, (true, true)));
         Color::from_rgb(red, green, blue, alpha).to(c.space)
     } else if hsl || set(4) {
-        let now = c.hsl();
+        let mut now = c.hsl();
+        if how == Update::Change {
+            now = [now[0], of_hundred(now[1]), of_hundred(now[2])];
+        }
         let hue = match (p[4], how) {
             (None, _) => now[0],
             (Some(h), Update::Change) => h,

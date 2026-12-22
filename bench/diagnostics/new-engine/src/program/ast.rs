@@ -1,6 +1,7 @@
 //! The syntax tree: flat arrays of small `Copy` nodes with 32-bit ids.
 
-use crate::values::{Op, Sep, Span, NONE, V};
+use crate::values::deprecated::Deprecation;
+use crate::values::{Marks, Op, Sep, Span, NONE, V};
 use crate::vars::NsRef;
 
 /// Text with interpolation: a run of `Ast::extra`. Each part is a string id,
@@ -31,6 +32,9 @@ pub enum Expr {
     /// Index into `ns_refs`.
     NsVar(u32),
     Bin(Op, u32, u32),
+    /// A division that has to say it is deprecated once it has two numbers.
+    /// It is an ordinary operation after that.
+    Div(u32, u32),
     /// `/` between literals: divides, but remembers the operands.
     Slash(u32, u32),
     And(u32, u32),
@@ -95,6 +99,12 @@ pub struct Call {
     /// Text for a function whose name has interpolation.
     pub dynamic_name: Tpl,
     pub quick: Quick,
+    /// Names a global function that a stylesheet might also define.
+    pub global: bool,
+    /// Its first run has to say that such functions are deprecated. After that
+    /// it takes the shortcut `then`.
+    pub fresh: bool,
+    pub then: Quick,
     /// The last map a quick call searched for its literal key, and where the
     /// key was (NONE: not there).
     pub last_map: u32,
@@ -207,6 +217,10 @@ pub enum Stmt {
     /// exist: then only its value decides whether to set the global.
     DefaultGlobalOver(u32, u32, u32),
     SetMaybe(u32),
+    /// Before an assignment with `!global`, if anyone wants to know: warns if
+    /// there is no such variable. The slot, that of a local variable which a
+    /// `!default` looks at first or `NONE`, and whether it is at the top level.
+    NewGlobal(u32, u32, bool),
     SetNs(u32, u32, bool),
     /// An assignment to a variable of a built-in module, which fails. With `!default` it sees that there is a value and does nothing.
     SetBuiltIn(u32, bool),
@@ -247,6 +261,23 @@ pub enum Stmt {
     Forward(u32),
 }
 
+/// Something in a file that Dart Sass warns about when the file starts to run.
+pub struct Notice {
+    pub kind: Option<Deprecation>,
+    pub marks: Marks,
+    pub what: What,
+}
+
+/// What the warning says.
+#[derive(Clone, Copy)]
+pub enum What {
+    Text(&'static str),
+    /// It suggests the modern form of a call of `if()`.
+    If,
+    /// It shows the two ways to read an operation like `$a -$b`.
+    Unary(Span, bool, &'static str, Span),
+}
+
 pub const WITH: u32 = 5;
 
 /// `@use` or `@forward`.
@@ -274,6 +305,12 @@ pub struct Ast {
     /// Expressions in parentheses, which have no node, with where those are.
     /// Ordered by expression, inner parentheses first.
     pub in_parens: Vec<(u32, Span)>,
+    /// `+` and `-` in calculations without whitespace on both sides.
+    pub tight: Vec<u32>,
+    /// Whether a calculation may be a side of `1/2`.
+    pub slash_calculation: bool,
+    /// Whether a stylesheet defines a function with the name of one.
+    pub own_calculation: bool,
     pub lits: Vec<V>,
     pub extra: Vec<u32>,
     pub stmts: Vec<Stmt>,
@@ -299,6 +336,9 @@ impl Ast {
             exprs: Vec::with_capacity(1 << 16),
             expr_spans: Vec::with_capacity(1 << 16),
             in_parens: Vec::with_capacity(1 << 10),
+            tight: Vec::new(),
+            slash_calculation: false,
+            own_calculation: false,
             lits: Vec::with_capacity(1 << 15),
             extra: Vec::with_capacity(1 << 16),
             stmts: Vec::with_capacity(1 << 15),
@@ -318,12 +358,27 @@ impl Ast {
         }
     }
 
+    pub fn is_in_parens(&self, e: u32) -> bool {
+        self.in_parens.binary_search_by_key(&e, |p| p.0).is_ok()
+    }
+
     /// Where an expression is, with any parentheses around it.
     pub fn outer_span(&self, e: u32) -> Span {
         let after = self.in_parens.partition_point(|p| p.0 <= e);
         match self.in_parens[..after].last() {
             Some(&(of, span)) if of == e => span,
             _ => self.expr_spans[e as usize],
+        }
+    }
+
+    /// Whether an expression starts with a `+` that belongs to no number.
+    pub fn starts_with_plus(&self, mut e: u32) -> bool {
+        loop {
+            match self.exprs[e as usize] {
+                Expr::Bin(_, a, _) | Expr::Div(a, _) | Expr::Slash(a, _) => e = a,
+                Expr::Pos(_) => return true,
+                _ => return false,
+            }
         }
     }
 

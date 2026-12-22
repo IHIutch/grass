@@ -12,6 +12,7 @@ mod expr;
 mod stmt;
 
 use super::ast::*;
+use crate::values::deprecated::Deprecation;
 use crate::values::*;
 use crate::vars::Vars;
 
@@ -85,7 +86,10 @@ pub struct Parser<'e, 'a> {
     /// How many times it did although it could have separated numbers.
     paren_slashes: u32,
     /// In a function that is always a calculation.
-    strict_calc: bool,
+    /// The operators of the last expression, where any but `/` count twice.
+    operators: u32,
+    /// Whether a `+` comes next that belongs to no number.
+    lone_plus: bool,
     in_calc: bool,
     has_content: bool,
     tmp: Vec<Stmt>,
@@ -107,6 +111,10 @@ pub struct Parser<'e, 'a> {
     stars: bool,
     /// Globals that `!global` sets below the top level.
     deep_globals: Vec<u32>,
+    notices: Vec<Notice>,
+    /// Those about the operators of an expression, which Dart Sass finds only
+    /// after the first operand of the next one.
+    late: Vec<Notice>,
 }
 
 impl<'e, 'a> Parser<'e, 'a> {
@@ -134,7 +142,8 @@ impl<'e, 'a> Parser<'e, 'a> {
             flow_only: true,
             in_parens: false,
             paren_slashes: 0,
-            strict_calc: false,
+            operators: 0,
+            lone_plus: false,
             in_calc: false,
             has_content: false,
             tmp: Vec::with_capacity(64),
@@ -149,11 +158,23 @@ impl<'e, 'a> Parser<'e, 'a> {
             star_builtins: Vec::new(),
             stars: false,
             deep_globals: Vec::new(),
+            notices: Vec::new(),
+            late: Vec::new(),
         }
     }
 
-    /// Parses the file. Returns its statements and the slots they need.
-    pub fn file(mut self) -> R<(Block, u32)> {
+    /// Notes something about `start..end` to warn about.
+    #[cold]
+    fn notice(&mut self, kind: impl Into<Option<Deprecation>>, start: usize, end: usize, what: What) {
+        if self.v.tell {
+            let marks = Marks::at(self.span(start, end));
+            self.notices.push(Notice { kind: kind.into(), marks, what });
+        }
+    }
+
+    /// Parses the file. Returns its statements, the slots they need and what
+    /// to warn about.
+    pub fn file(mut self) -> R<(Block, u32, Vec<Notice>)> {
         if self.s[self.at..].starts_with(b"@charset") {
             while self.at < self.s.len() && self.peek() != b';' {
                 self.at += 1;
@@ -161,6 +182,6 @@ impl<'e, 'a> Parser<'e, 'a> {
             self.at += 1;
         }
         let block = self.statements(true)?;
-        Ok((block, self.frame.max))
+        Ok((block, self.frame.max, self.notices))
     }
 }

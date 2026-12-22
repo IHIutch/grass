@@ -1,7 +1,7 @@
 //! What the engine must refuse, and small checks of what it does itself.
 //! Whole projects and sass-spec are compared by the scripts in `gates/`.
 
-use new_engine::{Options, compile, FileTree};
+use new_engine::{Options, compile, FileTree, Messages, Style};
 
 fn run(files: &[(&str, &str)]) -> Result<String, String> {
     let mut tree = FileTree::default();
@@ -9,6 +9,7 @@ fn run(files: &[(&str, &str)]) -> Result<String, String> {
         tree.insert(format!("/{path}"), text.as_bytes().to_vec());
     }
     compile(&tree, &format!("/{}", files[0].0), &Options::default())
+        .map(|output| output.css)
         .map_err(|e| if e.unsupported { format!("unsupported: {}", e.text) } else { e.text })
 }
 
@@ -29,6 +30,52 @@ fn rejects(sources: &[&str]) {
         let error = run(&[("a.scss", source)]).expect_err(source);
         assert!(!error.starts_with("unsupported"), "{source}: {error}");
     }
+}
+
+/// What a stylesheet says, without the source and trace of each message: the
+/// first line of each message.
+fn says(source: &str, messages: Messages) -> Vec<String> {
+    says_in_full(source, messages).iter().map(|m| m.lines().next().unwrap().to_owned()).collect()
+}
+
+fn says_in_full(source: &str, messages: Messages) -> Vec<String> {
+    let mut tree = FileTree::default();
+    tree.insert("/a.scss".to_owned(), source.as_bytes().to_vec());
+    let style = Style { ascii: true, directory: "/".to_owned() };
+    let options = Options { messages, style, ..Options::default() };
+    match compile(&tree, "/a.scss", &options) {
+        Ok(output) => output.messages,
+        Err(e) => e.messages,
+    }
+}
+
+/// A result that is remembered and a shortcut may not swallow a message.
+#[test]
+fn says_all_that_dart_sass_says() {
+    let said = says("@function f($x) { @warn $x; @return 1 }\na { b: f(1) f(1); @debug f(2) }", Messages::Some);
+    assert_eq!(said, ["WARNING: 1", "WARNING: 1", "WARNING: 2", "a.scss:2 DEBUG: 1"]);
+    // Not one per round, because each is about the same place.
+    let source = "$m: (a: 1); @for $i from 1 to 9 { $x: map-get($m, a) + type-of($i); $y: ($i / 2) }";
+    let kinds = ["DEPRECATION WARNING [global-builtin]", "DEPRECATION WARNING [global-builtin]", "DEPRECATION WARNING [slash-div]"];
+    let said = says(source, Messages::Some);
+    assert!(said.len() == 3 && said.iter().zip(kinds).all(|(m, k)| m.starts_with(k)), "{said:?}");
+    assert!(says(source, Messages::None).is_empty());
+    // It points to where the list was written.
+    let said = says_in_full("$l: 1/2 3;\n$k: $l;\n@each $i in $k { a { b: $i } }", Messages::Some);
+    assert!(said.len() == 1 && said[0].contains("a.scss 1:5"), "{said:?}");
+}
+
+#[test]
+fn repeats_a_deprecation_five_times() {
+    let source = "a { b: lighten(red, 1%); }\n".repeat(7);
+    let all = says(&source, Messages::All);
+    assert_eq!(all.len(), 14);
+    let some = says(&source, Messages::Some);
+    assert_eq!(some.len(), 11);
+    assert_eq!(some[10], "WARNING: 4 repetitive deprecation warnings omitted.");
+    // Dart Sass does not count them if the compile fails.
+    let failing = says(&(source + "a { b: $none }"), Messages::Some);
+    assert_eq!(failing.len(), 10);
 }
 
 /// Everything the README lists as unsupported must say so.
@@ -63,7 +110,6 @@ fn refuses_what_it_does_not_support() {
         "@mixin m { @content } a { $z: 1; @include m { $z: 2 !global; b: $z } }",
         ".p.b > .c { w: x } .b ~ .d { @extend .p; @extend .b }",
         // Errors that Dart Sass reports only if the code runs.
-        "@if false { a { b: calc(1px+2px) } }",
         "@if false { a { b: if(1, 2) } }",
         // Values.
         "a { b: if(media(print): 1; else: 2) }",
@@ -185,12 +231,24 @@ fn keeps_known_bugs_fixed() {
             ".c.a{@extend %p; >.n{v:1}} %p%p .b{@extend .a}",
             ".c.a > .n, .c.a .c.b > .n, .c.a .c.b .c.b > .n {\n  v: 1;\n}\n",
         ),
+        // `/` divides anywhere inside parentheses, unless a list comes first.
+        ("a { b: (foo(1/2)); c: ([1/2]); d: (foo(1 2, 3/4)) }", "a {\n  b: foo(0.5);\n  c: [0.5];\n  d: foo(1 2, 3/4);\n}\n"),
+        ("a { b: (1/2/3 4); c: (1/2 4); d: 1, +7/2 }", "a {\n  b: 0.1666666667 4;\n  c: 1/2 4;\n  d: 1, 3.5;\n}\n"),
+        // A call divides, but may then be a side of another `/`.
+        ("@function one() { @return 1 } a { b: 1/one()/2 }", "a {\n  b: 1/2;\n}\n"),
+        ("a { b: adjust-color(blue, $red: 10%) }", "a {\n  b: rgb(25.5, 0, 255);\n}\n"),
+        ("@if false { a { b: calc(1px+2px) } }", ""),
+        // The remainder is never -0.
+        ("@use 'sass:math'; a { b: math.div(1, -4 % 0.5) }", "a {\n  b: calc(infinity);\n}\n"),
     ]);
     rejects(&[
         "@use 'sass:math' as *; $pi: 3;",
         "@use 'sass:math' as *; @function f() { $pi: 3 !global; @return 1 } a { b: f() }",
         "@use 'sass:math'; math.$pi: 3;",
         "$pi: 3; @use 'sass:math' as *;",
+        "a { b: calc(1px+2px) }",
+        "a { b: min(1+2) }",
+        "a { b: change-color(blue, $green: 10px) }",
     ]);
 }
 

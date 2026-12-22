@@ -2959,6 +2959,7 @@ libsass-closed-issues/issue_1025.hrx::root
 libsass-closed-issues/issue_1030.hrx::root
 libsass-closed-issues/issue_1036.hrx::root
 libsass-closed-issues/issue_1043.hrx::root
+libsass-closed-issues/issue_1060.hrx::root
 libsass-closed-issues/issue_1061.hrx::root
 libsass-closed-issues/issue_1063.hrx::root
 libsass-closed-issues/issue_1074.hrx::root
@@ -3109,6 +3110,7 @@ libsass-closed-issues/issue_1632.hrx::root
 libsass-closed-issues/issue_1640.hrx::root
 libsass-closed-issues/issue_1647/directives.hrx::root
 libsass-closed-issues/issue_1647/selectors.hrx::root
+libsass-closed-issues/issue_1648.hrx::root
 libsass-closed-issues/issue_1650/negative.hrx::root
 libsass-closed-issues/issue_1650/positive.hrx::root
 libsass-closed-issues/issue_1651/with.hrx::root
@@ -4739,6 +4741,11 @@ values/calculation/calc/error/syntax.hrx::interpolation/in_function_arg
 values/calculation/calc/error/syntax.hrx::interpolation/line_noise
 values/calculation/calc/error/syntax.hrx::leading_operator
 values/calculation/calc/error/syntax.hrx::multiple_args
+values/calculation/calc/error/syntax.hrx::no_whitespace/minus/before
+values/calculation/calc/error/syntax.hrx::no_whitespace/minus/both
+values/calculation/calc/error/syntax.hrx::no_whitespace/plus/after
+values/calculation/calc/error/syntax.hrx::no_whitespace/plus/before
+values/calculation/calc/error/syntax.hrx::no_whitespace/plus/both
 values/calculation/calc/error/syntax.hrx::trailing_operator
 values/calculation/calc/error/syntax.hrx::unknown_operator
 values/calculation/calc/error/value.hrx::function/boolean

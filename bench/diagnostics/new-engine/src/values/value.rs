@@ -2,6 +2,7 @@
 
 use super::base::*;
 use super::color::{self, Color};
+use super::deprecated::Deprecation;
 use super::number::*;
 
 /// What a value is, for matching on: see `V::k`.
@@ -271,6 +272,12 @@ pub struct Values<'a> {
     pub(super) scratch: Vec<u8>,
     /// Keyword arguments that something looked at. Others are an error.
     pub keywords_read: Vec<u32>,
+    /// Whether anyone wants to know about warnings.
+    pub tell: bool,
+    /// What the built-in function that runs had to say so far.
+    pub said: Vec<(Deprecation, String)>,
+    /// It was called by its global name.
+    pub global: bool,
 }
 
 impl<'a> Values<'a> {
@@ -292,6 +299,9 @@ impl<'a> Values<'a> {
             callable_names: Vec::new(),
             scratch: Vec::with_capacity(4096),
             keywords_read: Vec::new(),
+            tell: false,
+            said: Vec::new(),
+            global: false,
         };
         let strs = &mut values.strs;
         strs.intern_static("");

@@ -4,39 +4,44 @@
 use crate::values::builtins::{Builtin, Does, UPDATE};
 use crate::values::*;
 
-/// Arguments collected the slow way: positional values and (name, value).
+/// Arguments collected the slow way: positional values and (name, value,
+/// origin).
 #[derive(Default)]
 pub struct ArgList {
     pub pos: Vec<V>,
-    pub named: Vec<(u32, V)>,
+    /// Of each in `pos`, for `Engine::origin_of`.
+    pub origins: Vec<u32>,
+    pub named: Vec<(u32, V, u32)>,
     /// The separator of the list they came from.
     pub sep: Option<Sep>,
 }
 
 impl ArgList {
     /// Adds the values of `$rest...`.
-    pub fn spread(&mut self, v: &mut Values, rest: V) -> R<()> {
+    pub fn spread(&mut self, v: &mut Values, rest: V, origin: u32) -> R<()> {
         match rest.k() {
-            K::Map(m) => self.spread_map(v, v.map_at(m), rest),
+            K::Map(m) => self.spread_map(v, v.map_at(m), rest, origin),
             K::List(l) => {
                 let l = v.list_at(l);
                 self.sep = (l.sep != Sep::Undecided).then_some(l.sep);
                 self.pos.extend(l.items().iter().map(|&item| v.unslash(item)));
+                self.origins.resize(self.pos.len(), origin);
                 if l.is_args() && l.keywords != NO_KEYWORDS {
                     v.keywords_read.push(l.keywords);
-                    self.spread_map(v, v.map_at(l.keywords), rest)?;
+                    self.spread_map(v, v.map_at(l.keywords), rest, origin)?;
                 }
                 Ok(())
             }
             _ => {
                 self.pos.push(v.unslash(rest));
+                self.origins.push(origin);
                 Ok(())
             }
         }
     }
 
     /// Adds a map of keyword arguments, which is the value `whole`.
-    pub fn spread_map(&mut self, v: &mut Values, map: Map, whole: V) -> R<()> {
+    pub fn spread_map(&mut self, v: &mut Values, map: Map, whole: V, origin: u32) -> R<()> {
         for e in map.entries() {
             let K::Str(_, key) = e.key.k() else {
                 let (key, map) = (v.show(e.key), v.show(whole));
@@ -47,8 +52,8 @@ impl ArgList {
             let sym = v.symbol_of(key);
             let value = v.unslash(e.value);
             match self.named.iter_mut().find(|n| n.0 == sym) {
-                Some(named) => named.1 = value,
-                None => self.named.push((sym, value)),
+                Some(named) => (named.1, named.2) = (value, origin),
+                None => self.named.push((sym, value, origin)),
             }
         }
         Ok(())
@@ -106,7 +111,7 @@ pub fn place(v: &Values, b: &Builtin, mut list: ArgList) -> R<Vec<V>> {
     if values.len() < b.params.len() {
         values.resize(b.params.len(), V::Undef);
     }
-    for (sym, value) in list.named {
+    for (sym, value, _) in list.named {
         let name = v.text(sym);
         let Some(at) = b.params.iter().position(|p| *p == name) else {
             let color = b.params.first().is_some_and(|p| *p == "color") || matches!(b.name, "rgb" | "rgba" | "hsl" | "hsla");

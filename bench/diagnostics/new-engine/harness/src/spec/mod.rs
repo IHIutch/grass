@@ -1,6 +1,7 @@
 //! Compares the engine with what sass-spec expects of Dart Sass. The score is
-//! how many cases pass: the expected CSS, or an error that is not a refusal
-//! where one is expected. Refusals count as failures.
+//! how many cases pass: the expected CSS with the expected warnings, or an
+//! error that is not a refusal where one is expected. Refusals count as
+//! failures.
 //!
 //! It also finds what must never happen, whatever the score: wrong CSS,
 //! accepting invalid input or rejecting valid input.
@@ -15,7 +16,7 @@ use std::{
     time::Instant,
 };
 
-use crate::Input;
+use crate::{Input, Mode};
 use cases::Cases;
 
 /// The list of cases that passed before.
@@ -61,15 +62,28 @@ fn judge(input: &Input, cases: &Cases, root: &Path, case: &Path) -> Outcome {
     let paths = [root.to_str().unwrap().to_owned()];
     let entry = case.to_str().unwrap();
     let run = |engine| std::panic::catch_unwind(AssertUnwindSafe(|| input.compile_entry(engine, entry, &paths)));
+    let mut messages = String::new();
+    let ours = run("new").map(|answer| {
+        messages = answer.messages.iter().flat_map(|m| [m, "\n"]).collect();
+        answer.css
+    });
+    // What Dart Sass prints next to the CSS.
+    let warned = |wanted: &str| {
+        let (wanted, got) = (normalize_message(wanted), normalize_message(&messages));
+        (wanted != got).then(|| format!("\n--- wanted\n{wanted}\n--- got\n{got}"))
+    };
     let outcome = |passes, kind, note| Outcome { passes, kind, note };
-    let judged = match (run("new"), cases.expected(case, "output.css")) {
+    let judged = match (ours, cases.expected(case, "output.css")) {
         (Err(p), _) => {
             let text = p.downcast_ref::<String>().cloned();
             let text = text.or(p.downcast_ref::<&str>().map(|s| s.to_string()));
             outcome(false, "PANIC", text.unwrap_or_default())
         }
         (Ok(Err(e)), _) if e.starts_with("unsupported") => outcome(false, "refused", first_line(&e)),
-        (Ok(Ok(css)), Some(wanted)) if normalize(&css) == normalize(wanted) => match run("grass") {
+        (Ok(Ok(css)), Some(wanted)) if normalize(&css) == normalize(wanted) => match run("grass").map(|g| g.css) {
+            _ if warned(cases.expected(case, "warning").unwrap_or("")).is_some() => {
+                outcome(false, "OTHER WARNINGS", warned(cases.expected(case, "warning").unwrap_or("")).unwrap())
+            }
             // Where Grass gives the expected CSS, its blank lines count too.
             Ok(Ok(g)) if g != css && normalize(&g) == normalize(wanted) => {
                 outcome(true, "DIFFERENT BLANK LINES", crate::first_difference(&g, &css))
@@ -86,9 +100,11 @@ fn judge(input: &Input, cases: &Cases, root: &Path, case: &Path) -> Outcome {
         (Ok(Err(e)), None) => {
             let wanted = normalize_message(cases.expected(case, "error").unwrap());
             // Warnings come first.
-            let wanted = &wanted[wanted.find("Error: ").unwrap_or(0)..];
+            let (warnings, wanted) = wanted.split_at(wanted.find("Error: ").unwrap_or(0));
             let e = normalize_message(&e);
-            if e == wanted {
+            if let Some(other) = warned(warnings) {
+                outcome(false, "OTHER WARNINGS", other)
+            } else if e == wanted {
                 outcome(true, "same error", first_line(&e))
             } else if first_line(&e) == first_line(wanted) {
                 outcome(true, "same error elsewhere", format!("\n--- wanted\n{wanted}\n--- got\n{e}"))
@@ -107,6 +123,7 @@ fn judge(input: &Input, cases: &Cases, root: &Path, case: &Path) -> Outcome {
 /// also lists the cases that are not wrong, or updates the list of those that
 /// pass. Returns whether nothing is wrong and no case got lost.
 pub fn run(root: &Path, mut input: Input, filter: &str, list: &str) -> bool {
+    input.mode = Mode::Verbose;
     let mut cases = Cases::collect(root, &mut input);
     if list == "names" {
         cases.all.iter().for_each(|c| println!("{}", c.name));

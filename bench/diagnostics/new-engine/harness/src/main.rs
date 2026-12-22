@@ -6,18 +6,25 @@
 //! Modes:
 //!   time   alternate the engines; report median, p95 and instructions
 //!   check  compile once with each and compare bytes
-//!   css    print one engine's CSS (--a)
+//!   css    print one engine's CSS (--a), and its messages to stderr
 //!   peak   peak memory of one compile in a fresh process (--a)
 //!   loop   compile repeatedly with one engine, for a profiler (--a)
 //!   spec   compare on every case of a sass-spec directory (--root); --entry
 //!          filters by path, and --a all, names or update does what it does in
 //!          gates/spec.sh. Build with `--profile spec`, which can catch panics.
 //!   serve  compile what the fuzzers send, see serve.rs
+//!
+//! `--mode` picks what a compile gives:
+//!   quiet     only the CSS, the default
+//!   messages  also every warning and `@debug`, with its text and place. The
+//!             engine leaves out repeated deprecations as Dart Sass does
+//!   verbose   the same with all deprecations
 
 mod serve;
 mod spec;
 
 use std::{
+    cell::RefCell,
     collections::{HashMap, HashSet},
     io,
     path::{Component, Path, PathBuf},
@@ -68,38 +75,105 @@ fn peak_footprint() -> u64 {
     usage().ri_lifetime_max_phys_footprint
 }
 
+/// What a compile gives besides the CSS.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Mode {
+    Quiet,
+    Messages,
+    Verbose,
+}
+
+/// What a compile gave.
+struct Answer {
+    /// The CSS or the text of the error.
+    css: Result<String, String>,
+    messages: Vec<String>,
+}
+
+/// Keeps what Grass has to say.
+#[derive(Debug, Default)]
+struct Collector(RefCell<Vec<(grass_compiler::codemap::SpanLoc, String)>>);
+
+impl Collector {
+    fn add(&self, location: grass_compiler::codemap::SpanLoc, message: &str) {
+        self.0.borrow_mut().push((location, message.to_owned()));
+    }
+}
+
+impl grass_compiler::Logger for Collector {
+    fn debug(&self, location: grass_compiler::codemap::SpanLoc, message: &str) {
+        self.add(location, message);
+    }
+    fn warn(&self, location: grass_compiler::codemap::SpanLoc, message: &str) {
+        self.add(location, message);
+    }
+}
+
 struct Input {
+    mode: Mode,
     grass: MemFs,
     new: new_engine::FileTree,
     entry: String,
     load_paths: Vec<String>,
+    /// Messages show paths from here, or from the entry if it is empty.
+    directory: String,
 }
 
 impl Input {
     fn compile(&self, engine: &str) -> Result<String, String> {
+        self.answer(engine).css
+    }
+
+    fn answer(&self, engine: &str) -> Answer {
         self.compile_entry(engine, &self.entry, &self.load_paths)
     }
 
-    fn compile_entry(&self, engine: &str, entry: &str, load_paths: &[String]) -> Result<String, String> {
+    fn compile_entry(&self, engine: &str, entry: &str, load_paths: &[String]) -> Answer {
         match engine {
             "grass" => {
-                let mut options = grass_compiler::Options::default().fs(&self.grass).quiet(true);
+                let mut options = grass_compiler::Options::default().fs(&self.grass);
+                let logger = Collector::default();
+                options = if self.mode == Mode::Quiet { options.quiet(true) } else { options.logger(&logger) };
                 for path in load_paths {
                     options = options.load_path(path);
                 }
-                grass_compiler::from_path(entry, &options).map_err(|e| e.to_string())
+                let css = grass_compiler::from_path(entry, &options).map_err(|e| e.to_string());
+                // Grass worked out the places. Putting them in the text is not
+                // part of what it does.
+                let messages = logger.0.into_inner().into_iter().map(|(_, text)| text).collect();
+                Answer { css, messages }
             }
             "new" => {
-                let directory = Path::new(entry).parent().unwrap().to_str().unwrap().to_owned();
+                let mut directory = self.directory.clone();
+                if directory.is_empty() {
+                    directory = Path::new(entry).parent().unwrap().to_str().unwrap().to_owned();
+                }
                 let style = new_engine::Style { ascii: true, directory };
-                let options = new_engine::Options { load_paths, style };
-                new_engine::compile(&self.new, entry, &options).map_err(|e| {
-                    let refused = if e.unsupported { "unsupported: " } else { "" };
-                    format!("{refused}{}", e.text)
-                })
+                let messages = match self.mode {
+                    Mode::Quiet => new_engine::Messages::None,
+                    Mode::Messages => new_engine::Messages::Some,
+                    Mode::Verbose => new_engine::Messages::All,
+                };
+                let options = new_engine::Options { load_paths, style, messages };
+                match new_engine::compile(&self.new, entry, &options) {
+                    Ok(output) => Answer { css: Ok(output.css), messages: output.messages },
+                    Err(e) => {
+                        let refused = if e.unsupported { "unsupported: " } else { "" };
+                        Answer { css: Err(format!("{refused}{}", e.text)), messages: e.messages }
+                    }
+                }
             }
             _ => panic!("unknown engine {engine}"),
         }
+    }
+}
+
+fn parse_mode(name: &str) -> Mode {
+    match name {
+        "quiet" => Mode::Quiet,
+        "messages" => Mode::Messages,
+        "verbose" => Mode::Verbose,
+        _ => panic!("unknown mode {name}"),
     }
 }
 
@@ -168,6 +242,7 @@ fn main() {
     let (mut root, mut entry, mut entry_text, mut append) = (None, None, None, Vec::new());
     let mut replace: Vec<(String, String)> = Vec::new();
     let mut load_paths = Vec::new();
+    let mut mode_of_compile = Mode::Quiet;
     while let Some(flag) = args.next() {
         let value = args.next().expect("value");
         match flag.as_str() {
@@ -179,6 +254,7 @@ fn main() {
             "--entry" => entry = Some(value),
             "--entry-text" => entry_text = Some(value),
             "--append" => append.push(value),
+            "--mode" => mode_of_compile = parse_mode(&value),
             "--load-path" => load_paths.push(value),
             // file=replacement file: compile with one file's content changed
             "--replace" => {
@@ -191,6 +267,7 @@ fn main() {
     let root = normalize(&std::fs::canonicalize(root.expect("--root")).unwrap());
     let entry = root.join(entry.expect("--entry"));
     let mut input = Input {
+        mode: mode_of_compile,
         grass: MemFs::default(),
         new: new_engine::FileTree::default(),
         entry: entry.to_str().unwrap().to_owned(),
@@ -198,8 +275,10 @@ fn main() {
             .iter()
             .map(|p| root.join(p).to_str().unwrap().to_owned())
             .collect(),
+        directory: root.to_str().unwrap().to_owned(),
     };
     if mode == "spec" {
+        input.directory.clear();
         let filter = entry.strip_prefix(&root).unwrap().to_str().unwrap().to_owned();
         std::process::exit(i32::from(!spec::run(&root, input, &filter, &a)));
     }
@@ -217,13 +296,17 @@ fn main() {
     }
 
     match mode.as_str() {
-        "css" => match input.compile(&a) {
-            Ok(css) => print!("{css}"),
-            Err(e) => {
-                eprintln!("{a}: {e}");
-                std::process::exit(1);
+        "css" => {
+            let answer = input.answer(&a);
+            answer.messages.iter().for_each(|m| eprintln!("{m}"));
+            match answer.css {
+                Ok(css) => print!("{css}"),
+                Err(e) => {
+                    eprintln!("{a}: {e}");
+                    std::process::exit(1);
+                }
             }
-        },
+        }
         "check" => {
             let (ra, rb) = (input.compile(&a), input.compile(&b));
             match (ra, rb) {

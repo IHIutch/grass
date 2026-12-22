@@ -5,6 +5,7 @@ use super::expr::*;
 use super::{In, Local, OpenLoop, Parser};
 use crate::program::ast::*;
 use crate::values::sass_modules::{builtin_module, builtin_variable};
+use crate::values::deprecated::Deprecation;
 use crate::values::*;
 use crate::vars::{Member, VARIABLE};
 
@@ -528,14 +529,20 @@ impl<'a> Parser<'_, 'a> {
         self.ws()?;
         let value = self.expression()?;
         let (mut default, mut global) = (false, false);
-        loop {
-            self.ws()?;
-            if self.peek() != b'!' {
-                break;
-            }
+        self.ws()?;
+        while self.peek() == b'!' {
             let flag = self.at;
             self.at += 1;
-            match self.ident()? {
+            let name = self.ident()?;
+            if name == "default" && default || name == "global" && global && ns == NONE {
+                let text = if default && name == "default" {
+                    "!default should only be written once for each variable.\nThis will be an error in Dart Sass 2.0.0."
+                } else {
+                    "!global should only be written once for each variable.\nThis will be an error in Dart Sass 2.0.0."
+                };
+                self.notice(Deprecation::DuplicateVarFlags, flag, self.at, What::Text(text));
+            }
+            match name {
                 "default" => default = true,
                 "global" if ns != NONE => {
                     return self.err_from("!global isn't allowed for variables in other modules.", flag);
@@ -543,6 +550,7 @@ impl<'a> Parser<'_, 'a> {
                 "global" => global = true,
                 _ => return self.err_from("Invalid flag name.", flag),
             }
+            self.ws()?;
         }
         self.end_statement()?;
         if ns != NONE {
@@ -572,6 +580,10 @@ impl<'a> Parser<'_, 'a> {
                 self.deep_globals.push(g);
             } else if default && module != 0 {
                 self.vars.allow_config(self.module, sym);
+            }
+            if global && self.v.tell {
+                let hides = if default { self.local(sym).map_or(NONE, |l| l.slot) } else { NONE };
+                self.add_hidden(Stmt::NewGlobal(g, hides, self.at_top()));
             }
             if !default {
                 return Ok(Stmt::SetGlobal(g, value));
@@ -873,7 +885,11 @@ impl<'a> Parser<'_, 'a> {
         loop {
             let back = self.at;
             self.ws()?;
-            if !self.s[self.at..].starts_with(b"@else") || is_name(self.peek_at(5)) {
+            if self.s[self.at..].starts_with(b"@elseif") && !is_name(self.peek_at(7)) {
+                let text = "@elseif is deprecated and will not be supported in future Sass versions.\n\nRecommendation: \
+                            @else if";
+                self.notice(Deprecation::Elseif, self.at, self.at + 7, What::Text(text));
+            } else if !self.s[self.at..].starts_with(b"@else") || is_name(self.peek_at(5)) {
                 self.at = back;
                 break;
             }
@@ -1008,6 +1024,11 @@ impl<'a> Parser<'_, 'a> {
             self.not_dashed(name, at)?;
         } else if is_special_function(name) || name.starts_with("--") {
             return self.todo(&format!("a function named {name}"));
+        } else if is_calc_name(name) {
+            self.ast.own_calculation = true;
+            if self.ast.slash_calculation {
+                return self.todo("a function named like a calculation after `/` next to one");
+            }
         }
         let sym = self.v.symbol(name);
         self.ws()?;
@@ -1081,12 +1102,18 @@ impl<'a> Parser<'_, 'a> {
             file = Some(url).filter(|&url| !is_css_url(self.v.text(url)));
             self.part(&mut parts, start, self.at);
         }
+        let end = self.at;
         self.ws()?;
         let modified = self.import_modifiers(&mut parts)?;
         let text = self.tpl_of(parts);
         match file {
             Some(_) if !modified && (self.depth > 0 || self.kind != In::File) => self.todo("@import inside a block"),
-            Some(url) if !modified => Ok(Stmt::Import(url)),
+            Some(url) if !modified => {
+                let text = "Sass @import rules are deprecated and will be removed in Dart Sass 3.0.0.\n\nMore info \
+                            and automated migrator: https://sass-lang.com/d/import";
+                self.notice(Deprecation::Import, start, end, What::Text(text));
+                Ok(Stmt::Import(url))
+            }
             _ => Ok(Stmt::CssImport(text, self.span(start, self.at))),
         }
     }
@@ -1217,6 +1244,10 @@ impl<'a> Parser<'_, 'a> {
                 let start = self.at;
                 self.expect(b'$')?;
                 let name = self.ident()?;
+                if name.starts_with(['-', '_']) {
+                    let text = "Configuring private variables is deprecated.\nThis will be an error in Dart Sass 2.0.0.";
+                    self.notice(Deprecation::WithPrivate, start, self.at, What::Text(text));
+                }
                 let sym = self.v.symbol(name);
                 self.ws()?;
                 self.expect(b':')?;

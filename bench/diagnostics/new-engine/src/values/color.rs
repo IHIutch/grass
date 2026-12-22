@@ -207,6 +207,19 @@ fn hsl_to_rgb([h, s, l]: [f64; 3]) -> [f64; 3] {
 }
 
 impl Color {
+    /// The name of an equal color, if one has a name.
+    pub fn name(&self) -> Option<&'static str> {
+        if fuzzy_eq(self.alpha, 0.0) {
+            return self.rgb().iter().all(|&v| fuzzy_eq(v, 0.0)).then_some("transparent");
+        }
+        let mut rgb = 0;
+        for v in self.rgb() {
+            let v = fuzzy_int(v).filter(|v| (0..256).contains(v))?;
+            rgb = rgb << 8 | v as u32;
+        }
+        name_of(rgb).filter(|_| fuzzy_eq(self.alpha, 1.0))
+    }
+
     /// Writes a color that has no source text of its own.
     pub fn write(&self, out: &mut Vec<u8>, inspect: bool) {
         let c = self;

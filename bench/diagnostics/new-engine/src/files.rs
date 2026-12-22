@@ -2,8 +2,10 @@
 //! `@use` and `@import` find them, and where in them a piece of code is.
 
 use crate::values::{error, hash_bytes, mix, unsupported, Span, R};
+use std::cell::OnceCell;
 use std::collections::HashMap;
 use std::hash::{BuildHasherDefault, Hasher};
+use std::rc::Rc;
 
 #[derive(Default)]
 struct PathHasher(u64);
@@ -139,7 +141,55 @@ pub struct Sources<'a> {
     all: Vec<Source<'a>>,
 }
 
+/// A line and a column, both from zero. Columns count UTF-16 units.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) struct At {
+    pub line: usize,
+    pub column: usize,
+}
+
+pub(crate) fn width(text: &str) -> usize {
+    if text.is_ascii() { text.len() } else { text.encode_utf16().count() }
+}
+
+/// A text with the places where its lines start.
+#[derive(Clone)]
+pub(crate) struct Lines<'a> {
+    text: &'a str,
+    starts: Rc<[u32]>,
+}
+
+impl<'a> Lines<'a> {
+    pub fn new(text: &'a str) -> Lines<'a> {
+        let mut starts = Vec::with_capacity(text.len() / 24 + 1);
+        starts.push(0);
+        for (i, part) in text.as_bytes().chunks(16).enumerate() {
+            if part.iter().fold(false, |found, &b| found | (b == b'\n')) {
+                let ends = part.iter().enumerate().filter(|(_, &b)| b == b'\n');
+                starts.extend(ends.map(|(at, _)| (i * 16 + at) as u32 + 1));
+            }
+        }
+        Lines { text, starts: starts.into() }
+    }
+
+    pub fn len(&self) -> usize {
+        self.starts.len()
+    }
+
+    pub fn line(&self, n: usize) -> &'a str {
+        let end = self.starts.get(n + 1).map_or(self.text.len(), |&next| next as usize - 1);
+        &self.text[self.starts[n] as usize..end]
+    }
+
+    pub fn at(&self, offset: usize) -> At {
+        let line = self.starts.partition_point(|&s| s as usize <= offset) - 1;
+        At { line, column: width(&self.text[self.starts[line] as usize..offset]) }
+    }
+}
+
 struct Source<'a> {
+    /// Where its lines start, once a message needs that.
+    lines: OnceCell<Rc<[u32]>>,
     start: u32,
     /// String id of its path. Each module that loads a file has its own copy.
     path: u32,
@@ -150,7 +200,7 @@ impl<'a> Sources<'a> {
     /// Adds a file. Returns the offset where it starts.
     pub(crate) fn add(&mut self, path: u32, text: &'a str) -> u32 {
         let start = self.all.last().map_or(0, |s| s.start + s.text.len() as u32 + 1);
-        self.all.push(Source { start, path, text });
+        self.all.push(Source { lines: OnceCell::new(), start, path, text });
         start
     }
 
@@ -164,6 +214,16 @@ impl<'a> Sources<'a> {
     pub(crate) fn find(&self, offset: u32) -> (u32, &'a str, usize) {
         let source = self.at(offset);
         (source.path, source.text, (offset - source.start) as usize)
+    }
+
+    /// The path and the lines of the file that holds an offset, and where the
+    /// offset is in them.
+    pub(crate) fn place(&self, offset: u32) -> (u32, Lines<'a>, At) {
+        let source = self.at(offset);
+        let starts = source.lines.get_or_init(|| Lines::new(source.text).starts).clone();
+        let lines = Lines { text: source.text, starts };
+        let at = lines.at((offset - source.start) as usize);
+        (source.path, lines, at)
     }
 
     /// The source a span covers.

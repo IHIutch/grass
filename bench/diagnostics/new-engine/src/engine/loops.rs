@@ -71,6 +71,8 @@ struct Builder<'e> {
     next: u8,
     /// Blocks inside the loop body. Writes there may not happen.
     nested: u32,
+    /// A division in it has to warn first.
+    warns: bool,
 }
 
 type B<T> = Option<T>;
@@ -153,6 +155,10 @@ impl Builder<'_> {
                 let to = self.reg()?;
                 self.emit(op, to, a, b, 0);
                 Some((to, unit))
+            }
+            Expr::Div(..) => {
+                self.warns = true;
+                None
             }
             _ => None,
         }
@@ -315,8 +321,11 @@ impl Loops {
             None if versions >= 32 || failed >= 8 => return false,
             None => {
                 let out = Loop { cond, vars: Vec::new(), consts: Vec::new(), steps: Vec::new(), ok: true };
-                let mut b = Builder { ast, locals, out, next: 0, nested: 0 };
+                let mut b = Builder { ast, locals, out, next: 0, nested: 0, warns: false };
                 b.out.ok = b.while_loop(cond, body).is_some();
+                if b.warns {
+                    return false;
+                }
                 let done = b.out;
                 let ok = done.ok;
                 self.0.push(done);

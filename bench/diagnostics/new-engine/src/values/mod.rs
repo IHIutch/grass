@@ -1,11 +1,13 @@
 //! The lowest layer: text, values and everything computed from values alone.
 //! Each module uses only the ones before it: `base`, `number`, `color`,
-//! `value`, `text`, `ops`, `calc`, `builtins`, `signatures`.
+//! `value`, `text`, `ops`, `calc`, `sass_modules`, `deprecated`, `builtins`,
+//! `signatures`.
 
 mod base;
 pub mod builtins;
 pub mod calc;
 mod color;
+pub mod deprecated;
 mod number;
 mod ops;
 pub mod sass_modules;

@@ -1,10 +1,11 @@
 //! Compiles small stylesheets for the fuzzers in `gates/fuzz/`, which keep
 //! one process running because starting one per case is slow.
 //!
-//! A request is `<engine> <number of files>\n` and then, for each file,
+//! A request is `<engine> <mode> <number of files>\n` and then, for each file,
 //! `<path> <bytes>\n` and its text. The first file is the entry. The answer is
-//! `<status> <bytes>\n` and the CSS or the error, where the status is one of
-//! css, error, refused and panic.
+//! `<status> <bytes>\n` and the messages, each with a zero byte after it, and
+//! then the CSS or the error. The status is one of css, error, refused and
+//! panic.
 
 use std::{
     io::{BufRead, Write},
@@ -21,12 +22,15 @@ fn line(from: &mut impl BufRead) -> Option<String> {
 }
 
 fn answer(from: &mut impl BufRead, request: &str) -> (&'static str, String) {
-    let (engine, count) = request.split_once(' ').unwrap();
+    let mut words = request.split(' ');
+    let [engine, mode, count] = [(); 3].map(|()| words.next().unwrap());
     let mut input = Input {
+        mode: crate::parse_mode(mode),
         grass: MemFs::default(),
         new: new_engine::FileTree::default(),
         entry: String::new(),
         load_paths: Vec::new(),
+        directory: String::new(),
     };
     for _ in 0..count.parse().unwrap() {
         let header = line(from).unwrap();
@@ -39,10 +43,15 @@ fn answer(from: &mut impl BufRead, request: &str) -> (&'static str, String) {
             path.clone_into(&mut input.entry);
         }
     }
-    match std::panic::catch_unwind(AssertUnwindSafe(|| input.compile(engine))) {
-        Ok(Ok(css)) => ("css", css),
-        Ok(Err(e)) if e.starts_with("unsupported") => ("refused", e),
-        Ok(Err(e)) => ("error", e),
+    match std::panic::catch_unwind(AssertUnwindSafe(|| input.answer(engine))) {
+        Ok(answer) => {
+            let messages: String = answer.messages.iter().flat_map(|m| [m, "\0"]).collect();
+            match answer.css {
+                Ok(css) => ("css", messages + &css),
+                Err(e) if e.starts_with("unsupported") => ("refused", e),
+                Err(e) => ("error", messages + &e),
+            }
+        }
         Err(p) => {
             let text = p.downcast_ref::<String>().cloned();
             ("panic", text.or(p.downcast_ref::<&str>().map(|s| (*s).to_owned())).unwrap_or_default())

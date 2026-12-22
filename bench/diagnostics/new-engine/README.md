@@ -35,10 +35,22 @@ for remembered results (#152), and the four small features added since:
 All 1,202 sass-spec cases where the engine reports an error match the expected
 text in full.
 
+**Warnings and `@debug`** also have the text, place and trace of Dart Sass, with
+its limit of five deprecation warnings of a kind and the closing count. Those of
+the three projects are the same to the byte, also with `--verbose`: 330 for
+Bootstrap. So are those of every sass-spec case the engine accepts.
+
+A message that points to where a variable got its value needs more than an
+ordinary compile keeps. The engine then compiles once more and tracks it. None of
+the three projects needs that.
+
 | M instructions | Bootstrap | Bulma | Grafana |
 |---|---:|---:|---:|
 | before | 46.65 | 129.15 | 12.03 |
 | positions and traces in errors | 47.97 (+2.8%) | 134.72 (+4.3%) | 12.24 (+1.8%) |
+| `@warn` and `@debug` | 47.96 (0%) | 134.72 (0%) | 12.25 (0%) |
+| deprecations, not collected | 49.03 (+2.2%) | 138.81 (+3.0%) | 12.50 (+2.0%) |
+| deprecations, collected | 52.00 (+6.1%) | 139.31 (+0.4%) | 13.04 (+4.3%) |
 
 Messages differ from Dart Sass in these known cases, which only random
 stylesheets found:

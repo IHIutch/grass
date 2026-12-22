@@ -1,0 +1,250 @@
+//! What a run tells the user on the way: `@warn`, `@debug` and deprecated
+//! uses of the language. Every message gets its final text at once, with the
+//! place and the calls that led there.
+
+use std::collections::HashSet;
+
+use super::eval::*;
+use crate::program::*;
+use crate::values::builtins::Builtin;
+use crate::values::deprecated::{successor, use_instead, Deprecation};
+use crate::values::signatures;
+use crate::values::*;
+use crate::{restate, Messages};
+
+/// How many warnings of a kind there are before Dart Sass only counts them.
+const LIMIT: u32 = 5;
+
+/// What was said, and what a warning must not say again.
+pub(super) struct Said {
+    pub texts: Vec<String>,
+    /// The path, start, length and text of warnings. The same place in two
+    /// copies of a file is one place.
+    seen: HashSet<(u32, u32, u32, u64)>,
+    counts: [u32; Deprecation::COUNT],
+    limit: u32,
+}
+
+impl Said {
+    pub fn new(messages: Messages) -> Self {
+        let limit = if messages == Messages::All { u32::MAX } else { LIMIT };
+        Said { texts: Vec::new(), seen: HashSet::new(), counts: [0; Deprecation::COUNT], limit }
+    }
+
+}
+
+impl Engine<'_> {
+    /// Everything that was said. At the end of a compile that is `done` it
+    /// also says how many warnings were left out.
+    pub fn messages(&mut self, done: bool) -> Vec<String> {
+        let left_out: u32 = self.said.counts.iter().map(|n| n.saturating_sub(self.said.limit)).sum();
+        if done && left_out > 0 {
+            self.said.texts.push(format!(
+                "WARNING: {left_out} repetitive deprecation warnings omitted.\nRun in verbose mode to see all \
+                 warnings.\n"
+            ));
+        }
+        std::mem::take(&mut self.said.texts)
+    }
+
+    /// Notes the message `v` of the `@warn` at `at`.
+    #[cold]
+    pub(super) fn warn(&mut self, v: V, at: Span) {
+        let mut text = Vec::new();
+        match v.k() {
+            K::Str(_, id) => text.extend_from_slice(self.v.text(id).as_bytes()),
+            // It was printed before.
+            _ => drop(self.v.write(&mut text, v, false, true)),
+        }
+        let trace = self.trace(Some(&Place::Source(at)));
+        let trace = self.style.trace(&self.v, &self.run.sources, &trace, "    ");
+        self.said.texts.push(format!("WARNING: {}{trace}\n", String::from_utf8_lossy(&text)));
+    }
+
+    /// The same for a `@debug`.
+    #[cold]
+    pub(super) fn debug(&mut self, v: V, at: Span) {
+        let text = match v.k() {
+            K::Str(_, id) => self.v.text(id).to_owned(),
+            _ => {
+                let mut text = Vec::new();
+                let _ = self.v.write(&mut text, v, true, true);
+                String::from_utf8_lossy(&text).into_owned()
+            }
+        };
+        let line = self.style.line(&self.v, &self.run.sources, at);
+        self.said.texts.push(format!("{line} DEBUG: {text}"));
+    }
+
+    /// Warns about a place, unless the same was said about it before. `id`
+    /// tells apart the texts that a place can get. `text` only makes one if
+    /// someone will see it.
+    #[cold]
+    fn say(&mut self, kind: Option<Deprecation>, marks: Marks, id: u64, text: impl FnOnce(&Self) -> String) {
+        let Place::Source(span) = marks.place else { return };
+        let (path, _, start) = self.run.sources.find(span.0);
+        if !self.v.tell || !self.said.seen.insert((path, start as u32, span.1 - span.0, id)) {
+            return;
+        }
+        if let Some(kind) = kind {
+            let count = &mut self.said.counts[kind as usize];
+            *count += 1;
+            if *count > self.said.limit {
+                return;
+            }
+        }
+        let title = kind.map_or("WARNING".to_owned(), |kind| format!("DEPRECATION WARNING [{}]", kind.name()));
+        let source = self.style.highlight(&self.v, &self.run.sources, &marks);
+        let trace = self.style.trace(&self.v, &self.run.sources, &self.trace(Some(&marks.place)), "    ");
+        let text = format!("{title}: {}\n\n{source}{trace}\n", text(self));
+        self.said.texts.push(text);
+    }
+
+    /// Passes on what a built-in function had to say about its call.
+    #[cold]
+    pub(super) fn pass_on(&mut self, call: Span) {
+        for (kind, text) in std::mem::take(&mut self.v.said) {
+            self.say(Some(kind), Marks::at(call), hash_bytes(text.as_bytes()), |_| text);
+        }
+    }
+
+    /// Warns that a function was called by its global name, unless it has no
+    /// place for these arguments: `count` by position and others by name.
+    #[cold]
+    pub(super) fn say_global(&mut self, b: &Builtin, count: usize, names: &[u32], call: Span) {
+        let Some((module, name)) = successor(b.name) else { return };
+        let names: Vec<&str> = names.iter().map(|&n| self.v.text(n)).collect();
+        if signatures::misfit(b.name, count, &names).is_none_or(|misfit| misfit.declaration.is_none()) {
+            self.say(Some(Deprecation::GlobalBuiltin), Marks::at(call), hash_bytes(name.as_bytes()), |_| use_instead(module, name));
+        }
+    }
+
+    /// The same for the first run of the call `id`. Later ones may take a
+    /// shortcut, because this is said only once.
+    #[cold]
+    pub(super) fn first_call(&mut self, id: u32, b: &Builtin, count: usize, names: &[u32], call: Span) {
+        let c = &mut self.ast.calls[id as usize];
+        c.fresh = false;
+        c.quick = c.then;
+        self.say_global(b, count, names, call);
+    }
+
+    /// Passes on what the parser noticed in a file that is about to run.
+    #[cold]
+    pub(super) fn say_notices(&mut self, notices: Vec<Notice>) {
+        for Notice { kind, marks, what } in notices {
+            self.say(kind, marks.clone(), 2, |engine| {
+                let source = |span: Span, plus: bool| restate::expression(engine.run.sources.text(span), plus);
+                match (what, &marks.place) {
+                    (What::Text(text), _) => text.to_owned(),
+                    (What::If, Place::Source(call)) => {
+                        let modern = restate::modern_if(engine.run.sources.text(*call));
+                        let modern = modern.map_or(String::new(), |text| format!("Suggestion: {text}\n\n"));
+                        format!(
+                            "The Sass if() syntax is deprecated in favor of the modern CSS syntax.\n\n{modern}More \
+                             info: https://sass-lang.com/d/if-function"
+                        )
+                    }
+                    (What::If, _) => unreachable!(),
+                    (What::Unary(left, plus, operator, right), _) => {
+                        let (left, right) = (source(left, plus), source(right, false));
+                        format!(
+                            "This operation is parsed as:\n\n    {left} {operator} {right}\n\nbut you may have \
+                             intended it to mean:\n\n    {left} ({operator}{right})\n\nAdd a space after {operator} \
+                             to clarify that it's meant to be a binary operation, or wrap\nit in parentheses to make \
+                             it a unary operation. This will be an error in future\nversions of Sass.\n\nMore info \
+                             and automated migrator: https://sass-lang.com/d/strict-unary"
+                        )
+                    }
+                }
+            });
+        }
+    }
+
+    /// The division `e` had two numbers. That is said only once, so it is an
+    /// ordinary operation from now on.
+    #[cold]
+    pub(super) fn say_division(&mut self, e: u32) {
+        let Expr::Div(a, b) = self.ast.exprs[e as usize] else { return };
+        self.ast.exprs[e as usize] = Expr::Bin(Op::Div, a, b);
+        let span = self.ast.expr_spans[e as usize];
+        self.say(Some(Deprecation::SlashDiv), Marks::at(span), 3, |engine| {
+            let (call, calc) = restate::division(engine.run.sources.text(span), engine.ast.starts_with_plus(e));
+            format!(
+                "Using / for division outside of calc() is deprecated and will be removed in Dart Sass \
+                 2.0.0.\n\nRecommendation: {call} or {calc}\n\nMore info and automated migrator: \
+                 https://sass-lang.com/d/slash-div"
+            )
+        });
+    }
+
+    /// The number that `slash` stands for when it leaves the place where a
+    /// slash could separate two numbers.
+    #[cold]
+    #[inline(never)]
+    pub(super) fn say_slash(&mut self, slash: V, at: Span) -> V {
+        if self.v.tell {
+            let text = format!(
+                "Using / for division is deprecated and will be removed in Dart Sass 2.0.0.\n\nRecommendation: \
+                 {}\n\nMore info and automated migrator: https://sass-lang.com/d/slash-div",
+                self.divided(slash)
+            );
+            self.say(Some(Deprecation::SlashDiv), Marks::at(at), hash_bytes(text.as_bytes()), |_| text);
+        }
+        self.v.unslash(slash)
+    }
+
+    fn divided(&self, v: V) -> String {
+        let K::Slash(id) = v.k() else { return self.v.show(v) };
+        let (left, right) = self.v.slash_parts(id);
+        format!("math.div({}, {})", self.divided(left), self.divided(right))
+    }
+
+    /// Says it for every such number in the list of arguments `e`.
+    #[cold]
+    pub(super) fn say_slashes(&mut self, args: V, e: u32) {
+        let values = match args.k() {
+            K::List(l) => self.v.list_at(l).items().to_vec(),
+            K::Map(m) => self.v.map_at(m).entries().iter().map(|e| e.value).collect(),
+            _ => vec![args],
+        };
+        for v in values.into_iter().filter(|v| matches!(v.k(), K::Slash(_))) {
+            let at = self.written_at(e);
+            self.say_slash(v, at);
+        }
+    }
+
+    /// `!global` made a variable.
+    #[cold]
+    pub(super) fn say_new_global(&mut self, name: &str, top: bool, at: Span) {
+        self.say(Some(Deprecation::NewGlobal), Marks::at(at), 4 + u64::from(top), |_| {
+            let start = "As of Dart Sass 2.0.0, !global assignments won't be able to declare new variables.\n\n";
+            if top {
+                format!(
+                    "{start}Since this assignment is at the root of the stylesheet, the !global flag is\nunnecessary \
+                     and can safely be removed."
+                )
+            } else {
+                format!("{start}Recommendation: add `{name}: null` at the stylesheet root.")
+            }
+        });
+    }
+
+    /// The expression `e` put the color `v` in a name or a selector.
+    #[cold]
+    pub(super) fn say_color(&mut self, v: V, e: u32) {
+        let K::Color(id) = v.k() else { return };
+        let Some(name) = self.v.color_at(id).name() else { return };
+        let at = self.ast.outer_span(e);
+        let shown = self.v.show(v);
+        self.say(None, Marks::at(at), hash_bytes(shown.as_bytes()), |engine| {
+            let instead = restate::as_string(engine.run.sources.text(at));
+            format!(
+                "You probably don't mean to use the color value {name} in interpolation here.\nIt may end up \
+                 represented as {shown}, which will likely produce invalid CSS.\nAlways quote color names when using \
+                 them as strings or map keys (for example, \"{name}\").\nIf you really want to use the color value \
+                 here, use '{instead}'."
+            )
+        });
+    }
+}

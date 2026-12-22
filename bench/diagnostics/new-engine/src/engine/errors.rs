@@ -3,7 +3,6 @@
 
 use super::eval::*;
 use crate::program::*;
-use crate::report::Style;
 use crate::values::builtins::{self, Builtin};
 use crate::values::signatures::{self, foreign_channel};
 use crate::values::*;
@@ -24,9 +23,9 @@ fn space(s: &str) -> usize {
 
 impl<'a> Engine<'a> {
     /// An error as people read it, with the calls that led to it.
-    pub fn describe(&self, e: &Error, style: &Style) -> String {
+    pub fn describe(&self, e: &Error) -> String {
         let inner = e.marks.as_ref().filter(|_| !e.in_trace).map(|marks| &marks.place);
-        style.error(&self.v, &self.run.sources, e, &self.trace(inner))
+        self.style.error(&self.v, &self.run.sources, e, &self.trace(inner))
     }
 
     /// The calls running now, innermost first, after a place in the last one.
@@ -75,6 +74,8 @@ impl<'a> Engine<'a> {
             Some(Marks { place: Place::Text { name: None, start, end, .. }, .. }) => (*start, *end),
             _ => return e,
         };
+        // What this evaluates has said what it had to say.
+        self.v.tell = false;
         struct Piece {
             /// Where its text ends in the text of the template.
             end: usize,
@@ -108,7 +109,7 @@ impl<'a> Engine<'a> {
             } else {
                 let span = self.ast.outer_span(part & !EXPR);
                 let mark = self.v.draft();
-                let _ = self.append_template(Tpl { start: k, len: 1 }, false);
+                let _ = self.append_template(Tpl { start: k, len: 1 }, As::Css);
                 done += self.v.draft() - mark;
                 self.v.cut_draft(mark);
                 let open = text[..(span.0 - whole.0) as usize].rfind("#{").unwrap_or(0);
@@ -141,11 +142,26 @@ impl<'a> Engine<'a> {
         e
     }
 
+    /// An item of a list could not be printed. Dart Sass evaluates the whole
+    /// list before it finds that out, so other items may fail first or warn.
+    #[cold]
+    #[inline(never)]
+    pub(super) fn evaluate_rest(&mut self, e: Box<Error>, list: ListExpr, from: u32) -> Box<Error> {
+        if is_unprintable(&e) {
+            for i in from..list.len {
+                if let Err(other) = self.expr(self.ast.extra[(list.start + i) as usize]) {
+                    return other;
+                }
+            }
+        }
+        e
+    }
+
     /// Prints a declaration without the value, which is not valid in CSS. That
     /// only matters if the declaration turns out to be part of the output.
     #[cold]
     pub(super) fn unprintable(&mut self, e: Box<Error>, d: Decl, mark: usize, name_end: usize) -> R<()> {
-        let invalid = e.marks.is_none() && !e.unsupported && e.message.ends_with("isn't a valid CSS value.");
+        let invalid = is_unprintable(&e);
         let e = located(e, self.ast.outer_span(d.value));
         if !invalid {
             return Err(e);
@@ -251,4 +267,9 @@ impl<'a> Engine<'a> {
         }
         e
     }
+}
+
+/// Whether the error is that a value has no CSS, which was found on printing.
+fn is_unprintable(e: &Error) -> bool {
+    e.marks.is_none() && !e.unsupported && e.message.ends_with("isn't a valid CSS value.")
 }

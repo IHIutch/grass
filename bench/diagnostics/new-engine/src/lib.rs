@@ -3,7 +3,7 @@
 //! implement. See README.md.
 //!
 //! Each layer uses only the ones before it:
-//! `values`, `files`, `report`, `vars`, `program`, `sheet`, `engine`.
+//! `values`, `files`, `report`, `restate`, `vars`, `program`, `sheet`, `engine`.
 
 #![allow(clippy::needless_range_loop)]
 
@@ -11,6 +11,7 @@ mod engine;
 mod files;
 mod program;
 mod report;
+mod restate;
 mod sheet;
 mod values;
 mod vars;
@@ -23,6 +24,23 @@ pub struct Options<'a> {
     pub load_paths: &'a [String],
     /// How messages look.
     pub style: Style,
+    pub messages: Messages,
+}
+
+/// Which warnings and `@debug` messages to collect.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub enum Messages {
+    #[default]
+    None,
+    /// All but the sixth and further deprecation warnings of a kind.
+    Some,
+    All,
+}
+
+pub struct Output {
+    pub css: String,
+    /// In the order in which they came up, as Dart Sass prints them.
+    pub messages: Vec<String>,
 }
 
 /// Why there is no CSS.
@@ -30,23 +48,32 @@ pub struct Failure {
     /// The error in full, or what is not supported.
     pub text: String,
     pub unsupported: bool,
+    /// Those that came before.
+    pub messages: Vec<String>,
 }
 
 /// Compiles `entry` to expanded CSS.
-pub fn compile(tree: &FileTree, entry: &str, options: &Options) -> Result<String, Failure> {
+pub fn compile(tree: &FileTree, entry: &str, options: &Options) -> Result<Output, Failure> {
     let mut clash = None;
+    let mut track = engine::Track::None;
     loop {
         let bump = values::Bump::new();
-        let mut engine = engine::Engine::new(tree, options.load_paths, &bump);
-        let e = match engine.compile(entry, clash.take()) {
-            Ok(css) => return Ok(css),
+        let mut engine = engine::Engine::new(tree, options, track, &bump);
+        let result = engine.compile(entry, clash.take());
+        if engine.missed() {
+            track = engine::Track::All;
+            continue;
+        }
+        let e = match result {
+            Ok(css) => return Ok(Output { css, messages: engine.messages(true) }),
             Err(e) => e,
         };
         if e.clash.is_some() {
+            // The messages of the second run are those that came before it.
             clash = Some(e);
             continue;
         }
-        let text = if e.unsupported { e.message } else { engine.describe(&e, &options.style) };
-        return Err(Failure { text, unsupported: e.unsupported });
+        let text = if e.unsupported { e.message } else { engine.describe(&e) };
+        return Err(Failure { text, unsupported: e.unsupported, messages: engine.messages(false) });
     }
 }
