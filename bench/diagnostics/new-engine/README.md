@@ -6,10 +6,10 @@ Dart Sass 1.101.0.
 
 | | Grass | New engine | Faster | M instructions | Memory added | Target |
 |---|---:|---:|---:|---:|---:|---|
-| Gate 1: Bootstrap's configuration | 2.54 ms | 0.75 ms | **3.4×** | 35.4 → 8.4 | 3.1 → 1.3 MiB | 3×: passed |
-| Gate 2: Bootstrap through its helpers | 10.96 ms | 2.77 ms | **4.0×** | 141.5 → 30.7 | 8.5 → 2.9 MiB | 4×: on the line |
-| Gate 3: all of Bootstrap | 17.48 ms | 4.06 ms | **4.3×** | 227.5 → 47.4 | 11.3 → 3.6 MiB | 5×: **missed** |
-| All of Bulma | 43.09 ms | 11.04 ms | **3.9×** | 568.9 → 138.8 | 17.8 → 8.6 MiB | none set |
+| Gate 1: Bootstrap's configuration | 2.49 ms | 0.70 ms | **3.6×** | 35.4 → 8.3 | 3.1 → 1.3 MiB | 3×: passed |
+| Gate 2: Bootstrap through its helpers | 10.76 ms | 2.50 ms | **4.3×** | 141.5 → 29.8 | 8.5 → 2.9 MiB | 4×: passed |
+| Gate 3: all of Bootstrap | 17.17 ms | 3.54 ms | **4.85×** | 227.5 → 46.0 | 11.3 → 3.6 MiB | 5×: **missed by 3%** |
+| All of Bulma | 42.30 ms | 8.79 ms | **4.8×** | 568.9 → 127.9 | 17.8 → 8.6 MiB | none set |
 
 "Memory added" is how far one compile raises the peak above the loaded files.
 
@@ -28,10 +28,11 @@ if the first stage gives the speed back.**
   modules. When Bulma first compiled, the engine was tuned only for Bootstrap and
   was 1.8× as fast as Grass (23.6 against 42.7 ms). Two changes made for Bulma,
   one id for equal colors and direct calls with named arguments, brought it to
-  3.9×. Expect other projects to start near 2× and need their own work.
+  3.9×. A faster way to store values, which helps both projects, brought it to
+  4.8×. Expect other projects to start near 2× and need their own work.
 - **It cannot be moved over in pieces.** Grass already has the two ideas that are
   easiest to move, remembered function results and direct numeric loops. With all
-  its reuse turned off, the new engine is still 2.1× as fast as Grass on
+  its reuse turned off, the new engine is still 2.6× as fast as Grass on
   Bootstrap. What remains is how everything is stored, and that is one design.
 - **The first stage must be the omitted work that touches everything**: source
   positions, deprecation warnings with stack traces, and source maps. Go on only
@@ -46,14 +47,14 @@ If a rewrite of that size is not wanted, the answer is to stop, not to copy part
 
 | ms | Bootstrap: Grass | New | | Bulma: Grass | New | |
 |---|---:|---:|---:|---:|---:|---:|
-| Find and parse files | 4.3 | 1.0 | 4× | 4.4 | 1.2 | 4× |
-| Evaluate | 11.4 | 2.6 | 4× | 34.6 | 8.4 | 4× |
-| `@extend` and writing CSS | 1.5 | 0.3 | 5× | 3.5 | 0.8 | 4× |
+| Find and parse files | 4.2 | 1.0 | 4× | 4.3 | 1.0 | 4× |
+| Evaluate | 11.2 | 2.2 | 5× | 34.0 | 6.8 | 5× |
+| `@extend` and writing CSS | 1.5 | 0.3 | 5× | 3.4 | 1.0 | 3× |
 
 These are estimates: shares from a sampling profile times the medians above. For
 Grass, the last row comes from plan 006. The new engine's own profile is flat. On
-Bootstrap no source line takes more than about 3%, so there is no single next
-step to 5×.
+Bootstrap no source line takes more than about 3%, so the last 3% to 5× has no
+obvious single source.
 
 ## What each design rule is worth
 
@@ -62,25 +63,30 @@ CSS. `gates/shares.sh` makes the table.
 
 | Turned off | Bootstrap | | Bulma | |
 |---|---:|---:|---:|---:|
-| nothing | 3.98 ms | 47.4 M | 10.7 ms | 138.8 M |
-| Remember function results | 4.94 ms | +28% | 27.9 ms | +164% |
-| Run numeric `@while` loops directly | 4.78 ms | +28% | 10.7 ms | 0% |
-| Call `map-get`, `map-has-key`, `type-of` directly | 4.29 ms | +10% | 10.9 ms | +1% |
-| Print values without building them first | 4.12 ms | +2% | 10.9 ms | +1% |
-| One id for equal colors | 4.07 ms | +3% | 22.0 ms | +110% |
-| all five | 8.11 ms | +132% | 28.0 ms | +174% |
+| nothing | 3.56 ms | 46.0 M | 8.8 ms | 127.9 M |
+| Remember function results | 4.30 ms | +27% | 20.5 ms | +163% |
+| Run numeric `@while` loops directly | 4.14 ms | +28% | 8.8 ms | 0% |
+| Call `map-get`, `map-has-key`, `type-of` directly | 3.79 ms | +8% | 8.8 ms | +1% |
+| Print values without building them first | 3.68 ms | +2% | 9.0 ms | +1% |
+| One id for equal colors | 3.61 ms | +2% | 17.1 ms | +108% |
+| all five | 6.62 ms | +128% | 21.1 ms | +172% |
 
-This run was separate from the first table, and its first row is 2–3% faster. The
-percentages are extra instructions, which are steadier than time. The colors
+This run was separate from the first table, and its first row is within 0.5% of
+it. The percentages are extra instructions, which are steadier than time. The colors
 row on Bootstrap and all of Bulma's rows for loops, direct calls and printing are
 within the noise of the times.
 
-- **Data layout: 69% of the gain on Bootstrap, 47% on Bulma.** This is the step
+- **Data layout: 78% of the gain on Bootstrap, 63% on Bulma.** This is the step
   from Grass to the "all five" row. It covers the rules that cannot be turned
-  off: 16-byte values that copy freely, one arena, a flat syntax tree, ids for
-  text and selectors, and one output buffer. Grass has its function cache and
+  off: values of two whole words, one arena, a flat syntax tree, ids for text and
+  selectors, and one output buffer. Grass has its function cache and
   numeric loops on in this comparison, so the share is a low estimate.
-- **Reuse: 31% and 53%.** On Bulma this is nearly all remembered functions, and
+- **How a value is stored matters more than its size.** Values were always 16
+  bytes, first as an enum of small fields and now as two 64-bit words. In one
+  session that took Bootstrap from 3.96 to 3.54 ms (11% less) and Bulma from
+  10.76 to 8.82 ms (18% less). Instructions fell by only 3% and 8%. Memory did
+  not change.
+- **Reuse: 22% and 37%.** On Bulma this is nearly all remembered functions, and
   most of that needs equal colors to share an id. Without it, Bulma's luminance
   function ran 9,937 times for 188 colors. Grass's cache already compares colors
   by content, so it has this gain.
@@ -89,7 +95,7 @@ within the noise of the times.
   (5.8 ms), against 2–3% here.
 - **Slots for variables save little by themselves.** One extra hash lookup for
   each use of a variable, function or mixin costs 8% more instructions on
-  Bootstrap and 10% on Bulma, but only 2–4% more time. A real lookup through
+  Bootstrap and 10% on Bulma, but only 4% more time. A real lookup through
   nested scopes costs more. This agrees with Grass's own trials (3–5%).
 - **Not measured:** the share of structured selectors, of the flat syntax tree
   and of writing selectors last.
@@ -107,11 +113,11 @@ within the noise of the times.
 
 | | Predicted | Range | New engine | With reading files |
 |---|---:|---:|---:|---:|
-| Bootstrap | 7.8 ms | 3.9–12.6 | 4.06 ms | about 4.7 ms |
-| Bulma | 18.1 ms | 9.1–29.6 | 11.04 ms | about 11.6 ms |
+| Bootstrap | 7.8 ms | 3.9–12.6 | 3.54 ms | about 4.1 ms |
+| Bulma | 18.1 ms | 9.1–29.6 | 8.79 ms | about 9.3 ms |
 
-Both land near the fast end. The prediction assumed evaluation 2.5× as fast as
-Grass, and it became about 4×.
+With reading files, both land just inside the fast end. The prediction assumed
+evaluation 2.5× as fast as Grass, and it became about 5×.
 
 The prediction and its ranges are in `bench/diagnostics/floor/README.md` on the
 `bench/floor` branch (PR #151). The setups differ. Plan 006 reads files from disk
@@ -201,24 +207,25 @@ corpus cache did not have, and fail in both engines.
   3,659 give the expected CSS and 1,121 fail where an error is expected (600 with
   the same message). 8,703 are refused, and Dart Sass itself does not pass 7. None
   gives wrong CSS, accepts invalid input or rejects valid input.
-- **Random stylesheets**, against Dart Sass, on the final engine: 12,892 made
+- **Random stylesheets**, against Dart Sass, on the final engine: 12,848 made
   from new seeds. None gives wrong CSS.
 
   | | Made | Same CSS | Refused | Fail in both | Ran out of time |
   |---|---:|---:|---:|---:|---:|
-  | `@extend`, 1,400 of them across modules | 2,382 | 952 | 888 | 540 | 2 |
+  | `@extend`, 1,400 of them across modules | 2,338 | 943 | 872 | 522 | 1 |
   | colors | 800 | 800 | 0 | 0 | 0 |
-  | nested rules, numeric loops | 910 | 372 | 149 | 389 | 0 |
-  | functions that read and set globals | 2,800 | 2,303 | 408 | 0 | 89 |
-  | variables in nested blocks and mixins | 6,000 | 895 | 4,057 | 1,048 | 0 |
+  | nested rules, numeric loops | 910 | 368 | 162 | 380 | 0 |
+  | functions that read and set globals | 2,800 | 2,337 | 388 | 0 | 75 |
+  | variables in nested blocks and mixins | 6,000 | 1,002 | 4,003 | 995 | 0 |
 
   The generators are not in the repository.
 - **Settings of every timing**: same process, one thread, files in memory,
   mimalloc for both, a fresh compile per run including cleanup, 60 rounds that
   alternate the engines after 6 warm-ups. The first table is the first of three
-  runs, and the medians of the others are within 1.1% of it. Gate 2 gives 3.96×,
-  3.98× and 3.97×. The 95th percentiles for the new engine are 0.83, 2.86, 4.25
-  and 11.28 ms, against 2.72, 11.30, 17.79 and 44.21 ms for Grass.
+  runs, and the medians of the others are within 1.3% of it. Gate 3 gives 4.85×,
+  4.87× and 4.85×, and Bulma 4.81×, 4.80× and 4.75×. The 95th percentiles for the
+  new engine are 0.79, 2.58, 3.71 and 9.04 ms, against 2.82, 10.90, 17.78 and
+  43.86 ms for Grass.
 
 **The checks can still miss something.** Bootstrap, Bulma, every setting and
 sass-spec all passed while the engine still gave wrong CSS for these:
