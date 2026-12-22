@@ -119,6 +119,10 @@ called out explicitly where relevant.
   the release CLI executes 53% fewer instructions on Bulma, 36% on AdminLTE, 30% on Bootstrap,
   and 21% on USWDS. Functions that print a warning, assign a global, use `random()`, or call a
   host function still run every time
+- run `@while` loops inside functions and other blocks faster if they only compute with numbers.
+  Bootstrap's `divide()` has such a loop: on top of the change above, the release CLI executes
+  13% fewer instructions on Bootstrap. Among the 14 projects we test, only those derived from
+  Bootstrap gain anything
 - release CLI binaries are now PGO-trained on a multi-project corpus, rather than a single project
 - npm: `compileAsync`/`compileStringAsync` parallelize across concurrent calls on libuv's
   threadpool. Raise `UV_THREADPOOL_SIZE` before the first async call for multi-entry builds — on 8
