@@ -26,15 +26,18 @@ dart "$B" bootstrap.scss "$B/bootstrap.scss" > "$tmp/Bootstrap" 2>&1 & bootstrap
 dart "$1/bulma" bulma.scss "$1/bulma/bulma.scss" > "$tmp/Bulma" 2>&1 & bulma=$!
 ./target/release/compare check --root "$1/bulma" --entry bulma.scss > "$tmp/Bulma-Grass" 2>&1 & bulma_grass=$!
 inspect > "$tmp/inspect-output" 2>&1 & inspected=$!
+gates/changes.sh "$B" > "$tmp/settings" 2>&1 & settings=$!
+gates/changes.sh "$1/bulma" gates/bulma-changes.txt > "$tmp/Bulma-settings" 2>&1 & bulma_settings=$!
+gates/spec.sh "$2" > "$tmp/sass-spec" 2>&1 & spec=$!
+"$HOME/.cargo/bin/cargo" test -p new-engine --test engine 2>&1 | grep "^test \|panicked\|^test result: ok" > "$tmp/tests" & tests=$!
 report imports $imports
 report Bootstrap $bootstrap
 report Bulma $bulma
 report Bulma-Grass $bulma_grass
 report inspect-output $inspected
-gates/changes.sh "$B" > "$tmp/settings" 2>&1 & report settings $!
-gates/changes.sh "$1/bulma" gates/bulma-changes.txt > "$tmp/Bulma-settings" 2>&1 & report Bulma-settings $!
-gates/spec.sh "$2" > "$tmp/sass-spec" 2>&1 & spec=$!
+report settings $settings
+report Bulma-settings $bulma_settings
 report sass-spec $spec && sed 's/^/      /' "$tmp/sass-spec"
-"$HOME/.cargo/bin/cargo" test -p new-engine --test engine 2>&1 | grep "^test \|panicked\|^test result: ok" > "$tmp/tests" & report tests $!
+report tests $tests
 gates/fuzz.sh 1 100 > "$tmp/fuzz" 2>&1 & report fuzz $!
 exit $fail
