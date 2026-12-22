@@ -1,0 +1,45 @@
+// Functions, arithmetic and maps, in the style of Bulma's and USWDS's token code.
+@function pow($base, $exp) { $r: 1; @for $i from 1 through $exp { $r: $r * $base; } @return $r; }
+@function channel($v) {
+  $v: $v * .00392156862745098;
+  @if $v <= .03928 { @return $v * .0773993808; }
+  $x: ($v + .055) * .9478672986;
+  @return pow($x, 2) * (.3 + $x * .7);
+}
+@function luminance($r, $g, $b) { @return channel($r) * .2126 + channel($g) * .7152 + channel($b) * .0722; }
+@function mix($a, $b, $w) { @return $a * $w + $b * (1 - $w); }
+@function is-light($r, $g, $b, $limit: .55) { @return luminance($r, $g, $b) > $limit; }
+@function shades($r, $g, $b) {
+  $map: ();
+  @for $i from 1 through 9 {
+    $w: $i * .1;
+    $map: map-merge($map, ($i * 100: (r: mix($r, 255, $w), g: mix($g, 255, $w), b: mix($b, 255, $w))));
+  }
+  @return $map;
+}
+@function get($map, $a, $b) { $inner: map-get($map, $a); @if type-of($inner) != "map" { @return null; } @return map-get($inner, $b); }
+@function space($step, $unit: 1rem) { @if $step == 0 { @return 0; } @return $unit * ($step * .25); }
+$seeds: ("c0": (0 13 101), "c1": (37 104 154), "c2": (74 195 207), "c3": (111 30 4), "c4": (148 121 57), "c5": (185 212 110), "c6": (222 47 163), "c7": (3 138 216), "c8": (40 229 13), "c9": (77 64 66), "c10": (114 155 119), "c11": (151 246 172), "c12": (188 81 225), "c13": (225 172 22), "c14": (6 7 75), "c15": (43 98 128), "c16": (80 189 181), "c17": (117 24 234), "c18": (154 115 31), "c19": (191 206 84), "c20": (228 41 137), "c21": (9 132 190), "c22": (46 223 243), "c23": (83 58 40), "c24": (120 149 93), "c25": (157 240 146), "c26": (194 75 199), "c27": (231 166 252), "c28": (12 1 49), "c29": (49 92 102), "c30": (86 183 155), "c31": (123 18 208), "c32": (160 109 5), "c33": (197 200 58), "c34": (234 35 111), "c35": (15 126 164), "c36": (52 217 217), "c37": (89 52 14), "c38": (126 143 67), "c39": (163 234 120), "c40": (200 69 173), "c41": (237 160 226), "c42": (18 251 23), "c43": (55 86 76), "c44": (92 177 129), "c45": (129 12 182), "c46": (166 103 235), "c47": (203 194 32), "c48": (240 29 85), "c49": (21 120 138), "c50": (58 211 191), "c51": (95 46 244), "c52": (132 137 41), "c53": (169 228 94), "c54": (206 63 147), "c55": (243 154 200), "c56": (24 245 253), "c57": (61 80 50), "c58": (98 171 103), "c59": (135 6 156));
+$sides: (t: top, r: right, b: bottom, l: left);
+@mixin tone($name, $key, $map) {
+  $r: get($map, $key, r); $g: get($map, $key, g); $b: get($map, $key, b);
+  .#{$name}-#{$key} {
+    --#{$name}-l: #{luminance($r, $g, $b)};
+    color: if(is-light($r, $g, $b), black, white);
+    background: unquote("rgb(#{$r} #{$g} #{$b})");
+    @content;
+    &:hover { opacity: luminance($r, $g, $b) * .5 + .5; }
+  }
+}
+@each $name, $seed in $seeds {
+  $map: shades(nth($seed, 1), nth($seed, 2), nth($seed, 3));
+  @each $key in map-keys($map) {
+    @include tone($name, $key, $map) { border: 1px solid; }
+  }
+}
+@each $side, $prop in $sides {
+  @for $i from 0 through 40 {
+    .m#{$side}-#{$i} { margin-#{$prop}: space($i); }
+    .p#{$side}-#{$i} { padding-#{$prop}: space($i, 4px); }
+  }
+}

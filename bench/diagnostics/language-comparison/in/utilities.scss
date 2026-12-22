@@ -1,0 +1,285 @@
+$grid-breakpoints: (xs: 0, sm: 576px, md: 768px, lg: 992px, xl: 1200px, xxl: 1400px);
+$prefix: bs-;
+$enable-important-utilities: true;
+$rfs-mq-value: 1200px;
+$rfs-breakpoint: 1200;
+$utilities: ("align": (property: vertical-align, class: align, values: baseline top middle bottom text-bottom text-top), "float": (responsive: true, property: float, values: (start: left, end: right, none: none)), "object-fit": (responsive: true, property: object-fit, values: (contain: contain, cover: cover, fill: fill, scale: scale-down, none: none)), "opacity": (property: opacity, values: (0: 0, 25: 0.25, 50: 0.5, 75: 0.75, 100: 1)), "overflow": (property: overflow, values: auto hidden visible scroll), "overflow-x": (property: overflow-x, values: auto hidden visible scroll), "overflow-y": (property: overflow-y, values: auto hidden visible scroll), "display": (responsive: true, print: true, property: display, class: d, values: inline inline-block block grid inline-grid table table-row table-cell flex inline-flex none), "shadow": (property: box-shadow, class: shadow, values: (null: var(--bs-box-shadow), sm: var(--bs-box-shadow-sm), lg: var(--bs-box-shadow-lg), none: none)), "focus-ring": (css-var: true, css-variable-name: focus-ring-color, class: focus-ring, values: ("primary": rgba(var(--bs-primary-rgb), var(--bs-focus-ring-opacity)), "secondary": rgba(var(--bs-secondary-rgb), var(--bs-focus-ring-opacity)), "success": rgba(var(--bs-success-rgb), var(--bs-focus-ring-opacity)), "info": rgba(var(--bs-info-rgb), var(--bs-focus-ring-opacity)), "warning": rgba(var(--bs-warning-rgb), var(--bs-focus-ring-opacity)), "danger": rgba(var(--bs-danger-rgb), var(--bs-focus-ring-opacity)), "light": rgba(var(--bs-light-rgb), var(--bs-focus-ring-opacity)), "dark": rgba(var(--bs-dark-rgb), var(--bs-focus-ring-opacity)))), "position": (property: position, values: static relative absolute fixed sticky), "top": (property: top, values: (0: 0, 50: 50%, 100: 100%)), "bottom": (property: bottom, values: (0: 0, 50: 50%, 100: 100%)), "start": (property: left, class: start, values: (0: 0, 50: 50%, 100: 100%)), "end": (property: right, class: end, values: (0: 0, 50: 50%, 100: 100%)), "translate-middle": (property: transform, class: translate-middle, values: (null: translate(-50%, -50%), x: translateX(-50%), y: translateY(-50%))), "border": (property: border, values: (null: var(--bs-border-width) var(--bs-border-style) var(--bs-border-color), 0: 0)), "border-top": (property: border-top, values: (null: var(--bs-border-width) var(--bs-border-style) var(--bs-border-color), 0: 0)), "border-end": (property: border-right, class: border-end, values: (null: var(--bs-border-width) var(--bs-border-style) var(--bs-border-color), 0: 0)), "border-bottom": (property: border-bottom, values: (null: var(--bs-border-width) var(--bs-border-style) var(--bs-border-color), 0: 0)), "border-start": (property: border-left, class: border-start, values: (null: var(--bs-border-width) var(--bs-border-style) var(--bs-border-color), 0: 0)), "border-color": (property: border-color, class: border, local-vars: ("border-opacity": 1), values: ("primary": rgba(var(--bs-primary-rgb), var(--bs-border-opacity)), "secondary": rgba(var(--bs-secondary-rgb), var(--bs-border-opacity)), "success": rgba(var(--bs-success-rgb), var(--bs-border-opacity)), "info": rgba(var(--bs-info-rgb), var(--bs-border-opacity)), "warning": rgba(var(--bs-warning-rgb), var(--bs-border-opacity)), "danger": rgba(var(--bs-danger-rgb), var(--bs-border-opacity)), "light": rgba(var(--bs-light-rgb), var(--bs-border-opacity)), "dark": rgba(var(--bs-dark-rgb), var(--bs-border-opacity)), "black": rgba(var(--bs-black-rgb), var(--bs-border-opacity)), "white": rgba(var(--bs-white-rgb), var(--bs-border-opacity)))), "subtle-border-color": (property: border-color, class: border, values: ("primary-subtle": var(--bs-primary-border-subtle), "secondary-subtle": var(--bs-secondary-border-subtle), "success-subtle": var(--bs-success-border-subtle), "info-subtle": var(--bs-info-border-subtle), "warning-subtle": var(--bs-warning-border-subtle), "danger-subtle": var(--bs-danger-border-subtle), "light-subtle": var(--bs-light-border-subtle), "dark-subtle": var(--bs-dark-border-subtle))), "border-width": (property: border-width, class: border, values: (1: 1px, 2: 2px, 3: 3px, 4: 4px, 5: 5px)), "border-opacity": (css-var: true, class: border-opacity, values: (10: 0.1, 25: 0.25, 50: 0.5, 75: 0.75, 100: 1)), "width": (property: width, class: w, values: (25: 25%, 50: 50%, 75: 75%, 100: 100%, auto: auto)), "max-width": (property: max-width, class: mw, values: (100: 100%)), "viewport-width": (property: width, class: vw, values: (100: 100vw)), "min-viewport-width": (property: min-width, class: min-vw, values: (100: 100vw)), "height": (property: height, class: h, values: (25: 25%, 50: 50%, 75: 75%, 100: 100%, auto: auto)), "max-height": (property: max-height, class: mh, values: (100: 100%)), "viewport-height": (property: height, class: vh, values: (100: 100vh)), "min-viewport-height": (property: min-height, class: min-vh, values: (100: 100vh)), "flex": (responsive: true, property: flex, values: (fill: 1 1 auto)), "flex-direction": (responsive: true, property: flex-direction, class: flex, values: row column row-reverse column-reverse), "flex-grow": (responsive: true, property: flex-grow, class: flex, values: (grow-0: 0, grow-1: 1)), "flex-shrink": (responsive: true, property: flex-shrink, class: flex, values: (shrink-0: 0, shrink-1: 1)), "flex-wrap": (responsive: true, property: flex-wrap, class: flex, values: wrap nowrap wrap-reverse), "justify-content": (responsive: true, property: justify-content, values: (start: flex-start, end: flex-end, center: center, between: space-between, around: space-around, evenly: space-evenly)), "align-items": (responsive: true, property: align-items, values: (start: flex-start, end: flex-end, center: center, baseline: baseline, stretch: stretch)), "align-content": (responsive: true, property: align-content, values: (start: flex-start, end: flex-end, center: center, between: space-between, around: space-around, stretch: stretch)), "align-self": (responsive: true, property: align-self, values: (auto: auto, start: flex-start, end: flex-end, center: center, baseline: baseline, stretch: stretch)), "order": (responsive: true, property: order, values: (first: -1, 0: 0, 1: 1, 2: 2, 3: 3, 4: 4, 5: 5, last: 6)), "margin": (responsive: true, property: margin, class: m, values: (0: 0, 1: 0.25rem, 2: 0.5rem, 3: 1rem, 4: 1.5rem, 5: 3rem, auto: auto)), "margin-x": (responsive: true, property: margin-right margin-left, class: mx, values: (0: 0, 1: 0.25rem, 2: 0.5rem, 3: 1rem, 4: 1.5rem, 5: 3rem, auto: auto)), "margin-y": (responsive: true, property: margin-top margin-bottom, class: my, values: (0: 0, 1: 0.25rem, 2: 0.5rem, 3: 1rem, 4: 1.5rem, 5: 3rem, auto: auto)), "margin-top": (responsive: true, property: margin-top, class: mt, values: (0: 0, 1: 0.25rem, 2: 0.5rem, 3: 1rem, 4: 1.5rem, 5: 3rem, auto: auto)), "margin-end": (responsive: true, property: margin-right, class: me, values: (0: 0, 1: 0.25rem, 2: 0.5rem, 3: 1rem, 4: 1.5rem, 5: 3rem, auto: auto)), "margin-bottom": (responsive: true, property: margin-bottom, class: mb, values: (0: 0, 1: 0.25rem, 2: 0.5rem, 3: 1rem, 4: 1.5rem, 5: 3rem, auto: auto)), "margin-start": (responsive: true, property: margin-left, class: ms, values: (0: 0, 1: 0.25rem, 2: 0.5rem, 3: 1rem, 4: 1.5rem, 5: 3rem, auto: auto)), "negative-margin": (responsive: true, property: margin, class: m, values: null), "negative-margin-x": (responsive: true, property: margin-right margin-left, class: mx, values: null), "negative-margin-y": (responsive: true, property: margin-top margin-bottom, class: my, values: null), "negative-margin-top": (responsive: true, property: margin-top, class: mt, values: null), "negative-margin-end": (responsive: true, property: margin-right, class: me, values: null), "negative-margin-bottom": (responsive: true, property: margin-bottom, class: mb, values: null), "negative-margin-start": (responsive: true, property: margin-left, class: ms, values: null), "padding": (responsive: true, property: padding, class: p, values: (0: 0, 1: 0.25rem, 2: 0.5rem, 3: 1rem, 4: 1.5rem, 5: 3rem)), "padding-x": (responsive: true, property: padding-right padding-left, class: px, values: (0: 0, 1: 0.25rem, 2: 0.5rem, 3: 1rem, 4: 1.5rem, 5: 3rem)), "padding-y": (responsive: true, property: padding-top padding-bottom, class: py, values: (0: 0, 1: 0.25rem, 2: 0.5rem, 3: 1rem, 4: 1.5rem, 5: 3rem)), "padding-top": (responsive: true, property: padding-top, class: pt, values: (0: 0, 1: 0.25rem, 2: 0.5rem, 3: 1rem, 4: 1.5rem, 5: 3rem)), "padding-end": (responsive: true, property: padding-right, class: pe, values: (0: 0, 1: 0.25rem, 2: 0.5rem, 3: 1rem, 4: 1.5rem, 5: 3rem)), "padding-bottom": (responsive: true, property: padding-bottom, class: pb, values: (0: 0, 1: 0.25rem, 2: 0.5rem, 3: 1rem, 4: 1.5rem, 5: 3rem)), "padding-start": (responsive: true, property: padding-left, class: ps, values: (0: 0, 1: 0.25rem, 2: 0.5rem, 3: 1rem, 4: 1.5rem, 5: 3rem)), "gap": (responsive: true, property: gap, class: gap, values: (0: 0, 1: 0.25rem, 2: 0.5rem, 3: 1rem, 4: 1.5rem, 5: 3rem)), "row-gap": (responsive: true, property: row-gap, class: row-gap, values: (0: 0, 1: 0.25rem, 2: 0.5rem, 3: 1rem, 4: 1.5rem, 5: 3rem)), "column-gap": (responsive: true, property: column-gap, class: column-gap, values: (0: 0, 1: 0.25rem, 2: 0.5rem, 3: 1rem, 4: 1.5rem, 5: 3rem)), "font-family": (property: font-family, class: font, values: (monospace: var(--bs-font-monospace))), "font-size": (rfs: true, property: font-size, class: fs, values: (1: 2.5rem, 2: 2rem, 3: 1.75rem, 4: 1.5rem, 5: 1.25rem, 6: 1rem)), "font-style": (property: font-style, class: fst, values: italic normal), "font-weight": (property: font-weight, class: fw, values: (lighter: lighter, light: 300, normal: 400, medium: 500, semibold: 600, bold: 700, bolder: bolder)), "line-height": (property: line-height, class: lh, values: (1: 1, sm: 1.25, base: 1.5, lg: 2)), "text-align": (responsive: true, property: text-align, class: text, values: (start: left, end: right, center: center)), "text-decoration": (property: text-decoration, values: none underline line-through), "text-transform": (property: text-transform, class: text, values: lowercase uppercase capitalize), "white-space": (property: white-space, class: text, values: (wrap: normal, nowrap: nowrap)), "word-wrap": (property: word-wrap word-break, class: text, values: (break: break-word), rtl: false), "color": (property: color, class: text, local-vars: ("text-opacity": 1), values: ("primary": rgba(var(--bs-primary-rgb), var(--bs-text-opacity)), "secondary": rgba(var(--bs-secondary-rgb), var(--bs-text-opacity)), "success": rgba(var(--bs-success-rgb), var(--bs-text-opacity)), "info": rgba(var(--bs-info-rgb), var(--bs-text-opacity)), "warning": rgba(var(--bs-warning-rgb), var(--bs-text-opacity)), "danger": rgba(var(--bs-danger-rgb), var(--bs-text-opacity)), "light": rgba(var(--bs-light-rgb), var(--bs-text-opacity)), "dark": rgba(var(--bs-dark-rgb), var(--bs-text-opacity)), "black": rgba(var(--bs-black-rgb), var(--bs-text-opacity)), "white": rgba(var(--bs-white-rgb), var(--bs-text-opacity)), "body": rgba(var(--bs-body-color-rgb), var(--bs-text-opacity)), "muted": var(--bs-secondary-color), "black-50": rgba(0, 0, 0, 0.5), "white-50": rgba(255, 255, 255, 0.5), "body-secondary": var(--bs-secondary-color), "body-tertiary": var(--bs-tertiary-color), "body-emphasis": var(--bs-emphasis-color), "reset": inherit)), "text-opacity": (css-var: true, class: text-opacity, values: (25: 0.25, 50: 0.5, 75: 0.75, 100: 1)), "text-color": (property: color, class: text, values: ("primary-emphasis": var(--bs-primary-text-emphasis), "secondary-emphasis": var(--bs-secondary-text-emphasis), "success-emphasis": var(--bs-success-text-emphasis), "info-emphasis": var(--bs-info-text-emphasis), "warning-emphasis": var(--bs-warning-text-emphasis), "danger-emphasis": var(--bs-danger-text-emphasis), "light-emphasis": var(--bs-light-text-emphasis), "dark-emphasis": var(--bs-dark-text-emphasis))), "link-opacity": (css-var: true, class: link-opacity, state: hover, values: (10: 0.1, 25: 0.25, 50: 0.5, 75: 0.75, 100: 1)), "link-offset": (property: text-underline-offset, class: link-offset, state: hover, values: (1: 0.125em, 2: 0.25em, 3: 0.375em)), "link-underline": (property: text-decoration-color, class: link-underline, local-vars: ("link-underline-opacity": 1), values: ("primary": rgba(var(--bs-primary-rgb), var(--bs-link-underline-opacity)), "secondary": rgba(var(--bs-secondary-rgb), var(--bs-link-underline-opacity)), "success": rgba(var(--bs-success-rgb), var(--bs-link-underline-opacity)), "info": rgba(var(--bs-info-rgb), var(--bs-link-underline-opacity)), "warning": rgba(var(--bs-warning-rgb), var(--bs-link-underline-opacity)), "danger": rgba(var(--bs-danger-rgb), var(--bs-link-underline-opacity)), "light": rgba(var(--bs-light-rgb), var(--bs-link-underline-opacity)), "dark": rgba(var(--bs-dark-rgb), var(--bs-link-underline-opacity)), null: rgba(var(--bs-link-color-rgb), var(--bs-link-underline-opacity, 1)))), "link-underline-opacity": (css-var: true, class: link-underline-opacity, state: hover, values: (0: 0, 10: 0.1, 25: 0.25, 50: 0.5, 75: 0.75, 100: 1)), "background-color": (property: background-color, class: bg, local-vars: ("bg-opacity": 1), values: ("primary": rgba(var(--bs-primary-rgb), var(--bs-bg-opacity)), "secondary": rgba(var(--bs-secondary-rgb), var(--bs-bg-opacity)), "success": rgba(var(--bs-success-rgb), var(--bs-bg-opacity)), "info": rgba(var(--bs-info-rgb), var(--bs-bg-opacity)), "warning": rgba(var(--bs-warning-rgb), var(--bs-bg-opacity)), "danger": rgba(var(--bs-danger-rgb), var(--bs-bg-opacity)), "light": rgba(var(--bs-light-rgb), var(--bs-bg-opacity)), "dark": rgba(var(--bs-dark-rgb), var(--bs-bg-opacity)), "black": rgba(var(--bs-black-rgb), var(--bs-bg-opacity)), "white": rgba(var(--bs-white-rgb), var(--bs-bg-opacity)), "body": rgba(var(--bs-body-bg-rgb), var(--bs-bg-opacity)), "transparent": transparent, "body-secondary": rgba(var(--bs-secondary-bg-rgb), var(--bs-bg-opacity)), "body-tertiary": rgba(var(--bs-tertiary-bg-rgb), var(--bs-bg-opacity)))), "bg-opacity": (css-var: true, class: bg-opacity, values: (10: 0.1, 25: 0.25, 50: 0.5, 75: 0.75, 100: 1)), "subtle-background-color": (property: background-color, class: bg, values: ("primary-subtle": var(--bs-primary-bg-subtle), "secondary-subtle": var(--bs-secondary-bg-subtle), "success-subtle": var(--bs-success-bg-subtle), "info-subtle": var(--bs-info-bg-subtle), "warning-subtle": var(--bs-warning-bg-subtle), "danger-subtle": var(--bs-danger-bg-subtle), "light-subtle": var(--bs-light-bg-subtle), "dark-subtle": var(--bs-dark-bg-subtle))), "gradient": (property: background-image, class: bg, values: (gradient: var(--bs-gradient))), "user-select": (property: user-select, values: all auto none), "pointer-events": (property: pointer-events, class: pe, values: none auto), "rounded": (property: border-radius, class: rounded, values: (null: var(--bs-border-radius), 0: 0, 1: var(--bs-border-radius-sm), 2: var(--bs-border-radius), 3: var(--bs-border-radius-lg), 4: var(--bs-border-radius-xl), 5: var(--bs-border-radius-xxl), circle: 50%, pill: var(--bs-border-radius-pill))), "rounded-top": (property: border-top-left-radius border-top-right-radius, class: rounded-top, values: (null: var(--bs-border-radius), 0: 0, 1: var(--bs-border-radius-sm), 2: var(--bs-border-radius), 3: var(--bs-border-radius-lg), 4: var(--bs-border-radius-xl), 5: var(--bs-border-radius-xxl), circle: 50%, pill: var(--bs-border-radius-pill))), "rounded-end": (property: border-top-right-radius border-bottom-right-radius, class: rounded-end, values: (null: var(--bs-border-radius), 0: 0, 1: var(--bs-border-radius-sm), 2: var(--bs-border-radius), 3: var(--bs-border-radius-lg), 4: var(--bs-border-radius-xl), 5: var(--bs-border-radius-xxl), circle: 50%, pill: var(--bs-border-radius-pill))), "rounded-bottom": (property: border-bottom-right-radius border-bottom-left-radius, class: rounded-bottom, values: (null: var(--bs-border-radius), 0: 0, 1: var(--bs-border-radius-sm), 2: var(--bs-border-radius), 3: var(--bs-border-radius-lg), 4: var(--bs-border-radius-xl), 5: var(--bs-border-radius-xxl), circle: 50%, pill: var(--bs-border-radius-pill))), "rounded-start": (property: border-bottom-left-radius border-top-left-radius, class: rounded-start, values: (null: var(--bs-border-radius), 0: 0, 1: var(--bs-border-radius-sm), 2: var(--bs-border-radius), 3: var(--bs-border-radius-lg), 4: var(--bs-border-radius-xl), 5: var(--bs-border-radius-xxl), circle: 50%, pill: var(--bs-border-radius-pill))), "visibility": (property: visibility, class: null, values: (visible: visible, invisible: hidden)), "z-index": (property: z-index, class: z, values: (n1: -1, 0: 0, 1: 1, 2: 2, 3: 3)));
+// Stand-ins for RFS, which divides. Same shape: a loop's worth of arithmetic, then text.
+@function rfs-value($value) { @return $value; }
+@function rfs-fluid-value($value) {
+  @if $value <= 1.25rem { @return $value; }
+  $min: 1.25rem + ($value - 1.25rem) * .1;
+  $width: ($value - $min) * 16 * .083333;
+  @return unquote("calc(#{$min} + #{$width * 1})");
+}
+// Breakpoint viewport sizes and media queries.
+//
+// Breakpoints are defined as a map of (name: minimum width), order from small to large:
+//
+//    (xs: 0, sm: 576px, md: 768px, lg: 992px, xl: 1200px, xxl: 1400px)
+//
+// The map defined in the `$grid-breakpoints` global variable is used as the `$breakpoints` argument by default.
+
+// Name of the next breakpoint, or null for the last breakpoint.
+//
+//    >> breakpoint-next(sm)
+//    md
+//    >> breakpoint-next(sm, (xs: 0, sm: 576px, md: 768px, lg: 992px, xl: 1200px, xxl: 1400px))
+//    md
+//    >> breakpoint-next(sm, $breakpoint-names: (xs sm md lg xl xxl))
+//    md
+@function breakpoint-next($name, $breakpoints: $grid-breakpoints, $breakpoint-names: map-keys($breakpoints)) {
+  $n: index($breakpoint-names, $name);
+  @if not $n {
+    @error "breakpoint `#{$name}` not found in `#{$breakpoints}`";
+  }
+  @return if($n < length($breakpoint-names), nth($breakpoint-names, $n + 1), null);
+}
+
+// Minimum breakpoint width. Null for the smallest (first) breakpoint.
+//
+//    >> breakpoint-min(sm, (xs: 0, sm: 576px, md: 768px, lg: 992px, xl: 1200px, xxl: 1400px))
+//    576px
+@function breakpoint-min($name, $breakpoints: $grid-breakpoints) {
+  $min: map-get($breakpoints, $name);
+  @return if($min != 0, $min, null);
+}
+
+// Maximum breakpoint width.
+// The maximum value is reduced by 0.02px to work around the limitations of
+// `min-` and `max-` prefixes and viewports with fractional widths.
+// See https://www.w3.org/TR/mediaqueries-4/#mq-min-max
+// Uses 0.02px rather than 0.01px to work around a current rounding bug in Safari.
+// See https://bugs.webkit.org/show_bug.cgi?id=178261
+//
+//    >> breakpoint-max(md, (xs: 0, sm: 576px, md: 768px, lg: 992px, xl: 1200px, xxl: 1400px))
+//    767.98px
+@function breakpoint-max($name, $breakpoints: $grid-breakpoints) {
+  $max: map-get($breakpoints, $name);
+  @return if($max and $max > 0, $max - .02, null);
+}
+
+// Returns a blank string if smallest breakpoint, otherwise returns the name with a dash in front.
+// Useful for making responsive utilities.
+//
+//    >> breakpoint-infix(xs, (xs: 0, sm: 576px, md: 768px, lg: 992px, xl: 1200px, xxl: 1400px))
+//    ""  (Returns a blank string)
+//    >> breakpoint-infix(sm, (xs: 0, sm: 576px, md: 768px, lg: 992px, xl: 1200px, xxl: 1400px))
+//    "-sm"
+@function breakpoint-infix($name, $breakpoints: $grid-breakpoints) {
+  @return if(breakpoint-min($name, $breakpoints) == null, "", "-#{$name}");
+}
+
+// Media of at least the minimum breakpoint width. No query for the smallest breakpoint.
+// Makes the @content apply to the given breakpoint and wider.
+@mixin media-breakpoint-up($name, $breakpoints: $grid-breakpoints) {
+  $min: breakpoint-min($name, $breakpoints);
+  @if $min {
+    @media (min-width: $min) {
+      @content;
+    }
+  } @else {
+    @content;
+  }
+}
+
+// Media of at most the maximum breakpoint width. No query for the largest breakpoint.
+// Makes the @content apply to the given breakpoint and narrower.
+@mixin media-breakpoint-down($name, $breakpoints: $grid-breakpoints) {
+  $max: breakpoint-max($name, $breakpoints);
+  @if $max {
+    @media (max-width: $max) {
+      @content;
+    }
+  } @else {
+    @content;
+  }
+}
+
+// Media that spans multiple breakpoint widths.
+// Makes the @content apply between the min and max breakpoints
+@mixin media-breakpoint-between($lower, $upper, $breakpoints: $grid-breakpoints) {
+  $min: breakpoint-min($lower, $breakpoints);
+  $max: breakpoint-max($upper, $breakpoints);
+
+  @if $min != null and $max != null {
+    @media (min-width: $min) and (max-width: $max) {
+      @content;
+    }
+  } @else if $max == null {
+    @include media-breakpoint-up($lower, $breakpoints) {
+      @content;
+    }
+  } @else if $min == null {
+    @include media-breakpoint-down($upper, $breakpoints) {
+      @content;
+    }
+  }
+}
+
+// Media between the breakpoint's minimum and maximum widths.
+// No minimum for the smallest breakpoint, and no maximum for the largest one.
+// Makes the @content apply only to the given breakpoint, not viewports any wider or narrower.
+@mixin media-breakpoint-only($name, $breakpoints: $grid-breakpoints) {
+  $min:  breakpoint-min($name, $breakpoints);
+  $next: breakpoint-next($name, $breakpoints);
+  $max:  breakpoint-max($next, $breakpoints);
+
+  @if $min != null and $max != null {
+    @media (min-width: $min) and (max-width: $max) {
+      @content;
+    }
+  } @else if $max == null {
+    @include media-breakpoint-up($name, $breakpoints) {
+      @content;
+    }
+  } @else if $min == null {
+    @include media-breakpoint-down($next, $breakpoints) {
+      @content;
+    }
+  }
+}
+// Utility generator
+// Used to generate utilities & print utilities
+@mixin generate-utility($utility, $infix: "", $is-rfs-media-query: false) {
+  $values: map-get($utility, values);
+
+  // If the values are a list or string, convert it into a map
+  @if type-of($values) == "string" or type-of(nth($values, 1)) != "list" {
+    $values: zip($values, $values);
+  }
+
+  @each $key, $value in $values {
+    $properties: map-get($utility, property);
+
+    // Multiple properties are possible, for example with vertical or horizontal margins or paddings
+    @if type-of($properties) == "string" {
+      $properties: append((), $properties);
+    }
+
+    // Use custom class if present
+    $property-class: if(map-has-key($utility, class), map-get($utility, class), nth($properties, 1));
+    $property-class: if($property-class == null, "", $property-class);
+
+    // Use custom CSS variable name if present, otherwise default to `class`
+    $css-variable-name: if(map-has-key($utility, css-variable-name), map-get($utility, css-variable-name), map-get($utility, class));
+
+    // State params to generate pseudo-classes
+    $state: if(map-has-key($utility, state), map-get($utility, state), ());
+
+    $infix: if($property-class == "" and str-slice($infix, 1, 1) == "-", str-slice($infix, 2), $infix);
+
+    // Don't prefix if value key is null (e.g. with shadow class)
+    $property-class-modifier: if($key, if($property-class == "" and $infix == "", "", "-") + $key, "");
+
+    @if map-get($utility, rfs) {
+      // Inside the media query
+      @if $is-rfs-media-query {
+        $val: rfs-value($value);
+
+        // Do not render anything if fluid and non fluid values are the same
+        $value: if($val == rfs-fluid-value($value), null, $val);
+      }
+      @else {
+        $value: rfs-fluid-value($value);
+      }
+    }
+
+    $is-css-var: map-get($utility, css-var);
+    $is-local-vars: map-get($utility, local-vars);
+    $is-rtl: map-get($utility, rtl);
+
+    @if $value != null {
+      @if $is-rtl == false {
+        /* rtl:begin:remove */
+      }
+
+      @if $is-css-var {
+        .#{$property-class + $infix + $property-class-modifier} {
+          --#{$prefix}#{$css-variable-name}: #{$value};
+        }
+
+        @each $pseudo in $state {
+          .#{$property-class + $infix + $property-class-modifier}-#{$pseudo}:#{$pseudo} {
+            --#{$prefix}#{$css-variable-name}: #{$value};
+          }
+        }
+      } @else {
+        .#{$property-class + $infix + $property-class-modifier} {
+          @each $property in $properties {
+            @if $is-local-vars {
+              @each $local-var, $variable in $is-local-vars {
+                --#{$prefix}#{$local-var}: #{$variable};
+              }
+            }
+            #{$property}: $value if($enable-important-utilities, !important, null);
+          }
+        }
+
+        @each $pseudo in $state {
+          .#{$property-class + $infix + $property-class-modifier}-#{$pseudo}:#{$pseudo} {
+            @each $property in $properties {
+              @if $is-local-vars {
+                @each $local-var, $variable in $is-local-vars {
+                  --#{$prefix}#{$local-var}: #{$variable};
+                }
+              }
+              #{$property}: $value if($enable-important-utilities, !important, null);
+            }
+          }
+        }
+      }
+
+      @if $is-rtl == false {
+        /* rtl:end:remove */
+      }
+    }
+  }
+}
+// Loop over each breakpoint
+@each $breakpoint in map-keys($grid-breakpoints) {
+
+  // Generate media query if needed
+  @include media-breakpoint-up($breakpoint) {
+    $infix: breakpoint-infix($breakpoint, $grid-breakpoints);
+
+    // Loop over each utility property
+    @each $key, $utility in $utilities {
+      // The utility can be disabled with `false`, thus check if the utility is a map first
+      // Only proceed if responsive media queries are enabled or if it's the base media query
+      @if type-of($utility) == "map" and (map-get($utility, responsive) or $infix == "") {
+        @include generate-utility($utility, $infix);
+      }
+    }
+  }
+}
+
+// RFS rescaling
+@media (min-width: $rfs-mq-value) {
+  @each $breakpoint in map-keys($grid-breakpoints) {
+    $infix: breakpoint-infix($breakpoint, $grid-breakpoints);
+
+    @if (map-get($grid-breakpoints, $breakpoint) < $rfs-breakpoint) {
+      // Loop over each utility property
+      @each $key, $utility in $utilities {
+        // The utility can be disabled with `false`, thus check if the utility is a map first
+        // Only proceed if responsive media queries are enabled or if it's the base media query
+        @if type-of($utility) == "map" and map-get($utility, rfs) and (map-get($utility, responsive) or $infix == "") {
+          @include generate-utility($utility, $infix, true);
+        }
+      }
+    }
+  }
+}
+
+
+// Print utilities
+@media print {
+  @each $key, $utility in $utilities {
+    // The utility can be disabled with `false`, thus check if the utility is a map first
+    // Then check if the utility needs print styles
+    @if type-of($utility) == "map" and map-get($utility, print) == true {
+      @include generate-utility($utility, "-print");
+    }
+  }
+}
