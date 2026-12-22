@@ -66,6 +66,8 @@ pub enum Expr {
     /// Parentheses, kept only where a calculation may need them.
     Paren(u32),
     Parent,
+    /// A value as an unquoted string of its CSS.
+    Css(u32),
 }
 
 #[derive(Clone, Copy)]
@@ -93,6 +95,8 @@ pub struct Call {
     /// The name as written, for plain CSS functions.
     pub name: u32,
     pub sym: u32,
+    /// The module of the file that contains the call.
+    pub module: u32,
     /// Slot in the function or mixin table, or an `ns_refs` index.
     pub slot: u32,
     pub namespaced: bool,
@@ -118,13 +122,12 @@ pub enum Quick {
     TypeOf,
 }
 
-/// `ns.name`. The target is found on first use and kept.
+/// `ns.name`.
 #[derive(Clone, Copy)]
 pub struct NsRef {
     pub module: u32,
     pub ns: u32,
     pub sym: u32,
-    pub cached: u32,
 }
 
 #[derive(Clone, Copy)]
@@ -204,7 +207,8 @@ pub enum Stmt {
     /// `!default` on a local that exists.
     DefaultLocal(u32, u32),
     SetGlobal(u32, u32),
-    DefaultGlobal(u32, u32),
+    /// Whether it is at the top level, where `with` can replace the default.
+    DefaultGlobal(u32, u32, bool),
     SetMaybe(u32),
     SetNs(u32, u32, bool),
     /// Forget a slot left over from an earlier iteration.

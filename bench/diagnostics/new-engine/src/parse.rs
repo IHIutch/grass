@@ -72,6 +72,13 @@ pub struct Parser<'e, 'a> {
     seen_non_use: bool,
     /// Inside the braces of `font: { ... }`.
     in_declaration: bool,
+    /// Namespaces so far, with the name of the module if it is built in.
+    namespaces: Vec<(u32, Option<&'static str>)>,
+    /// Modules used with `as *`: the built-in ones, and whether there are others.
+    star_builtins: Vec<&'static str>,
+    stars: bool,
+    /// Globals that `!global` sets below the top level.
+    deep_globals: Vec<u32>,
 }
 
 impl<'e, 'a> Parser<'e, 'a> {
@@ -96,6 +103,10 @@ impl<'e, 'a> Parser<'e, 'a> {
             depth: 0,
             seen_non_use: false,
             in_declaration: false,
+            namespaces: Vec::new(),
+            star_builtins: Vec::new(),
+            stars: false,
+            deep_globals: Vec::new(),
         }
     }
 
@@ -513,6 +524,11 @@ impl<'e, 'a> Parser<'e, 'a> {
                     if !top {
                         return self.err("expected \"}\".");
                     }
+                    // They exist once the file has run, reached or not.
+                    for slot in std::mem::take(&mut self.deep_globals) {
+                        let null = self.lit(V::Null);
+                        self.tmp.push(Stmt::DefaultGlobal(slot, null, true));
+                    }
                     break;
                 }
                 b'}' => {
@@ -533,7 +549,7 @@ impl<'e, 'a> Parser<'e, 'a> {
                     self.tmp.push(s);
                 }
                 b'@' => self.at_rule()?,
-                _ if self.kind == In::Function => {
+                _ if self.kind == In::Function && !self.at_module_variable() => {
                     return self.err("@function rules may not contain style rules.");
                 }
                 b'.' | b'&' | b'>' | b'+' | b'~' | b'[' | b'*' | b':' | b'%' => {
@@ -554,6 +570,12 @@ impl<'e, 'a> Parser<'e, 'a> {
         let len = (self.tmp.len() - mark) as u32;
         self.e.ast.stmts.extend(self.tmp.drain(mark..));
         Ok(Block { start, len })
+    }
+
+    /// At `name.$variable`.
+    fn at_module_variable(&self) -> bool {
+        let n = self.s[self.at..].iter().take_while(|&&c| is_name(c)).count();
+        self.starts_ident() && self.peek_at(n) == b'.' && self.peek_at(n + 1) == b'$'
     }
 
     fn end_statement(&mut self) -> R<()> {
@@ -627,8 +649,9 @@ impl<'e, 'a> Parser<'e, 'a> {
             let name = self.ident()?;
             if self.peek() == b'.' && self.peek_at(1) == b'$' {
                 self.at += 2;
-                let ns = self.symbol(name);
+                let ns = self.e.strs.intern_static(name);
                 let var = self.ident()?;
+                self.public(var)?;
                 let sym = self.symbol(var);
                 return self.variable(sym, ns);
             }
@@ -814,7 +837,12 @@ impl<'e, 'a> Parser<'e, 'a> {
         let module = self.module;
         if global || self.at_top() {
             let g = self.e.global_slot(module, sym);
-            return Ok(if default { Stmt::DefaultGlobal(g, value) } else { Stmt::SetGlobal(g, value) });
+            if !self.at_top() {
+                self.deep_globals.push(g);
+            } else if default && module != 0 {
+                self.e.modules.all[module as usize].configurable.push(sym);
+            }
+            return Ok(if default { Stmt::DefaultGlobal(g, value, self.at_top()) } else { Stmt::SetGlobal(g, value) });
         }
         let scope = self.frame.scope;
         if let Some(l) = self.local(sym) {
@@ -850,7 +878,7 @@ impl<'e, 'a> Parser<'e, 'a> {
     }
 
     fn ns_ref(&mut self, ns: u32, sym: u32) -> u32 {
-        self.e.ast.ns_refs.push(NsRef { module: self.module, ns, sym, cached: NONE });
+        self.e.ast.ns_refs.push(NsRef { module: self.module, ns, sym });
         self.e.ast.ns_refs.len() as u32 - 1
     }
 
@@ -874,7 +902,7 @@ impl<'e, 'a> Parser<'e, 'a> {
         {
             return self.err("This at-rule is not allowed here.");
         }
-        if !matches!(name, "use" | "forward") {
+        if !matches!(name, "use" | "forward" | "charset") {
             self.seen_non_use = true;
         }
         if self.in_declaration
@@ -920,16 +948,8 @@ impl<'e, 'a> Parser<'e, 'a> {
                 self.has_content = true;
                 let args = if self.peek() == b'(' { self.arguments()? } else { NO_ARGS };
                 self.end_statement()?;
-                self.push_call(Call {
-                    name: 0,
-                    sym: 0,
-                    slot: 0,
-                    namespaced: false,
-                    args,
-                    content: NONE,
-                    dynamic_name: NO_TPL, quick: Quick::No, last_map: NONE, last_at: NONE,
-                });
-                Stmt::Content(self.e.ast.calls.len() as u32 - 1)
+                let call = self.call_to(0, 0, 0, args);
+                Stmt::Content(self.push_call(call))
             }
             "media" => {
                 let query = self.media_queries()?;
@@ -957,7 +977,10 @@ impl<'e, 'a> Parser<'e, 'a> {
                 Stmt::Extend(text, optional)
             }
             "import" => return self.import(),
-            "use" => self.use_rule()?,
+            "use" => match self.use_rule()? {
+                Some(stmt) => stmt,
+                None => return Ok(()),
+            },
             "forward" => self.forward_rule()?,
             "at-root" => {
                 if self.peek() == b'(' {
@@ -1000,6 +1023,22 @@ impl<'e, 'a> Parser<'e, 'a> {
         Ok(())
     }
 
+    fn call_to(&self, name: u32, sym: u32, slot: u32, args: Args) -> Call {
+        Call {
+            name,
+            sym,
+            module: self.module,
+            slot,
+            namespaced: false,
+            args,
+            content: NONE,
+            dynamic_name: NO_TPL,
+            quick: Quick::No,
+            last_map: NONE,
+            last_at: NONE,
+        }
+    }
+
     fn push_call(&mut self, call: Call) -> u32 {
         self.e.ast.calls.push(call);
         self.e.ast.calls.len() as u32 - 1
@@ -1012,8 +1051,14 @@ impl<'e, 'a> Parser<'e, 'a> {
         if self.peek() == b'.' {
             self.at += 1;
             let member = self.ident()?;
-            ns = sym;
+            self.public(member)?;
+            ns = self.e.strs.intern_static(name);
             sym = self.symbol(member);
+            if let Some(Some(module)) = self.namespace(ns) {
+                return self.todo(&format!("the mixin {module}.{member}"));
+            }
+        } else if self.star_builtins.contains(&"meta") && matches!(name, "load-css" | "apply") {
+            return self.todo("this mixin of sass:meta");
         }
         self.ws()?;
         let args = if self.peek() == b'(' { self.arguments()? } else { NO_ARGS };
@@ -1058,16 +1103,8 @@ impl<'e, 'a> Parser<'e, 'a> {
         }
         let module = self.module;
         let slot = if ns == NONE { self.e.mixin_slot(module, sym) } else { self.ns_ref(ns, sym) };
-        let call = self.push_call(Call {
-            name: sym,
-            sym,
-            slot,
-            namespaced: ns != NONE,
-            args,
-            content,
-            dynamic_name: NO_TPL, quick: Quick::No, last_map: NONE, last_at: NONE,
-        });
-        Ok(Stmt::Include(call))
+        let call = Call { namespaced: ns != NONE, content, ..self.call_to(sym, sym, slot, args) };
+        Ok(Stmt::Include(self.push_call(call)))
     }
 
     fn not_dashed(&self, name: &str) -> R<()> {
@@ -1298,15 +1335,30 @@ impl<'e, 'a> Parser<'e, 'a> {
         Ok(self.e.strs.intern_static(&self.src[start..self.at - 1]))
     }
 
-    fn use_rule(&mut self) -> R<Stmt> {
+    /// What a namespace stands for: a built-in module, or another one (None).
+    fn namespace(&self, ns: u32) -> Option<Option<&'static str>> {
+        self.namespaces.iter().find(|n| n.0 == ns).map(|n| n.1)
+    }
+
+    /// Checks the name of a member that belongs to another module.
+    fn public(&self, name: &str) -> R<()> {
+        if name.starts_with(['-', '_']) {
+            return self.err("Private members can't be accessed from outside their modules.");
+        }
+        Ok(())
+    }
+
+    /// None if it only names a built-in module.
+    fn use_rule(&mut self) -> R<Option<Stmt>> {
         if self.seen_non_use || !self.at_top() {
             return self.err("@use rules must be written before any other rules.");
         }
         let url = self.static_string()?;
         let text = self.e.strs.get(url);
         let base = text.rsplit(['/', ':']).next().unwrap();
-        let base = base.strip_prefix('_').unwrap_or(base);
-        let mut name = self.symbol(base.split('.').next().unwrap());
+        let base = base.strip_prefix('_').unwrap_or(base).split('.').next().unwrap();
+        let mut name = self.e.strs.intern_static(base);
+        let mut named = false;
         self.ws()?;
         if self.s[self.at..].starts_with(b"as") && !is_name(self.peek_at(2)) {
             self.at += 2;
@@ -1316,15 +1368,45 @@ impl<'e, 'a> Parser<'e, 'a> {
                 name = NONE;
             } else {
                 let n = self.ident()?;
-                name = self.symbol(n);
+                name = self.e.strs.intern_static(n);
             }
+            named = true;
             self.ws()?;
+        }
+        if !named {
+            let s = base.as_bytes();
+            let letter = s.iter().find(|&&c| c != b'-').copied().unwrap_or(0);
+            if !s.iter().all(|&c| is_name(c)) || !is_name(letter) || letter.is_ascii_digit() {
+                return self.err(&format!("The default namespace \"{base}\" is not a valid Sass identifier."));
+            }
         }
         let (with, with_len) = self.with_clause(false)?;
         self.end_statement()?;
+        let builtin = match text.strip_prefix("sass:") {
+            Some(module) => match crate::modules::builtin_module(module) {
+                Some(m) if with_len == 0 => Some(m),
+                Some(_) => return self.err("Built-in modules can't be configured."),
+                None => return self.err("Can't find stylesheet to import."),
+            },
+            None => None,
+        };
+        if name == NONE {
+            match builtin {
+                Some(m) => self.star_builtins.push(m),
+                None => self.stars = true,
+            }
+        } else {
+            if self.namespace(name).is_some() {
+                return self.err(&format!("There's already a module with namespace \"{}\".", self.e.strs.get(name)));
+            }
+            self.namespaces.push((name, builtin));
+        }
+        if builtin.is_some() {
+            return Ok(None);
+        }
         let (names, names_len) = (0, 0);
         self.e.ast.uses.push(Use { url, name, with, with_len, names, names_len, show: false, hide: false });
-        Ok(Stmt::Use(self.e.ast.uses.len() as u32 - 1))
+        Ok(Some(Stmt::Use(self.e.ast.uses.len() as u32 - 1)))
     }
 
     fn with_clause(&mut self, allow_default: bool) -> R<(u32, u32)> {
@@ -1355,6 +1437,9 @@ impl<'e, 'a> Parser<'e, 'a> {
                     default = true;
                     self.ws()?;
                 }
+                if items.chunks(3).any(|i: &[u32]| i[0] == sym) {
+                    return self.err("The same variable may only be configured once.");
+                }
                 items.extend([sym, e, u32::from(default)]);
                 if self.peek() != b',' {
                     break;
@@ -1372,6 +1457,9 @@ impl<'e, 'a> Parser<'e, 'a> {
             return self.err("@forward rules must be written before any other rules.");
         }
         let url = self.static_string()?;
+        if self.e.strs.get(url).starts_with("sass:") {
+            return self.todo("@forward of a built-in module");
+        }
         self.ws()?;
         let mut prefix = NONE;
         if self.s[self.at..].starts_with(b"as") && !is_name(self.peek_at(2)) {
@@ -1628,13 +1716,13 @@ impl<'e, 'a> Parser<'e, 'a> {
             parts.push(self.e.strs.intern_static(": "));
             let calls = self.e.ast.calls.len();
             let e = self.expression()?;
-            // Strings must keep their quotes and calculations their form.
-            if self.src[start..self.at].contains(['"', '\'']) || self.e.ast.calls[calls..].iter().any(|c| {
+            // Calculations must keep their form.
+            if self.e.ast.calls[calls..].iter().any(|c| {
                 crate::builtins::BUILTINS.get(c.sym.wrapping_sub(crate::syms::FIRST_BUILTIN) as usize).is_some_and(|b| b.calc.is_some())
             }) {
                 return self.todo("this @supports condition");
             }
-            parts.push(e | EXPR);
+            parts.push(self.push(Expr::Css(e)) | EXPR);
         }
         self.ws()?;
         if self.peek() != b')' {
@@ -1918,7 +2006,7 @@ impl<'e, 'a> Parser<'e, 'a> {
                 self.at += 1;
                 let name = self.ident()?;
                 let sym = self.symbol(name);
-                Ok(self.variable_ref(sym))
+                self.variable_ref(sym)
             }
             b'"' | b'\'' => self.string(),
             b'0'..=b'9' => self.number(),
@@ -1990,8 +2078,13 @@ impl<'e, 'a> Parser<'e, 'a> {
         }
     }
 
-    fn variable_ref(&mut self, sym: u32) -> u32 {
+    fn variable_ref(&mut self, sym: u32) -> R<u32> {
         let found = self.local(sym).map(|l| (l.slot, l.global));
+        if found.is_none_or(|f| f.1 != NONE)
+            && self.star_builtins.iter().any(|m| crate::modules::builtin_variable(m, self.e.strs.get(sym)).is_some())
+        {
+            return self.todo("a variable of sass:math used with `as *`");
+        }
         let e = match found {
             Some((slot, NONE)) => Expr::Local(slot),
             Some((slot, global)) => Expr::Maybe(slot, global),
@@ -2003,7 +2096,7 @@ impl<'e, 'a> Parser<'e, 'a> {
                 Expr::Global(self.e.global_slot(module, sym))
             }
         };
-        self.push(e)
+        Ok(self.push(e))
     }
 
     fn number(&mut self) -> R<u32> {
@@ -2293,31 +2386,30 @@ impl<'e, 'a> Parser<'e, 'a> {
             let was_calc = std::mem::replace(&mut self.in_calc, false);
             let args = self.arguments()?;
             self.in_calc = was_calc;
-            let call = self.push_call(Call {
-                name: 0,
-                sym: 0,
-                slot: NONE,
-                namespaced: false,
-                args,
-                content: NONE,
-                dynamic_name: name, quick: Quick::No, last_map: NONE, last_at: NONE,
-            });
+            let call = Call { dynamic_name: name, ..self.call_to(0, 0, NONE, args) };
+            let call = self.push_call(call);
             return Ok(self.push(Expr::Call(call)));
         }
         Ok(self.push(Expr::Text(false, name)))
     }
 
     fn namespaced(&mut self, ns: &'a str) -> R<u32> {
-        let ns = self.symbol(ns);
+        let ns = self.e.strs.intern_static(ns);
+        let builtin = self.namespace(ns).flatten();
         self.at += 1;
         if self.peek() == b'$' {
             self.at += 1;
             let name = self.ident()?;
+            self.public(name)?;
             let sym = self.symbol(name);
+            if let Some(n) = builtin.and_then(|m| crate::modules::builtin_variable(m, self.e.strs.get(sym))) {
+                return Ok(self.lit(V::Num(0, n)));
+            }
             let r = self.ns_ref(ns, sym);
             return Ok(self.push(Expr::NsVar(r)));
         }
         let name = self.ident()?;
+        self.public(name)?;
         let sym = self.symbol(name);
         if self.peek() != b'(' {
             return self.err("expected \"(\".");
@@ -2325,10 +2417,34 @@ impl<'e, 'a> Parser<'e, 'a> {
         let was_calc = std::mem::replace(&mut self.in_calc, false);
         let args = self.arguments()?;
         self.in_calc = was_calc;
+        if let Some(module) = builtin {
+            let Some(target) = crate::modules::builtin_function(module, self.e.strs.get(sym)) else {
+                return self.todo(&format!("{module}.{name}()"));
+            };
+            self.check_exists_call(target, &args)?;
+            let sym = self.e.strs.intern_static(target);
+            // No stylesheet can replace it, so its slot is one that stays empty.
+            let slot = self.e.function_slot(0, crate::syms::PERCENT);
+            let call = Call { quick: quick_for(target, &args), ..self.call_to(sym, sym, slot, args) };
+            let call = self.push_call(call);
+            return Ok(self.push(Expr::Call(call)));
+        }
         let slot = self.ns_ref(ns, sym);
-        let call =
-            self.push_call(Call { name: sym, sym, slot, namespaced: true, args, content: NONE, dynamic_name: NO_TPL, quick: Quick::No, last_map: NONE, last_at: NONE });
+        let call = Call { namespaced: true, ..self.call_to(sym, sym, slot, args) };
+        let call = self.push_call(call);
         Ok(self.push(Expr::Call(call)))
+    }
+
+    fn check_exists_call(&self, name: &str, args: &Args) -> R<()> {
+        if name != "variable-exists" || self.frame.locals.is_empty() {
+            return Ok(());
+        }
+        // Locals have no names when the program runs.
+        let name = (args.len == 1).then(|| self.literal(self.e.ast.extra[args.start as usize])).flatten();
+        match name {
+            Some(V::Str(_, id)) if self.local(id).is_none() && !self.e.strs.get(id).contains('_') => Ok(()),
+            _ => self.todo("variable-exists() where a local variable may match"),
+        }
     }
 
     fn function(&mut self, text: &'a str) -> R<u32> {
@@ -2370,25 +2486,20 @@ impl<'e, 'a> Parser<'e, 'a> {
         }
         let name = self.e.strs.intern_static(text);
         let sym = self.symbol(text);
-        if text == "variable-exists" && !self.frame.locals.is_empty() {
-            // Locals have no names when the program runs.
-            let name = (args.len == 1).then(|| self.literal(self.e.ast.extra[args.start as usize])).flatten();
-            match name {
-                Some(V::Str(_, id)) if self.local(id).is_none() && !self.e.strs.get(id).contains('_') => {}
-                _ => return self.todo("variable-exists() where a local variable may match"),
-            }
-        }
-        let plain = args.named_len == 0 && args.rest == NONE;
-        let quick = match (text, args.len) {
-            ("map-get", 2) if plain => Quick::MapGet,
-            ("map-has-key", 2) if plain => Quick::MapHasKey,
-            ("type-of", 1) if plain => Quick::TypeOf,
-            _ => Quick::No,
-        };
+        self.check_exists_call(text, &args)?;
         let module = self.module;
         let slot = self.e.function_slot(module, sym);
-        let call =
-            self.push_call(Call { name, sym, slot, namespaced: false, args, content: NONE, dynamic_name: NO_TPL, quick, last_map: NONE, last_at: NONE });
+        let mut target = (text, sym);
+        let star = |m: &&'static str| crate::modules::builtin_function(m, self.e.strs.get(sym));
+        if let Some(name) = self.star_builtins.iter().find_map(star) {
+            if self.stars {
+                return self.todo("a function of a built-in module used with `as *` next to others");
+            }
+            self.check_exists_call(name, &args)?;
+            target = (name, self.e.strs.intern_static(name));
+        }
+        let call = Call { quick: quick_for(target.0, &args), ..self.call_to(name, target.1, slot, args) };
+        let call = self.push_call(call);
         Ok(self.push(Expr::Call(call)))
     }
 
@@ -2558,6 +2669,19 @@ trait ExtendAst {
 impl ExtendAst for Vec<u32> {
     fn extend_from_within_ast(&mut self, e: &Engine, t: Tpl) {
         self.extend_from_slice(&e.ast.extra[t.start as usize..(t.start + t.len) as usize]);
+    }
+}
+
+/// The shortcut for a call to a built-in function, if it has one.
+fn quick_for(name: &str, args: &Args) -> Quick {
+    if args.named_len > 0 || args.rest != NONE {
+        return Quick::No;
+    }
+    match (name, args.len) {
+        ("map-get", 2) => Quick::MapGet,
+        ("map-has-key", 2) => Quick::MapHasKey,
+        ("type-of", 1) => Quick::TypeOf,
+        _ => Quick::No,
     }
 }
 

@@ -11,6 +11,7 @@ mod eval;
 mod extend;
 mod loops;
 mod media;
+mod modules;
 mod out;
 mod parse;
 mod sel;
@@ -87,6 +88,7 @@ pub struct Engine<'a> {
     slots: eval::Slots,
     run: eval::Run,
     memo: eval::Memo,
+    modules: modules::Modules,
     loops: Vec<loops::Loop>,
     /// Text under construction. Users append and cut back to where they began.
     pub scratch: Vec<u8>,
@@ -119,6 +121,7 @@ impl<'a> Engine<'a> {
             slots: eval::Slots::new(),
             run: eval::Run::new(),
             memo: eval::Memo::new(),
+            modules: modules::Modules::new(),
             loops: Vec::new(),
             scratch: Vec::with_capacity(4096),
             out: out::Out::new(),

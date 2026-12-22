@@ -270,7 +270,7 @@ pub static BUILTINS: &[Builtin] = &[
         }
         e.memo_impure();
         let sym = name_of(e, a[0])?;
-        Ok(V::Bool(e.find_function(sym).is_some_and(|f| !calc_only(f))))
+        Ok(V::Bool(e.find_function(sym)?.is_some_and(|f| !calc_only(f))))
     }),
     f("mixin-exists", &["name", "module"], 1, |e, a| {
         if !matches!(a[1], V::Undef | V::Null) {
@@ -278,7 +278,7 @@ pub static BUILTINS: &[Builtin] = &[
         }
         e.memo_impure();
         let sym = name_of(e, a[0])?;
-        Ok(V::Bool(e.mixin_exists(sym)))
+        Ok(V::Bool(e.mixin_exists(sym)?))
     }),
     f("get-function", &["name", "css", "module"], 1, |e, a| {
         if !matches!(a[2], V::Undef | V::Null) {
@@ -289,7 +289,7 @@ pub static BUILTINS: &[Builtin] = &[
             return Ok(V::Func(PLAIN | id));
         }
         let sym = name_of(e, a[0])?;
-        match e.find_function(sym) {
+        match e.find_function(sym)? {
             Some(f) if calc_only(f) => unsupported("a reference to a calculation function"),
             Some(f) => Ok(V::Func(f)),
             None => error(format!("Function not found: {}", e.strs.get(id))),
@@ -429,7 +429,81 @@ pub static BUILTINS: &[Builtin] = &[
         let text = format!("#{alpha:02X}{:02X}{:02X}{:02X}", rgb[0], rgb[1], rgb[2]);
         Ok(e.str(false, &text))
     }),
+    // Members of `sass:` modules that differ from the global function. The dot
+    // keeps their names apart from anything a stylesheet can define.
+    f("math.div", &["number1", "number2"], 2, |e, a| {
+        if !matches!((a[0], a[1]), (V::Num(..), V::Num(..))) {
+            return unsupported("math.div() with something other than numbers");
+        }
+        e.binary(crate::ast::Op::Div, a[0], a[1])
+    }),
+    f("math.round", NUMBER, 1, |e, a| rounding(e, a, f64::round)),
+    f("math.abs", NUMBER, 1, |e, a| rounding(e, a, f64::abs)),
+    rest("math.min", &[], 1, |e, a| extreme(e, a, true)),
+    rest("math.max", &[], 1, |e, a| extreme(e, a, false)),
+    rest("map.set", &["map", "key"], 3, |e, a| {
+        let map = the_map(e, a[0], "map")?;
+        let entry = e.entry(a[a.len() - 2], a[a.len() - 1]);
+        if a.len() == 3 {
+            return Ok(e.map_merge(map, &[entry]));
+        }
+        let V::Map(last) = e.map(&[entry]) else { unreachable!() };
+        let last = e.maps[last as usize];
+        merge_at(e, map, &a[1..a.len() - 2], last)
+    }),
+    f("color.channel", &["color", "channel", "space"], 2, |e, a| {
+        let c = color(e, a[0], "color")?;
+        let V::Str(true, name) = a[1] else {
+            return error(format!("$channel: Expected {} to be a quoted string.", e.inspect(a[1])));
+        };
+        let space = match a[2] {
+            V::Undef | V::Null => c.space,
+            V::Str(false, id) => match e.strs.get(id).to_ascii_lowercase().as_str() {
+                "rgb" => Space::Rgb,
+                "hsl" => Space::Hsl,
+                "hwb" => Space::Hwb,
+                _ => return unsupported("this color space"),
+            },
+            v => return error(format!("$space: Expected {} to be an unquoted string.", e.inspect(v))),
+        };
+        let name = e.strs.get(name);
+        if name == "alpha" {
+            return Ok(V::Num(0, c.alpha));
+        }
+        let names = match space {
+            Space::Rgb => ["red", "green", "blue"],
+            Space::Hsl => ["hue", "saturation", "lightness"],
+            Space::Hwb => ["hue", "whiteness", "blackness"],
+        };
+        let Some(i) = names.iter().position(|n| *n == name) else {
+            return error(format!("$channel: Color {} doesn't have a channel named \"{name}\".", e.inspect(a[0])));
+        };
+        let v = if space == c.space { c.ch[i] } else { c.to(space).ch[i] };
+        Ok(match (space, i) {
+            (Space::Rgb, _) => V::Num(0, v),
+            (_, 0) => V::Num(e.strs.intern("deg"), v),
+            // In this order, as Dart Sass rounds.
+            _ => V::Num(crate::syms::PERCENT, v * 100.0 / 100.0),
+        })
+    }),
+    f("color.alpha", COLOR, 1, |e, a| match a[0] {
+        V::Color(c) => Ok(V::Num(0, e.colors[c as usize].alpha)),
+        _ => unsupported("color.alpha() without a color"),
+    }),
+    f("color.grayscale", COLOR, 1, |e, a| match a[0] {
+        V::Color(_) => named(e, "grayscale", a),
+        _ => unsupported("color.grayscale() without a color"),
+    }),
+    f("color.invert", &["color", "weight", "space"], 1, |e, a| match a[0] {
+        V::Color(_) => named(e, "invert", a),
+        _ => unsupported("color.invert() without a color"),
+    }),
 ];
+
+/// Calls the global function of that name.
+fn named(e: &mut Engine, name: &str, a: &[V]) -> R<V> {
+    BUILTINS.iter().find(|b| b.name == name).and_then(|b| b.f).unwrap()(e, a)
+}
 
 const UPDATE: &[&str] = &[
     "color", "red", "green", "blue", "hue", "saturation", "lightness", "whiteness", "blackness", "alpha", "space",
@@ -489,7 +563,12 @@ impl<'a> Engine<'a> {
         }
         let Some(f) = b.f else { return unsupported(format!("{}()", b.name)) };
         let mut values = list.pos;
-        let given = values.len();
+        let mut given = values.len();
+        if given == 1 && list.named.len() == 1 && matches!(b.name, "rgb" | "rgba") && self.strs.get(list.named[0].0) == "alpha" {
+            // The form that takes a color.
+            values.push(list.named.pop().unwrap().1);
+            given = 2;
+        }
         if given > b.params.len() && !b.rest {
             return self.wrong_count(b, given);
         }
@@ -544,7 +623,7 @@ fn name_of(e: &mut Engine, v: V) -> R<u32> {
 fn exists_variable(e: &mut Engine, a: &[V]) -> R<V> {
     e.memo_impure();
     let sym = name_of(e, a[0])?;
-    Ok(V::Bool(e.global_exists(sym)))
+    Ok(V::Bool(e.global_exists(sym)?))
 }
 
 fn color(e: &Engine, v: V, name: &str) -> R<Color> {

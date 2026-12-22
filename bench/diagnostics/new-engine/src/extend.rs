@@ -41,6 +41,7 @@ pub struct Extend {
     at: u32,
     /// The first output node of the rule that contains it.
     rule: u32,
+    module: u32,
     target: u32,
     optional: bool,
     /// Text of the media queries around it, or NONE.
@@ -113,11 +114,27 @@ struct Extender<'e, 'a> {
     complexes: Slices,
     /// Lowest and highest specificity by complex id.
     specificity: Vec<(i32, i32)>,
+    /// Every extended simple selector.
+    targets: HashSet<u32, BuildHasherDefault<IdHasher>>,
     /// Simple selector to the complex ids of its selector argument.
     inner: Ids<Vec<u32>>,
     /// Simple selectors whose argument holds a complex marked as original.
     inner_original: HashSet<u32, BuildHasherDefault<IdHasher>>,
+    /// The rules and extensions of the module at hand, and of the others.
+    store: Store,
+    stores: Vec<Store>,
+    module: usize,
+    /// A compound that nothing else equals.
+    base: [u32; 1],
+}
+
+/// Extensions reach the rules of their own module and of the modules it uses,
+/// so each module has its own table.
+#[derive(Default)]
+struct Store {
     extensions: Ids<Sources>,
+    /// The targets, oldest first.
+    targets: Vec<u32>,
     /// Simple selector to the extensions whose extender contains it.
     by_extender: Ids<Vec<(u32, Ext)>>,
     source_specificity: Ids<i32>,
@@ -125,8 +142,20 @@ struct Extender<'e, 'a> {
     containing: Ids<Vec<u32>>,
     registered: Pairs,
     rules: Vec<Rule>,
-    /// A compound that nothing else equals.
-    base: [u32; 1],
+}
+
+impl Store {
+    fn sources(&mut self, target: u32) -> &mut Sources {
+        let targets = &mut self.targets;
+        self.extensions.entry(target).or_insert_with(|| {
+            targets.push(target);
+            Vec::new()
+        })
+    }
+
+    fn contains(&self, simple: u32) -> bool {
+        self.containing.get(&simple).is_some_and(|r| !r.is_empty())
+    }
 }
 
 const CHILD: u32 = COMB | b'>' as u32;
@@ -134,7 +163,17 @@ const NEXT: u32 = COMB | b'+' as u32;
 const FOLLOWING: u32 = COMB | b'~' as u32;
 
 type Tokens = Vec<u32>;
-type New<'n> = Option<(u32, &'n [Ext])>;
+/// Which extensions to apply.
+#[derive(Clone, Copy)]
+enum New<'n> {
+    /// All that the module has.
+    All,
+    /// These of one target.
+    One(u32, &'n [Ext]),
+    /// These, by target.
+    Many(&'n Ids<Sources>),
+}
+
 
 fn is_comb(t: u32) -> bool {
     t >= COMB
@@ -348,7 +387,7 @@ impl<'a> Extender<'_, 'a> {
     }
 
     /// Stores a list as a selector the output can print.
-    fn store(&mut self, list: &[Cx]) -> u32 {
+    fn add_list(&mut self, list: &[Cx]) -> u32 {
         let mut complexes = Vec::with_capacity(list.len());
         for c in list {
             let mut tokens = Vec::new();
@@ -912,7 +951,7 @@ impl<'a> Extender<'_, 'a> {
         for path in paths(&options) {
             let line_break = complex.line_break || path.iter().any(|p| p.1);
             let keeps = path.iter().any(|(tokens, _, original)| {
-                *original && (hidden || new.is_none() && self.has_pseudo(tokens))
+                *original && (hidden || matches!(new, New::All) && self.has_pseudo(tokens))
             });
             for tokens in self.weave(path.into_iter().map(|p| p.0).collect()) {
                 let original = keeps || first && complex.original;
@@ -930,8 +969,9 @@ impl<'a> Extender<'_, 'a> {
         self.compounds.get(compound).iter().any(|&s| {
             self.has_argument_list(s)
                 || match new {
-                    Some((target, _)) => s == target,
-                    None => self.extensions.contains_key(&s),
+                    New::One(target, _) => s == target,
+                    New::Many(all) => all.contains_key(&s),
+                    New::All => self.store.extensions.contains_key(&s),
                 }
         })
     }
@@ -1014,9 +1054,13 @@ impl<'a> Extender<'_, 'a> {
 
     fn alternatives(&mut self, s: u32, new: New) -> R<Option<Vec<Ext>>> {
         let extenders = match new {
-            Some((target, list)) if target == s => list,
-            Some(_) => return Ok(None),
-            None => match self.extensions.get(&s) {
+            New::One(target, list) if target == s => list,
+            New::One(..) => return Ok(None),
+            New::Many(all) => match all.get(&s) {
+                Some(list) => &list[..],
+                None => return Ok(None),
+            },
+            New::All => match self.store.extensions.get(&s) {
                 Some(list) => &list[..],
                 None => return Ok(None),
             },
@@ -1096,7 +1140,7 @@ impl<'a> Extender<'_, 'a> {
         let simple = self.e.sels.simples[s as usize];
         let old = self.e.strs.get(simple.text);
         let mut text = old.as_bytes()[..=old.find('(').unwrap()].to_vec();
-        let inner = self.store(list);
+        let inner = self.add_list(list);
         self.e.write_selector(&mut text, inner, None);
         text.push(b')');
         let id = self.e.simple(std::str::from_utf8(&text).unwrap(), simple.kind, inner);
@@ -1108,7 +1152,7 @@ impl<'a> Extender<'_, 'a> {
     }
 
     fn compound_source(&self, compound: u32) -> i32 {
-        let of = |s: &u32| self.source_specificity.get(s).copied().unwrap_or(0);
+        let of = |s: &u32| self.store.source_specificity.get(s).copied().unwrap_or(0);
         self.compounds.get(compound).iter().map(of).max().unwrap_or(0)
     }
 
@@ -1158,16 +1202,16 @@ impl<'a> Extender<'_, 'a> {
 
     fn register(&mut self, rule: u32) {
         let mut found = Vec::new();
-        for c in &self.rules[rule as usize].selector {
+        for c in &self.store.rules[rule as usize].selector {
             self.each_simple(c.id, &mut |s| {
-                if self.containing.contains_key(&s) {
+                if self.targets.contains(&s) {
                     found.push(s);
                 }
             });
         }
         for s in found {
-            if self.registered.insert((s, rule)) {
-                self.containing.get_mut(&s).unwrap().push(rule);
+            if self.store.registered.insert((s, rule)) {
+                self.store.containing.entry(s).or_default().push(rule);
             }
         }
     }
@@ -1186,15 +1230,15 @@ impl<'a> Extender<'_, 'a> {
             at = up.parent;
         }
         let mut changed = false;
-        if !self.extensions.is_empty() {
-            if let Some(extended) = self.extend_list(&selector, None, media)? {
+        if !self.store.extensions.is_empty() {
+            if let Some(extended) = self.extend_list(&selector, New::All, media)? {
                 Self::no_repeats(&selector)?;
                 selector = extended;
                 changed = true;
             }
         }
-        self.rules.push(Rule { nodes: node, selector, media, changed });
-        self.register(self.rules.len() as u32 - 1);
+        self.store.rules.push(Rule { nodes: node, selector, media, changed });
+        self.register(self.store.rules.len() as u32 - 1);
         Ok(())
     }
 
@@ -1220,12 +1264,12 @@ impl<'a> Extender<'_, 'a> {
 
     fn add_extension(&mut self, extend: Extend, extenders: &[Cx]) -> R<()> {
         let target = extend.target;
-        let rules = self.containing.get(&target).filter(|r| !r.is_empty()).cloned();
-        let had_extensions = self.by_extender.contains_key(&target);
+        let rules = self.store.containing.get(&target).cloned();
+        let had_extensions = self.store.by_extender.contains_key(&target);
         let mut new: Vec<Ext> = Vec::new();
         for &extender in extenders {
             let ext = Ext { extender, media: extend.media, optional: extend.optional, itself: false };
-            let sources = self.extensions.entry(target).or_default();
+            let sources = self.store.sources(target);
             if let Some(old) = sources.iter_mut().find(|e| e.extender.id == extender.id) {
                 *old = Self::merge(*old, ext)?;
                 continue;
@@ -1235,8 +1279,8 @@ impl<'a> Extender<'_, 'a> {
             self.each_simple(extender.id, &mut |s| simples.push(s));
             let specificity = self.specificity[extender.id as usize].0;
             for s in simples {
-                self.by_extender.entry(s).or_default().push((target, ext));
-                self.source_specificity.entry(s).or_insert(specificity);
+                self.store.by_extender.entry(s).or_default().push((target, ext));
+                self.store.source_specificity.entry(s).or_insert(specificity);
             }
             if rules.is_some() || had_extensions {
                 new.push(ext);
@@ -1246,23 +1290,30 @@ impl<'a> Extender<'_, 'a> {
             return Ok(());
         }
         if had_extensions {
-            let more = self.extend_extensions(target, &new)?;
-            for ext in more {
+            let list = self.store.by_extender[&target].clone();
+            for (of, ext) in self.extend_extensions(list, New::One(target, &new))? {
+                if of != target {
+                    continue;
+                }
                 match new.iter_mut().find(|e| e.extender.id == ext.extender.id) {
                     Some(old) => *old = ext,
                     None => new.push(ext),
                 }
             }
         }
-        for rule in rules.unwrap_or_default() {
-            let r = &self.rules[rule as usize];
+        self.extend_rules(&rules.unwrap_or_default(), New::One(target, &new))
+    }
+
+    fn extend_rules(&mut self, rules: &[u32], new: New) -> R<()> {
+        for &rule in rules {
+            let r = &self.store.rules[rule as usize];
             let (selector, media) = (r.selector.clone(), r.media);
-            let Some(extended) = self.extend_list(&selector, Some((target, &new)), media)? else { continue };
+            let Some(extended) = self.extend_list(&selector, new, media)? else { continue };
             if extended.iter().map(|c| c.id).eq(selector.iter().map(|c| c.id)) {
                 continue;
             }
             Self::no_repeats(&selector)?;
-            let r = &mut self.rules[rule as usize];
+            let r = &mut self.store.rules[rule as usize];
             r.selector = extended;
             r.changed = true;
             self.register(rule);
@@ -1270,17 +1321,18 @@ impl<'a> Extender<'_, 'a> {
         Ok(())
     }
 
-    /// Applies new extensions of `target` to extenders that contain it.
-    fn extend_extensions(&mut self, target: u32, new: &[Ext]) -> R<Vec<Ext>> {
-        let mut more: Vec<Ext> = Vec::new();
-        for (of, ext) in self.by_extender[&target].clone() {
-            let Some(selectors) = self.extend_complex(ext.extender, Some((target, new)), ext.media)? else {
+    /// Applies new extensions to the extenders in `list`, which are of the
+    /// given targets. Returns the extensions this adds.
+    fn extend_extensions(&mut self, list: Vec<(u32, Ext)>, new: New) -> R<Vec<(u32, Ext)>> {
+        let mut more = Vec::new();
+        for (of, ext) in list {
+            let Some(selectors) = self.extend_complex(ext.extender, new, ext.media)? else {
                 continue;
             };
             let skip = usize::from(selectors.first().is_some_and(|c| c.id == ext.extender.id));
             for &extender in &selectors[skip..] {
                 let ext = Ext { extender, ..ext };
-                let sources = self.extensions.entry(of).or_default();
+                let sources = self.store.sources(of);
                 if let Some(old) = sources.iter_mut().find(|e| e.extender.id == extender.id) {
                     *old = Self::merge(*old, ext)?;
                     continue;
@@ -1288,17 +1340,106 @@ impl<'a> Extender<'_, 'a> {
                 sources.push(ext);
                 let compounds = self.complexes.get(extender.id).iter().filter(|&&t| !is_comb(t));
                 for &s in compounds.flat_map(|&t| self.compounds.get(t)) {
-                    self.by_extender.entry(s).or_default().push((of, ext));
+                    self.store.by_extender.entry(s).or_default().push((of, ext));
                 }
-                if of == target {
-                    match more.iter_mut().find(|e| e.extender.id == extender.id) {
-                        Some(old) => *old = ext,
-                        None => more.push(ext),
-                    }
-                }
+                more.push((of, ext));
             }
         }
         Ok(more)
+    }
+
+    // ---- modules --------------------------------------------------------
+
+    fn switch(&mut self, module: usize) {
+        std::mem::swap(&mut self.store, &mut self.stores[self.module]);
+        std::mem::swap(&mut self.store, &mut self.stores[module]);
+        self.module = module;
+    }
+
+    /// Adds the extensions of modules that use this one.
+    fn add_extensions(&mut self, users: &[usize]) -> R<()> {
+        let mut new: Ids<Sources> = Ids::default();
+        let mut extenders = Vec::new();
+        let mut rules: Vec<u32> = Vec::new();
+        for &user in users {
+            let from = std::mem::take(&mut self.stores[user]);
+            for (&s, &specificity) in &from.source_specificity {
+                self.store.source_specificity.insert(s, specificity);
+            }
+            for &target in &from.targets {
+                if self.kind(target) == SimpleKind::Placeholder && self.name(target).trim_start_matches('%').starts_with(['-', '_']) {
+                    continue;
+                }
+                let known = self.store.by_extender.get(&target);
+                extenders.extend_from_slice(known.map_or(&[], |k| k));
+                let containing = self.store.containing.get(&target);
+                for &r in containing.map_or(&[][..], |c| c) {
+                    if !rules.contains(&r) {
+                        rules.push(r);
+                    }
+                }
+                let matters = known.is_some() || containing.is_some();
+                let sources = self.store.sources(target);
+                for &ext in &from.extensions[&target] {
+                    // What counts as original is up to each module.
+                    let mut ext = Ext { extender: Cx { original: false, ..ext.extender }, ..ext };
+                    match sources.iter_mut().find(|e| e.extender.id == ext.extender.id) {
+                        Some(old) => {
+                            ext = Self::merge(*old, ext)?;
+                            *old = ext;
+                        }
+                        None => sources.push(ext),
+                    }
+                    if matters {
+                        let new = new.entry(target).or_default();
+                        if !new.iter().any(|e| e.extender.id == ext.extender.id) {
+                            new.push(ext);
+                        }
+                    }
+                }
+            }
+            self.stores[user] = from;
+        }
+        if new.is_empty() {
+            return Ok(());
+        }
+        self.extend_extensions(extenders, New::Many(&new))?;
+        self.extend_rules(&rules, New::Many(&new))
+    }
+
+    /// Carries every extension to the modules it reaches. `order` lists the
+    /// modules, each before the ones it uses. Fails if one matches nothing.
+    fn cross_modules(&mut self, order: &[usize]) -> R<()> {
+        let mut users: Vec<Vec<usize>> = vec![Vec::new(); self.stores.len()];
+        let mut unmatched: Vec<(u32, u32)> = Vec::new();
+        for &module in order {
+            self.switch(module);
+            for &target in &self.store.targets {
+                if !self.store.contains(target) {
+                    let needed = self.store.extensions[&target].iter().filter(|e| !e.optional);
+                    unmatched.extend(needed.map(|e| (target, e.extender.id)));
+                }
+            }
+            let own: Vec<u32> = unmatched.iter().map(|u| u.0).filter(|&t| self.store.contains(t)).collect();
+            self.add_extensions(&users[module])?;
+            let extensions = &self.store.extensions;
+            unmatched.retain(|(target, extender)| {
+                !(own.contains(target)
+                    && extensions.get(target).is_some_and(|s| s.iter().any(|e| e.extender.id == *extender)))
+            });
+            if !self.store.extensions.is_empty() {
+                for &up in &self.e.modules.all[module].upstream {
+                    users[up as usize].push(module);
+                }
+            }
+        }
+        if let Some((target, _)) = unmatched.first() {
+            let target = self.e.simple_text(*target);
+            return error(format!(
+                "The target selector was not found.\nUse \"@extend {target} !optional\" to avoid this error."
+            ));
+        }
+        Ok(())
     }
 }
 
@@ -1355,7 +1496,8 @@ impl<'a> Engine<'a> {
             if self.sels.simples[target as usize].kind == SimpleKind::Parent {
                 return error("Parent selectors aren't allowed here.");
             }
-            self.extends.push(Extend { at: self.out.nodes.len() as u32, rule, target, optional, media });
+            let module = self.modules.now;
+            self.extends.push(Extend { at: self.out.nodes.len() as u32, module, rule, target, optional, media });
         }
         Ok(())
     }
@@ -1366,6 +1508,9 @@ impl<'a> Engine<'a> {
         }
         let extends = std::mem::take(&mut self.extends);
         let base = self.simple("%", SimpleKind::Placeholder, NONE);
+        let stores: Vec<Store> = self.modules.all.iter().map(|_| Store::default()).collect();
+        let mut marks = std::mem::take(&mut self.modules.marks).into_iter().peekable();
+        let mut now = 0;
         let mut x = Extender {
             e: self,
             compounds: Slices::default(),
@@ -1373,12 +1518,10 @@ impl<'a> Engine<'a> {
             specificity: Vec::new(),
             inner: Ids::default(),
             inner_original: HashSet::default(),
-            extensions: Ids::default(),
-            by_extender: Ids::default(),
-            source_specificity: Ids::default(),
-            containing: extends.iter().map(|e| (e.target, Vec::new())).collect(),
-            registered: Pairs::default(),
-            rules: Vec::new(),
+            targets: extends.iter().map(|e| e.target).collect(),
+            store: Store::default(),
+            stores,
+            module: 0,
             base: [base],
         };
         let mut index: Ids<u32> = Ids::default();
@@ -1391,16 +1534,25 @@ impl<'a> Engine<'a> {
         for i in 0..=extends.len() {
             let until = extends.get(i).map_or(end, |e| e.at);
             while next < until {
+                while let Some((_, module)) = marks.next_if(|m| m.0 <= next) {
+                    now = module as usize;
+                }
                 let n = x.e.out.nodes[next as usize];
                 if n.kind == Kind::Rule && n.b == NONE && mentions(&x.e.sels, n.a, &targets, &mut known) {
-                    index.insert(next, x.rules.len() as u32);
+                    if x.module != now {
+                        x.switch(now);
+                    }
+                    index.insert(next, x.store.rules.len() as u32);
                     x.add_rule(next)?;
                 }
                 next += 1;
             }
             let Some(&extend) = extends.get(i) else { break };
+            if x.module != extend.module as usize {
+                x.switch(extend.module as usize);
+            }
             let extenders = match index.get(&extend.rule) {
-                Some(&r) => x.rules[r as usize].selector.clone(),
+                Some(&r) => x.store.rules[r as usize].selector.clone(),
                 None => {
                     let sel = x.e.out.nodes[extend.rule as usize].a;
                     x.top_list(sel)?
@@ -1408,19 +1560,14 @@ impl<'a> Engine<'a> {
             };
             x.add_extension(extend, &extenders)?;
         }
-        for (target, sources) in &x.extensions {
-            if x.containing[target].is_empty() && sources.iter().any(|e| !e.optional) {
-                let target = x.e.simple_text(*target);
-                return error(format!(
-                    "The target selector was not found.\nUse \"@extend {target} !optional\" to avoid this error."
-                ));
-            }
-        }
+        let order = x.e.modules.users_first();
+        x.cross_modules(&order)?;
+        x.switch(0);
         let mut changed: Ids<u32> = Ids::default();
-        for i in 0..x.rules.len() {
-            if x.rules[i].changed {
-                let list = std::mem::take(&mut x.rules[i].selector);
-                changed.insert(x.rules[i].nodes, x.store(&list));
+        std::mem::swap(&mut x.store, &mut x.stores[0]);
+        for store in std::mem::take(&mut x.stores) {
+            for rule in store.rules.iter().filter(|r| r.changed) {
+                changed.insert(rule.nodes, x.add_list(&rule.selector));
             }
         }
         for i in 0..end {

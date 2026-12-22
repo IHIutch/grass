@@ -32,6 +32,10 @@ pub struct Slots {
     versions: Vec<u32>,
     pub functions: Vec<u32>,
     pub mixins: Vec<u32>,
+    /// Module and name of each global.
+    pub variable_names: Vec<(u32, u32)>,
+    /// What each module other than the first names itself.
+    members: Vec<Vec<(Member, u32, u32)>>,
 }
 
 impl Slots {
@@ -44,7 +48,24 @@ impl Slots {
             versions: Vec::with_capacity(2048),
             functions: Vec::with_capacity(256),
             mixins: Vec::with_capacity(256),
+            variable_names: Vec::with_capacity(2048),
+            members: Vec::new(),
         }
+    }
+
+    pub fn members_of(&self, module: u32) -> &[(Member, u32, u32)] {
+        self.members.get(module as usize).map_or(&[], |m| m)
+    }
+
+    fn add_member(&mut self, module: u32, member: Member, sym: u32, slot: u32) {
+        if module == 0 {
+            self.direct[member as usize].set(sym, slot);
+            return;
+        }
+        if self.members.len() <= module as usize {
+            self.members.resize(module as usize + 1, Vec::new());
+        }
+        self.members[module as usize].push((member, sym, slot));
     }
 
     /// The slot for a name, or `Err` with the place to add it.
@@ -212,7 +233,7 @@ impl Memo {
         }
     }
 
-    fn clear(&mut self) {
+    pub fn clear(&mut self) {
         if !self.entries.is_empty() {
             self.table.fill(NONE);
             self.entries.clear();
@@ -280,11 +301,10 @@ impl<'a> Engine<'a> {
                 let slot = self.slots.globals.len() as u32;
                 self.slots.globals.push(V::Undef);
                 self.slots.versions.push(0);
+                self.slots.variable_names.push((module, sym));
                 self.memo.seen.push(NONE);
                 self.slots.insert(at, key, slot);
-                if module == 0 {
-                    self.slots.direct[Member::Var as usize].set(sym, slot);
-                }
+                self.slots.add_member(module, Member::Var, sym, slot);
                 slot
             }
         }
@@ -309,9 +329,7 @@ impl<'a> Engine<'a> {
                 let slot = self.slots.functions.len() as u32;
                 self.slots.functions.push(NONE);
                 self.slots.insert(at, key, slot);
-                if module == 0 {
-                    self.slots.direct[Member::Function as usize].set(sym, slot);
-                }
+                self.slots.add_member(module, Member::Function, sym, slot);
                 slot
             }
         }
@@ -336,9 +354,7 @@ impl<'a> Engine<'a> {
                 let slot = self.slots.mixins.len() as u32;
                 self.slots.mixins.push(NONE);
                 self.slots.insert(at, key, slot);
-                if module == 0 {
-                    self.slots.direct[Member::Mixin as usize].set(sym, slot);
-                }
+                self.slots.add_member(module, Member::Mixin, sym, slot);
                 slot
             }
         }
@@ -372,11 +388,12 @@ impl<'a> Engine<'a> {
         if !self.tree.files.contains_key(entry) {
             return error(format!("no such file: {entry}"));
         }
+        self.enter_root(entry);
         self.run_file(entry, 0)?;
         self.finish()
     }
 
-    fn run_file(&mut self, path: &str, module: u32) -> R<()> {
+    pub fn run_file(&mut self, path: &str, module: u32) -> R<()> {
         self.run.depth += 1;
         if self.run.depth > MAX_DEPTH {
             return error("This file is already being loaded.");
@@ -416,29 +433,30 @@ impl<'a> Engine<'a> {
         Ok(())
     }
 
-    /// Finds the file that `@import "url"` names in the current file.
-    pub fn resolve(&self, url: &str) -> R<String> {
+    /// Finds the file that `@import "url"` or `@use "url"` names in the
+    /// current file.
+    pub fn resolve(&self, url: &str, import: bool) -> R<String> {
         let from = self.strs.get(self.run.file);
         let dir = from.rfind('/').map_or("", |i| &from[..i]);
-        if let Some(found) = self.resolve_in(dir, url)? {
+        if let Some(found) = self.resolve_in(dir, url, import)? {
             return Ok(found);
         }
         for dir in self.load_paths {
-            if let Some(found) = self.resolve_in(dir, url)? {
+            if let Some(found) = self.resolve_in(dir, url, import)? {
                 return Ok(found);
             }
         }
         error(format!("Can't find stylesheet to import: {url}"))
     }
 
-    fn resolve_in(&self, dir: &str, url: &str) -> R<Option<String>> {
+    fn resolve_in(&self, dir: &str, url: &str, import: bool) -> R<Option<String>> {
         // Nothing to normalize: the directory of a known file and plain names.
         if !dir.is_empty() && !url.is_empty() && !url.starts_with('/') && !url.contains("//") && !url.contains("./") {
             let mut path = String::with_capacity(dir.len() + url.len() + 8);
             for part in [dir, "/", url] {
                 path.push_str(part);
             }
-            if let Some(found) = self.resolve_partial(&path)? {
+            if let Some(found) = self.resolve_partial(&path, import)? {
                 return Ok(Some(found));
             }
         }
@@ -458,19 +476,19 @@ impl<'a> Engine<'a> {
         }
         let root = if dir.starts_with('/') { "/" } else { "" };
         let path = format!("{root}{}", parts.join("/"));
-        if let Some(found) = self.resolve_partial(&path)? {
+        if let Some(found) = self.resolve_partial(&path, import)? {
             return Ok(Some(found));
         }
         if [".scss", ".sass", ".css"].iter().any(|e| path.ends_with(e)) {
             return Ok(None);
         }
-        self.resolve_partial(&format!("{path}/index"))
+        self.resolve_partial(&format!("{path}/index"), import)
     }
 
-    fn resolve_partial(&self, path: &str) -> R<Option<String>> {
+    fn resolve_partial(&self, path: &str, import: bool) -> R<Option<String>> {
         let at = path.rfind('/').map_or(0, |i| i + 1);
         let (dir, name) = path.split_at(at);
-        if self.tree.import_only {
+        if import && self.tree.import_only {
             let stem = name.rsplit_once('.').filter(|p| matches!(p.1, "scss" | "sass" | "css")).map_or(name, |p| p.0);
             for ext in ["scss", "sass", "css"] {
                 let at = |prefix| self.tree.files.contains_key(&format!("{dir}{prefix}{stem}.import.{ext}"));
@@ -534,12 +552,21 @@ impl<'a> Engine<'a> {
                         self.set_local(slot, v);
                     }
                 }
-                Stmt::SetGlobal(slot, e) => {
+                Stmt::SetGlobal(mut slot, e) => {
                     let v = self.operand(e)?;
                     let v = self.unslash(v);
+                    slot = self.assigned_slot(slot)?;
                     self.set_global(slot, v);
                 }
-                Stmt::DefaultGlobal(slot, e) => {
+                Stmt::DefaultGlobal(mut slot, e, top) => {
+                    if top && !self.modules.config.is_empty() {
+                        if let Some(v) = self.take_configured(slot) {
+                            let slot = self.assigned_slot(slot)?;
+                            self.set_global(slot, v);
+                            continue;
+                        }
+                    }
+                    slot = self.assigned_slot(slot)?;
                     if matches!(self.slots.globals[slot as usize], V::Null | V::Undef) {
                         let v = self.operand(e)?;
                         let v = self.unslash(v);
@@ -607,9 +634,10 @@ impl<'a> Engine<'a> {
                 }
                 Stmt::AtRoot(sel, body) => self.at_root(sel, body)?,
                 Stmt::Import(url) => {
-                    let path = self.resolve(self.strs.get(url))?;
-                    let module = 0;
-                    self.run_file(&path, module)?;
+                    let path = self.resolve(self.strs.get(url), true)?;
+                    self.modules.importing += 1;
+                    self.run_file(&path, self.modules.now)?;
+                    self.modules.importing -= 1;
                 }
                 Stmt::CustomDecl(d) => self.custom_declaration(d)?,
                 Stmt::NestedDecl(d, body) => {
@@ -645,10 +673,30 @@ impl<'a> Engine<'a> {
                     self.slots.functions[slot as usize] = id;
                     self.memo.clear();
                 }
-                Stmt::SetNs(..) | Stmt::Use(_) | Stmt::Forward(_) => return unsupported("modules"),
+                Stmt::SetNs(r, e, default) => {
+                    let slot = self.ns_target(r, Member::Var)?;
+                    let slot = self.ns_assigned(r, slot);
+                    if !default || matches!(self.read_global(slot), V::Null) {
+                        let v = self.operand(e)?;
+                        let v = self.unslash(v);
+                        self.set_global(slot, v);
+                    }
+                }
+                Stmt::Use(id) => self.use_module(id)?,
+                Stmt::Forward(id) => self.forward_module(id)?,
             }
         }
         Ok(false)
+    }
+
+    /// The slot that an assignment to a global sets: that of a module used
+    /// with `as *` if this module has none.
+    #[inline]
+    fn assigned_slot(&mut self, slot: u32) -> R<u32> {
+        if self.modules.any_stars && matches!(self.slots.globals[slot as usize], V::Undef) {
+            return self.star_assigned(slot);
+        }
+        Ok(slot)
     }
 
     #[inline]
@@ -665,7 +713,7 @@ impl<'a> Engine<'a> {
         let local = self.local(m.slot);
         let global = self.slots.globals[m.global as usize];
         if m.default {
-            let now = if matches!(local, V::Undef) { self.read_global(m.global) } else { local };
+            let now = if matches!(local, V::Undef) { self.variable(m.global)? } else { local };
             if !matches!(now, V::Undef | V::Null) {
                 return Ok(());
             }
@@ -836,6 +884,7 @@ impl<'a> Engine<'a> {
             Expr::Call(c) => {
                 let call = self.ast.calls[c as usize];
                 let plain = !call.namespaced
+                    && !self.modules.any_stars
                     && call.slot != NONE
                     && self.slots.functions[call.slot as usize] == NONE
                     && call.sym.wrapping_sub(crate::syms::FIRST_BUILTIN) as usize >= crate::builtins::BUILTINS.len()
@@ -1409,11 +1458,20 @@ impl<'a> Engine<'a> {
     }
 
     fn include(&mut self, call: u32) -> R<()> {
-        let call = self.ast.calls[call as usize];
+        let at = call as usize;
+        let mut call = self.ast.calls[at];
         if call.namespaced {
-            return unsupported("modules");
+            // Only looked up once: a defined member stays where it is.
+            call.slot = self.ns_target(call.slot, Member::Mixin)?;
+            self.ast.calls[at].slot = call.slot;
+            self.ast.calls[at].namespaced = false;
         }
-        let id = self.slots.mixins[call.slot as usize];
+        let mut id = self.slots.mixins[call.slot as usize];
+        if id == NONE && self.modules.any_stars {
+            if let Some(slot) = self.star_slot(call.module, Member::Mixin, call.sym, call.slot)? {
+                id = self.slots.mixins[slot as usize];
+            }
+        }
         if id == NONE {
             return error(format!("Undefined mixin {}.", self.strs.get(call.sym)));
         }
@@ -1618,7 +1676,11 @@ impl<'a> Engine<'a> {
     fn call(&mut self, id: u32) -> R<V> {
         let call = &self.ast.calls[id as usize];
         let quick = call.quick;
-        if quick != Quick::No && self.slots.functions[call.slot as usize] == NONE {
+        if quick != Quick::No
+            && self.slots.functions[call.slot as usize] == NONE
+            && !(self.modules.any_stars && self.star_function(id)?)
+        {
+            let call = &self.ast.calls[id as usize];
             let at = call.args.start as usize;
             let v = self.operand(self.ast.extra[at])?;
             if quick == Quick::TypeOf {
@@ -1638,7 +1700,7 @@ impl<'a> Engine<'a> {
                 return Ok(match quick {
                     Quick::MapHasKey => V::Bool(at != NONE),
                     _ if at == NONE => V::Null,
-                    _ => map.entries()[at as usize].value,
+                    _ => self.unslash(map.entries()[at as usize].value),
                 });
             }
             let key = self.operand(key)?;
@@ -1646,18 +1708,25 @@ impl<'a> Engine<'a> {
             let found = self.map_find(map, key);
             return Ok(match quick {
                 Quick::MapHasKey => V::Bool(found.is_some()),
-                _ => found.map_or(V::Null, |i| map.entries()[i].value),
+                _ => found.map_or(V::Null, |i| self.unslash(map.entries()[i].value)),
             });
         }
-        let call = self.ast.calls[id as usize];
+        let mut call = self.ast.calls[id as usize];
         if call.namespaced {
-            return unsupported("modules");
+            call.slot = self.ns_target(call.slot, Member::Function)?;
+            self.ast.calls[id as usize].slot = call.slot;
+            self.ast.calls[id as usize].namespaced = false;
         }
         if call.slot == NONE {
             let name = self.text_of(call.dynamic_name)?;
             return self.plain_call(name, &call.args);
         }
-        let f = self.slots.functions[call.slot as usize];
+        let mut f = self.slots.functions[call.slot as usize];
+        if f == NONE && self.modules.any_stars {
+            if let Some(slot) = self.star_slot(call.module, Member::Function, call.sym, call.slot)? {
+                f = self.slots.functions[slot as usize];
+            }
+        }
         if f & (BUILTIN | PLAIN) == 0 {
             let (base, args) = self.bind(f, &call.args)?;
             return self.run_function(f, base, args);
@@ -1670,7 +1739,9 @@ impl<'a> Engine<'a> {
                     return Ok(v);
                 }
             }
-            return self.call_builtin(builtin, &call.args);
+            self.modules.caller = call.module;
+            let v = self.call_builtin(builtin, &call.args)?;
+            return Ok(self.unslash(v));
         }
         let name = self.strs.get(call.name);
         if name.bytes().any(|b| b.is_ascii_uppercase()) {
@@ -1681,6 +1752,14 @@ impl<'a> Engine<'a> {
             }
         }
         self.plain_call(call.name, &call.args)
+    }
+
+    /// Whether a module used with `as *` defines the function a call names.
+    #[cold]
+    fn star_function(&mut self, call: u32) -> R<bool> {
+        let call = &self.ast.calls[call as usize];
+        let (module, sym, slot) = (call.module, call.sym, call.slot);
+        Ok(self.star_slot(module, Member::Function, sym, slot)?.is_some())
     }
 
     /// A function Sass does not know, passed through as CSS.
@@ -1720,7 +1799,8 @@ impl<'a> Engine<'a> {
     /// Calls a function value with collected arguments.
     pub fn call_value(&mut self, f: u32, list: ArgList) -> R<V> {
         if f & BUILTIN != 0 {
-            return self.call_builtin_list(f & !BUILTIN, list);
+            let v = self.call_builtin_list(f & !BUILTIN, list)?;
+            return Ok(self.unslash(v));
         }
         if f & PLAIN != 0 {
             if !list.named.is_empty() {
@@ -1744,15 +1824,19 @@ impl<'a> Engine<'a> {
     }
 
     /// The function a name refers to now: a tagged id for `V::Func`.
-    pub fn find_function(&mut self, sym: u32) -> Option<u32> {
-        if let Some(slot) = self.slots.known(0, Member::Function, sym) {
-            let f = self.slots.functions[slot as usize];
-            if f != NONE {
-                return Some(f);
-            }
+    pub fn find_function(&mut self, sym: u32) -> R<Option<u32>> {
+        let module = self.modules.caller;
+        let mut slot = self.function_slot(module, sym);
+        if self.slots.functions[slot as usize] == NONE && self.modules.any_stars {
+            slot = self.star_slot(module, Member::Function, sym, slot)?.unwrap_or(slot);
+        }
+        let f = self.slots.functions[slot as usize];
+        if f != NONE {
+            return Ok(Some(f));
         }
         let b = sym.wrapping_sub(crate::syms::FIRST_BUILTIN);
-        ((b as usize) < crate::builtins::BUILTINS.len()).then_some(BUILTIN | b)
+        let named = crate::builtins::BUILTINS.get(b as usize).is_some_and(|b| !b.name.contains('.'));
+        Ok(named.then_some(BUILTIN | b))
     }
 
     pub fn function_name(&self, f: u32) -> &'a str {
@@ -1765,14 +1849,30 @@ impl<'a> Engine<'a> {
         }
     }
 
-    pub fn global_exists(&self, sym: u32) -> bool {
-        self.slots
-            .known(0, Member::Var, sym)
-            .is_some_and(|s| !matches!(self.slots.globals[s as usize], V::Undef))
+    pub fn global_exists(&mut self, sym: u32) -> R<bool> {
+        let slot = self.global_slot(self.modules.caller, sym);
+        Ok(!matches!(self.variable(slot)?, V::Undef))
     }
 
-    pub fn mixin_exists(&self, sym: u32) -> bool {
-        self.slots.known(0, Member::Mixin, sym).is_some_and(|s| self.slots.mixins[s as usize] != NONE)
+    pub fn mixin_exists(&mut self, sym: u32) -> R<bool> {
+        let module = self.modules.caller;
+        let mut slot = self.mixin_slot(module, sym);
+        if self.slots.mixins[slot as usize] == NONE && self.modules.any_stars {
+            slot = self.star_slot(module, Member::Mixin, sym, slot)?.unwrap_or(slot);
+        }
+        Ok(self.slots.mixins[slot as usize] != NONE)
+    }
+
+    /// The value of a global, which `as *` may supply. Undef if none does.
+    #[inline]
+    fn variable(&mut self, slot: u32) -> R<V> {
+        let v = self.read_global(slot);
+        if matches!(v, V::Undef) && self.modules.any_stars {
+            if let Some(slot) = self.star_variable(slot)? {
+                return Ok(self.read_global(slot));
+            }
+        }
+        Ok(v)
     }
 
     // ---- expressions ----------------------------------------------------
@@ -1794,12 +1894,12 @@ impl<'a> Engine<'a> {
                 V::Undef => error("Undefined variable."),
                 v => Ok(v),
             },
-            Expr::Global(slot) => match self.read_global(slot) {
+            Expr::Global(slot) => match self.variable(slot)? {
                 V::Undef => error("Undefined variable."),
                 v => Ok(v),
             },
             Expr::Maybe(slot, global) => match self.local(slot) {
-                V::Undef => match self.read_global(global) {
+                V::Undef => match self.variable(global)? {
                     V::Undef => error("Undefined variable."),
                     v => Ok(v),
                 },
@@ -1886,7 +1986,17 @@ impl<'a> Engine<'a> {
                 }
                 Ok(self.selector_value(self.run.outer_rule))
             }
-            Expr::NsVar(_) => unsupported("modules"),
+            Expr::Css(a) => {
+                let v = self.operand(a)?;
+                let mark = self.scratch.len();
+                self.scratch_write(v, true)?;
+                Ok(V::Str(false, self.scratch_done(mark)))
+            }
+            Expr::NsVar(r) => {
+                let slot = self.ns_target(r, Member::Var)?;
+                self.ast.exprs[e as usize] = Expr::Global(slot);
+                Ok(self.read_global(slot))
+            }
         }
     }
 
