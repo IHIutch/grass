@@ -57,11 +57,15 @@ impl Vars {
     pub fn variable(&mut self, v: &Values, slot: u32) -> R<V> {
         let value = self.read(slot);
         if value.is_undef() && self.modules.any_stars() {
-            if let Some(slot) = self.modules.star_variable(&self.slots, v, slot)? {
-                return Ok(self.read(slot));
-            }
+            return self.star_variable(v, slot);
         }
         Ok(value)
+    }
+
+    #[cold]
+    fn star_variable(&mut self, v: &Values, slot: u32) -> R<V> {
+        let found = self.modules.star_variable(&self.slots, v, slot)?;
+        Ok(found.map_or(V::Undef, |slot| self.read(slot)))
     }
 
     #[inline]
@@ -83,15 +87,19 @@ impl Vars {
 
     /// The id of the function or mixin `sym` of `module`, which has this slot
     /// there. `as *` may supply it. NONE if nothing does.
-    #[inline]
+    #[inline(always)]
     pub fn callable(&mut self, v: &Values, member: Member, module: u32, sym: u32, slot: u32) -> R<u32> {
         let id = self.slots.callable(member, slot);
         if id == NONE && self.modules.any_stars() {
-            if let Some(slot) = self.modules.star(&self.slots, v, module, member, sym, slot)? {
-                return Ok(self.slots.callable(member, slot));
-            }
+            return self.star_callable(v, member, module, sym, slot);
         }
         Ok(id)
+    }
+
+    #[cold]
+    fn star_callable(&mut self, v: &Values, member: Member, module: u32, sym: u32, slot: u32) -> R<u32> {
+        let found = self.modules.star(&self.slots, v, module, member, sym, slot)?;
+        Ok(found.map_or(NONE, |slot| self.slots.callable(member, slot)))
     }
 
     pub fn define(&mut self, member: Member, slot: u32, id: u32) {

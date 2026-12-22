@@ -1113,7 +1113,7 @@ impl<'a> Engine<'a> {
     }
 
     /// The user function a call names, or NONE.
-    #[inline]
+    #[inline(always)]
     fn function_of(&mut self, call: &Call) -> R<u32> {
         self.vars.callable(&self.v, Member::Function, call.module, call.sym, call.slot)
     }

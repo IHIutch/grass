@@ -282,7 +282,7 @@ impl<'a> Values<'a> {
         put(&mut self.scratch, bytes);
     }
 
-    #[inline]
+    #[inline(always)]
     pub fn draft_text(&mut self, id: u32) {
         put(&mut self.scratch, self.strs.get(id).as_bytes());
     }

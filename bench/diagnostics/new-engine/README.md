@@ -128,45 +128,66 @@ Grass is probably smaller. We did not measure it.
 
 ## What a clean structure costs
 
-**About 1% at most.** The engine was one `Engine` struct whose methods could
-reach everything, in 14 modules that used each other in a circle. It is now five
-layers, and each uses only the ones before it:
+**Less than 1%.** The engine was one `Engine` struct whose methods could reach
+everything, in 14 modules that used each other in a circle:
 
-| Layer | Holds | Knows |
+```text
+before:  parse ⇄ eval ⇄ calls ⇄ modules ⇄ values ⇄ selectors ⇄ @extend ⇄ output ...
+
+now:     engine ──▶ sheet ────────┐
+            │                     ▼
+            ├────▶ program ─▶ vars ─▶ values
+            └────▶ files ─────────────▲
+```
+
+Now each layer uses only those the arrows lead to, and the same holds for the
+files inside each layer:
+
+| Layer | Holds | What others can do with it |
 |---|---|---|
-| `values` | text, lists, maps, colors, calculations, built-in functions | nothing else |
-| `vars` | global variables and remembered function results | values |
-| `program` | the syntax tree and the parser | values, names of variables |
-| `sheet` | selectors, media queries, `@extend`, output | text |
-| `engine` | runs the program | all of them |
+| `values` | text, lists, maps, colors, calculations, built-in functions | make values, compute with them, write them |
+| `files` | the source files | find what `@use` and `@import` name |
+| `vars` | variables, functions, mixins, who sees them, remembered results | look up a name, read and set it, load a module |
+| `program` | the syntax tree and the parser | parse a file, read the tree |
+| `sheet` | selectors, media queries, `@extend`, output | open and close blocks, print in the last one |
+| `engine` | runs the program | compile |
 
 | | One `Engine` | Layers | |
 |---|---:|---:|---:|
-| Bootstrap | 3.62 ms, 46.0 M | 3.62 ms, 46.3 M | 0% time, +0.6% instructions |
-| Bulma | 9.01 ms, 127.9 M | 9.11 ms, 128.8 M | +1.2% time, +0.7% instructions |
+| Bootstrap | 3.65 ms, 46.0 M | 3.67 ms, 46.3 M | +0.6% time, +0.7% instructions |
+| Bulma | 9.11 ms, 127.9 M | 9.11 ms, 128.5 M | 0% time, +0.4% instructions |
 
-Medians of four runs of 60 rounds that alternate the two builds. Memory did not
-grow. The CSS and every sass-spec result are the same, and 6,780 new random
-stylesheets gave no wrong CSS. The other tables in this file are from before the
-split.
+Medians of three runs of 60 rounds that alternate the two builds. Memory went
+from 3.59 to 3.56 MiB and from 8.56 to 8.48 MiB.
+The CSS and every sass-spec result are the same, and 12,900 new random
+stylesheets gave no wrong CSS. Two of them, on which Dart Sass crashes, never
+finish in either version. The other tables in this file are from before the split.
 
-**Hot functions must say how to compile them.** The first version of the split
-cost 1.3% and 1.9% more instructions. The compiler had stopped inlining the short
-paths of `eq`, `hash` and `read_global`, which nothing in the code had asked for.
-Six hints on these and on calls to built-in functions brought most of it back.
-The old version got the three that apply to it in this comparison, and did not
-change.
+**Hot functions must say how to compile them.** The layers first cost 1.6% and
+2.3% more instructions, because the compiler had stopped inlining a few short
+functions, which nothing in the code had asked for. Hints on those brought it
+back. The old version got the three that apply to it in this comparison.
 
-**Reading a global without noting that a function depends on it** gave the wrong
-CSS shown under [Checks](#checks). Only `vars` can do that now.
+**What only one layer can do, it cannot forget.** Reading a global without
+noting that a function depends on it gave the wrong CSS shown under
+[Checks](#checks). Only `vars` can read one now.
 
-**A linter counts more problems, not fewer.**
+**Moving code is not enough.**
 [deslop-please](https://github.com/deterministic-machines/deslop-please) 0.3.0
-reported 9 before and reports 19 now. The circle of 14 modules is gone, and what
-is left are circles of 3 to 6 modules inside one layer. But 12 public fields are
-now used from another module, mostly the text table (112 places) and the slots
-(32). They were as reachable before, only as fields of the one struct. Methods in
-their place would make the layers stricter. That was not tried.
+finds circles, leaking fields, wide interfaces and long files. It reported 9
+problems in the old version and 19 after a first split, which gave each layer its
+own data but let the others work on it directly. It reports none since the
+layers offer functions for that instead, with nothing ignored or excused:
+
+- Text is built in `values`, not in a buffer that the engine and the built-in
+  functions both changed.
+- `sheet` knows which block is open. Before, the engine kept eight variables about
+  that and changed the output nodes itself.
+- What `@use` and `@forward` mean for names is part of `vars`, and what they mean
+  for output is part of `sheet`. One file held both.
+- The arithmetic of calculations, the matching of arguments and the numeric loops
+  no longer know the engine.
+- The parser is three files: characters, expressions, statements.
 
 ## Other projects
 
@@ -297,10 +318,10 @@ gates/shares.sh $corpus                        # what each rule is worth (6 min)
 | File | What it does |
 |---|---|
 | [src/values](src/values) | Values, operators, calculations and built-in functions |
-| [src/vars](src/vars) | The names of each module, what they hold, and remembered results |
-| [src/program/parse.rs](src/program/parse.rs) | Parses a file and turns variables into slots |
+| [src/files.rs](src/files.rs) | Finds the files that `@use` and `@import` name |
+| [src/vars](src/vars) | The names of each module, `@use` and `@forward`, and remembered results |
+| [src/program/parse](src/program/parse) | Parses a file and turns variables into slots |
 | [src/sheet](src/sheet) | Selectors, `@extend`, the output buffer and the order of rules |
 | [src/engine/eval.rs](src/engine/eval.rs) | Runs the program |
-| [src/engine/modules.rs](src/engine/modules.rs) | `@use`, `@forward` and `with` |
 | [src/engine/loops.rs](src/engine/loops.rs) | Runs numeric `@while` loops directly |
 | [harness](harness) | Compares and times the two engines |

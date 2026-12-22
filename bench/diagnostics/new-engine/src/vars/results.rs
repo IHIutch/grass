@@ -77,9 +77,14 @@ impl Results {
     #[inline(never)]
     pub fn note_read(&mut self, slot: u32) {
         if ON && self.running > 0 && self.seen.get(slot) != self.stamp {
-            self.seen.set(slot, self.stamp);
-            self.reads.push(slot);
+            self.note_first_read(slot);
         }
+    }
+
+    #[inline(never)]
+    fn note_first_read(&mut self, slot: u32) {
+        self.seen.set(slot, self.stamp);
+        self.reads.push(slot);
     }
 
     /// The functions running now set a global, perhaps to another value.
