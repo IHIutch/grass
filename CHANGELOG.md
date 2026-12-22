@@ -115,6 +115,8 @@ called out explicitly where relevant.
 - improve compile performance: the release CLI's USWDS benchmark has dropped from ~271ms to
   ~205ms since the `0.13.4` release
 - release CLI binaries are now PGO-trained on a multi-project corpus, rather than a single project
+- npm: the macOS arm64 addon is now built with profile-guided optimization. The 14 benchmark projects
+  compile 8–18% faster than with the previous build, with identical CSS
 - npm: `compileAsync`/`compileStringAsync` parallelize across concurrent calls on libuv's
   threadpool. Raise `UV_THREADPOOL_SIZE` before the first async call for multi-entry builds — on 8
   concurrent Bootstrap compiles, 3.76x vs sequential at the default pool of 4, and 6.63x at 8
