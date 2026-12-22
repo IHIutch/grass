@@ -603,7 +603,6 @@ impl Environment {
         }
 
         if let Some(v) = self.scopes.get_var(name.node) {
-            self.note_scope_read(name.node);
             return Ok(v);
         }
         self.tracker().read(name.node);
@@ -632,7 +631,6 @@ impl Environment {
         }
 
         if let Some(value) = self.scopes.var_ref(name.node) {
-            self.note_scope_read(name.node);
             return Ok(VarRef::Local(value));
         }
         self.tracker().read(name.node);
@@ -658,21 +656,10 @@ impl Environment {
         }
 
         if let Some(v) = self.scopes.get_var(name.node) {
-            self.note_scope_read(name.node);
             return Ok(Some(v));
         }
         self.tracker().read(name.node);
         self.get_variable_from_global_modules(name.node, name.span)
-    }
-
-    /// Reports a variable just found in these scopes, unless it is local.
-    /// Relies on the lookup having set `last_variable_index`.
-    #[inline]
-    fn note_scope_read(&self, name: Identifier) {
-        let tracker = self.tracker();
-        if tracker.is_recording() && matches!(self.scopes.last_variable_index.get(), Some((_, 0))) {
-            tracker.read(name);
-        }
     }
 
     /// The hot maps-off entry point: monomorphized with `RECORD = false`,
@@ -728,7 +715,7 @@ impl Environment {
         in_semi_global_scope: bool,
         decl_span: Option<Span>,
     ) -> SassResult<()> {
-        // Assignments to the global scope itself are reported by `Scopes`.
+        // `Scopes` reports reads and assignments of the global scope itself.
         if let Some(namespace) = namespace {
             self.tracker().wrote(name.node);
             let mut modules = (*self.modules).borrow_mut();

@@ -26,7 +26,7 @@ use crate::{
     ast::AstFunctionDecl, color::ColorFormat, common::Identifier, unit::Unit, value::Value,
 };
 
-use super::Environment;
+use super::{scope::Shared, Environment};
 
 /// Records what running functions depend on. Shared by every environment of
 /// one compile.
@@ -53,6 +53,8 @@ pub(crate) struct Tracker {
 
 #[derive(Debug, Default)]
 struct Names {
+    /// The names any recording has read. Writes to other names go unrecorded,
+    /// as no result can depend on them.
     states: FxHashMap<Identifier, NameState>,
     /// Every name read by each open recording, outermost recording first,
     /// without repeats inside one recording. Each comes with the position of
@@ -94,12 +96,19 @@ impl Tracker {
     #[inline]
     pub fn read(&self, name: Identifier) {
         if self.is_recording() {
-            self.names.borrow_mut().read(name);
+            self.record_read(name);
         }
+    }
+
+    /// Kept out of the evaluator's hot lookups, which are rarely recorded.
+    #[inline(never)]
+    fn record_read(&self, name: Identifier) {
+        self.names.borrow_mut().read(name);
     }
 
     /// Reports that a variable, function or mixin visible outside the running
     /// callable was declared or assigned.
+    #[inline(never)]
     pub fn wrote(&self, name: Identifier) {
         let epoch = self.next_epoch();
         self.names.borrow_mut().wrote(name, epoch);
@@ -149,7 +158,12 @@ impl Names {
     }
 
     fn wrote(&mut self, name: Identifier, epoch: u64) {
-        self.states.entry(name).or_default().written = epoch;
+        if self.states.is_empty() {
+            return;
+        }
+        if let Some(state) = self.states.get_mut(&name) {
+            state.written = epoch;
+        }
         self.for_each_unprefixed(name, |names, inner| names.wrote(inner, epoch));
     }
 
@@ -214,18 +228,19 @@ impl Tracker {
 /// for the recording around it.
 #[derive(Debug)]
 struct Recording {
-    tracker: Rc<Tracker>,
+    shared: Rc<Shared>,
     effects_before: u64,
     outer_start: u32,
 }
 
 impl Recording {
-    fn open(tracker: &Rc<Tracker>) -> Self {
+    fn open(shared: &Rc<Shared>) -> Self {
+        let tracker = &shared.tracker;
         tracker.recording.set(tracker.recording.get() + 1);
         let mut names = tracker.names.borrow_mut();
         let start = names.reads.len() as u32;
         Self {
-            tracker: Rc::clone(tracker),
+            shared: Rc::clone(shared),
             effects_before: tracker.effects.get(),
             outer_start: std::mem::replace(&mut names.start, start),
         }
@@ -234,26 +249,28 @@ impl Recording {
     /// What the call depends on, or `None` if it did something that has to
     /// happen every time.
     fn dependencies(&self) -> Option<Dependencies> {
-        if self.tracker.effects.get() != self.effects_before {
+        let tracker = &self.shared.tracker;
+        if tracker.effects.get() != self.effects_before {
             return None;
         }
-        let names = self.tracker.names.borrow();
+        let names = tracker.names.borrow();
         Some(Dependencies {
             names: names.reads[names.start as usize..]
                 .iter()
                 .map(|(name, _)| *name)
                 .collect(),
-            checked: Cell::new(self.tracker.epoch.get()),
+            checked: Cell::new(tracker.epoch.get()),
         })
     }
 }
 
 impl Drop for Recording {
     fn drop(&mut self) {
-        let recording = self.tracker.recording.get() - 1;
-        self.tracker.recording.set(recording);
+        let tracker = &self.shared.tracker;
+        let recording = tracker.recording.get() - 1;
+        tracker.recording.set(recording);
 
-        let names = &mut *self.tracker.names.borrow_mut();
+        let names = &mut *tracker.names.borrow_mut();
         let start = std::mem::replace(&mut names.start, self.outer_start);
         let mut kept = start;
         for index in start as usize..names.reads.len() {
@@ -284,6 +301,24 @@ const MAX_KEY_STRING: usize = 96;
 const MAX_KEY_LIST: usize = 6;
 const MAX_KEY_LIST_DEPTH: u32 = 2;
 const MAX_KEY_ARG_LIST: usize = 8;
+
+/// A function is no longer cached once it has been looked up this often with
+/// fewer than one hit in [`MIN_LOOKUPS_PER_HIT`]. Projects first set up a
+/// configuration and then use it, so a valuable function can start with a long
+/// run of new arguments: USWDS's `map-deep-get` has no hit in its first 512
+/// calls, and Bulma's `buildVarName` 10 in its first 1,024. Both then repeat
+/// most of their calls.
+const TRIAL_LOOKUPS: u32 = 2048;
+const MIN_LOOKUPS_PER_HIT: u32 = 8;
+/// A function is no longer cached once this many calls had an effect and none
+/// was a hit.
+const TRIAL_EFFECTS: u32 = 8;
+/// The most results kept for one function.
+const MAX_RESULTS: usize = 4096;
+/// A map with more entries than this is only kept once the function has been
+/// seen to repeat a call. Keeping a map costs memory, and also time: the
+/// program then has to copy it to extend it.
+const MAX_UNPROVEN_MAP: usize = 16;
 
 /// Keeps the address of a map's or list's contents from being used again, so
 /// that a key may contain it.
@@ -473,12 +508,48 @@ pub(crate) struct FunctionCache {
 #[derive(Debug, Default)]
 struct CachedFunction {
     results: FxHashMap<Box<[u64]>, KnownResult>,
+    lookups: u32,
     hits: u32,
+    /// Whether a call was seen whose result could have been reused, had it
+    /// been kept.
+    repeats: bool,
+    /// Calls that ran and had an effect.
+    effects: u32,
+    /// Whether caching this function turned out not to be worth it.
+    given_up: bool,
+}
+
+impl CachedFunction {
+    /// Counts a lookup. Returns whether the function is still worth caching.
+    fn count_lookup(&mut self) -> bool {
+        if self.given_up {
+            return false;
+        }
+        if self.lookups >= TRIAL_LOOKUPS && self.hits < self.lookups / MIN_LOOKUPS_PER_HIT {
+            self.give_up();
+            return false;
+        }
+        self.lookups += 1;
+        true
+    }
+
+    fn count_effect(&mut self) {
+        self.effects += 1;
+        if self.effects >= TRIAL_EFFECTS && self.hits == 0 {
+            self.give_up();
+        }
+    }
+
+    fn give_up(&mut self) {
+        self.given_up = true;
+        self.results = FxHashMap::default();
+    }
 }
 
 #[derive(Debug)]
 struct KnownResult {
-    value: Value,
+    /// `None` for a map that was too large to keep.
+    value: Option<Value>,
     dependencies: Dependencies,
     /// How many calls deep the function went below itself.
     depth: usize,
@@ -522,6 +593,9 @@ impl FunctionCache {
         let tracker = env.scopes.tracker();
         let index = self.function_index(&closure.cache_slot);
         let cached = &mut self.functions[index];
+        if !cached.count_lookup() {
+            return Lookup::Uncacheable;
+        }
 
         let mut builder = KeyBuilder::default();
         builder.key.push(context);
@@ -544,9 +618,12 @@ impl FunctionCache {
 
         if let Some(result) = cached.results.get(&*builder.key) {
             if result.depth <= depth_left && tracker.is_current(&result.dependencies) {
-                cached.hits += 1;
-                tracker.read_all(&result.dependencies);
-                return Lookup::Known(result.value.clone(), result.depth);
+                if let Some(value) = &result.value {
+                    cached.hits += 1;
+                    tracker.read_all(&result.dependencies);
+                    return Lookup::Known(value.clone(), result.depth);
+                }
+                cached.repeats = true;
             }
         }
 
@@ -554,13 +631,14 @@ impl FunctionCache {
             function: index,
             key: builder.key,
             identities: builder.identities,
-            recording: Recording::open(tracker),
+            recording: Recording::open(env.scopes.shared()),
         }))
     }
 
     /// Keeps `value`, the result of a call that went `depth` calls deep, if
     /// the call had no effect. An error is `None` and is never kept.
     #[inline(never)]
+    #[allow(clippy::boxed_local)] // The caller's frame is live for every nested call.
     pub fn keep(&mut self, pending: Box<PendingResult>, value: Option<&Value>, depth: usize) {
         let PendingResult {
             function,
@@ -569,16 +647,24 @@ impl FunctionCache {
             recording,
         } = *pending;
         let Some(value) = value else { return };
+        let cached = &mut self.functions[function];
         let Some(dependencies) = recording.dependencies() else {
+            cached.count_effect();
             return;
         };
-        if holds_callable(value) {
+        // The function may have been given up on while this call ran.
+        if cached.given_up || cached.results.len() >= MAX_RESULTS {
             return;
         }
-        self.functions[function].results.insert(
+        let too_large = !cached.repeats
+            && matches!(value, Value::Map(map) if map.iter().len() > MAX_UNPROVEN_MAP);
+        if !too_large && holds_callable(value) {
+            return;
+        }
+        cached.results.insert(
             key.into_boxed_slice(),
             KnownResult {
-                value: value.clone(),
+                value: (!too_large).then(|| value.clone()),
                 dependencies,
                 depth,
                 _identities: identities,
@@ -643,5 +729,34 @@ mod tests {
         let functions = "$g: 1; @function f($x) { @return $x + $g; }";
         assert_eq!(hits(&format!("{functions} a {{ b: f(1); c: f(2); }}")), 0);
         assert_eq!(hits(&format!("{functions} a {{ b: f(1); c: f(1); }}")), 1);
+
+        // Eight calls with an effect and no hit end the trial.
+        let sets_global = "$g: 0; @function f($x) {
+            @if $x > 0 { $g: $x !global; }
+            @return $x;
+        }";
+        let calls = |last: u32| {
+            format!(
+                "{sets_global} a {{ @for $i from 1 through {last} {{ b: f($i); }}
+                    b: f(0); b: f(0); }}"
+            )
+        };
+        assert_eq!(hits(&calls(7)), 1);
+        assert_eq!(hits(&calls(8)), 0);
+
+        // So do too many calls that are all different.
+        let calls = |last: u32| {
+            format!("{functions} a {{ @for $i from 1 through {last} {{ b: f($i); }} b: f(1); }}")
+        };
+        assert_eq!(hits(&calls(2047)), 1);
+        assert_eq!(hits(&calls(2048)), 0);
+
+        // A large map is only kept from the second identical call on.
+        let returns_map = |entries: u32| {
+            let entries: String = (0..entries).map(|key| format!("{key}: 1,")).collect();
+            format!("@function f() {{ @return ({entries}); }} $a: f(); $b: f(); $c: f();")
+        };
+        assert_eq!(hits(&returns_map(16)), 2);
+        assert_eq!(hits(&returns_map(17)), 1);
     }
 }
