@@ -448,7 +448,7 @@ impl<'a> Engine<'a> {
     pub fn call_builtin(&mut self, index: u32, args: &Args) -> R<V> {
         let b = &BUILTINS[index as usize];
         let count = args.len as usize;
-        if args.named_len > 0 || args.rest != NONE || b.name == "call" || count > 8 || b.params.len() > 8 {
+        if args.named_len > 0 || args.rest != NONE || count > 8 || b.params.len() > 8 || b.f.is_none() {
             let list = self.arg_list_of(args)?;
             return self.call_builtin_list(index, list);
         }

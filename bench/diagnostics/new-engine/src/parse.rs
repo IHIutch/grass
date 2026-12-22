@@ -821,7 +821,7 @@ impl<'e, 'a> Parser<'e, 'a> {
                     namespaced: false,
                     args,
                     content: NONE,
-                    dynamic_name: NO_TPL, quick: Quick::No,
+                    dynamic_name: NO_TPL, quick: Quick::No, last_map: NONE, last_at: NONE,
                 });
                 Stmt::Content(self.e.ast.calls.len() as u32 - 1)
             }
@@ -945,7 +945,7 @@ impl<'e, 'a> Parser<'e, 'a> {
             namespaced: ns != NONE,
             args,
             content,
-            dynamic_name: NO_TPL, quick: Quick::No,
+            dynamic_name: NO_TPL, quick: Quick::No, last_map: NONE, last_at: NONE,
         });
         Ok(Stmt::Include(call))
     }
@@ -2046,7 +2046,7 @@ impl<'e, 'a> Parser<'e, 'a> {
                 namespaced: false,
                 args,
                 content: NONE,
-                dynamic_name: name, quick: Quick::No,
+                dynamic_name: name, quick: Quick::No, last_map: NONE, last_at: NONE,
             });
             return Ok(self.push(Expr::Call(call)));
         }
@@ -2073,7 +2073,7 @@ impl<'e, 'a> Parser<'e, 'a> {
         self.in_calc = was_calc;
         let slot = self.ns_ref(ns, sym);
         let call =
-            self.push_call(Call { name: sym, sym, slot, namespaced: true, args, content: NONE, dynamic_name: NO_TPL, quick: Quick::No });
+            self.push_call(Call { name: sym, sym, slot, namespaced: true, args, content: NONE, dynamic_name: NO_TPL, quick: Quick::No, last_map: NONE, last_at: NONE });
         Ok(self.push(Expr::Call(call)))
     }
 
@@ -2125,7 +2125,7 @@ impl<'e, 'a> Parser<'e, 'a> {
         let module = self.module;
         let slot = self.e.function_slot(module, sym);
         let call =
-            self.push_call(Call { name, sym, slot, namespaced: false, args, content: NONE, dynamic_name: NO_TPL, quick });
+            self.push_call(Call { name, sym, slot, namespaced: false, args, content: NONE, dynamic_name: NO_TPL, quick, last_map: NONE, last_at: NONE });
         Ok(self.push(Expr::Call(call)))
     }
 

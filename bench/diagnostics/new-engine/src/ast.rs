@@ -102,6 +102,10 @@ pub struct Call {
     /// Text for a function whose name has interpolation.
     pub dynamic_name: Tpl,
     pub quick: Quick,
+    /// The last map a quick call searched for its literal key, and where the
+    /// key was (NONE: not there).
+    pub last_map: u32,
+    pub last_at: u32,
 }
 
 /// The commonest built-in functions, called with plain arguments. They skip

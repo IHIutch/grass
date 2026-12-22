@@ -1598,7 +1598,24 @@ impl<'a> Engine<'a> {
             if quick == Quick::TypeOf {
                 return Ok(V::Str(false, self.type_ids[crate::builtins::type_index(self, v)]));
             }
-            let key = self.operand(self.ast.extra[at + 1])?;
+            let key = self.ast.extra[at + 1];
+            if let (V::Map(m), Expr::Lit(key)) = (v, self.ast.exprs[key as usize]) {
+                let map = self.maps[m as usize];
+                let call = &self.ast.calls[id as usize];
+                let mut at = call.last_at;
+                if call.last_map != m {
+                    let found = self.map_find(map, self.ast.lits[key as usize]);
+                    at = found.map_or(NONE, |i| i as u32);
+                    let call = &mut self.ast.calls[id as usize];
+                    (call.last_map, call.last_at) = (m, at);
+                }
+                return Ok(match quick {
+                    Quick::MapHasKey => V::Bool(at != NONE),
+                    _ if at == NONE => V::Null,
+                    _ => map.entries()[at as usize].value,
+                });
+            }
+            let key = self.operand(key)?;
             let map = crate::builtins::the_map(self, v, "map")?;
             let found = self.map_find(map, key);
             return Ok(match quick {
