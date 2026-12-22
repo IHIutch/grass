@@ -4,6 +4,8 @@ import { prepareProject } from "./fixtures.mjs";
 import { measure, startNative } from "./measure.mjs";
 import { logProject } from "./report.mjs";
 
+export const ROUTINE_PROJECTS = ["uswds", "bootstrap", "bulma", "tabler", "vuetify"];
+
 // Plan both measurements before fixture setup so even a setup failure
 // appears in every applicable table. Synthetic controls stay on stdout.
 export function projectRecord(project, config) {
@@ -28,7 +30,7 @@ export async function compare(report, work) {
     }
 
     const { projects } = JSON.parse(readFileSync(new URL("./manifest.json", import.meta.url)));
-    const selected = config.routine ? ["uswds", "bootstrap", "bulma", "tabler"].map(name => {
+    const selected = config.routine ? ROUTINE_PROJECTS.map(name => {
       const project = projects.find(p => p.name === name);
       if (!project) throw new Error("Missing fixture " + name);
       return project;

@@ -8,7 +8,7 @@ import test from "node:test";
 import { cachegrindInstructions, measure } from "./measure.mjs";
 import { sha256 } from "./build.mjs";
 import { aggregate, finishReport, markdown, regressions, summarize, validateMetric } from "./report.mjs";
-import { compare, projectRecord } from "./suite.mjs";
+import { compare, projectRecord, ROUTINE_PROJECTS } from "./suite.mjs";
 
 function pair(base, candidate) {
   return { base: { instructions: base }, candidate: { instructions: candidate } };
@@ -299,6 +299,14 @@ test("retrying a failed initial fetch completes checkout and preserves later edi
   writeFileSync(cached, "local edit");
   assert.equal(readFileSync(prepare("again").entry, "utf8"), "pinned");
   assert.equal(readFileSync(cached, "utf8"), "local edit");
+});
+
+test("the PR template and the local gate cover every routine project", () => {
+  const read = path => readFileSync(new URL("../../" + path, import.meta.url), "utf8");
+  const rows = [...read(".github/pull_request_template.md").matchAll(/^\| (\w+) \| \| /gm)];
+  assert.deepEqual(rows.map(row => row[1].toLowerCase()), ROUTINE_PROJECTS);
+  const all = read("bench/scripts/perf.sh").match(/WORKLOAD_ARG" = all \]; then\s+kinds=\((.+)\)/)[1];
+  assert.deepEqual(all.split(" "), [...ROUTINE_PROJECTS, "extend"]);
 });
 
 test("only real projects in a source map comparison get a second measurement", () => {

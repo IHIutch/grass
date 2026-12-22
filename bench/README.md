@@ -55,9 +55,11 @@ bash bench/scripts/perf.sh compare --base "$(git merge-base HEAD origin/HEAD)" -
 ```
 
 The default comparison and `--workload all` include USWDS, Bootstrap, Bulma,
-Tabler and synthetic extensions. Bulma exercises collection and argument
+Tabler, Vuetify and synthetic extensions. Bulma exercises collection and argument
 binding costs. Tabler catches module extension costs that the synthetic
-fixture misses. Select a subset with `--workload bulma,tabler`.
+fixture misses. Vuetify had the largest instruction increase of the pinned
+projects when function results began to be reused (#139). Select a subset
+with `--workload bulma,tabler`.
 
 The [selector experiments](diagnostics/selectors/) measure lazy hashing
 and cached invisibility separately, with project and invisible-sibling
@@ -190,15 +192,15 @@ ordering, instruction-primary result, and cold-pair discard:
 bash bench/scripts/perf.sh compare \
   --base /path/to/plain-release/grass \
   --candidate /path/to/pgo/grass \
-  --entry bench/real-world/.cache/vuetify/packages/vuetify/src/styles/main.sass \
-  --load-path bench/real-world/.cache/vuetify/packages/vuetify/src/styles \
-  --label vuetify
+  --entry bench/real-world/.cache/mastodon/app/javascript/styles/application.scss \
+  --load-path bench/real-world/.cache/mastodon/app/javascript/styles \
+  --label mastodon
 ```
 
 The `--entry`/`--load-path` form is intentionally an escape hatch for corpus
-entries that are not one of the three built-in synthetic workloads. Record the
-raw `perf.sh` `RAW:`, `SUMMARY:`, `PERF:`, and `WALL:` lines for each regime;
-do not substitute standalone shell timing.
+entries that are not built-in workloads. Record the raw `perf.sh` `RAW:`,
+`SUMMARY:`, `PERF:`, and `WALL:` lines for each regime; do not substitute
+standalone shell timing.
 
 The 2026-07-14 measurement used the pinned plain-release reference binary and
 the same default rustc fingerprint on a loaded machine. Values below are the
@@ -298,8 +300,9 @@ node bench/real-world/compare.mjs --base "$base" --routine --output /tmp/grass-p
 node bench/real-world/compare.mjs --base "$base" --candidate HEAD --output /tmp/grass-full
 ```
 
-- **Routine** runs the release CLI on USWDS, Bootstrap, Bulma and Tabler, then
-  synthetic extensions. The control is excluded from project aggregates.
+- **Routine** runs the release CLI on USWDS, Bootstrap, Bulma, Tabler and
+  Vuetify, then synthetic extensions. The control is excluded from project
+  aggregates.
 - **Full** runs the CLI and two long-lived Node processes, each loading its own
   freshly built `release-napi` addon, on every pinned project. It shares
   fixture preparation, load paths and locked npm installs with the parity
@@ -367,7 +370,7 @@ node bench/real-world/compare.mjs --routine --source-maps \
   --base "$(git merge-base HEAD origin/master)" --output /tmp/grass-maps
 ```
 
-This CLI comparison gives the four real projects separate maps-off and
+This CLI comparison gives the five real projects separate maps-off and
 maps-on tables and instruction gates. Each invocation writes the same file
 names in a fresh sibling directory, keeping relative URLs stable without
 reusing another invocation's files. The fixture is removed after both modes.

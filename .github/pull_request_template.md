@@ -26,4 +26,5 @@ Add rows for affected surfaces. Keep stress cases separate from project claims. 
 | Bootstrap | | | | |
 | Bulma | | | | |
 | Tabler | | | | |
+| Vuetify | | | | |
 | Synthetic extensions (control) | | | | |
