@@ -117,7 +117,7 @@ called out explicitly where relevant.
 - reuse the result of a Sass function when it is called again with the same arguments in one
   compile and nothing it read has changed. Projects that call functions heavily compile faster:
   the release CLI executes 53% fewer instructions on Bulma, 36% on AdminLTE, 30% on Bootstrap,
-  and 22% on USWDS. Functions that print a warning, assign a global, use `random()`, or call a
+  and 21% on USWDS. Functions that print a warning, assign a global, use `random()`, or call a
   host function still run every time
 - release CLI binaries are now PGO-trained on a multi-project corpus, rather than a single project
 - npm: `compileAsync`/`compileStringAsync` parallelize across concurrent calls on libuv's
