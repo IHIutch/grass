@@ -179,6 +179,11 @@ fn keeps_known_bugs_fixed() {
         ("@function f_g() { @return 1 } a { b: inspect(get-function('f_g')) }", "a {\n  b: get-function(\"f-g\");\n}\n"),
         ("@use 'sass:math' as *; $pi: 3 !default; a { b: c }", "a {\n  b: c;\n}\n"),
         ("@use 'sass:math'; math.$pi: 3 !default; a { b: c }", "a {\n  b: c;\n}\n"),
+        // A selector before a combinator is never redundant.
+        (
+            ".c.a{@extend %p; >.n{v:1}} %p%p .b{@extend .a}",
+            ".c.a > .n, .c.a .c.b > .n, .c.a .c.b .c.b > .n {\n  v: 1;\n}\n",
+        ),
     ]);
     rejects(&[
         "@use 'sass:math' as *; $pi: 3;",

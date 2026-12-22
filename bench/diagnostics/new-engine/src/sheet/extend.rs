@@ -930,7 +930,7 @@ impl<'a> Extender<'_, 'a> {
                 (None, None) => {}
             }
         }
-        extended.map(|all| self.trim(all, |c| c.original)).transpose()
+        extended.map(|all| self.trim(all, true, |c| c.original)).transpose()
     }
 
     fn hidden(&self, complex: u32) -> bool {
@@ -953,7 +953,12 @@ impl<'a> Extender<'_, 'a> {
         let single = |t: u32| (vec![t], false, false);
         let mut options: Option<Vec<Vec<(Tokens, bool, bool)>>> = None;
         for (i, &t) in tokens.iter().enumerate() {
-            let extended = if is_comb(t) { None } else { self.extend_compound(t, new, media, complex.original)? };
+            let extended = if is_comb(t) {
+                None
+            } else {
+                let followed = tokens.get(i + 1).is_some_and(|&t| is_comb(t));
+                self.extend_compound(t, new, media, complex.original, followed)?
+            };
             if let Some(extended) = extended {
                 let all = options.get_or_insert_with(|| tokens[..i].iter().map(|&t| vec![single(t)]).collect());
                 let of = |c: Cx| (self.complexes.get(c.id).to_vec(), c.line_break, c.original);
@@ -993,7 +998,15 @@ impl<'a> Extender<'_, 'a> {
         })
     }
 
-    fn extend_compound(&mut self, compound: u32, new: New, media: u32, in_original: bool) -> R<Option<Vec<Cx>>> {
+    /// `followed` says whether a combinator comes after the compound.
+    fn extend_compound(
+        &mut self,
+        compound: u32,
+        new: New,
+        media: u32,
+        in_original: bool,
+        followed: bool,
+    ) -> R<Option<Vec<Cx>>> {
         if !self.can_change(compound, new) {
             return Ok(None);
         }
@@ -1045,7 +1058,7 @@ impl<'a> Extender<'_, 'a> {
             }
         }
         let first = unified.first().map(|c| c.id);
-        self.trim(unified, |c| in_original && Some(c.id) == first).map(Some)
+        self.trim(unified, !followed, |c| in_original && Some(c.id) == first).map(Some)
     }
 
     /// The alternatives for one simple selector, or nothing if it has none.
@@ -1169,8 +1182,10 @@ impl<'a> Extender<'_, 'a> {
         self.compounds.get(compound).iter().map(of).max().unwrap_or(0)
     }
 
-    /// Drops selectors that another one in the list makes redundant.
-    fn trim(&self, list: Vec<Cx>, original: impl Fn(&Cx) -> bool) -> R<Vec<Cx>> {
+    /// Drops selectors that another one in the list makes redundant. Without
+    /// `compare` it only drops repeated originals: to Dart Sass, a selector
+    /// that ends with a combinator is never redundant.
+    fn trim(&self, list: Vec<Cx>, compare: bool, original: impl Fn(&Cx) -> bool) -> R<Vec<Cx>> {
         if list.len() > 100 {
             return Ok(list);
         }
@@ -1188,6 +1203,10 @@ impl<'a> Extender<'_, 'a> {
                         result.push_front(c);
                     }
                 }
+                continue;
+            }
+            if !compare {
+                result.push_front(c);
                 continue;
             }
             let compounds = self.complexes.get(c.id).iter().filter(|&&t| !is_comb(t));

@@ -10,8 +10,11 @@
 //!   peak   peak memory of one compile in a fresh process (--a)
 //!   loop   compile repeatedly with one engine, for a profiler (--a)
 //!   spec   compare on every case of a sass-spec directory (--root); --entry
-//!          filters by path. Build with `--profile spec`, which can catch panics.
+//!          filters by path, and --a all, names or update does what it does in
+//!          gates/spec.sh. Build with `--profile spec`, which can catch panics.
+//!   serve  compile what the fuzzers send, see serve.rs
 
+mod serve;
 mod spec;
 
 use std::{
@@ -149,6 +152,9 @@ fn first_difference(a: &str, b: &str) -> String {
 fn main() {
     let mut args = std::env::args().skip(1);
     let mode = args.next().expect("mode");
+    if mode == "serve" {
+        return serve::run();
+    }
     let (mut a, mut b) = ("grass".to_owned(), "new".to_owned());
     let (mut rounds, mut warmups) = (60usize, 6usize);
     let (mut root, mut entry, mut entry_text, mut append) = (None, None, None, Vec::new());
@@ -187,7 +193,7 @@ fn main() {
     };
     if mode == "spec" {
         let filter = entry.strip_prefix(&root).unwrap().to_str().unwrap().to_owned();
-        std::process::exit(i32::from(!spec::run(&root, input, &filter, a == "all")));
+        std::process::exit(i32::from(!spec::run(&root, input, &filter, &a)));
     }
     load(&root, &mut input);
     for (file, with) in replace {

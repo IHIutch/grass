@@ -1,0 +1,64 @@
+//! Compiles small stylesheets for the fuzzers in `gates/fuzz/`, which keep
+//! one process running because starting one per case is slow.
+//!
+//! A request is `<engine> <number of files>\n` and then, for each file,
+//! `<path> <bytes>\n` and its text. The first file is the entry. The answer is
+//! `<status> <bytes>\n` and the CSS or the error, where the status is one of
+//! css, error, refused and panic.
+
+use std::{
+    io::{BufRead, Write},
+    panic::AssertUnwindSafe,
+    path::Path,
+};
+
+use crate::{add, Input, MemFs};
+
+/// The next line of a request, or `None` at the end of the input.
+fn line(from: &mut impl BufRead) -> Option<String> {
+    let mut line = String::new();
+    (from.read_line(&mut line).unwrap() > 0).then(|| line.trim_end().to_owned())
+}
+
+fn answer(from: &mut impl BufRead, request: &str) -> (&'static str, String) {
+    let (engine, count) = request.split_once(' ').unwrap();
+    let mut input = Input {
+        grass: MemFs::default(),
+        new: new_engine::FileTree::default(),
+        entry: String::new(),
+        load_paths: Vec::new(),
+    };
+    for _ in 0..count.parse().unwrap() {
+        let header = line(from).unwrap();
+        let (path, bytes) = header.rsplit_once(' ').unwrap();
+        let mut text = vec![0; bytes.parse().unwrap()];
+        from.read_exact(&mut text).unwrap();
+        add(&mut input, Path::new(path), text);
+        input.grass.dirs.extend(Path::new(path).parent().map(Path::to_owned));
+        if input.entry.is_empty() {
+            path.clone_into(&mut input.entry);
+        }
+    }
+    match std::panic::catch_unwind(AssertUnwindSafe(|| input.compile(engine))) {
+        Ok(Ok(css)) => ("css", css),
+        Ok(Err(e)) if e.starts_with("unsupported") => ("refused", e),
+        Ok(Err(e)) => ("error", e),
+        Err(p) => {
+            let text = p.downcast_ref::<String>().cloned();
+            ("panic", text.or(p.downcast_ref::<&str>().map(|s| (*s).to_owned())).unwrap_or_default())
+        }
+    }
+}
+
+pub fn run() {
+    std::panic::set_hook(Box::new(|_| {}));
+    let work = || {
+        let (mut from, mut to) = (std::io::stdin().lock(), std::io::stdout().lock());
+        while let Some(request) = line(&mut from) {
+            let (status, text) = answer(&mut from, &request);
+            write!(to, "{status} {}\n{text}", text.len()).unwrap();
+            to.flush().unwrap();
+        }
+    };
+    std::thread::Builder::new().stack_size(256 << 20).spawn(work).unwrap().join().unwrap();
+}

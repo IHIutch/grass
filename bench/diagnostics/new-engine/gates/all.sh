@@ -1,6 +1,6 @@
 #!/bin/bash
-# Every correctness check: whole projects, single settings, sass-spec and the
-# tests. usage: all.sh CORPUS_DIR SPEC_DIR
+# Every correctness check: whole projects, single settings, sass-spec, random
+# stylesheets and the tests. usage: all.sh CORPUS_DIR SPEC_DIR
 set -o pipefail
 cd "$(dirname "$0")/.." && ./check.sh || exit 1
 B=$1/bootstrap/scss
@@ -36,4 +36,5 @@ gates/changes.sh "$1/bulma" gates/bulma-changes.txt > "$tmp/Bulma-settings" 2>&1
 gates/spec.sh "$2" > "$tmp/sass-spec" 2>&1 & spec=$!
 report sass-spec $spec && sed 's/^/      /' "$tmp/sass-spec"
 "$HOME/.cargo/bin/cargo" test -p new-engine --test engine 2>&1 | grep "^test \|panicked\|^test result: ok" > "$tmp/tests" & report tests $!
+gates/fuzz.sh 1 100 > "$tmp/fuzz" 2>&1 & report fuzz $!
 exit $fail
