@@ -119,7 +119,8 @@ called out explicitly where relevant.
   the release CLI executes 53% fewer instructions on Bulma, 36% on AdminLTE, 30% on Bootstrap,
   and 21% on USWDS. Functions that print a warning, assign a global, use `random()`, or call a
   host function still run every time
-- release CLI binaries are now PGO-trained on a multi-project corpus, rather than a single project
+- release CLI binaries are now built with profile-guided optimization (PGO), trained on Bootstrap.
+  Training on four projects gave no measurable benefit (see `bench/README.md`)
 - npm: `compileAsync`/`compileStringAsync` parallelize across concurrent calls on libuv's
   threadpool. Raise `UV_THREADPOOL_SIZE` before the first async call for multi-entry builds — on 8
   concurrent Bootstrap compiles, 3.76x vs sequential at the default pool of 4, and 6.63x at 8
