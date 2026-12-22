@@ -1,5 +1,7 @@
 mod functions;
 pub(crate) mod modules;
+#[cfg(test)]
+mod purity;
 
 pub(crate) use functions::{
     color, global_builtin_message, list, map, math, meta, selector, string, BuiltinFn,

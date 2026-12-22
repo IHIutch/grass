@@ -469,10 +469,9 @@ pub(crate) fn keywords(mut args: ArgumentResult, visitor: &mut Visitor) -> SassR
     )))
 }
 
-/// A function added here or in any other module that reads evaluator state (a
-/// variable, function or mixin, `&`, ...) or has a side effect must say so
-/// through `visitor.env.tracker()`. Otherwise the user's functions that call it
-/// can return an outdated result (see [`crate::evaluate::function_cache`]).
+/// A function added here or in any other module must be listed in
+/// `builtin/purity.rs`, which says what it has to report to
+/// `visitor.env.tracker()`.
 pub(crate) fn declare(f: &mut GlobalFunctionMap) {
     // No module equivalent in dart-sass; never warns.
     f.insert("if", Builtin::new(if_));
