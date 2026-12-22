@@ -522,6 +522,11 @@ impl<'a> Engine<'a> {
     pub fn call_builtin(&mut self, index: u32, args: &Args) -> R<V> {
         let b = &BUILTINS[index as usize];
         let count = args.len as usize;
+        if args.named_len > 0 && args.rest == NONE && count >= 1 && count >= b.min {
+            if let Some(v) = self.call_named(b, args)? {
+                return Ok(v);
+            }
+        }
         if args.named_len > 0 || args.rest != NONE || count > 8 || b.params.len() > 8 || b.f.is_none() {
             let list = self.arg_list_of(args)?;
             return self.call_builtin_list(index, list);
@@ -538,6 +543,39 @@ impl<'a> Engine<'a> {
             Some(f) => f(self, &values[..b.params.len().max(count)]),
             None => unsupported(format!("{}()", b.name)),
         }
+    }
+
+    /// Every required argument by position and others by name, the usual form
+    /// of the color functions. None, before it evaluates anything, if it is not this
+    /// simple.
+    fn call_named(&mut self, b: &Builtin, args: &Args) -> R<Option<V>> {
+        let Some(f) = b.f else { return Ok(None) };
+        let named = args.named as usize;
+        let count = args.len as usize;
+        let mut places = [0; 4];
+        if args.named_len > 4 || count > b.params.len() || b.rest || b.params.len() > 12 || matches!(b.name, "rgb" | "rgba" | "hsl" | "hsla" | "saturate") {
+            return Ok(None);
+        }
+        for i in 0..args.named_len as usize {
+            let name = self.strs.get(self.ast.extra[named + i * 2]);
+            match b.params.iter().position(|p| *p == name) {
+                Some(at) if at >= count && !places[..i].contains(&at) => places[i] = at,
+                _ => return Ok(None),
+            }
+        }
+        let mut values = [V::Undef; 12];
+        for i in 0..count {
+            let v = self.operand(self.ast.extra[args.start as usize + i])?;
+            values[i] = self.unslash(v);
+        }
+        for i in 0..args.named_len as usize {
+            let v = self.operand(self.ast.extra[named + i * 2 + 1])?;
+            values[places[i]] = self.unslash(v);
+        }
+        if count > 1 && b.params.len() == UPDATE.len() {
+            return error("Only one positional argument is allowed. All other arguments must be passed by name.");
+        }
+        f(self, &values[..b.params.len()]).map(Some)
     }
 
     fn wrong_count(&self, b: &Builtin, count: usize) -> R<V> {
