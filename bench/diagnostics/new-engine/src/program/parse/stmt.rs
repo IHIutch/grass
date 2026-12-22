@@ -658,10 +658,7 @@ impl Parser<'_, '_> {
                 Stmt::Extend(text, optional)
             }
             "import" => return self.import_rule(),
-            "use" => match self.use_rule()? {
-                Some(stmt) => stmt,
-                None => return Ok(()),
-            },
+            "use" => self.use_rule()?,
             "forward" => self.forward_rule()?,
             "at-root" => {
                 if self.peek() == b'(' {
@@ -1021,9 +1018,7 @@ impl Parser<'_, '_> {
         Ok(self.v.intern_static(&self.src[start..self.at - 1]))
     }
 
-    /// What a namespace stands for: a built-in module, or another one (None).
-    /// None if it only names a built-in module.
-    fn use_rule(&mut self) -> R<Option<Stmt>> {
+    fn use_rule(&mut self) -> R<Stmt> {
         if self.seen_non_use || !self.at_top() {
             return self.err("@use rules must be written before any other rules.");
         }
@@ -1075,12 +1070,9 @@ impl Parser<'_, '_> {
             }
             self.namespaces.push((name, builtin));
         }
-        if builtin.is_some() {
-            return Ok(None);
-        }
         let (names, names_len) = (0, 0);
         self.ast.uses.push(Use { url, name, with, with_len, names, names_len, show: false, hide: false });
-        Ok(Some(Stmt::Use(self.ast.uses.len() as u32 - 1)))
+        Ok(Stmt::Use(self.ast.uses.len() as u32 - 1))
     }
 
     fn with_clause(&mut self, allow_default: bool) -> R<(u32, u32)> {

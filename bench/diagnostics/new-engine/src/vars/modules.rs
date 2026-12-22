@@ -14,6 +14,8 @@ const FORWARDED: u32 = 1 << 28;
 /// Slot not looked up yet in the modules used with `as *`.
 const UNKNOWN: u32 = NONE - 1;
 
+const MIXED: &str = "a built-in module next to an @import of a file that uses some too";
+
 /// `ns.name` in a module.
 #[derive(Clone, Copy)]
 pub struct NsRef {
@@ -24,6 +26,13 @@ pub struct NsRef {
 
 /// Set in the names of variables in `Forward::names`.
 pub const VARIABLE: u32 = 1 << 31;
+
+/// What a namespace stands for.
+#[derive(Clone, Copy)]
+pub enum Used {
+    Module(u32),
+    BuiltIn(&'static str),
+}
 
 /// What `@forward` passes on.
 #[derive(Clone, Copy)]
@@ -92,9 +101,12 @@ struct Module {
     /// `Config::of` when it loaded.
     config_of: u32,
     /// Namespaces and the modules they stand for.
-    uses: Vec<(u32, u32)>,
+    uses: Vec<(u32, Used)>,
     /// Modules used with `as *`.
     stars: Vec<u32>,
+    star_built_ins: Vec<&'static str>,
+    /// A file that it imports has namespaces of its own, which are among ours.
+    mixed: bool,
     /// Variables that `with` can set.
     configurable: Vec<u32>,
     /// Members it forwards, under the names its users see.
@@ -179,7 +191,7 @@ impl Modules {
     pub fn uses(&mut self, slots: &Slots, v: &Values, ns: u32, module: u32) -> R<()> {
         let m = &mut self.all[self.now as usize];
         if ns != NONE {
-            m.uses.push((ns, module));
+            m.uses.push((ns, Used::Module(module)));
             return Ok(());
         }
         if !m.stars.contains(&module) {
@@ -193,6 +205,24 @@ impl Modules {
             }
         }
         Ok(())
+    }
+
+    pub fn use_built_in(&mut self, ns: u32, name: &'static str, imported: bool) {
+        let m = &mut self.all[self.now as usize];
+        m.mixed |= imported;
+        if ns == NONE {
+            m.star_built_ins.push(name);
+        } else {
+            m.uses.push((ns, Used::BuiltIn(name)));
+        }
+    }
+
+    pub fn star_built_in<T>(&self, module: u32, has: impl Fn(&'static str) -> Option<T>) -> R<Option<T>> {
+        let m = &self.all[module as usize];
+        match m.star_built_ins.iter().find_map(|name| has(name)) {
+            Some(_) if m.mixed => unsupported(MIXED),
+            found => Ok(found),
+        }
     }
 
     // ---- configuration --------------------------------------------------
@@ -319,7 +349,7 @@ impl Modules {
     }
 
     /// The slot of one member that users of a module see.
-    fn exported(&self, slots: &Slots, v: &Values, module: u32, member: Member, sym: u32) -> Option<u32> {
+    pub fn exported(&self, slots: &Slots, v: &Values, module: u32, member: Member, sym: u32) -> Option<u32> {
         if is_private(v, sym) {
             return None;
         }
@@ -331,8 +361,9 @@ impl Modules {
 
     /// The slot that `ns.name` stands for.
     pub fn named(&self, slots: &Slots, v: &Values, r: NsRef, member: Member) -> R<u32> {
-        let Some(module) = self.namespace(r) else {
-            return error(format!("There is no module with the namespace \"{}\".", v.text(r.ns)));
+        let Used::Module(module) = self.used_as(v, r.module, r.ns)? else {
+            // The parser knows those of the file itself.
+            return unsupported("a built-in module that another file uses");
         };
         if let Some(slot) = self.exported(slots, v, module, member, r.sym) {
             return Ok(slot);
@@ -349,12 +380,21 @@ impl Modules {
     /// itself.
     pub fn named_assigned(&self, slots: &Slots, v: &Values, r: NsRef) -> R<u32> {
         let slot = self.named(slots, v, r, Member::Var)?;
-        let forwarded = self.namespace(r).and_then(|m| slots.known(FORWARDED | m, Member::Var, r.sym));
+        let forwarded = match self.used_as(v, r.module, r.ns)? {
+            Used::Module(m) => slots.known(FORWARDED | m, Member::Var, r.sym),
+            Used::BuiltIn(_) => None,
+        };
         Ok(forwarded.unwrap_or(slot))
     }
 
-    fn namespace(&self, r: NsRef) -> Option<u32> {
-        self.all[r.module as usize].uses.iter().find(|u| u.0 == r.ns).map(|u| u.1)
+    /// What `ns` stands for in `module`.
+    pub fn used_as(&self, v: &Values, module: u32, ns: u32) -> R<Used> {
+        let m = &self.all[module as usize];
+        match m.uses.iter().find(|u| u.0 == ns) {
+            Some(_) if m.mixed => unsupported(MIXED),
+            Some(u) => Ok(u.1),
+            None => error(format!("There is no module with the namespace \"{}\".", v.text(ns))),
+        }
     }
 
     /// The slot that a module used with `as *` supplies for a name that

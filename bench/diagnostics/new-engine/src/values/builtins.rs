@@ -290,6 +290,12 @@ pub static BUILTINS: &[Builtin] = &[
     no("call"),
     no("feature-exists"),
     no("content-exists"),
+    no("module-variables"),
+    no("module-functions"),
+    no("module-mixins"),
+    no("get-mixin"),
+    // The parser handles its calls.
+    no("if"),
     // Selectors.
     no("is-superselector"),
     no("simple-selectors"),
@@ -319,8 +325,8 @@ pub static BUILTINS: &[Builtin] = &[
     }),
     f("saturation", COLOR, 1, |e, a| Ok(V::Num(PERCENT, color(e, a[0], "color")?.hsl()[1]))),
     f("lightness", COLOR, 1, |e, a| Ok(V::Num(PERCENT, color(e, a[0], "color")?.hsl()[2]))),
-    f("whiteness", COLOR, 1, |e, a| Ok(V::Num(PERCENT, color(e, a[0], "color")?.hwb()[1]))),
-    f("blackness", COLOR, 1, |e, a| Ok(V::Num(PERCENT, color(e, a[0], "color")?.hwb()[2]))),
+    f("color.whiteness", COLOR, 1, |e, a| Ok(V::Num(PERCENT, color(e, a[0], "color")?.hwb()[1]))),
+    f("color.blackness", COLOR, 1, |e, a| Ok(V::Num(PERCENT, color(e, a[0], "color")?.hwb()[2]))),
     f("alpha", COLOR, 1, |e, a| {
         if let K::Str(false, id) = a[0].k() {
             let s = e.text(id);

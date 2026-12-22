@@ -1,94 +1,190 @@
 //! What the built-in `sass:` modules hold.
 
-/// Members of a built-in module that behave as the built-in function of the
-/// given name. Names left out are unsupported or do not exist.
-pub fn builtin_function(module: &str, name: &str) -> Option<&'static str> {
-    let table: &[(&str, &'static str)] = match module {
-        "math" => &[
-            ("div", "math.div"),
-            ("round", "math.round"),
-            ("abs", "math.abs"),
-            ("min", "math.min"),
-            ("max", "math.max"),
-            ("percentage", "percentage"),
-            ("ceil", "ceil"),
-            ("floor", "floor"),
-            ("unit", "unit"),
-            ("is-unitless", "unitless"),
-            ("compatible", "comparable"),
-            ("random", "random"),
-        ],
-        "list" => &[
-            ("length", "length"),
-            ("nth", "nth"),
-            ("set-nth", "set-nth"),
-            ("append", "append"),
-            ("join", "join"),
-            ("zip", "zip"),
-            ("index", "index"),
-            ("separator", "list-separator"),
-            ("is-bracketed", "is-bracketed"),
-            ("slash", "list.slash"),
-        ],
-        "map" => &[
-            ("get", "map-get"),
-            ("has-key", "map-has-key"),
-            ("keys", "map-keys"),
-            ("values", "map-values"),
-            ("merge", "map-merge"),
-            ("remove", "map-remove"),
-            ("set", "map.set"),
-        ],
-        "string" => &[
-            ("unquote", "unquote"),
-            ("quote", "quote"),
-            ("length", "str-length"),
-            ("index", "str-index"),
-            ("slice", "str-slice"),
-            ("insert", "str-insert"),
-            ("to-upper-case", "to-upper-case"),
-            ("to-lower-case", "to-lower-case"),
-            ("unique-id", "unique-id"),
-        ],
-        "meta" => &[
-            ("type-of", "type-of"),
-            ("inspect", "inspect"),
-            ("keywords", "keywords"),
-            ("variable-exists", "variable-exists"),
-            ("global-variable-exists", "global-variable-exists"),
-            ("function-exists", "function-exists"),
-            ("mixin-exists", "mixin-exists"),
-            ("get-function", "get-function"),
-            ("call", "call"),
-        ],
-        "color" => &[
-            ("channel", "color.channel"),
+use super::{unsupported, R};
+
+/// The built-in modules with the names of their functions, each with that of
+/// the built-in function it behaves as. No name: not implemented.
+const MODULES: [(&str, &[(&str, &str)]); 7] = [
+    (
+        "color",
+        &[
             ("red", "red"),
             ("green", "green"),
             ("blue", "blue"),
+            ("mix", "mix"),
+            ("invert", "color.invert"),
             ("hue", "hue"),
             ("saturation", "saturation"),
             ("lightness", "lightness"),
-            ("whiteness", "whiteness"),
-            ("blackness", "blackness"),
+            ("adjust-hue", ""),
+            ("lighten", ""),
+            ("darken", ""),
+            ("saturate", ""),
+            ("desaturate", ""),
+            ("grayscale", "color.grayscale"),
+            ("hwb", ""),
+            ("whiteness", "color.whiteness"),
+            ("blackness", "color.blackness"),
+            ("opacify", ""),
+            ("fade-in", ""),
+            ("transparentize", ""),
+            ("fade-out", ""),
             ("alpha", "color.alpha"),
             ("opacity", "color.alpha"),
-            ("mix", "mix"),
+            ("space", ""),
+            ("to-space", ""),
+            ("is-legacy", ""),
+            ("is-missing", ""),
+            ("is-in-gamut", ""),
+            ("to-gamut", ""),
+            ("channel", "color.channel"),
+            ("same", ""),
+            ("is-powerless", ""),
             ("complement", "complement"),
-            ("grayscale", "color.grayscale"),
-            ("invert", "color.invert"),
             ("adjust", "adjust-color"),
             ("scale", "scale-color"),
             ("change", "change-color"),
             ("ie-hex-str", "ie-hex-str"),
         ],
-        _ => &[],
-    };
-    table.iter().find(|m| m.0 == name).map(|m| m.1)
+    ),
+    (
+        "list",
+        &[
+            ("length", "length"),
+            ("nth", "nth"),
+            ("set-nth", "set-nth"),
+            ("join", "join"),
+            ("append", "append"),
+            ("zip", "zip"),
+            ("index", "index"),
+            ("is-bracketed", "is-bracketed"),
+            ("separator", "list-separator"),
+            ("slash", "list.slash"),
+        ],
+    ),
+    (
+        "map",
+        &[
+            ("get", "map-get"),
+            ("set", "map.set"),
+            ("merge", "map-merge"),
+            ("remove", "map-remove"),
+            ("keys", "map-keys"),
+            ("values", "map-values"),
+            ("has-key", "map-has-key"),
+            ("deep-merge", ""),
+            ("deep-remove", ""),
+        ],
+    ),
+    (
+        "math",
+        &[
+            ("abs", "math.abs"),
+            ("acos", ""),
+            ("asin", ""),
+            ("atan", ""),
+            ("atan2", ""),
+            ("ceil", "ceil"),
+            ("clamp", ""),
+            ("cos", ""),
+            ("compatible", "comparable"),
+            ("floor", "floor"),
+            ("hypot", ""),
+            ("is-unitless", "unitless"),
+            ("log", ""),
+            ("max", "math.max"),
+            ("min", "math.min"),
+            ("percentage", "percentage"),
+            ("pow", ""),
+            ("random", "random"),
+            ("round", "math.round"),
+            ("sin", ""),
+            ("sqrt", ""),
+            ("tan", ""),
+            ("unit", "unit"),
+            ("div", "math.div"),
+        ],
+    ),
+    (
+        "meta",
+        &[
+            ("feature-exists", ""),
+            ("inspect", "inspect"),
+            ("type-of", "type-of"),
+            ("keywords", "keywords"),
+            ("calc-name", ""),
+            ("calc-args", ""),
+            ("accepts-content", ""),
+            ("global-variable-exists", "global-variable-exists"),
+            ("variable-exists", "variable-exists"),
+            ("function-exists", "function-exists"),
+            ("mixin-exists", "mixin-exists"),
+            ("content-exists", ""),
+            ("module-variables", ""),
+            ("module-functions", ""),
+            ("module-mixins", ""),
+            ("get-function", "get-function"),
+            ("get-mixin", ""),
+            ("call", "call"),
+        ],
+    ),
+    (
+        "selector",
+        &[
+            ("is-superselector", ""),
+            ("simple-selectors", ""),
+            ("parse", ""),
+            ("nest", ""),
+            ("append", ""),
+            ("extend", ""),
+            ("replace", ""),
+            ("unify", ""),
+        ],
+    ),
+    (
+        "string",
+        &[
+            ("unquote", "unquote"),
+            ("quote", "quote"),
+            ("to-upper-case", "to-upper-case"),
+            ("to-lower-case", "to-lower-case"),
+            ("length", "str-length"),
+            ("insert", "str-insert"),
+            ("index", "str-index"),
+            ("slice", "str-slice"),
+            ("unique-id", "unique-id"),
+            ("split", ""),
+        ],
+    ),
+];
+
+/// A function of a built-in module: its place in `MODULES`.
+pub fn builtin_function(module: &str, name: &str) -> Option<u32> {
+    let m = MODULES.iter().position(|m| m.0 == module)?;
+    let at = MODULES[m].1.iter().position(|f| f.0 == name)?;
+    Some((m << 8 | at) as u32)
+}
+
+/// Its name in the module.
+pub fn member_name(function: u32) -> &'static str {
+    MODULES[function as usize >> 8].1[function as usize & 0xff].0
+}
+
+/// The built-in function it behaves as, unless that is not implemented.
+pub fn behaves_as(function: u32) -> R<&'static str> {
+    let (module, functions) = MODULES[function as usize >> 8];
+    match functions[function as usize & 0xff] {
+        (name, "") => unsupported(format!("{module}.{name}()")),
+        (_, target) => Ok(target),
+    }
+}
+
+pub fn builtin_mixin(module: &str, name: &str) -> bool {
+    module == "meta" && matches!(name, "load-css" | "apply")
 }
 
 pub fn builtin_module(name: &str) -> Option<&'static str> {
-    ["color", "list", "map", "math", "meta", "selector", "string"].into_iter().find(|m| *m == name)
+    MODULES.iter().map(|m| m.0).find(|m| *m == name)
 }
 
 pub fn builtin_variable(module: &str, name: &str) -> Option<f64> {
