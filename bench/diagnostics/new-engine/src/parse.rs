@@ -56,6 +56,11 @@ pub struct Parser<'e, 'a> {
     base: u32,
     frame: Frame,
     kind: In,
+    /// Inside a style rule, mixin, content block or unknown at-rule, where
+    /// declarations may be written.
+    declares: bool,
+    /// Inside a style rule, mixin or content block.
+    extends: bool,
     /// Only `@if` and loops enclose this point.
     flow_only: bool,
     /// `/` divides here.
@@ -92,6 +97,8 @@ impl<'e, 'a> Parser<'e, 'a> {
             base,
             frame: Frame::default(),
             kind: In::File,
+            declares: false,
+            extends: false,
             flow_only: true,
             in_parens: false,
             paren_slashes: 0,
@@ -143,6 +150,10 @@ impl<'e, 'a> Parser<'e, 'a> {
     fn todo<T>(&self, message: &str) -> R<T> {
         let line = 1 + self.s[..self.at.min(self.s.len())].iter().filter(|&&b| b == b'\n').count();
         unsupported(format!("{message} (line {line})"))
+    }
+    /// Dart Sass reports this only when the code runs, and accepts it otherwise.
+    fn err_if_run<T>(&self, message: &str) -> R<T> {
+        self.todo(message)
     }
     fn expect(&mut self, c: u8) -> R<()> {
         if self.peek() != c {
@@ -425,6 +436,16 @@ impl<'e, 'a> Parser<'e, 'a> {
         })
     }
 
+    /// Parses a block that may hold declarations, and `@extend` if asked.
+    fn declaring(&mut self, extends: bool, f: impl FnOnce(&mut Self) -> R<Block>) -> R<Block> {
+        let was = (self.declares, self.extends);
+        self.declares = true;
+        self.extends |= extends;
+        let block = f(self)?;
+        (self.declares, self.extends) = was;
+        Ok(block)
+    }
+
     fn scoped(&mut self, flow: bool, f: impl FnOnce(&mut Self) -> R<Block>) -> R<Block> {
         let (block, clears) = self.scope(flow, f)?;
         if clears.is_empty() {
@@ -632,8 +653,11 @@ impl<'e, 'a> Parser<'e, 'a> {
             }
             return self.err("expected \"{\".");
         }
+        if sel.len == 0 {
+            return self.err("expected \"}\".");
+        }
         let open = self.at;
-        let body = self.block(false)?;
+        let body = self.declaring(true, |p| p.block(false))?;
         Ok(Stmt::Rule(sel, body, self.base + open as u32, self.base + self.at as u32))
     }
 
@@ -700,7 +724,7 @@ impl<'e, 'a> Parser<'e, 'a> {
             return self.style_rule();
         }
         self.ws()?;
-        if self.at_top() {
+        if !self.declares {
             return self.err("expected \"{\".");
         }
         let mut value = NONE;
@@ -956,6 +980,9 @@ impl<'e, 'a> Parser<'e, 'a> {
                 Stmt::Media(query, self.block(false)?)
             }
             "extend" => {
+                if !self.extends {
+                    return self.err("@extend may only be used within style rules.");
+                }
                 let mut text = self.raw_until_block()?;
                 let mut optional = false;
                 let last = (text.start + text.len) as usize - 1;
@@ -1012,7 +1039,7 @@ impl<'e, 'a> Parser<'e, 'a> {
                 let name = self.tpl(&[text]);
                 let value = self.raw_until_block()?;
                 if self.peek() == b'{' {
-                    Stmt::At(name, value, self.block(false)?)
+                    Stmt::At(name, value, self.declaring(false, |p| p.block(false))?)
                 } else {
                     self.end_statement()?;
                     Stmt::AtLeaf(name, value)
@@ -1083,16 +1110,18 @@ impl<'e, 'a> Parser<'e, 'a> {
                 has_content: false,
             };
             let mut first = 0;
-            let body = self.scoped(false, |p| {
-                first = p.frame.next;
-                if params.is_some() {
-                    p.parameters(&mut decl)?;
-                    p.ws()?;
-                }
-                p.expect(b'{')?;
-                let block = p.statements(false)?;
-                p.expect(b'}')?;
-                Ok(block)
+            let body = self.declaring(true, |p| {
+                p.scoped(false, |p| {
+                    first = p.frame.next;
+                    if params.is_some() {
+                        p.parameters(&mut decl)?;
+                        p.ws()?;
+                    }
+                    p.expect(b'{')?;
+                    let block = p.statements(false)?;
+                    p.expect(b'}')?;
+                    Ok(block)
+                })
             })?;
             decl.body = body;
             decl.slots = first;
@@ -1269,7 +1298,7 @@ impl<'e, 'a> Parser<'e, 'a> {
         let outer = std::mem::take(&mut self.frame);
         let outer_kind = std::mem::replace(&mut self.kind, if mixin { In::Mixin } else { In::Function });
         self.has_content = false;
-        decl.body = self.scoped(false, |p| {
+        let parse = |p: &mut Self| {
             if p.peek() == b'(' {
                 p.parameters(&mut decl)?;
             } else if !mixin {
@@ -1280,7 +1309,8 @@ impl<'e, 'a> Parser<'e, 'a> {
             let block = p.statements(false)?;
             p.expect(b'}')?;
             Ok(block)
-        })?;
+        };
+        decl.body = if mixin { self.declaring(true, |p| p.scoped(false, parse))? } else { self.scoped(false, parse)? };
         decl.has_content = self.has_content;
         self.kind = outer_kind;
         decl.slots = std::mem::replace(&mut self.frame, outer).max;
@@ -1927,7 +1957,7 @@ impl<'e, 'a> Parser<'e, 'a> {
             let op = self.peek();
             self.at += len;
             if level == 5 && self.strict_calc && !(spaced && is_space(self.peek())) {
-                return self.err("\"+\" and \"-\" must be surrounded by whitespace in calculations.");
+                return self.err_if_run("\"+\" and \"-\" must be surrounded by whitespace in calculations.");
             }
             self.ws()?;
             if op == b'%' && (self.ends_expression() || self.peek() == b'!') {
@@ -2363,7 +2393,7 @@ impl<'e, 'a> Parser<'e, 'a> {
                 if c == b'(' && text != "not" {
                     return self.function(text);
                 }
-                if c == b'.' && (self.peek_at(1) == b'$' || self.starts_ident_at(1)) {
+                if c == b'.' && self.peek_at(1) != b'.' {
                     return self.namespaced(text);
                 }
                 match text {
@@ -2577,7 +2607,7 @@ impl<'e, 'a> Parser<'e, 'a> {
         let mut parts = [NONE; 3];
         for i in 0..args.len as usize {
             if i > 2 {
-                return self.err("Only 3 arguments allowed.");
+                return self.err_if_run("Only 3 arguments allowed.");
             }
             parts[i] = self.e.ast.extra[args.start as usize + i];
         }
@@ -2587,15 +2617,15 @@ impl<'e, 'a> Parser<'e, 'a> {
                 "condition" => 0,
                 "if-true" => 1,
                 "if-false" => 2,
-                _ => return self.err("No such parameter."),
+                _ => return self.err_if_run("No such parameter."),
             };
             if parts[slot] != NONE {
-                return self.err("An argument was passed both by position and by name.");
+                return self.err_if_run("An argument was passed both by position and by name.");
             }
             parts[slot] = self.e.ast.extra[at + 1];
         }
         if parts.contains(&NONE) {
-            return self.err("Missing argument in if().");
+            return self.err_if_run("Missing argument in if().");
         }
         let t = self.tpl(&parts);
         Ok(self.push(Expr::If(t.start)))

@@ -312,12 +312,12 @@ impl<'a> Engine<'a> {
 
     // ---- text -----------------------------------------------------------
 
-    pub fn write_calc_num(&self, out: &mut Vec<u8>, unit: u32, n: f64) -> R<()> {
+    pub fn write_calc_num(&self, out: &mut Vec<u8>, unit: u32, n: f64, inspect: bool) -> R<()> {
         if unit >= UNIT_COMPLEX {
             return unsupported("writing a number with several units");
         }
         if n.is_finite() {
-            write_f64(out, n);
+            if inspect { write_exact(out, n) } else { write_f64(out, n) }
             self.write_unit(out, unit);
             return Ok(());
         }
@@ -335,9 +335,9 @@ impl<'a> Engine<'a> {
         Ok(())
     }
 
-    pub fn write_calc_arg(&self, out: &mut Vec<u8>, v: V) -> R<()> {
+    pub fn write_calc_arg(&self, out: &mut Vec<u8>, v: V, inspect: bool) -> R<()> {
         match v {
-            V::Num(u, n) => self.write_calc_num(out, u, n),
+            V::Num(u, n) => self.write_calc_num(out, u, n, inspect),
             V::CalcOp(id) => {
                 let op = self.calc_ops[id as usize];
                 let level = |o: u8| if matches!(o, b'+' | b'-') { 1 } else { 2 };
@@ -346,7 +346,7 @@ impl<'a> Engine<'a> {
                     _ => None,
                 };
                 let left = inner(op.left).is_some_and(|o| level(o) < level(op.op));
-                self.write_parens(out, op.left, left)?;
+                self.write_parens(out, op.left, left, inspect)?;
                 out.push(b' ');
                 out.push(op.op);
                 out.push(b' ');
@@ -357,17 +357,17 @@ impl<'a> Engine<'a> {
                     (None, b'/') => matches!(op.right, V::Num(u, n) if !n.is_finite() && u != 0),
                     _ => false,
                 };
-                self.write_parens(out, op.right, right)
+                self.write_parens(out, op.right, right, inspect)
             }
-            v => self.write(out, v, false, true),
+            v => self.write(out, v, inspect, true),
         }
     }
 
-    fn write_parens(&self, out: &mut Vec<u8>, v: V, parens: bool) -> R<()> {
+    fn write_parens(&self, out: &mut Vec<u8>, v: V, parens: bool, inspect: bool) -> R<()> {
         if parens {
             out.push(b'(');
         }
-        self.write_calc_arg(out, v)?;
+        self.write_calc_arg(out, v, inspect)?;
         if parens {
             out.push(b')');
         }

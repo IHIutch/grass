@@ -1134,7 +1134,7 @@ impl<'a> Engine<'a> {
     }
 
     fn rule_with(&mut self, sel: u32, body: Block, open: u32, end: u32) -> R<()> {
-        let node = self.add_block(self.run.parent, Kind::Rule, sel, NONE, |e, n| e.is_rule_node(n));
+        let node = self.add_block(self.run.parent, Kind::Rule, sel, NONE, |e, n| e.is_rule_node(n))?;
         self.run.last_end = open;
         self.run.at_open = true;
         let parent = std::mem::replace(&mut self.run.parent, node);
@@ -1176,7 +1176,7 @@ impl<'a> Engine<'a> {
             }
         }
         let text = self.strs.intern(&names.join(", "));
-        let node = self.add_block(self.run.parent, Kind::Keyframe, text, 0, |e, n| e.is_rule_node(n));
+        let node = self.add_block(self.run.parent, Kind::Keyframe, text, 0, |e, n| e.is_rule_node(n))?;
         let parent = std::mem::replace(&mut self.run.parent, node);
         self.ends_at(NONE);
         self.exec(body)?;
@@ -1210,7 +1210,7 @@ impl<'a> Engine<'a> {
                 || n.kind == Kind::Media
                     && !through.is_empty()
                     && e.media.lists[n.b as usize].iter().all(|q| through.contains(&q.text))
-        });
+        })?;
         let old_media = std::mem::replace(&mut self.run.media, list);
         let old_sources = std::mem::replace(&mut self.run.media_sources, sources);
         self.inside(node, body, true)?;
@@ -1237,7 +1237,7 @@ impl<'a> Engine<'a> {
         if !self.run.prefix.is_empty() {
             return error("At-rules may not be used within nested declarations.");
         }
-        let node = self.add_block(self.run.parent, kind, text, 0, |e, n| e.is_rule_node(n));
+        let node = self.add_block(self.run.parent, kind, text, 0, |e, n| e.is_rule_node(n))?;
         self.inside(node, body, !bare)
     }
 

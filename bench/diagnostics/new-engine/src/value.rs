@@ -165,8 +165,32 @@ pub fn fuzzy_round(n: f64) -> f64 {
     }
 }
 
-/// Writes a number the way Sass does: at most ten decimals, rounding the
-/// shortest decimal that identifies the double.
+/// Writes a number as `inspect()` does: with every digit it needs.
+pub fn write_exact(out: &mut Vec<u8>, n: f64) {
+    if !n.is_finite() || n.fract() == 0.0 {
+        write_f64(out, n);
+    } else {
+        put(out, shortest(n).as_bytes());
+    }
+}
+
+/// The shortest decimal that identifies the double. Of two that are equally
+/// close JavaScript takes the even one, which formatting to a fixed number of
+/// digits does too.
+fn shortest(n: f64) -> String {
+    let text = format!("{n:e}");
+    let digits = text.bytes().take_while(|&b| b != b'e').filter(u8::is_ascii_digit).count();
+    let even = format!("{n:.*e}", digits - 1);
+    let exact = if even.parse() == Ok(n) { even } else { text };
+    let (digits, exponent) = exact.split_once('e').unwrap();
+    let decimals = digits.len() as i32 - digits.find('.').map_or(digits.len() as i32, |i| i as i32 + 1);
+    let decimals = decimals - exponent.parse::<i32>().unwrap();
+    // More decimals than the double needs would show digits of its own.
+    format!("{n:.*}", decimals.max(0) as usize)
+}
+
+/// Writes a number as CSS: at most ten decimals, rounding the shortest
+/// decimal that identifies the double.
 pub fn write_f64(out: &mut Vec<u8>, n: f64) {
     if !n.is_finite() {
         out.extend_from_slice(if n.is_nan() { b"NaN" } else if n < 0.0 { b"-Infinity" } else { b"Infinity" });
@@ -241,7 +265,7 @@ fn write_f64_slow(out: &mut Vec<u8>, n: f64) {
         put(out, text.as_bytes());
         return;
     }
-    let text = format!("{a}");
+    let text = shortest(a);
     let (int, frac) = text.split_once('.').unwrap_or((&text, ""));
     let mut digits: Vec<u8> = std::iter::once(b'0').chain(int.bytes()).chain(frac.bytes().take(10)).collect();
     let point = 1 + int.len();
@@ -739,7 +763,7 @@ impl<'a> Engine<'a> {
     pub fn write(&self, out: &mut Vec<u8>, v: V, inspect: bool, quote: bool) -> R<()> {
         match v {
             V::Num(u, n) if u < UNIT_COMPLEX && n.is_finite() => {
-                write_f64(out, n);
+                if inspect { write_exact(out, n) } else { write_f64(out, n) }
                 put(out, self.strs.get(u).as_bytes());
             }
             V::Str(quoted, id) => {
@@ -765,7 +789,7 @@ impl<'a> Engine<'a> {
             V::Bool(b) => out.extend_from_slice(if b { b"true" } else { b"false" }),
             V::Num(u, n) => {
                 put(out, b"calc(");
-                self.write_calc_num(out, u, n)?;
+                self.write_calc_num(out, u, n, inspect)?;
                 out.push(b')');
             }
             V::Slash(s) => {
@@ -798,11 +822,11 @@ impl<'a> Engine<'a> {
                     if i > 0 {
                         put(out, b", ");
                     }
-                    self.write_calc_arg(out, arg)?;
+                    self.write_calc_arg(out, arg, inspect)?;
                 }
                 out.push(b')');
             }
-            V::CalcOp(_) => self.write_calc_arg(out, v)?,
+            V::CalcOp(_) => self.write_calc_arg(out, v, inspect)?,
             V::Func(f) => {
                 if !inspect {
                     return error(format!("{} isn't a valid CSS value.", self.inspect(v)));

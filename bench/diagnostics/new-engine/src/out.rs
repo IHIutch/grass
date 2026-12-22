@@ -117,26 +117,39 @@ impl Out {
 impl<'a> Engine<'a> {
     /// Whether anything visible follows `node` in its parent.
     #[inline]
-    pub fn has_following(&self, node: u32) -> bool {
-        let mut at = self.out.nodes[node as usize].next;
-        while at != NONE {
-            if self.node_counts(at) {
-                return true;
-            }
-            at = self.out.nodes[at as usize].next;
+    fn has_following(&self, node: u32) -> R<bool> {
+        if self.out.nodes[node as usize].next == NONE {
+            return Ok(false);
         }
-        false
+        let any = |extended: bool| {
+            let mut at = self.out.nodes[node as usize].next;
+            while at != NONE {
+                if self.node_counts(at, extended) {
+                    return true;
+                }
+                at = self.out.nodes[at as usize].next;
+            }
+            false
+        };
+        // Extensions so far may have revealed a placeholder rule, but they are
+        // only applied at the end.
+        let visible = any(false);
+        if !visible && !self.extends.is_empty() && any(true) {
+            return unsupported("a rule after an at-rule with an extended placeholder");
+        }
+        Ok(visible)
     }
 
-    /// Visibility while the stylesheet still runs. A placeholder rule counts,
-    /// because a later `@extend` can reveal it.
-    fn node_counts(&self, node: u32) -> bool {
+    /// Visibility while the stylesheet still runs, with or without the rules
+    /// that only an `@extend` can reveal.
+    fn node_counts(&self, node: u32, extended: bool) -> bool {
         let n = &self.out.nodes[node as usize];
         match n.kind {
+            Kind::Rule if !extended && self.sel_invisible(n.a) => false,
             Kind::Rule | Kind::Media | Kind::Supports | Kind::Keyframe => {
                 let mut at = n.first;
                 while at != NONE {
-                    if self.node_counts(at) {
+                    if self.node_counts(at, extended) {
                         return true;
                     }
                     at = self.out.nodes[at as usize].next;
@@ -148,10 +161,10 @@ impl<'a> Engine<'a> {
     }
 
     /// The node that declarations in `parent` go to, which is a fresh copy
-    /// if something visible was placed after it.
+    /// if anything was placed after it, even something that prints nothing.
     #[inline]
     pub fn leaf_parent(&mut self, parent: u32) -> u32 {
-        if parent != ROOT && self.rule != NONE && self.has_following(parent) {
+        if parent != ROOT && self.out.nodes[parent as usize].next != NONE {
             self.out.copy(parent)
         } else {
             parent
@@ -160,11 +173,11 @@ impl<'a> Engine<'a> {
 
     /// Adds a block below `parent`, first climbing out of nodes that the
     /// block cannot nest in.
-    pub fn add_block(&mut self, mut parent: u32, kind: Kind, a: u32, b: u32, through: impl Fn(&Self, u32) -> bool) -> u32 {
+    pub fn add_block(&mut self, mut parent: u32, kind: Kind, a: u32, b: u32, through: impl Fn(&Self, u32) -> bool) -> R<u32> {
         while parent != ROOT && through(self, parent) {
             parent = self.out.nodes[parent as usize].parent;
         }
-        if parent != ROOT && self.has_following(parent) {
+        if parent != ROOT && self.has_following(parent)? {
             let p = self.out.nodes[parent as usize];
             let last = self.out.nodes[p.parent as usize].last;
             let l = self.out.nodes[last as usize];
@@ -174,7 +187,7 @@ impl<'a> Engine<'a> {
                 self.out.copy(parent)
             };
         }
-        self.out.add(parent, kind, a, b)
+        Ok(self.out.add(parent, kind, a, b))
     }
 
     #[inline]

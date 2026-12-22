@@ -73,6 +73,12 @@ impl Color {
         Color { space: Space::Rgb, ch: [r, g, b], alpha, format: NONE }
     }
 
+    /// An HSL color. A negative saturation means the opposite hue.
+    pub fn from_hsl([hue, s, l]: [f64; 3], alpha: f64, format: u32) -> Color {
+        let hue = if s < 0.0 && !fuzzy_eq(s, 0.0) { hue.rem_euclid(360.0) + 180.0 } else { hue };
+        Color { space: Space::Hsl, ch: [normal_hue(hue), s.abs(), l], alpha, format }
+    }
+
     pub fn from_hex(rgb: u32, alpha: f64) -> Color {
         Color::from_rgb(f64::from(rgb >> 16 & 255), f64::from(rgb >> 8 & 255), f64::from(rgb & 255), alpha)
     }
@@ -121,7 +127,8 @@ impl Color {
             hue += 180.0;
             saturation = saturation.abs();
         }
-        [hue.rem_euclid(360.0), saturation, lightness * 100.0]
+        let hue = if fuzzy_eq(saturation, 0.0) { 0.0 } else { normal_hue(hue) };
+        [hue, saturation, lightness * 100.0]
     }
 
     pub fn hwb(&self) -> [f64; 3] {
@@ -143,6 +150,11 @@ impl Color {
         };
         Color { space, ch, alpha: self.alpha, format: NONE }
     }
+}
+
+/// From 0 to 360. The detour costs some digits, which `inspect()` shows.
+fn normal_hue(hue: f64) -> f64 {
+    (hue.rem_euclid(360.0) + 360.0) % 360.0
 }
 
 fn hue_channel(m1: f64, m2: f64, mut hue: f64) -> f64 {
@@ -179,43 +191,34 @@ impl<'a> Engine<'a> {
             return;
         }
         let opaque = fuzzy_eq(c.alpha, 1.0);
+        let write = if inspect { write_exact } else { write_f64 };
         if inspect && c.space == Space::Hwb {
             out.extend_from_slice(b"hwb(");
-            write_f64(out, c.ch[0]);
+            write(out, c.ch[0]);
             for v in &c.ch[1..] {
                 out.push(b' ');
-                write_f64(out, *v);
+                write(out, *v);
                 out.push(b'%');
             }
             if !opaque {
                 out.extend_from_slice(b" / ");
-                write_f64(out, c.alpha);
+                write(out, c.alpha);
             }
             out.push(b')');
             return;
         }
-        if c.space == Space::Hsl {
-            return write_hsl(out, c);
+        let max = if c.space == Space::Rgb { 255.0 } else { 100.0 };
+        let bounded = &c.ch[usize::from(c.space != Space::Rgb)..];
+        let visible = bounded.iter().all(|&v| fuzzy_le(0.0, v) && fuzzy_le(v, max));
+        if c.space == Space::Hsl || !visible && !inspect {
+            return write_hsl(out, c, write);
         }
         let rgb = c.rgb();
-        if rgb.iter().any(|v| !(-0.0001..=255.0001).contains(v)) {
-            return write_hsl(out, c);
+        let hex = |v: &f64| fuzzy_int(*v).is_some_and(|i| (0..256).contains(&i));
+        if c.format == FORMAT_FN || !opaque || !rgb.iter().all(hex) {
+            return if c.space == Space::Hwb { write_hsl(out, c, write) } else { write_rgb(out, rgb, c.alpha, write) };
         }
-        let fractional = rgb.iter().any(|v| (v - v.round()).abs() > 1e-10);
-        if fractional {
-            if c.space == Space::Hwb {
-                return write_hsl(out, c);
-            }
-            return write_rgb(out, rgb, c.alpha);
-        }
-        if c.space == Space::Hwb && !opaque {
-            return write_hsl(out, c);
-        }
-        let ints = rgb.map(|v| v.round());
-        if c.format == FORMAT_FN && c.space == Space::Rgb || !opaque {
-            return write_rgb(out, ints, c.alpha);
-        }
-        let hex = ints.iter().fold(0, |h, v| h << 8 | *v as u32);
+        let hex = rgb.iter().fold(0, |h, v| h << 8 | v.round() as u32);
         if let Some(name) = name_of(hex) {
             out.extend_from_slice(name.as_bytes());
         } else {
@@ -227,35 +230,35 @@ impl<'a> Engine<'a> {
     }
 }
 
-fn write_rgb(out: &mut Vec<u8>, rgb: [f64; 3], alpha: f64) {
+fn write_rgb(out: &mut Vec<u8>, rgb: [f64; 3], alpha: f64, write: fn(&mut Vec<u8>, f64)) {
     let opaque = fuzzy_eq(alpha, 1.0);
     out.extend_from_slice(if opaque { b"rgb(" } else { b"rgba(" });
     for (i, v) in rgb.iter().enumerate() {
         if i > 0 {
             out.extend_from_slice(b", ");
         }
-        write_f64(out, *v);
+        write(out, *v);
     }
     if !opaque {
         out.extend_from_slice(b", ");
-        write_f64(out, alpha);
+        write(out, alpha);
     }
     out.push(b')');
 }
 
-fn write_hsl(out: &mut Vec<u8>, c: &Color) {
+fn write_hsl(out: &mut Vec<u8>, c: &Color, write: fn(&mut Vec<u8>, f64)) {
     let opaque = fuzzy_eq(c.alpha, 1.0);
     let [h, s, l] = c.hsl();
     out.extend_from_slice(if opaque { b"hsl(" } else { b"hsla(" });
-    write_f64(out, h);
+    write(out, h);
     for v in [s, l] {
         out.extend_from_slice(b", ");
-        write_f64(out, v);
+        write(out, v);
         out.push(b'%');
     }
     if !opaque {
         out.extend_from_slice(b", ");
-        write_f64(out, c.alpha);
+        write(out, c.alpha);
     }
     out.push(b')');
 }

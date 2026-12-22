@@ -369,18 +369,16 @@ pub static BUILTINS: &[Builtin] = &[
     f("adjust-hue", &["color", "degrees"], 2, |e, a| {
         let c = color(e, a[0], "color")?;
         let degrees = angle(e, a[1], "degrees")?;
-        let mut hsl = c.to(Space::Hsl);
-        hsl.ch[0] = (hsl.ch[0] + degrees).rem_euclid(360.0);
-        Ok(e.color(hsl.to(c.space)))
+        let [h, s, l] = c.hsl();
+        Ok(e.color(Color::from_hsl([h + degrees, s, l], c.alpha, NONE).to(c.space)))
     }),
     f("complement", &["color", "space"], 1, |e, a| {
         if !matches!(a[1], V::Undef | V::Null) {
             return unsupported("complement() with a $space");
         }
         let c = color(e, a[0], "color")?;
-        let mut hsl = c.to(Space::Hsl);
-        hsl.ch[0] = (hsl.ch[0] + 180.0).rem_euclid(360.0);
-        Ok(e.color(hsl.to(c.space)))
+        let [h, s, l] = c.hsl();
+        Ok(e.color(Color::from_hsl([h + 180.0, s, l], c.alpha, NONE).to(c.space)))
     }),
     f("grayscale", COLOR, 1, |e, a| {
         if matches!(a[0], V::Num(..)) || is_special(e, a[0]) {
@@ -403,17 +401,9 @@ pub static BUILTINS: &[Builtin] = &[
         }
         let weight = if matches!(a[1], V::Undef) { 100.0 } else { bounded(e, a[1], "weight", 0.0, 100.0)? };
         let c = color(e, a[0], "color")?;
-        if weight == 0.0 {
-            return Ok(a[0]);
-        }
-        if c.space != Space::Rgb {
-            return unsupported("invert() of a color that isn't RGB");
-        }
-        let mut inverse = c;
-        inverse.ch = c.ch.map(|v| 255.0 - v);
-        inverse.format = NONE;
-        let result = if weight == 100.0 { inverse } else { mix_colors(&inverse, &c, weight / 100.0) };
-        Ok(e.color(result))
+        let [red, green, blue] = c.rgb().map(|v| 255.0 - v);
+        let inverse = Color::from_rgb(red, green, blue, c.alpha);
+        Ok(e.color(mix_colors(&inverse, &c, weight / 100.0).to(c.space)))
     }),
     f("opacify", AMOUNT, 2, |e, a| fade(e, a, 1.0)),
     f("fade-in", AMOUNT, 2, |e, a| fade(e, a, 1.0)),
@@ -995,22 +985,22 @@ fn hsl(e: &mut Engine, a: &[V], name: &str) -> R<V> {
     if a.iter().any(|&v| is_special(e, v)) {
         return css_call(e, name, a);
     }
-    let hue = angle(e, a[0], "hue")?.rem_euclid(360.0);
+    let hue = angle(e, a[0], "hue")?;
     let (_, s) = e.number(a[1], "$saturation: ")?;
     let (_, l) = e.number(a[2], "$lightness: ")?;
     let alpha = if a.len() > 3 { clamp(unit_or_percent(e, a[3], "alpha", 1.0)?, 1.0) } else { 1.0 };
     let s = if s.is_nan() { 0.0 } else { s.max(0.0) };
-    Ok(e.color(Color { space: Space::Hsl, ch: [hue, s, l], alpha, format: FORMAT_FN }))
+    Ok(e.color(Color::from_hsl([hue, s, l], alpha, FORMAT_FN)))
 }
 
 fn with_alpha(e: &mut Engine, c: &Color, alpha: f64) -> V {
-    let [r, g, b] = c.rgb().map(|v| v.clamp(0.0, 255.0));
+    let [r, g, b] = c.rgb();
     e.color(Color::from_rgb(r, g, b, clamp(alpha, 1.0)))
 }
 
 fn channel(e: &mut Engine, a: &[V], i: usize) -> R<V> {
     let v = color(e, a[0], "color")?.rgb()[i];
-    Ok(V::Num(0, fuzzy_round(v).clamp(0.0, 255.0)))
+    Ok(V::Num(0, fuzzy_round(v)))
 }
 
 fn mix_colors(a: &Color, b: &Color, weight: f64) -> Color {
@@ -1020,7 +1010,7 @@ fn mix_colors(a: &Color, b: &Color, weight: f64) -> Color {
     let w1 = (combined + 1.0) / 2.0;
     let w2 = 1.0 - w1;
     let (x, y) = (a.rgb(), b.rgb());
-    let ch = |i: usize| (x[i] * w1 + y[i] * w2).clamp(0.0, 255.0);
+    let ch = |i: usize| x[i] * w1 + y[i] * w2;
     Color::from_rgb(ch(0), ch(1), ch(2), (a.alpha * weight + b.alpha * (1.0 - weight)).clamp(0.0, 1.0))
 }
 
@@ -1036,7 +1026,7 @@ fn shift(e: &mut Engine, a: &[V], i: usize, sign: f64) -> R<V> {
 fn fade(e: &mut Engine, a: &[V], sign: f64) -> R<V> {
     let c = color(e, a[0], "color")?;
     let amount = bounded(e, a[1], "amount", 0.0, 1.0)?;
-    Ok(with_alpha(e, &c, (c.alpha + amount * sign).clamp(0.0, 1.0)))
+    Ok(e.color(Color { alpha: (c.alpha + amount * sign).clamp(0.0, 1.0), format: NONE, ..c }))
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -1094,46 +1084,33 @@ fn update(e: &mut Engine, a: &[V], how: Update) -> R<V> {
             e.number(a[i], &format!("${name}: "))?.1
         });
     }
-    let apply = |now: f64, p: Option<f64>, max: f64| match (p, how) {
+    // A channel that is already out of range may not move further out.
+    let apply = |now: f64, p: Option<f64>, max: f64, clamp: (bool, bool)| match (p, how) {
         (None, _) => now,
         (Some(p), Update::Change) => p,
+        (Some(p), Update::Adjust) if clamp.0 && now + p < 0.0 => (now + p).max(now.min(0.0)),
+        (Some(p), Update::Adjust) if clamp.1 && now + p > max => (now + p).min(now.max(max)),
         (Some(p), Update::Adjust) => now + p,
-        (Some(p), Update::Scale) => now + if p > 0.0 { (max - now) * p } else { now * p },
+        (Some(p), Update::Scale) if p > 0.0 => if now >= max { now } else { now + (max - now) * p },
+        (Some(p), Update::Scale) => if now <= 0.0 { now } else { now + now * p },
     };
-    let alpha = apply(c.alpha, p[9], 1.0).clamp(0.0, 1.0);
+    let alpha = apply(c.alpha, p[9], 1.0, (true, true)).clamp(0.0, 1.0);
     let result = if rgb {
-        let ch = c.rgb();
-        let mut out = [0.0; 3];
-        for i in 0..3 {
-            out[i] = apply(ch[i], p[i + 1], 255.0);
-            if how == Update::Adjust {
-                out[i] = out[i].clamp(0.0, 255.0);
-            }
-        }
-        Color::from_rgb(out[0], out[1], out[2], alpha)
+        let now = c.rgb();
+        let [red, green, blue] = [0, 1, 2].map(|i| apply(now[i], p[i + 1], 255.0, (true, true)));
+        Color::from_rgb(red, green, blue, alpha).to(c.space)
     } else if hsl || set(4) {
         let now = c.hsl();
-        let mut hue = match (p[4], how) {
+        let hue = match (p[4], how) {
             (None, _) => now[0],
             (Some(h), Update::Change) => h,
             (Some(h), _) => now[0] + h,
         };
-        let mut s = apply(now[1], p[5], 100.0);
-        if s < 0.0 {
-            if how == Update::Adjust {
-                s = 0.0;
-            } else {
-                s = -s;
-                hue += 180.0;
-            }
-        }
-        let l = apply(now[2], p[6], 100.0);
-        let hsl = Color { space: Space::Hsl, ch: [hue, s, l], alpha, format: NONE };
-        if c.space == Space::Hsl { hsl } else { hsl.to(c.space) }
-    } else if set(9) {
-        Color { alpha, format: if c.format == FORMAT_FN { FORMAT_FN } else { NONE }, ..c }
+        let s = apply(now[1], p[5], 100.0, (true, false));
+        let l = apply(now[2], p[6], 100.0, (false, false));
+        Color::from_hsl([hue, s, l], alpha, NONE).to(c.space)
     } else {
-        return Ok(a[0]);
+        Color { alpha, format: NONE, ..c }
     };
     Ok(e.color(result))
 }
