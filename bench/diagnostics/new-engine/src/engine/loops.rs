@@ -2,11 +2,9 @@
 //! register machine. Units are worked out once, when the loop is compiled.
 //! Anything it cannot prove numeric runs the ordinary way.
 
-use crate::ast::*;
-use crate::base::*;
-use crate::eval::modulo;
-use crate::value::*;
-use crate::Engine;
+use super::Engine;
+use crate::program::*;
+use crate::values::*;
 
 const REGS: usize = 64;
 
@@ -66,8 +64,10 @@ pub struct Loop {
     ok: bool,
 }
 
-struct Builder<'e, 'a> {
-    e: &'e Engine<'a>,
+struct Builder<'e> {
+    ast: &'e Ast,
+    /// The variables of the frame at hand.
+    locals: &'e [V],
     out: Loop,
     next: u8,
     /// Blocks inside the loop body. Writes there may not happen.
@@ -76,7 +76,7 @@ struct Builder<'e, 'a> {
 
 type B<T> = Option<T>;
 
-impl Builder<'_, '_> {
+impl Builder<'_> {
     fn reg(&mut self) -> B<u8> {
         let r = self.next;
         self.next += 1;
@@ -100,7 +100,7 @@ impl Builder<'_, '_> {
     }
 
     fn enter_var(&mut self, slot: u32) -> B<usize> {
-        let K::Num(unit, _) = self.e.local(slot).k() else { return None };
+        let K::Num(unit, _) = self.locals[slot as usize].k() else { return None };
         let reg = self.reg()?;
         self.out.vars.push(Var { slot, reg, unit, enters: true, written: false });
         Some(self.out.vars.len() - 1)
@@ -108,9 +108,9 @@ impl Builder<'_, '_> {
 
     /// Computes an expression; returns its register and unit.
     fn value(&mut self, e: u32) -> B<(u8, u32)> {
-        match self.e.ast.exprs[e as usize] {
+        match self.ast.exprs[e as usize] {
             Expr::Lit(l) => {
-                let K::Num(unit, n) = self.e.ast.lits[l as usize].k() else { return None };
+                let K::Num(unit, n) = self.ast.lits[l as usize].k() else { return None };
                 let known = self.out.consts.iter().find(|c| c.1.to_bits() == n.to_bits()).map(|c| c.0);
                 let reg = match known {
                     Some(r) => r,
@@ -161,11 +161,11 @@ impl Builder<'_, '_> {
 
     /// Emits a condition that jumps when it equals `sense`.
     fn cond(&mut self, e: u32, sense: bool) -> B<Vec<usize>> {
-        match self.e.ast.exprs[e as usize] {
+        match self.ast.exprs[e as usize] {
             Expr::Paren(a) => self.cond(a, sense),
             Expr::Not(a) => self.cond(a, !sense),
             Expr::And(a, b) | Expr::Or(a, b) => {
-                let or = matches!(self.e.ast.exprs[e as usize], Expr::Or(..));
+                let or = matches!(self.ast.exprs[e as usize], Expr::Or(..));
                 let mut first = self.cond(a, or)?;
                 let second = self.cond(b, sense)?;
                 if or == sense {
@@ -203,7 +203,7 @@ impl Builder<'_, '_> {
 
     fn block(&mut self, b: Block) -> B<()> {
         for i in b.start..b.start + b.len {
-            match self.e.ast.stmts[i as usize] {
+            match self.ast.stmts[i as usize] {
                 Stmt::SetLocal(slot, e) => {
                     let mark = self.next;
                     let (from, unit) = self.value(e)?;
@@ -240,7 +240,7 @@ impl Builder<'_, '_> {
                     let mut done = Vec::new();
                     for c in 0..count {
                         let at = (start + c * 3) as usize;
-                        let [cond, start, len] = self.e.ast.extra[at..at + 3] else { return None };
+                        let [cond, start, len] = self.ast.extra[at..at + 3] else { return None };
                         let skip = if cond == NONE { Vec::new() } else { self.cond(cond, false)? };
                         self.block(Block { start, len })?;
                         done.push(self.emit(Do::Jump, 0, 0, 0, 0));
@@ -311,7 +311,7 @@ impl<'a> Engine<'a> {
             None if versions >= 32 || failed >= 8 => return false,
             None => {
                 let out = Loop { cond, vars: Vec::new(), consts: Vec::new(), steps: Vec::new(), ok: true };
-                let mut b = Builder { e: self, out, next: 0, nested: 0 };
+                let mut b = Builder { ast: &self.ast, locals: self.locals(), out, next: 0, nested: 0 };
                 b.out.ok = b.while_loop(cond, body).is_some();
                 let done = b.out;
                 let ok = done.ok;

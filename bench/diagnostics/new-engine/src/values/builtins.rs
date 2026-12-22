@@ -1,37 +1,61 @@
 //! Built-in functions. Every name Sass defines is listed, so an
 //! unimplemented one is an error rather than plain CSS.
 
-use crate::ast::Args;
-use crate::base::*;
-use crate::calc::CalcKind;
-use crate::eval::{truthy, ArgList, BUILTIN, PLAIN};
-use crate::value::*;
-use crate::Engine;
+use super::base::*;
+use super::calc::CalcKind;
+use super::names;
+use super::ops::*;
+use super::value::*;
 
-type F = for<'a> fn(&mut Engine<'a>, &[V]) -> R<V>;
+pub type F = for<'a> fn(&mut Values<'a>, &[V]) -> R<V>;
+
+/// Questions about the program, which these functions cannot answer.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Ask {
+    Variable,
+    Function,
+    Mixin,
+    GetFunction,
+}
+
+/// How a built-in function gets its result.
+#[derive(Clone, Copy)]
+pub enum Does {
+    /// Not implemented.
+    Nothing,
+    Compute(F),
+    Ask(Ask),
+}
 
 pub struct Builtin {
     pub name: &'static str,
-    params: &'static [&'static str],
+    pub params: &'static [&'static str],
     /// Parameters that must be given.
-    min: usize,
+    pub min: usize,
     /// Takes any number of further arguments.
-    rest: bool,
+    pub rest: bool,
     pub calc: Option<CalcKind>,
-    f: Option<F>,
+    pub does: Does,
 }
 
 const fn f(name: &'static str, params: &'static [&'static str], min: usize, f: F) -> Builtin {
-    Builtin { name, params, min, rest: false, calc: None, f: Some(f) }
+    Builtin { name, params, min, rest: false, calc: None, does: Does::Compute(f) }
 }
 const fn rest(name: &'static str, params: &'static [&'static str], min: usize, f: F) -> Builtin {
-    Builtin { name, params, min, rest: true, calc: None, f: Some(f) }
+    Builtin { name, params, min, rest: true, calc: None, does: Does::Compute(f) }
 }
 const fn calc(name: &'static str, kind: CalcKind, f: Option<F>) -> Builtin {
-    Builtin { name, params: &[], min: 1, rest: true, calc: Some(kind), f }
+    let does = match f {
+        Some(f) => Does::Compute(f),
+        None => Does::Nothing,
+    };
+    Builtin { name, params: &[], min: 1, rest: true, calc: Some(kind), does }
+}
+const fn ask(name: &'static str, params: &'static [&'static str], ask: Ask) -> Builtin {
+    Builtin { name, params, min: 1, rest: false, calc: None, does: Does::Ask(ask) }
 }
 const fn no(name: &'static str) -> Builtin {
-    Builtin { name, params: &[], min: 0, rest: true, calc: None, f: None }
+    Builtin { name, params: &[], min: 0, rest: true, calc: None, does: Does::Nothing }
 }
 
 const COLOR: &[&str] = &["color"];
@@ -70,7 +94,7 @@ pub static BUILTINS: &[Builtin] = &[
         if u != 0 {
             return error(format!("$number: Expected {} to have no units.", e.inspect(a[0])));
         }
-        Ok(V::Num(crate::syms::PERCENT, n * 100.0))
+        Ok(V::Num(names::PERCENT, n * 100.0))
     }),
     f("ceil", NUMBER, 1, |e, a| rounding(e, a, f64::ceil)),
     f("floor", NUMBER, 1, |e, a| rounding(e, a, f64::floor)),
@@ -257,44 +281,11 @@ pub static BUILTINS: &[Builtin] = &[
         }
         _ => error(format!("$args: {} is not an argument list.", e.inspect(a[0]))),
     }),
-    f("variable-exists", &["name"], 1, exists_variable),
-    f("global-variable-exists", &["name", "module"], 1, |e, a| {
-        if !a[1].is_unset() {
-            return unsupported("the $module argument");
-        }
-        exists_variable(e, a)
-    }),
-    f("function-exists", &["name", "module"], 1, |e, a| {
-        if !a[1].is_unset() {
-            return unsupported("the $module argument");
-        }
-        e.memo_impure();
-        let sym = name_of(e, a[0])?;
-        Ok(V::Bool(e.find_function(sym)?.is_some_and(|f| !calc_only(f))))
-    }),
-    f("mixin-exists", &["name", "module"], 1, |e, a| {
-        if !a[1].is_unset() {
-            return unsupported("the $module argument");
-        }
-        e.memo_impure();
-        let sym = name_of(e, a[0])?;
-        Ok(V::Bool(e.mixin_exists(sym)?))
-    }),
-    f("get-function", &["name", "css", "module"], 1, |e, a| {
-        if !a[2].is_unset() {
-            return unsupported("the $module argument");
-        }
-        let (_, id) = string(e, a[0], "name")?;
-        if !a[1].is_undef() && truthy(a[1]) {
-            return Ok(V::Func(PLAIN | id));
-        }
-        let sym = name_of(e, a[0])?;
-        match e.find_function(sym)? {
-            Some(f) if calc_only(f) => unsupported("a reference to a calculation function"),
-            Some(f) => Ok(V::Func(f)),
-            None => error(format!("Function not found: {}", e.strs.get(id))),
-        }
-    }),
+    ask("variable-exists", &["name"], Ask::Variable),
+    ask("global-variable-exists", &["name", "module"], Ask::Variable),
+    ask("function-exists", &["name", "module"], Ask::Function),
+    ask("mixin-exists", &["name", "module"], Ask::Mixin),
+    ask("get-function", &["name", "css", "module"], Ask::GetFunction),
     no("call"),
     no("feature-exists"),
     no("content-exists"),
@@ -325,10 +316,10 @@ pub static BUILTINS: &[Builtin] = &[
         let h = color(e, a[0], "color")?.hsl()[0];
         Ok(V::Num(e.strs.intern("deg"), h))
     }),
-    f("saturation", COLOR, 1, |e, a| Ok(V::Num(crate::syms::PERCENT, color(e, a[0], "color")?.hsl()[1]))),
-    f("lightness", COLOR, 1, |e, a| Ok(V::Num(crate::syms::PERCENT, color(e, a[0], "color")?.hsl()[2]))),
-    f("whiteness", COLOR, 1, |e, a| Ok(V::Num(crate::syms::PERCENT, color(e, a[0], "color")?.hwb()[1]))),
-    f("blackness", COLOR, 1, |e, a| Ok(V::Num(crate::syms::PERCENT, color(e, a[0], "color")?.hwb()[2]))),
+    f("saturation", COLOR, 1, |e, a| Ok(V::Num(names::PERCENT, color(e, a[0], "color")?.hsl()[1]))),
+    f("lightness", COLOR, 1, |e, a| Ok(V::Num(names::PERCENT, color(e, a[0], "color")?.hsl()[2]))),
+    f("whiteness", COLOR, 1, |e, a| Ok(V::Num(names::PERCENT, color(e, a[0], "color")?.hwb()[1]))),
+    f("blackness", COLOR, 1, |e, a| Ok(V::Num(names::PERCENT, color(e, a[0], "color")?.hwb()[2]))),
     f("alpha", COLOR, 1, |e, a| {
         if let K::Str(false, id) = a[0].k() {
             let s = e.strs.get(id);
@@ -425,7 +416,7 @@ pub static BUILTINS: &[Builtin] = &[
         if !matches!((a[0].k(), a[1].k()), (K::Num(..), K::Num(..))) {
             return unsupported("math.div() with something other than numbers");
         }
-        e.binary(crate::ast::Op::Div, a[0], a[1])
+        e.binary(Op::Div, a[0], a[1])
     }),
     f("math.round", NUMBER, 1, |e, a| rounding(e, a, f64::round)),
     f("math.abs", NUMBER, 1, |e, a| rounding(e, a, f64::abs)),
@@ -473,7 +464,7 @@ pub static BUILTINS: &[Builtin] = &[
             (Space::Rgb, _) => V::Num(0, v),
             (_, 0) => V::Num(e.strs.intern("deg"), v),
             // In this order, as Dart Sass rounds.
-            _ => V::Num(crate::syms::PERCENT, v * 100.0 / 100.0),
+            _ => V::Num(names::PERCENT, v * 100.0 / 100.0),
         })
     }),
     f("color.alpha", COLOR, 1, |e, a| match a[0].k() {
@@ -491,151 +482,29 @@ pub static BUILTINS: &[Builtin] = &[
 ];
 
 /// Calls the global function of that name.
-fn named(e: &mut Engine, name: &str, a: &[V]) -> R<V> {
-    BUILTINS.iter().find(|b| b.name == name).and_then(|b| b.f).unwrap()(e, a)
+fn named(e: &mut Values, name: &str, a: &[V]) -> R<V> {
+    match BUILTINS.iter().find(|b| b.name == name).unwrap().does {
+        Does::Compute(f) => f(e, a),
+        _ => unreachable!(),
+    }
 }
 
-const UPDATE: &[&str] = &[
+pub const UPDATE: &[&str] = &[
     "color", "red", "green", "blue", "hue", "saturation", "lightness", "whiteness", "blackness", "alpha", "space",
 ];
 
 /// Defined only as a calculation, so Sass does not count it as a function.
-fn calc_only(f: u32) -> bool {
-    f & BUILTIN != 0 && BUILTINS[(f & !BUILTIN) as usize].f.is_none() && BUILTINS[(f & !BUILTIN) as usize].calc.is_some()
-}
-
-impl<'a> Engine<'a> {
-    pub fn memo_impure(&mut self) {
-        self.memo.impure += 1;
-    }
-
-    pub fn call_builtin(&mut self, index: u32, args: &Args) -> R<V> {
-        let b = &BUILTINS[index as usize];
-        let count = args.len as usize;
-        if args.named_len > 0 && args.rest == NONE && count >= 1 && count >= b.min {
-            if let Some(v) = self.call_named(b, args)? {
-                return Ok(v);
-            }
-        }
-        if args.named_len > 0 || args.rest != NONE || count > 8 || b.params.len() > 8 || b.f.is_none() {
-            let list = self.arg_list_of(args)?;
-            return self.call_builtin_list(index, list);
-        }
-        let mut values = [V::Undef; 8];
-        for i in 0..count {
-            let v = self.operand(self.ast.extra[args.start as usize + i])?;
-            values[i] = self.unslash(v);
-        }
-        if count > b.params.len() && !b.rest || count < b.min {
-            return self.wrong_count(b, count);
-        }
-        match b.f {
-            Some(f) => f(self, &values[..b.params.len().max(count)]),
-            None => unsupported(format!("{}()", b.name)),
-        }
-    }
-
-    /// Every required argument by position and others by name, the usual form
-    /// of the color functions. None, before it evaluates anything, if it is not this
-    /// simple.
-    fn call_named(&mut self, b: &Builtin, args: &Args) -> R<Option<V>> {
-        let Some(f) = b.f else { return Ok(None) };
-        let named = args.named as usize;
-        let count = args.len as usize;
-        let mut places = [0; 4];
-        if args.named_len > 4 || count > b.params.len() || b.rest || b.params.len() > 12 || matches!(b.name, "rgb" | "rgba" | "hsl" | "hsla" | "saturate") {
-            return Ok(None);
-        }
-        for i in 0..args.named_len as usize {
-            let name = self.strs.get(self.ast.extra[named + i * 2]);
-            match b.params.iter().position(|p| *p == name) {
-                Some(at) if at >= count && !places[..i].contains(&at) => places[i] = at,
-                _ => return Ok(None),
-            }
-        }
-        let mut values = [V::Undef; 12];
-        for i in 0..count {
-            let v = self.operand(self.ast.extra[args.start as usize + i])?;
-            values[i] = self.unslash(v);
-        }
-        for i in 0..args.named_len as usize {
-            let v = self.operand(self.ast.extra[named + i * 2 + 1])?;
-            values[places[i]] = self.unslash(v);
-        }
-        if count > 1 && b.params.len() == UPDATE.len() {
-            return error("Only one positional argument is allowed. All other arguments must be passed by name.");
-        }
-        f(self, &values[..b.params.len()]).map(Some)
-    }
-
-    fn wrong_count(&self, b: &Builtin, count: usize) -> R<V> {
-        if b.f.is_none() {
-            return unsupported(format!("{}()", b.name));
-        }
-        if count < b.min {
-            return error(format!("Missing argument in {}().", b.name));
-        }
-        error(format!("Only {} arguments allowed, but {count} were passed.", b.params.len()))
-    }
-
-    pub fn call_builtin_list(&mut self, index: u32, mut list: ArgList) -> R<V> {
-        let b = &BUILTINS[index as usize];
-        if b.name == "call" {
-            if list.pos.is_empty() {
-                return unsupported("call() with a named function argument");
-            }
-            let f = list.pos.remove(0);
-            return match f.k() {
-                K::Func(f) => self.call_value(f, list),
-                _ => unsupported(format!("call() with {}", self.inspect(f))),
-            };
-        }
-        let Some(f) = b.f else { return unsupported(format!("{}()", b.name)) };
-        let mut values = list.pos;
-        let mut given = values.len();
-        if given == 1 && list.named.len() == 1 && matches!(b.name, "rgb" | "rgba") && self.strs.get(list.named[0].0) == "alpha" {
-            // The form that takes a color.
-            values.push(list.named.pop().unwrap().1);
-            given = 2;
-        }
-        if given > b.params.len() && !b.rest {
-            return self.wrong_count(b, given);
-        }
-        if values.len() < b.params.len() {
-            values.resize(b.params.len(), V::Undef);
-        }
-        for (sym, v) in list.named {
-            let name = self.strs.get(sym);
-            let Some(at) = b.params.iter().position(|p| *p == name) else {
-                let color = b.params.first().is_some_and(|p| *p == "color") || matches!(b.name, "rgb" | "rgba" | "hsl" | "hsla");
-                if color || b.name == "map-merge" || b.rest {
-                    return unsupported(format!("{}() with an argument named ${name}", b.name));
-                }
-                return error(format!("No parameter named ${name}."));
-            };
-            if at < given {
-                return error(format!("Argument ${name} was passed both by position and by name."));
-            }
-            values[at] = v;
-        }
-        if b.params[..b.min.min(b.params.len())].iter().zip(&values).any(|(_, v)| v.is_undef())
-            || values.len() < b.min
-        {
-            if b.name == "saturate" {
-                return unsupported("saturate() with a named argument");
-            }
-            return self.wrong_count(b, 0);
-        }
-        if given > 1 && b.params.len() == UPDATE.len() {
-            return error("Only one positional argument is allowed. All other arguments must be passed by name.");
-        }
-        f(self, &values)
+pub fn calc_only(f: u32) -> bool {
+    f & BUILTIN != 0 && {
+        let b = &BUILTINS[(f & !BUILTIN) as usize];
+        matches!(b.does, Does::Nothing) && b.calc.is_some()
     }
 }
+
 
 // ---- argument helpers ----------------------------------------------------
 
-fn string(e: &Engine, v: V, name: &str) -> R<(bool, u32)> {
+pub fn string(e: &Values, v: V, name: &str) -> R<(bool, u32)> {
     match v.k() {
         K::Str(q, id) => Ok((q, id)),
         _ => error(format!("${name}: {} is not a string.", e.inspect(v))),
@@ -643,19 +512,13 @@ fn string(e: &Engine, v: V, name: &str) -> R<(bool, u32)> {
 }
 
 /// A name argument as variables and functions go by it.
-fn name_of(e: &mut Engine, v: V) -> R<u32> {
+pub fn name_of(e: &mut Values, v: V) -> R<u32> {
     let (_, id) = string(e, v, "name")?;
     let s = e.strs.get(id);
     Ok(if s.contains('_') { e.strs.intern(&s.replace('_', "-")) } else { id })
 }
 
-fn exists_variable(e: &mut Engine, a: &[V]) -> R<V> {
-    e.memo_impure();
-    let sym = name_of(e, a[0])?;
-    Ok(V::Bool(e.global_exists(sym)?))
-}
-
-fn color(e: &Engine, v: V, name: &str) -> R<Color> {
+fn color(e: &Values, v: V, name: &str) -> R<Color> {
     match v.k() {
         K::Color(c) => Ok(e.colors[c as usize]),
         _ => error(format!("${name}: {} is not a color.", e.inspect(v))),
@@ -663,14 +526,14 @@ fn color(e: &Engine, v: V, name: &str) -> R<Color> {
 }
 
 /// The unit and value of a number argument.
-fn number_named(e: &Engine, v: V, name: &str) -> R<(u32, f64)> {
+fn number_named(e: &Values, v: V, name: &str) -> R<(u32, f64)> {
     match v.k() {
         K::Num(u, n) => Ok((u, n)),
         _ => e.number(v, &format!("${name}: ")),
     }
 }
 
-fn integer(e: &Engine, v: V, name: &str) -> R<i64> {
+fn integer(e: &Values, v: V, name: &str) -> R<i64> {
     let (u, n) = number_named(e, v, name)?;
     if u != 0 {
         return error(format!("${name}: Expected {} to have no units.", e.inspect(v)));
@@ -682,7 +545,7 @@ fn integer(e: &Engine, v: V, name: &str) -> R<i64> {
 }
 
 /// A number within bounds, whatever its unit.
-fn bounded(e: &Engine, v: V, name: &str, min: f64, max: f64) -> R<f64> {
+fn bounded(e: &Values, v: V, name: &str, min: f64, max: f64) -> R<f64> {
     let (_, n) = number_named(e, v, name)?;
     if fuzzy_eq(n, min) {
         return Ok(min);
@@ -696,13 +559,13 @@ fn bounded(e: &Engine, v: V, name: &str, min: f64, max: f64) -> R<f64> {
     Ok(n)
 }
 
-fn angle(e: &mut Engine, v: V, name: &str) -> R<f64> {
+fn angle(e: &mut Values, v: V, name: &str) -> R<f64> {
     let (u, n) = number_named(e, v, name)?;
     let deg = e.strs.intern("deg");
     Ok(n * e.unit_factor(u, deg).unwrap_or(1.0))
 }
 
-fn length(e: &Engine, v: V) -> u32 {
+fn length(e: &Values, v: V) -> u32 {
     match v.k() {
         K::List(l) => e.lists[l as usize].len,
         K::Map(m) => e.maps[m as usize].len,
@@ -710,7 +573,7 @@ fn length(e: &Engine, v: V) -> u32 {
     }
 }
 
-fn list_index(e: &Engine, n: V, len: u32) -> R<usize> {
+fn list_index(e: &Values, n: V, len: u32) -> R<usize> {
     let (_, value) = e.number(n, "$n: ")?;
     let Some(i) = fuzzy_int(value) else {
         return error(format!("$n: {} is not an int.", e.inspect(n)));
@@ -724,7 +587,7 @@ fn list_index(e: &Engine, n: V, len: u32) -> R<usize> {
     Ok(if i > 0 { i - 1 } else { i + i64::from(len) } as usize)
 }
 
-fn separator(e: &Engine, v: V, auto: Sep) -> R<Sep> {
+fn separator(e: &Values, v: V, auto: Sep) -> R<Sep> {
     let K::Str(_, id) = v.k() else {
         return match v.k() {
             K::Undef => Ok(auto),
@@ -744,7 +607,7 @@ pub const TYPES: [&str; 11] =
     ["null", "bool", "number", "string", "color", "arglist", "list", "map", "calculation", "function", "mixin"];
 
 /// Which of `TYPES` a value has.
-pub fn type_index(e: &Engine, v: V) -> usize {
+pub fn type_index(e: &Values, v: V) -> usize {
     match v.k() {
         K::Undef | K::Null => 0,
         K::Bool(_) => 1,
@@ -760,7 +623,7 @@ pub fn type_index(e: &Engine, v: V) -> usize {
     }
 }
 
-pub fn the_map(e: &Engine, v: V, name: &str) -> R<Map> {
+pub fn the_map(e: &Values, v: V, name: &str) -> R<Map> {
     match e.as_map(v) {
         Some(m) => Ok(m),
         None => error(format!("${name}: {} is not a map.", e.inspect(v))),
@@ -768,7 +631,7 @@ pub fn the_map(e: &Engine, v: V, name: &str) -> R<Map> {
 }
 
 /// `map-get($map, $keys...)`.
-fn map_path(e: &Engine, a: &[V]) -> R<Option<V>> {
+fn map_path(e: &Values, a: &[V]) -> R<Option<V>> {
     let mut map = the_map(e, a[0], "map")?;
     let last = a.len() - 1;
     for (i, &key) in a.iter().enumerate().skip(1) {
@@ -785,7 +648,7 @@ fn map_path(e: &Engine, a: &[V]) -> R<Option<V>> {
     Ok(None)
 }
 
-fn merge_at(e: &mut Engine, map: Map, keys: &[V], other: Map) -> R<V> {
+fn merge_at(e: &mut Values, map: Map, keys: &[V], other: Map) -> R<V> {
     let inner = e.map_find(map, keys[0]).and_then(|at| e.as_map(map.entries()[at].value));
     let inner = match inner {
         Some(m) => m,
@@ -803,7 +666,7 @@ fn merge_at(e: &mut Engine, map: Map, keys: &[V], other: Map) -> R<V> {
     Ok(e.map_merge(map, &[entry]))
 }
 
-fn extreme(e: &mut Engine, a: &[V], min: bool) -> R<V> {
+fn extreme(e: &mut Values, a: &[V], min: bool) -> R<V> {
     let mut best = e.number(a[0], "")?;
     for &v in &a[1..] {
         let (u, n) = e.number(v, "")?;
@@ -818,7 +681,7 @@ fn extreme(e: &mut Engine, a: &[V], min: bool) -> R<V> {
     Ok(V::Num(best.0, best.1))
 }
 
-fn rounding(e: &mut Engine, a: &[V], op: fn(f64) -> f64) -> R<V> {
+fn rounding(e: &mut Values, a: &[V], op: fn(f64) -> f64) -> R<V> {
     if a.len() > 1 {
         return error("Only 1 argument allowed.");
     }
@@ -831,7 +694,7 @@ fn rounding(e: &mut Engine, a: &[V], op: fn(f64) -> f64) -> R<V> {
 
 // ---- colors ---------------------------------------------------------------
 
-fn css_call(e: &mut Engine, name: &str, args: &[V]) -> R<V> {
+fn css_call(e: &mut Values, name: &str, args: &[V]) -> R<V> {
     let mark = e.scratch.len();
     e.scratch.extend_from_slice(name.as_bytes());
     e.scratch.push(b'(');
@@ -845,7 +708,7 @@ fn css_call(e: &mut Engine, name: &str, args: &[V]) -> R<V> {
     Ok(V::Str(false, e.scratch_done(mark)))
 }
 
-fn is_var(e: &Engine, v: V) -> bool {
+fn is_var(e: &Values, v: V) -> bool {
     matches!(v.k(), K::Str(false, id) if starts(e.strs.get(id), "var("))
 }
 
@@ -854,7 +717,7 @@ fn starts(s: &str, prefix: &str) -> bool {
 }
 
 /// Text or a calculation that only the browser can resolve to a number.
-fn is_special(e: &Engine, v: V) -> bool {
+fn is_special(e: &Values, v: V) -> bool {
     match v.k() {
         K::Calc(_) => true,
         K::Str(false, id) => {
@@ -865,11 +728,11 @@ fn is_special(e: &Engine, v: V) -> bool {
     }
 }
 
-fn unit_or_percent(e: &Engine, v: V, name: &str, max: f64) -> R<f64> {
+fn unit_or_percent(e: &Values, v: V, name: &str, max: f64) -> R<f64> {
     let (u, n) = number_named(e, v, name)?;
     match u {
         0 => Ok(n),
-        crate::syms::PERCENT => Ok(n * max / 100.0),
+        names::PERCENT => Ok(n * max / 100.0),
         _ => error(format!("${name}: Expected {} to have unit \"%\" or no units.", e.inspect(v))),
     }
 }
@@ -879,8 +742,8 @@ fn clamp(n: f64, max: f64) -> f64 {
 }
 
 /// Splits `rgb(1 2 3 / 4)` into arguments, or finds that it stays CSS.
-fn channels(e: &mut Engine, v: V, name: &str) -> R<Result<Vec<V>, V>> {
-    let css = |e: &mut Engine| Ok(Err(css_call(e, name, &[v])?));
+fn channels(e: &mut Values, v: V, name: &str) -> R<Result<Vec<V>, V>> {
+    let css = |e: &mut Values| Ok(Err(css_call(e, name, &[v])?));
     if is_var(e, v) {
         return css(e);
     }
@@ -926,7 +789,7 @@ fn given(a: &[V]) -> usize {
     a.iter().position(|v| v.is_undef()).unwrap_or(a.len())
 }
 
-fn rgb(e: &mut Engine, a: &[V], name: &str) -> R<V> {
+fn rgb(e: &mut Values, a: &[V], name: &str) -> R<V> {
     let count = given(a);
     if a[count..].iter().any(|v| !v.is_undef()) {
         return error(format!("Missing argument in {name}()."));
@@ -965,7 +828,7 @@ fn rgb(e: &mut Engine, a: &[V], name: &str) -> R<V> {
     Ok(e.color(Color { space: Space::Rgb, ch, alpha, format: FORMAT_FN }))
 }
 
-fn hsl(e: &mut Engine, a: &[V], name: &str) -> R<V> {
+fn hsl(e: &mut Values, a: &[V], name: &str) -> R<V> {
     let count = given(a);
     if a[count..].iter().any(|v| !v.is_undef()) {
         return error(format!("Missing argument in {name}()."));
@@ -994,12 +857,12 @@ fn hsl(e: &mut Engine, a: &[V], name: &str) -> R<V> {
     Ok(e.color(Color::from_hsl([hue, s, l], alpha, FORMAT_FN)))
 }
 
-fn with_alpha(e: &mut Engine, c: &Color, alpha: f64) -> V {
+fn with_alpha(e: &mut Values, c: &Color, alpha: f64) -> V {
     let [r, g, b] = c.rgb();
     e.color(Color::from_rgb(r, g, b, clamp(alpha, 1.0)))
 }
 
-fn channel(e: &mut Engine, a: &[V], i: usize) -> R<V> {
+fn channel(e: &mut Values, a: &[V], i: usize) -> R<V> {
     let v = color(e, a[0], "color")?.rgb()[i];
     Ok(V::Num(0, v.round()))
 }
@@ -1016,7 +879,7 @@ fn mix_colors(a: &Color, b: &Color, weight: f64) -> Color {
 }
 
 /// Adds to saturation (1) or lightness (2). The result is an HSL color.
-fn shift(e: &mut Engine, a: &[V], i: usize, sign: f64) -> R<V> {
+fn shift(e: &mut Values, a: &[V], i: usize, sign: f64) -> R<V> {
     let c = color(e, a[0], "color")?;
     let amount = bounded(e, a[1], "amount", 0.0, 100.0)?;
     let mut hsl = c.to(Space::Hsl);
@@ -1024,7 +887,7 @@ fn shift(e: &mut Engine, a: &[V], i: usize, sign: f64) -> R<V> {
     Ok(e.color(hsl.to(c.space)))
 }
 
-fn fade(e: &mut Engine, a: &[V], sign: f64) -> R<V> {
+fn fade(e: &mut Values, a: &[V], sign: f64) -> R<V> {
     let c = color(e, a[0], "color")?;
     let amount = bounded(e, a[1], "amount", 0.0, 1.0)?;
     Ok(e.color(Color { alpha: (c.alpha + amount * sign).clamp(0.0, 1.0), format: NONE, ..c }))
@@ -1037,7 +900,7 @@ enum Update {
     Change,
 }
 
-fn update(e: &mut Engine, a: &[V], how: Update) -> R<V> {
+fn update(e: &mut Values, a: &[V], how: Update) -> R<V> {
     let c = color(e, a[0], "color")?;
     let set = |i: usize| !a[i].is_undef();
     let (rgb, mut hsl, hwb) = (set(1) || set(2) || set(3), set(5) || set(6), set(7) || set(8));
@@ -1068,7 +931,7 @@ fn update(e: &mut Engine, a: &[V], how: Update) -> R<V> {
         }
         p[i] = Some(if how == Update::Scale {
             let (u, _) = e.number(a[i], &format!("${name}: "))?;
-            if u != crate::syms::PERCENT {
+            if u != names::PERCENT {
                 return error(format!("${name}: Expected {} to have unit \"%\".", e.inspect(a[i])));
             }
             bounded(e, a[i], name, -100.0, 100.0)? / 100.0
@@ -1076,7 +939,7 @@ fn update(e: &mut Engine, a: &[V], how: Update) -> R<V> {
             angle(e, a[i], name)?
         } else if i == 9 && how == Update::Change {
             let (u, _) = e.number(a[i], "$alpha: ")?;
-            if u == crate::syms::PERCENT {
+            if u == names::PERCENT {
                 bounded(e, a[i], name, 0.0, 100.0)? / 100.0
             } else {
                 bounded(e, a[i], name, 0.0, 1.0)?

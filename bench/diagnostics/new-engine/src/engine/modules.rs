@@ -5,117 +5,11 @@
 //! reference to a member ends up as the slot itself and costs no more than a
 //! global of the same file.
 
-use crate::ast::*;
-use crate::base::*;
-use crate::slots::Member;
-use crate::value::*;
-use crate::Engine;
-
-/// Members of a built-in module that behave as the built-in function of the
-/// given name. Names left out are unsupported or do not exist.
-pub fn builtin_function(module: &str, name: &str) -> Option<&'static str> {
-    let table: &[(&str, &'static str)] = match module {
-        "math" => &[
-            ("div", "math.div"),
-            ("round", "math.round"),
-            ("abs", "math.abs"),
-            ("min", "math.min"),
-            ("max", "math.max"),
-            ("percentage", "percentage"),
-            ("ceil", "ceil"),
-            ("floor", "floor"),
-            ("unit", "unit"),
-            ("is-unitless", "unitless"),
-            ("compatible", "comparable"),
-            ("random", "random"),
-        ],
-        "list" => &[
-            ("length", "length"),
-            ("nth", "nth"),
-            ("set-nth", "set-nth"),
-            ("append", "append"),
-            ("join", "join"),
-            ("zip", "zip"),
-            ("index", "index"),
-            ("separator", "list-separator"),
-            ("is-bracketed", "is-bracketed"),
-        ],
-        "map" => &[
-            ("get", "map-get"),
-            ("has-key", "map-has-key"),
-            ("keys", "map-keys"),
-            ("values", "map-values"),
-            ("merge", "map-merge"),
-            ("remove", "map-remove"),
-            ("set", "map.set"),
-        ],
-        "string" => &[
-            ("unquote", "unquote"),
-            ("quote", "quote"),
-            ("length", "str-length"),
-            ("index", "str-index"),
-            ("slice", "str-slice"),
-            ("insert", "str-insert"),
-            ("to-upper-case", "to-upper-case"),
-            ("to-lower-case", "to-lower-case"),
-            ("unique-id", "unique-id"),
-        ],
-        "meta" => &[
-            ("type-of", "type-of"),
-            ("inspect", "inspect"),
-            ("keywords", "keywords"),
-            ("variable-exists", "variable-exists"),
-            ("global-variable-exists", "global-variable-exists"),
-            ("function-exists", "function-exists"),
-            ("mixin-exists", "mixin-exists"),
-            ("get-function", "get-function"),
-            ("call", "call"),
-        ],
-        "color" => &[
-            ("channel", "color.channel"),
-            ("red", "red"),
-            ("green", "green"),
-            ("blue", "blue"),
-            ("hue", "hue"),
-            ("saturation", "saturation"),
-            ("lightness", "lightness"),
-            ("whiteness", "whiteness"),
-            ("blackness", "blackness"),
-            ("alpha", "color.alpha"),
-            ("opacity", "color.alpha"),
-            ("mix", "mix"),
-            ("complement", "complement"),
-            ("grayscale", "color.grayscale"),
-            ("invert", "color.invert"),
-            ("adjust", "adjust-color"),
-            ("scale", "scale-color"),
-            ("change", "change-color"),
-            ("ie-hex-str", "ie-hex-str"),
-        ],
-        _ => &[],
-    };
-    table.iter().find(|m| m.0 == name).map(|m| m.1)
-}
-
-pub fn builtin_module(name: &str) -> Option<&'static str> {
-    ["color", "list", "map", "math", "meta", "selector", "string"].into_iter().find(|m| *m == name)
-}
-
-pub fn builtin_variable(module: &str, name: &str) -> Option<f64> {
-    if module != "math" {
-        return None;
-    }
-    Some(match name {
-        "pi" => std::f64::consts::PI,
-        "e" => std::f64::consts::E,
-        "epsilon" => f64::EPSILON,
-        "max-safe-integer" => 9007199254740991.0,
-        "min-safe-integer" => -9007199254740991.0,
-        "max-number" => f64::MAX,
-        "min-number" => 5e-324,
-        _ => return None,
-    })
-}
+use super::Engine;
+use crate::program::*;
+use crate::sheet::ModuleGraph;
+use crate::values::*;
+use crate::vars::Member;
 
 /// Name lookups of what a module forwards use this id space.
 const FORWARDED: u32 = 1 << 28;
@@ -192,7 +86,7 @@ impl Modules {
 
 impl Modules {
     /// The modules in an order where each comes before those it uses.
-    pub fn users_first(&self) -> Vec<usize> {
+    fn users_first(&self) -> Vec<usize> {
         fn visit(all: &[Module], module: usize, seen: &mut [bool], order: &mut Vec<usize>) {
             if !std::mem::replace(&mut seen[module], true) {
                 all[module].upstream.iter().for_each(|&up| visit(all, up as usize, seen, order));
@@ -204,11 +98,19 @@ impl Modules {
         order.reverse();
         order
     }
+
+    pub fn graph(&self) -> ModuleGraph {
+        ModuleGraph {
+            marks: self.marks.clone(),
+            upstream: self.all.iter().map(|m| m.upstream.clone()).collect(),
+            users_first: self.users_first(),
+        }
+    }
 }
 
 impl<'a> Engine<'a> {
     pub fn enter_root(&mut self, entry: &str) {
-        let path = self.strs.intern(entry);
+        let path = self.v.strs.intern(entry);
         self.modules.all[0] = Module { path, loading: true, ..Module::default() };
     }
 
@@ -222,7 +124,7 @@ impl<'a> Engine<'a> {
             for i in 0..u.with_len {
                 let at = (u.with + i * 3) as usize;
                 let v = self.expr(self.ast.extra[at + 1])?;
-                config.push((self.ast.extra[at], self.unslash(v)));
+                config.push((self.ast.extra[at], self.v.unslash(v)));
             }
             self.modules.configs += 1;
             Some((self.modules.configs, config))
@@ -245,10 +147,10 @@ impl<'a> Engine<'a> {
         }
         self.modules.any_stars = true;
         self.modules.stars.iter_mut().for_each(|s| s.fill(UNKNOWN));
-        self.memo_impure();
-        self.memo.clear();
+        self.vars.impure();
+        self.vars.forget();
         for (member, sym, _) in self.exports(module) {
-            if self.slots.known(now, member, sym).is_some_and(|own| self.slots.defined(member, own)) {
+            if self.vars.slots.known(now, member, sym).is_some_and(|own| self.vars.slots.defined(member, own)) {
                 return error("This module and the new module both define a member of the same name.");
             }
         }
@@ -272,12 +174,12 @@ impl<'a> Engine<'a> {
     /// Runs the module unless it ran before. Returns it and the configuration
     /// that nothing used.
     fn load(&mut self, url: u32, config: Option<(u32, Vec<(u32, V)>)>) -> R<(u32, Vec<(u32, V)>)> {
-        let text = self.strs.get(url);
+        let text = self.v.strs.get(url);
         if text.starts_with("pkg:") || text.contains("://") {
             return unsupported("this kind of module URL");
         }
         let path = self.resolve(text, false)?;
-        let id = self.strs.intern(&path);
+        let id = self.v.strs.intern(&path);
         if let Some(at) = self.modules.all.iter().position(|m| m.path == id) {
             let m = &self.modules.all[at];
             if m.loading {
@@ -303,7 +205,7 @@ impl<'a> Engine<'a> {
         let lead_of = self.modules.lead_of;
         let pending = std::mem::take(&mut self.modules.pending);
         self.run_file(&path, module)?;
-        let last = self.out.nodes[crate::out::ROOT as usize].last;
+        let last = self.sheet.out.nodes[crate::sheet::ROOT as usize].last;
         let mine = last != NONE && (last >= self.modules.marks.last().unwrap().0 || !self.modules.pending.is_empty());
         let all = &self.modules.all;
         let prints = mine
@@ -336,8 +238,8 @@ impl<'a> Engine<'a> {
             return unsupported("a comment before a module that already has comments");
         }
         for id in comments.clone() {
-            let n = self.out.nodes[id as usize];
-            self.out.add(crate::out::ROOT, n.kind, n.a, n.b);
+            let n = self.sheet.out.nodes[id as usize];
+            self.sheet.out.add(crate::sheet::ROOT, n.kind, n.a, n.b);
         }
         self.ends_at(NONE);
         Ok(())
@@ -345,14 +247,14 @@ impl<'a> Engine<'a> {
 
     fn is_configurable(&self, module: u32, sym: u32) -> bool {
         self.modules.all[module as usize].configurable.contains(&sym)
-            || self.slots.known(FORWARDED | module, Member::Var, sym).is_some_and(|slot| {
-                let (owner, name) = self.slots.variable_name(slot);
+            || self.vars.slots.known(FORWARDED | module, Member::Var, sym).is_some_and(|slot| {
+                let (owner, name) = self.vars.slots.variable_name(slot);
                 self.modules.all[owner as usize].configurable.contains(&name)
             })
     }
 
     fn mark(&mut self, module: u32) {
-        let at = self.out.nodes.len() as u32;
+        let at = self.sheet.out.nodes.len() as u32;
         match self.modules.marks.last_mut() {
             Some(last) if last.0 == at => last.1 = module,
             _ => self.modules.marks.push((at, module)),
@@ -378,8 +280,8 @@ impl<'a> Engine<'a> {
             }
             let inner = match u.name {
                 NONE => sym,
-                prefix => match self.strs.get(sym).strip_prefix(self.strs.get(prefix)) {
-                    Some(rest) => self.strs.intern(rest),
+                prefix => match self.v.strs.get(sym).strip_prefix(self.v.strs.get(prefix)) {
+                    Some(rest) => self.v.strs.intern(rest),
                     None => continue,
                 },
             };
@@ -409,7 +311,7 @@ impl<'a> Engine<'a> {
                     kept.push(sym);
                 }
                 let v = self.expr(e)?;
-                let v = self.unslash(v);
+                let v = self.v.unslash(v);
                 match given {
                     Some(at) => below[at].1 = v,
                     None => below.push((sym, v)),
@@ -435,24 +337,24 @@ impl<'a> Engine<'a> {
 
     fn forward_members(&mut self, module: u32, u: &Use) -> R<()> {
         let now = self.modules.now;
-        let prefix = if u.name == NONE { "" } else { self.strs.get(u.name) };
+        let prefix = if u.name == NONE { "" } else { self.v.strs.get(u.name) };
         for (member, inner, slot) in self.exports(module) {
             let sym = if prefix.is_empty() {
                 inner
             } else {
-                let name = format!("{prefix}{}", self.strs.get(inner));
-                self.strs.intern(&name)
+                let name = format!("{prefix}{}", self.v.strs.get(inner));
+                self.v.strs.intern(&name)
             };
             if !self.shows(u, member, sym) {
                 continue;
             }
-            match self.slots.known(FORWARDED | now, member, sym) {
+            match self.vars.slots.known(FORWARDED | now, member, sym) {
                 Some(other) if other != slot => {
                     return error("Two forwarded modules both define a member of the same name.");
                 }
                 Some(_) => {}
                 None => {
-                    self.slots.alias(FORWARDED | now, member, sym, slot);
+                    self.vars.slots.alias(FORWARDED | now, member, sym, slot);
                     self.modules.all[now as usize].forwarded.push((member, sym, slot));
                 }
             }
@@ -461,21 +363,22 @@ impl<'a> Engine<'a> {
     }
 
     fn is_private(&self, sym: u32) -> bool {
-        self.strs.get(sym).starts_with('-')
+        self.v.strs.get(sym).starts_with('-')
     }
 
     /// Every member that users of a module see.
     fn exports(&self, module: u32) -> Vec<(Member, u32, u32)> {
         let m = &self.modules.all[module as usize];
         let mut all: Vec<_> = self
+            .vars
             .slots
             .members_of(module)
             .iter()
             .copied()
-            .filter(|&(member, sym, slot)| self.slots.defined(member, slot) && !self.is_private(sym))
+            .filter(|&(member, sym, slot)| self.vars.slots.defined(member, slot) && !self.is_private(sym))
             .collect();
         for &(member, sym, slot) in &m.forwarded {
-            let shadowed = self.slots.known(module, member, sym).is_some_and(|own| self.slots.defined(member, own));
+            let shadowed = self.vars.slots.known(module, member, sym).is_some_and(|own| self.vars.slots.defined(member, own));
             if !shadowed && !self.is_private(sym) {
                 all.push((member, sym, slot));
             }
@@ -488,8 +391,8 @@ impl<'a> Engine<'a> {
         if self.is_private(sym) {
             return None;
         }
-        let own = self.slots.known(module, member, sym).filter(|&s| self.slots.defined(member, s));
-        own.or_else(|| self.slots.known(FORWARDED | module, member, sym))
+        let own = self.vars.slots.known(module, member, sym).filter(|&s| self.vars.slots.defined(member, s));
+        own.or_else(|| self.vars.slots.known(FORWARDED | module, member, sym))
     }
 
     // ---- references -----------------------------------------------------
@@ -499,7 +402,7 @@ impl<'a> Engine<'a> {
         let n = self.ast.ns_refs[r as usize];
         let uses = &self.modules.all[n.module as usize].uses;
         let Some(&(_, module)) = uses.iter().find(|u| u.0 == n.ns) else {
-            return error(format!("There is no module with the namespace \"{}\".", self.strs.get(n.ns)));
+            return error(format!("There is no module with the namespace \"{}\".", self.v.strs.get(n.ns)));
         };
         if let Some(slot) = self.exported(module, member, n.sym) {
             return Ok(slot);
@@ -542,7 +445,7 @@ impl<'a> Engine<'a> {
     /// `star_slot` for a variable known only by its own slot.
     #[cold]
     pub fn star_variable(&mut self, slot: u32) -> R<Option<u32>> {
-        let (module, sym) = self.slots.variable_name(slot);
+        let (module, sym) = self.vars.slots.variable_name(slot);
         self.star_slot(module, Member::Var, sym, slot)
     }
 
@@ -552,15 +455,15 @@ impl<'a> Engine<'a> {
         let n = self.ast.ns_refs[r as usize];
         let uses = &self.modules.all[n.module as usize].uses;
         let module = uses.iter().find(|u| u.0 == n.ns).unwrap().1;
-        self.slots.known(FORWARDED | module, Member::Var, n.sym).unwrap_or(slot)
+        self.vars.slots.known(FORWARDED | module, Member::Var, n.sym).unwrap_or(slot)
     }
 
     #[cold]
     pub fn star_assigned(&mut self, slot: u32) -> R<u32> {
         let Some(found) = self.star_variable(slot)? else { return Ok(slot) };
-        let (module, sym) = self.slots.variable_name(slot);
+        let (module, sym) = self.vars.slots.variable_name(slot);
         for &star in &self.modules.all[module as usize].stars {
-            if self.slots.known(FORWARDED | star, Member::Var, sym).is_some_and(|s| s != found) {
+            if self.vars.slots.known(FORWARDED | star, Member::Var, sym).is_some_and(|s| s != found) {
                 return unsupported("assigning a variable that hides a forwarded one");
             }
         }
@@ -570,7 +473,7 @@ impl<'a> Engine<'a> {
     /// A value `with` gives to a variable that is about to get its default.
     #[cold]
     pub fn take_configured(&mut self, slot: u32) -> Option<V> {
-        let (_, sym) = self.slots.variable_name(slot);
+        let (_, sym) = self.vars.slots.variable_name(slot);
         let at = self.modules.config.iter().position(|c| c.0 == sym)?;
         let (_, v) = self.modules.config.remove(at);
         (!matches!(v.k(), K::Null)).then_some(v)

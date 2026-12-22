@@ -1,7 +1,7 @@
 //! Values: two words and `Copy`. Lists, maps and colors live in side tables.
 
-use crate::base::*;
-use crate::Engine;
+use super::base::*;
+use super::names::ColorIds;
 
 /// What a value is, for matching on: see `V::k`.
 #[derive(Clone, Copy, Debug)]
@@ -10,7 +10,7 @@ pub enum K {
     Undef,
     Null,
     Bool(bool),
-    /// Unit and number. See `Engine::unit_*`.
+    /// Unit and number. See `Values::unit_*`.
     Num(u32, f64),
     /// A division that still remembers its operands, as in `font: 12px/1.5`.
     Slash(u32),
@@ -84,6 +84,7 @@ impl V {
     pub const fn Func(id: u32) -> V {
         V::new(11, false, id)
     }
+    #[allow(dead_code)]
     #[inline(always)]
     pub const fn Mixin(id: u32) -> V {
         V::new(12, false, id)
@@ -405,7 +406,59 @@ fn write_f64_slow(out: &mut Vec<u8>, n: f64) {
     }
 }
 
-impl<'a> Engine<'a> {
+/// Every value of a compile, with the text it is made of. Knows nothing of the
+/// program that computes with them.
+pub struct Values<'a> {
+    pub strs: Strs<'a>,
+    /// Text id to the id with `-` for `_`, by which Sass finds names.
+    pub symbols: Col<u32>,
+    pub(super) color_ids: ColorIds,
+    /// Text ids of `builtins::TYPES`.
+    pub type_ids: [u32; 11],
+    pub lists: Vec<List>,
+    pub maps: Vec<Map>,
+    pub(super) colors: Vec<Color>,
+    /// Color ids by hash, for finding an equal color.
+    color_table: Vec<u32>,
+    pub(super) slashes: Vec<SlashNum>,
+    pub(super) calcs: Vec<Calc<'a>>,
+    pub(super) calc_ops: Vec<CalcOp>,
+    units: Vec<ComplexUnit>,
+    /// Names of user functions and mixins, by callable id.
+    pub callable_names: Vec<u32>,
+    /// Text under construction. Users append and cut back to where they began.
+    pub scratch: Vec<u8>,
+}
+
+impl<'a> Values<'a> {
+    pub fn new(bump: &'a Bump) -> Self {
+        let mut values = Values {
+            strs: Strs::new(bump),
+            symbols: Col::new(NONE),
+            color_ids: [255; 512],
+            type_ids: [0; 11],
+            lists: Vec::with_capacity(4096),
+            maps: Vec::with_capacity(1024),
+            colors: Vec::with_capacity(1024),
+            color_table: Vec::new(),
+            slashes: Vec::with_capacity(64),
+            calcs: Vec::with_capacity(256),
+            calc_ops: Vec::with_capacity(256),
+            units: Vec::new(),
+            callable_names: Vec::new(),
+            scratch: Vec::with_capacity(4096),
+        };
+        values.intern_fixed();
+        values
+    }
+
+    /// The value of a division that remembers its operands.
+    #[inline(always)]
+    pub fn slash(&mut self, slash: SlashNum) -> V {
+        self.slashes.push(slash);
+        V::Slash(self.slashes.len() as u32 - 1)
+    }
+
     // ---- lists and maps -------------------------------------------------
 
     fn buffer<T>(&self, capacity: usize) -> *mut T {
@@ -700,6 +753,7 @@ impl<'a> Engine<'a> {
         }
     }
 
+    #[inline(never)]
     fn eq_slow(&self, a: V, b: V) -> bool {
         match (a.k(), b.k()) {
             (K::Slash(s), _) => self.eq(self.unslash_id(s), b),
@@ -759,6 +813,7 @@ impl<'a> Engine<'a> {
         }
     }
 
+    #[inline(never)]
     fn hash_slow(&self, v: V) -> u64 {
         match v.k() {
             K::Num(u, n) => match (u < UNIT_COMPLEX).then(|| self.unit_scale(u)).flatten() {

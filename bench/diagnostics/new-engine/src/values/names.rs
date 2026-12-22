@@ -1,9 +1,9 @@
 //! Strings with fixed ids: `""`, `"%"`, every builtin, then the color names
 //! that are not builtins too.
 
-use crate::color::NAMES;
-use crate::value::*;
-use crate::Engine;
+use super::builtins::{BUILTINS, TYPES};
+use super::color::NAMES;
+use super::value::*;
 
 pub const PERCENT: u32 = 1;
 pub const FIRST_BUILTIN: u32 = 2;
@@ -11,18 +11,18 @@ pub const FIRST_BUILTIN: u32 = 2;
 /// Fixed string id to index in `NAMES`, or 255.
 pub type ColorIds = [u8; 512];
 
-impl<'a> Engine<'a> {
+impl Values<'_> {
     pub fn intern_fixed(&mut self) {
         self.strs.intern_static("");
         self.strs.intern_static("%");
-        for b in crate::builtins::BUILTINS {
+        for b in BUILTINS {
             self.strs.intern_static(b.name);
         }
         for (i, (name, _)) in NAMES.iter().enumerate() {
             let id = self.strs.intern_static(name);
             self.color_ids[id as usize] = i as u8;
         }
-        self.type_ids = crate::builtins::TYPES.map(|name| self.strs.intern_static(name));
+        self.type_ids = TYPES.map(|name| self.strs.intern_static(name));
     }
 
     /// The color an unquoted word names, printed as written.

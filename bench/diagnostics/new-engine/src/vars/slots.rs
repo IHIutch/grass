@@ -1,11 +1,7 @@
 //! Names at the top level of modules: the slot of each, and what it holds now.
-//! The value of a variable is only given out by `Engine::read_global`, which
-//! notes that a function depends on it. Reading one any other way makes
-//! remembered function results wrong, so nothing here is public but methods.
+//! Only `Vars` can get at the value of a variable.
 
-use crate::base::*;
-use crate::value::*;
-use crate::Engine;
+use crate::values::*;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
@@ -178,21 +174,19 @@ impl Slots {
     pub fn version(&self, slot: u32) -> u32 {
         self.globals[slot as usize].version
     }
-}
 
-impl<'a> Engine<'a> {
     #[inline]
-    pub fn set_global(&mut self, slot: u32, v: V) {
-        let global = &mut self.slots.globals[slot as usize];
+    pub(super) fn value(&self, slot: u32) -> V {
+        self.globals[slot as usize].value
+    }
+
+    /// Reports whether the value is another one than before.
+    #[inline]
+    pub(super) fn set(&mut self, slot: u32, v: V) -> bool {
+        let global = &mut self.globals[slot as usize];
         let changed = global.value != v;
         global.value = v;
         global.version += u32::from(changed);
-        self.wrote_global(changed);
-    }
-
-    #[inline]
-    pub fn read_global(&mut self, slot: u32) -> V {
-        self.noting_read(slot);
-        self.slots.globals[slot as usize].value
+        changed
     }
 }

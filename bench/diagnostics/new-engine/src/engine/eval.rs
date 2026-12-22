@@ -2,17 +2,11 @@
 //! stack. Function results are remembered by function and argument ids, with
 //! the versions of the globals each run read.
 
-use crate::ast::*;
-use crate::base::*;
-use crate::out::{Kind, ROOT};
-use crate::parse::Parser;
-use crate::slots::Member;
-use crate::value::*;
-use crate::Engine;
-
-/// Tags in a function slot and in `V::Func`; no tag means a callable id.
-pub const BUILTIN: u32 = 1 << 31;
-pub const PLAIN: u32 = 1 << 30;
+use super::Engine;
+use crate::program::*;
+use crate::sheet::{Kind, ROOT};
+use crate::values::{builtins, names, *};
+use crate::vars::Member;
 
 /// A content block with the frame it was written in.
 #[derive(Clone, Copy)]
@@ -37,7 +31,6 @@ pub struct Run<'a> {
     outer_rule: u32,
     pub media: u32,
     media_sources: Vec<u32>,
-    in_function: u32,
     in_keyframes: bool,
     in_at_rule: bool,
     prefix: String,
@@ -67,7 +60,6 @@ impl Run<'_> {
             outer_rule: NONE,
             media: NONE,
             media_sources: Vec::new(),
-            in_function: 0,
             in_keyframes: false,
             in_at_rule: false,
             prefix: String::new(),
@@ -81,71 +73,10 @@ impl Run<'_> {
     }
 }
 
-struct Entry {
-    hash: u64,
-    callable: u32,
-    args: u32,
-    args_len: u32,
-    deps: u32,
-    deps_len: u32,
-    /// The last moment every dependency was known to be unchanged.
-    epoch: u32,
-    result: V,
-}
-
-pub struct Memo {
-    table: Vec<u32>,
-    entries: Vec<Entry>,
-    args: Vec<V>,
-    /// (global slot, version)
-    deps: Vec<(u32, u32)>,
-    /// Globals read by the functions running now.
-    reads: Vec<u32>,
-    /// Per global: the run that last recorded a read of it.
-    seen: Col<u32>,
-    stamp: u32,
-    stamps: u32,
-    /// Counts events that make a result unsafe to remember.
-    pub impure: u32,
-    /// Moves when any global changes.
-    epoch: u32,
-}
-
-impl Memo {
-    pub fn new() -> Self {
-        Memo {
-            table: vec![NONE; 1 << 12],
-            entries: Vec::with_capacity(1024),
-            args: Vec::with_capacity(2048),
-            deps: Vec::with_capacity(1024),
-            reads: Vec::with_capacity(256),
-            seen: Col::new(NONE),
-            stamp: 0,
-            stamps: 0,
-            impure: 0,
-            epoch: 0,
-        }
-    }
-
-    pub fn clear(&mut self) {
-        if !self.entries.is_empty() {
-            self.table.fill(NONE);
-            self.entries.clear();
-            self.args.clear();
-            self.deps.clear();
-        }
-    }
-}
-
 /// The value of a variable, unless it has none.
 #[inline(always)]
 fn defined(v: V) -> R<V> {
     if v.is_undef() { error("Undefined variable.") } else { Ok(v) }
-}
-
-#[inline]
-pub fn truthy(v: V) -> bool {
-    !v.is_falsey()
 }
 
 /// Arguments collected the slow way: positional values and (name, value).
@@ -160,33 +91,10 @@ pub struct ArgList {
 const MAX_DEPTH: u32 = 400;
 
 impl<'a> Engine<'a> {
-    // ---- what functions depend on ----------------------------------------
-
-    /// Notes that the functions running now depend on a global.
-    #[inline]
-    pub fn noting_read(&mut self, slot: u32) {
-        if cfg!(not(feature = "no-memo"))
-            && self.run.in_function > 0
-            && self.memo.seen.get(slot) != self.memo.stamp
-        {
-            self.memo.seen.set(slot, self.memo.stamp);
-            self.memo.reads.push(slot);
-        }
-    }
-
-    #[inline]
-    pub fn wrote_global(&mut self, changed: bool) {
-        self.memo.epoch += u32::from(changed);
-        if self.run.in_function > 0 {
-            self.memo.impure += 1;
-        }
-    }
-
     // ---- files ----------------------------------------------------------
 
     pub fn compile(&mut self, entry: &str) -> R<String> {
-        self.intern_fixed();
-        if !self.tree.files.contains_key(entry) {
+        if !self.tree.has(entry) {
             return error(format!("no such file: {entry}"));
         }
         if !entry.ends_with(".scss") {
@@ -194,7 +102,8 @@ impl<'a> Engine<'a> {
         }
         self.enter_root(entry);
         self.run_file(entry, 0)?;
-        self.finish()
+        let modules = &self.modules;
+        self.sheet.finish(&mut self.v.strs, || modules.graph())
     }
 
     pub fn run_file(&mut self, path: &str, module: u32) -> R<()> {
@@ -202,12 +111,12 @@ impl<'a> Engine<'a> {
         if self.run.depth > MAX_DEPTH {
             return error("This file is already being loaded.");
         }
-        let id = self.strs.intern(path);
+        let id = self.v.strs.intern(path);
         let known = self.run.parsed.iter().find(|p| p.0 == id && p.1 == module);
         let (block, slots) = match known {
             Some(p) => (p.2, p.3),
             None => {
-                let bytes: &'a [u8] = &self.tree.files[path];
+                let bytes: &'a [u8] = self.tree.get(path);
                 let Ok(src) = std::str::from_utf8(bytes) else {
                     return if bytes.starts_with(&[0xfe, 0xff]) || bytes.starts_with(&[0xff, 0xfe]) {
                         unsupported("UTF-16")
@@ -217,7 +126,16 @@ impl<'a> Engine<'a> {
                 };
                 let base = self.run.sources.last().map_or(0, |s| s.0 + s.1.len() as u32 + 1);
                 self.run.sources.push((base, src));
-                let (block, slots) = Parser::new(self, src, module, base).file().map_err(|mut e| {
+                let (block, slots) = Parser::new(
+                    &mut self.v,
+                    &mut self.ast,
+                    &mut self.vars.slots,
+                    &mut self.modules.all[module as usize].configurable,
+                    src,
+                    module,
+                    base,
+                )
+                .file().map_err(|mut e| {
                     e.message = format!("{path}: {}", e.message);
                     e
                 })?;
@@ -241,7 +159,7 @@ impl<'a> Engine<'a> {
     /// Finds the file that `@import "url"` or `@use "url"` names in the
     /// current file.
     pub fn resolve(&self, url: &str, import: bool) -> R<String> {
-        let from = self.strs.get(self.run.file);
+        let from = self.v.strs.get(self.run.file);
         let dir = from.rfind('/').map_or("", |i| if i == 0 { "/" } else { &from[..i] });
         if let Some(found) = self.resolve_in(dir, url, import)? {
             return Ok(found);
@@ -293,10 +211,10 @@ impl<'a> Engine<'a> {
     fn resolve_partial(&self, path: &str, import: bool) -> R<Option<String>> {
         let at = path.rfind('/').map_or(0, |i| i + 1);
         let (dir, name) = path.split_at(at);
-        if import && self.tree.import_only {
+        if import && self.tree.import_only() {
             let stem = name.rsplit_once('.').filter(|p| matches!(p.1, "scss" | "sass" | "css")).map_or(name, |p| p.0);
             for ext in ["scss", "sass", "css"] {
-                let at = |prefix| self.tree.files.contains_key(&format!("{dir}{prefix}{stem}.import.{ext}"));
+                let at = |prefix| self.tree.has(&format!("{dir}{prefix}{stem}.import.{ext}"));
                 if at("_") || at("") {
                     return unsupported("import-only files");
                 }
@@ -311,7 +229,7 @@ impl<'a> Engine<'a> {
                 for part in [dir, prefix, name, ext] {
                     buf.push_str(part);
                 }
-                if self.tree.files.contains_key(&buf) {
+                if self.tree.has(&buf) {
                     if found.is_some() {
                         return error("It's not clear which file to import.");
                     }
@@ -347,47 +265,47 @@ impl<'a> Engine<'a> {
                 Stmt::Decl(d) => self.declaration(d)?,
                 Stmt::SetLocal(slot, e) => {
                     let v = self.operand(e)?;
-                    let v = self.unslash(v);
+                    let v = self.v.unslash(v);
                     self.set_local(slot, v);
                 }
                 Stmt::DefaultLocal(slot, e) => {
                     if self.local(slot).is_unset() {
                         let v = self.operand(e)?;
-                        let v = self.unslash(v);
+                        let v = self.v.unslash(v);
                         self.set_local(slot, v);
                     }
                 }
                 Stmt::SetGlobal(mut slot, e) => {
                     let v = self.operand(e)?;
-                    let v = self.unslash(v);
+                    let v = self.v.unslash(v);
                     slot = self.assigned_slot(slot)?;
-                    self.set_global(slot, v);
+                    self.vars.set_global(slot, v);
                 }
                 Stmt::DefaultGlobalOver(slot, e, local) => {
                     let slot = self.assigned_slot(slot)?;
                     let mut now = self.local(local);
                     if now.is_undef() {
-                        now = self.read_global(slot);
+                        now = self.vars.read_global(slot);
                     }
                     if now.is_unset() {
                         let v = self.operand(e)?;
-                        let v = self.unslash(v);
-                        self.set_global(slot, v);
+                        let v = self.v.unslash(v);
+                        self.vars.set_global(slot, v);
                     }
                 }
                 Stmt::DefaultGlobal(mut slot, e, top) => {
                     if top && !self.modules.config.is_empty() {
                         if let Some(v) = self.take_configured(slot) {
                             let slot = self.assigned_slot(slot)?;
-                            self.set_global(slot, v);
+                            self.vars.set_global(slot, v);
                             continue;
                         }
                     }
                     slot = self.assigned_slot(slot)?;
-                    if self.read_global(slot).is_unset() {
+                    if self.vars.read_global(slot).is_unset() {
                         let v = self.operand(e)?;
-                        let v = self.unslash(v);
-                        self.set_global(slot, v);
+                        let v = self.v.unslash(v);
+                        self.vars.set_global(slot, v);
                     }
                 }
                 Stmt::SetMaybe(id) => self.set_maybe(id)?,
@@ -412,7 +330,7 @@ impl<'a> Engine<'a> {
                 },
                 Stmt::Return(e) => {
                     let v = self.operand(e)?;
-                    self.run.ret = self.unslash(v);
+                    self.run.ret = self.v.unslash(v);
                     return Ok(true);
                 }
                 Stmt::Each(id) => {
@@ -444,14 +362,14 @@ impl<'a> Engine<'a> {
                 Stmt::At(name, value, body) => self.at_rule(name, value, body)?,
                 Stmt::AtLeaf(name, value) => {
                     let text = self.at_text(name, value)?;
-                    let parent = self.leaf_parent(self.run.parent);
+                    let parent = self.sheet.leaf_parent(self.run.parent);
                     self.run.parent = parent;
-                    self.out.add(parent, Kind::AtLeaf, text, 0);
+                    self.sheet.out.add(parent, Kind::AtLeaf, text, 0);
                     self.ends_at(NONE);
                 }
                 Stmt::AtRoot(sel, body) => self.at_root(sel, body)?,
                 Stmt::Import(url) => {
-                    let path = self.resolve(self.strs.get(url), true)?;
+                    let path = self.resolve(self.v.strs.get(url), true)?;
                     self.modules.importing += 1;
                     self.run_file(&path, self.modules.now)?;
                     self.modules.importing -= 1;
@@ -464,39 +382,44 @@ impl<'a> Engine<'a> {
                     self.check_declaration()?;
                     let name = self.text_of(self.ast.decls[d as usize].name)?;
                     let old = self.run.prefix.clone();
-                    self.run.prefix = format!("{old}{}-", self.strs.get(name));
+                    self.run.prefix = format!("{old}{}-", self.v.strs.get(name));
                     self.exec(body)?;
                     self.run.prefix = old;
                 }
                 Stmt::Comment(id) => self.comment(id)?,
                 Stmt::Extend(text, optional) => {
                     let text = self.text_of(text)?;
-                    self.add_extend(text, optional)?;
+                    let node = self.run.rule_node;
+                    if node == NONE || self.rule == NONE {
+                        return error("@extend may only be used within style rules.");
+                    }
+                    let (media, module) = (self.run.media, self.modules.now);
+                    self.sheet.add_extend(&mut self.v.strs, text, optional, node, media, module)?;
                 }
                 Stmt::Warn(e) | Stmt::Debug(e) => {
                     let v = self.operand(e)?;
                     if !matches!(v.k(), K::Str(..)) && matches!(self.ast.stmts[i as usize], Stmt::Warn(_)) {
                         let mut text = Vec::new();
-                        self.write(&mut text, v, false, true)?;
+                        self.v.write(&mut text, v, false, true)?;
                     }
-                    self.memo.impure += 1;
+                    self.vars.impure();
                 }
                 Stmt::Error(e) => {
                     let v = self.operand(e)?;
-                    return error(self.inspect(v));
+                    return error(self.v.inspect(v));
                 }
-                Stmt::DefineMixin(slot, id) => self.slots.define_mixin(slot, id),
+                Stmt::DefineMixin(slot, id) => self.vars.slots.define_mixin(slot, id),
                 Stmt::DefineFunction(slot, id) => {
-                    self.slots.define_function(slot, id);
-                    self.memo.clear();
+                    self.vars.slots.define_function(slot, id);
+                    self.vars.forget();
                 }
                 Stmt::SetNs(r, e, default) => {
                     let slot = self.ns_target(r, Member::Var)?;
                     let slot = self.ns_assigned(r, slot);
-                    if !default || matches!(self.read_global(slot).k(), K::Null) {
+                    if !default || matches!(self.vars.read_global(slot).k(), K::Null) {
                         let v = self.operand(e)?;
-                        let v = self.unslash(v);
-                        self.set_global(slot, v);
+                        let v = self.v.unslash(v);
+                        self.vars.set_global(slot, v);
                     }
                 }
                 Stmt::Use(id) => self.use_module(id)?,
@@ -510,12 +433,16 @@ impl<'a> Engine<'a> {
     /// with `as *` if this module has none.
     #[inline]
     fn assigned_slot(&mut self, slot: u32) -> R<u32> {
-        if self.modules.any_stars && self.read_global(slot).is_undef() {
+        if self.modules.any_stars && self.vars.read_global(slot).is_undef() {
             return self.star_assigned(slot);
         }
         Ok(slot)
     }
 
+    /// The local variables of the current frame.
+    pub fn locals(&self) -> &[V] {
+        &self.run.stack[self.run.base..]
+    }
     #[inline]
     pub fn local(&self, slot: u32) -> V {
         self.run.stack[self.run.base + slot as usize]
@@ -529,7 +456,7 @@ impl<'a> Engine<'a> {
         let m = self.ast.maybes[id as usize];
         let local = self.local(m.slot);
         // Flow control at the top level sets globals that exist already.
-        let existed = m.flow && !self.read_global(m.global).is_undef();
+        let existed = m.flow && !self.vars.read_global(m.global).is_undef();
         if m.flow && !existed && self.modules.any_stars && self.star_variable(m.global)?.is_some() {
             // Dart Sass makes a local or a global one, depending on what ran.
             return unsupported("assigning a variable of a module used with `as *` in a block");
@@ -541,9 +468,9 @@ impl<'a> Engine<'a> {
             }
         }
         let v = self.expr(m.value)?;
-        let v = self.unslash(v);
+        let v = self.v.unslash(v);
         if existed && local.is_undef() {
-            self.set_global(m.global, v);
+            self.vars.set_global(m.global, v);
         } else {
             self.set_local(m.slot, v);
         }
@@ -555,27 +482,27 @@ impl<'a> Engine<'a> {
         let v = self.expr(each.list)?;
         let slot = |e: &Self, i: u32| e.ast.extra[(each.vars + i) as usize];
         if let (K::Map(m), 2) = (v.k(), each.vars_len) {
-            for entry in self.maps[m as usize].entries() {
+            for entry in self.v.maps[m as usize].entries() {
                 let (a, b) = (slot(self, 0), slot(self, 1));
-                self.set_local(a, self.unslash(entry.key));
-                self.set_local(b, self.unslash(entry.value));
+                self.set_local(a, self.v.unslash(entry.key));
+                self.set_local(b, self.v.unslash(entry.value));
                 if self.exec(each.body)? {
                     return Ok(true);
                 }
             }
             return Ok(false);
         }
-        let list = self.as_list(v);
+        let list = self.v.as_list(v);
         for &item in list.items() {
             if each.vars_len == 1 {
                 let s = slot(self, 0);
-                self.set_local(s, self.unslash(item));
+                self.set_local(s, self.v.unslash(item));
             } else {
-                let parts = self.as_list(item);
+                let parts = self.v.as_list(item);
                 for i in 0..each.vars_len {
                     let v = parts.items().get(i as usize).copied().unwrap_or(V::Null);
                     let s = slot(self, i);
-                    self.set_local(s, self.unslash(v));
+                    self.set_local(s, self.v.unslash(v));
                 }
             }
             if self.exec(each.body)? {
@@ -588,11 +515,11 @@ impl<'a> Engine<'a> {
     fn for_loop(&mut self, id: u32) -> R<bool> {
         let f = self.ast.fors[id as usize];
         let from = self.expr(f.from)?;
-        let (unit, from) = self.number(from, "")?;
+        let (unit, from) = self.v.number(from, "")?;
         let to = self.expr(f.to)?;
-        let (to_unit, mut to) = self.number(to, "")?;
+        let (to_unit, mut to) = self.v.number(to, "")?;
         if to_unit != unit && unit != 0 && to_unit != 0 {
-            let Some(factor) = self.unit_factor(to_unit, unit) else {
+            let Some(factor) = self.v.unit_factor(to_unit, unit) else {
                 return error("Incompatible units in @for.");
             };
             to *= factor;
@@ -630,21 +557,21 @@ impl<'a> Engine<'a> {
 
     /// `raw` copies strings as they are instead of folding newlines.
     fn template(&mut self, t: Tpl, raw: bool) -> R<u32> {
-        let mark = self.scratch.len();
+        let mark = self.v.scratch.len();
         self.append_template(t, raw)?;
-        Ok(self.scratch_done(mark))
+        Ok(self.v.scratch_done(mark))
     }
 
     fn append_template(&mut self, t: Tpl, raw: bool) -> R<()> {
         for i in t.start..t.start + t.len {
             let part = self.ast.extra[i as usize];
             if part & EXPR == 0 {
-                put(&mut self.scratch, self.strs.get(part).as_bytes());
+                put(&mut self.v.scratch, self.v.strs.get(part).as_bytes());
             } else {
                 let v = self.operand(part & !EXPR)?;
                 match v.k() {
-                    K::Str(_, id) if raw => put(&mut self.scratch, self.strs.get(id).as_bytes()),
-                    _ => self.scratch_write(v, false)?,
+                    K::Str(_, id) if raw => put(&mut self.v.scratch, self.v.strs.get(id).as_bytes()),
+                    _ => self.v.scratch_write(v, false)?,
                 }
             }
         }
@@ -659,18 +586,18 @@ impl<'a> Engine<'a> {
         if cfg!(feature = "no-direct-printing") {
             return Ok(None);
         }
-        let mark = self.scratch.len();
+        let mark = self.v.scratch.len();
         match self.ast.exprs[e as usize] {
             Expr::Text(false, t) => {
                 self.append_template(t, true)?;
-                let text = &self.scratch[mark..];
+                let text = &self.v.scratch[mark..];
                 if !plain_text(text) {
                     // SAFETY: only `str`s and ASCII are ever written.
                     let text = unsafe { String::from_utf8_unchecked(text.to_vec()) };
-                    self.scratch.truncate(mark);
-                    write_unquoted(&mut self.scratch, &text);
+                    self.v.scratch.truncate(mark);
+                    write_unquoted(&mut self.v.scratch, &text);
                 }
-                Ok(Some(self.scratch.len() == mark))
+                Ok(Some(self.v.scratch.len() == mark))
             }
             Expr::List(l) => {
                 let l = self.ast.lists[l as usize];
@@ -684,24 +611,24 @@ impl<'a> Engine<'a> {
                 }
                 let mut blank = true;
                 for i in 0..l.len {
-                    let at = self.scratch.len();
+                    let at = self.v.scratch.len();
                     if !blank {
-                        put(&mut self.scratch, sep);
+                        put(&mut self.v.scratch, sep);
                     }
                     let item = self.ast.extra[(l.start + i) as usize];
                     let empty = match self.append_direct(item)? {
                         Some(empty) => empty,
                         None => {
                             let v = self.operand(item)?;
-                            let empty = self.is_blank(v);
+                            let empty = self.v.is_blank(v);
                             if !empty {
-                                self.scratch_write(v, true)?;
+                                self.v.scratch_write(v, true)?;
                             }
                             empty
                         }
                     };
                     if empty {
-                        self.scratch.truncate(at);
+                        self.v.scratch.truncate(at);
                     }
                     blank &= empty;
                 }
@@ -712,9 +639,9 @@ impl<'a> Engine<'a> {
                 let plain = !call.namespaced
                     && !self.modules.any_stars
                     && call.slot != NONE
-                    && self.slots.function(call.slot) == NONE
-                    && call.sym.wrapping_sub(crate::syms::FIRST_BUILTIN) as usize >= crate::builtins::BUILTINS.len()
-                    && !self.strs.get(call.name).bytes().any(|b| b.is_ascii_uppercase());
+                    && self.vars.slots.function(call.slot) == NONE
+                    && call.sym.wrapping_sub(names::FIRST_BUILTIN) as usize >= builtins::BUILTINS.len()
+                    && !self.v.strs.get(call.name).bytes().any(|b| b.is_ascii_uppercase());
                 if !plain {
                     return Ok(None);
                 }
@@ -723,24 +650,6 @@ impl<'a> Engine<'a> {
             }
             _ => Ok(None),
         }
-    }
-
-    /// Appends a value as CSS to the scratch text.
-    #[inline]
-    pub fn scratch_write(&mut self, v: V, quote: bool) -> R<()> {
-        let mut out = std::mem::take(&mut self.scratch);
-        self.write(&mut out, v, false, quote)?;
-        self.scratch = out;
-        Ok(())
-    }
-
-    /// Interns the scratch text after `mark` and removes it.
-    #[inline]
-    pub fn scratch_done(&mut self, mark: usize) -> u32 {
-        // SAFETY: only `str`s and ASCII are ever written.
-        let id = self.strs.intern(unsafe { std::str::from_utf8_unchecked(&self.scratch[mark..]) });
-        self.scratch.truncate(mark);
-        id
     }
 
     // ---- output statements ----------------------------------------------
@@ -755,25 +664,25 @@ impl<'a> Engine<'a> {
     fn declaration(&mut self, id: u32) -> R<()> {
         self.check_declaration()?;
         let d = self.ast.decls[id as usize];
-        let mark = self.scratch.len();
+        let mark = self.v.scratch.len();
         self.append_template(d.name, false)?;
-        let name_end = self.scratch.len();
+        let name_end = self.v.scratch.len();
         if let Some(blank) = self.append_direct(d.value)? {
             if blank {
-                let custom = self.run.prefix.is_empty() && self.scratch[mark..name_end].starts_with(b"--");
-                self.scratch.truncate(mark);
+                let custom = self.run.prefix.is_empty() && self.v.scratch[mark..name_end].starts_with(b"--");
+                self.v.scratch.truncate(mark);
                 return if custom { unsupported("an empty custom property") } else { Ok(()) };
             }
             self.print_declaration(mark, name_end, b": ", d.end);
             return Ok(());
         }
         let v = self.expr(d.value)?;
-        if self.is_blank(v) && self.as_map(v).is_none_or(|m| m.len != 0) {
-            let custom = self.run.prefix.is_empty() && self.scratch[mark..name_end].starts_with(b"--");
-            self.scratch.truncate(mark);
+        if self.v.is_blank(v) && self.v.as_map(v).is_none_or(|m| m.len != 0) {
+            let custom = self.run.prefix.is_empty() && self.v.scratch[mark..name_end].starts_with(b"--");
+            self.v.scratch.truncate(mark);
             return if custom { unsupported("an empty custom property") } else { Ok(()) };
         }
-        self.scratch_write(v, true)?;
+        self.v.scratch_write(v, true)?;
         self.print_declaration(mark, name_end, b": ", d.end);
         Ok(())
     }
@@ -781,20 +690,20 @@ impl<'a> Engine<'a> {
     /// Prints the name and value that sit in the scratch text after `mark`.
     fn print_declaration(&mut self, mark: usize, name_end: usize, colon: &[u8], end: u32) {
         let node = self.text_node();
-        let depth = self.out.nodes[node as usize].depth as usize;
-        let n = &mut self.out.nodes[node as usize];
-        let out = &mut self.out.text;
+        let depth = self.sheet.out.nodes[node as usize].depth as usize;
+        let n = &mut self.sheet.out.nodes[node as usize];
+        let out = &mut self.sheet.out.text;
         if n.a != n.b {
             out.push(b'\n');
         }
-        crate::out::indent(out, depth);
+        crate::sheet::indent(out, depth);
         put(out, self.run.prefix.as_bytes());
-        put(out, &self.scratch[mark..name_end]);
+        put(out, &self.v.scratch[mark..name_end]);
         out.extend_from_slice(colon);
-        put(out, &self.scratch[name_end..]);
+        put(out, &self.v.scratch[name_end..]);
         out.push(b';');
         n.b = out.len() as u32;
-        self.scratch.truncate(mark);
+        self.v.scratch.truncate(mark);
         self.ends_at(end);
     }
 
@@ -805,11 +714,11 @@ impl<'a> Engine<'a> {
         }
         let d = self.ast.decls[id as usize];
         let Expr::Text(_, value) = self.ast.exprs[d.value as usize] else { unreachable!() };
-        let mark = self.scratch.len();
+        let mark = self.v.scratch.len();
         self.append_template(d.name, false)?;
-        let name_end = self.scratch.len();
+        let name_end = self.v.scratch.len();
         self.append_template(value, true)?;
-        let text = &self.scratch[name_end..];
+        let text = &self.v.scratch[name_end..];
         if text.is_empty() {
             return unsupported("an empty custom property");
         }
@@ -823,17 +732,17 @@ impl<'a> Engine<'a> {
     /// The text node the next declaration goes to: the last one if nothing
     /// was written since.
     fn text_node(&mut self) -> u32 {
-        let parent = self.leaf_parent(self.run.parent);
+        let parent = self.sheet.leaf_parent(self.run.parent);
         self.run.parent = parent;
-        let last = self.out.nodes[parent as usize].last;
-        let here = self.out.text.len() as u32;
+        let last = self.sheet.out.nodes[parent as usize].last;
+        let here = self.sheet.out.text.len() as u32;
         if last != NONE {
-            let l = &self.out.nodes[last as usize];
+            let l = &self.sheet.out.nodes[last as usize];
             if l.kind == Kind::Text && l.b == here {
                 return last;
             }
         }
-        self.out.add(parent, Kind::Text, here, here)
+        self.sheet.out.add(parent, Kind::Text, here, here)
     }
 
     /// Whether a comment starts on the line where the previous output ended.
@@ -874,15 +783,15 @@ impl<'a> Engine<'a> {
     }
 
     fn comment(&mut self, id: u32) -> R<()> {
-        if self.run.in_function > 0 {
+        if self.vars.in_function() {
             return Ok(());
         }
         let c = self.ast.comments[id as usize];
         let text = self.text_of(c.text)?;
-        let s = self.strs.get(text);
-        let parent = self.leaf_parent(self.run.parent);
+        let s = self.v.strs.get(text);
+        let parent = self.sheet.leaf_parent(self.run.parent);
         self.run.parent = parent;
-        let trailing = if self.out.nodes[parent as usize].last == NONE && !self.run.at_open && c.same_line {
+        let trailing = if self.sheet.out.nodes[parent as usize].last == NONE && !self.run.at_open && c.same_line {
             // First in a rule that is printed again. Its brace counts.
             let at = self.run.sources.partition_point(|s| s.0 <= c.start) - 1;
             let (base, text) = self.run.sources[at];
@@ -897,15 +806,15 @@ impl<'a> Engine<'a> {
         if s.starts_with("/*# sourceMappingURL=") || s.starts_with("/*# sourceURL=") {
             return unsupported("source map comments");
         }
-        let start = self.out.text.len() as u32;
-        let node = self.out.add(parent, Kind::Comment, start, start);
-        let depth = self.out.nodes[node as usize].depth as usize;
-        self.out.nodes[node as usize].trailing = trailing;
+        let start = self.sheet.out.text.len() as u32;
+        let node = self.sheet.out.add(parent, Kind::Comment, start, start);
+        let depth = self.sheet.out.nodes[node as usize].depth as usize;
+        self.sheet.out.nodes[node as usize].trailing = trailing;
         if parent == ROOT {
             self.modules.pending.push(node);
         }
-        let out = &mut self.out.text;
-        crate::out::indent(out, depth);
+        let out = &mut self.sheet.out.text;
+        crate::sheet::indent(out, depth);
         let mut lines = s.split('\n');
         put(out, lines.next().unwrap().as_bytes());
         let rest: Vec<&str> = lines.collect();
@@ -927,11 +836,11 @@ impl<'a> Engine<'a> {
                     continue;
                 }
                 out.push(b'\n');
-                crate::out::indent(out, depth);
+                crate::sheet::indent(out, depth);
                 out.extend_from_slice(&line.as_bytes()[min..]);
             }
         }
-        self.out.nodes[node as usize].b = self.out.text.len() as u32;
+        self.sheet.out.nodes[node as usize].b = self.sheet.out.text.len() as u32;
         self.ends_at(c.start + s.len() as u32);
         if c.text.len > 1 {
             self.ends_at(NONE);
@@ -947,14 +856,14 @@ impl<'a> Engine<'a> {
         if self.run.in_keyframes {
             return self.keyframe(text, body);
         }
-        let parsed = self.parse_selector(text)?;
+        let parsed = self.sheet.sels.parse_selector(&mut self.v.strs, text)?;
         let implicit = self.rule != NONE || self.run.outer_rule == NONE;
-        let sel = self.resolve_selector(parsed, self.run.outer_rule, implicit)?;
+        let sel = self.sheet.sels.resolve_selector(&mut self.v.strs, parsed, self.run.outer_rule, implicit)?;
         self.rule_with(sel, body, open, end)
     }
 
     fn rule_with(&mut self, sel: u32, body: Block, open: u32, end: u32) -> R<()> {
-        let node = self.add_block(self.run.parent, Kind::Rule, sel, NONE, |e, n| e.is_rule_node(n))?;
+        let node = self.sheet.add_block(self.run.parent, Kind::Rule, sel, NONE, |e, n| e.is_rule_node(n))?;
         self.run.last_end = open;
         self.run.at_open = true;
         let parent = std::mem::replace(&mut self.run.parent, node);
@@ -968,20 +877,20 @@ impl<'a> Engine<'a> {
         self.run.outer_rule = outer;
         self.ends_at(end);
         if rule == NONE {
-            let last = self.out.nodes[parent as usize].last;
+            let last = self.sheet.out.nodes[parent as usize].last;
             if last != NONE {
-                self.out.nodes[last as usize].group_end = true;
+                self.sheet.out.nodes[last as usize].group_end = true;
             }
         }
         Ok(())
     }
 
     fn keyframe(&mut self, text: u32, body: Block) -> R<()> {
-        if self.out.nodes[self.run.parent as usize].kind == Kind::Keyframe {
+        if self.sheet.out.nodes[self.run.parent as usize].kind == Kind::Keyframe {
             return error("Style rules may not be used within keyframe blocks.");
         }
         let mut names = Vec::new();
-        for part in self.strs.get(text).split(',') {
+        for part in self.v.strs.get(text).split(',') {
             let part = part.trim();
             let lower = part.to_ascii_lowercase();
             if lower == "from" || lower == "to" {
@@ -995,8 +904,8 @@ impl<'a> Engine<'a> {
                 return error("Expected \"to\" or \"from\".");
             }
         }
-        let text = self.strs.intern(&names.join(", "));
-        let node = self.add_block(self.run.parent, Kind::Keyframe, text, 0, |e, n| e.is_rule_node(n))?;
+        let text = self.v.strs.intern(&names.join(", "));
+        let node = self.sheet.add_block(self.run.parent, Kind::Keyframe, text, 0, |e, n| e.is_rule_node(n))?;
         let parent = std::mem::replace(&mut self.run.parent, node);
         self.ends_at(NONE);
         self.exec(body)?;
@@ -1010,11 +919,11 @@ impl<'a> Engine<'a> {
             return error("Media rules may not be used within nested declarations.");
         }
         let text = self.text_of(query)?;
-        let mut list = self.parse_media(text)?;
+        let mut list = self.sheet.media.parse_media(&mut self.v.strs, text)?;
         let mut sources = Vec::new();
         let outer = self.run.media;
         if outer != NONE {
-            if let Some((merged, all)) = self.merge_media(outer, list, self.run.media_sources.clone()) {
+            if let Some((merged, all)) = self.sheet.media.merge_media(&mut self.v.strs, outer, list, self.run.media_sources.clone()) {
                 if merged == NONE {
                     return Ok(());
                 }
@@ -1022,9 +931,9 @@ impl<'a> Engine<'a> {
                 sources = all;
             }
         }
-        let text = self.media.texts[list as usize];
+        let text = self.sheet.media.texts[list as usize];
         let through = sources.clone();
-        let node = self.add_block(self.run.parent, Kind::Media, text, list, |e, n| {
+        let node = self.sheet.add_block(self.run.parent, Kind::Media, text, list, |e, n| {
             let n = &e.out.nodes[n as usize];
             n.kind == Kind::Rule
                 || n.kind == Kind::Media
@@ -1043,7 +952,7 @@ impl<'a> Engine<'a> {
     fn inside(&mut self, node: u32, body: Block, copy_rule: bool) -> R<()> {
         let mut inner = node;
         if copy_rule && self.rule != NONE {
-            inner = self.out.add(node, Kind::Rule, self.rule, self.run.rule_node);
+            inner = self.sheet.out.add(node, Kind::Rule, self.rule, self.run.rule_node);
         }
         let parent = std::mem::replace(&mut self.run.parent, inner);
         self.ends_at(NONE);
@@ -1057,26 +966,26 @@ impl<'a> Engine<'a> {
         if !self.run.prefix.is_empty() {
             return error("At-rules may not be used within nested declarations.");
         }
-        let node = self.add_block(self.run.parent, kind, text, 0, |e, n| e.is_rule_node(n))?;
+        let node = self.sheet.add_block(self.run.parent, kind, text, 0, |e, n| e.is_rule_node(n))?;
         self.inside(node, body, !bare)
     }
 
     fn at_text(&mut self, name: Tpl, value: Tpl) -> R<u32> {
         let name = self.text_of(name)?;
         let value = self.text_of(value)?;
-        let value = self.strs.get(value).trim();
+        let value = self.v.strs.get(value).trim();
         if value.is_empty() {
             return Ok(name);
         }
-        let text = format!("{} {value}", self.strs.get(name));
-        Ok(self.strs.intern(&text))
+        let text = format!("{} {value}", self.v.strs.get(name));
+        Ok(self.v.strs.intern(&text))
     }
 
     fn at_rule(&mut self, name: Tpl, value: Tpl, body: Block) -> R<()> {
         let text = self.at_text(name, value)?;
         let name = self.text_of(name)?;
-        let name = &self.strs.get(name)[1..];
-        let keyframes = crate::sel::unvendor(name) == "keyframes";
+        let name = &self.v.strs.get(name)[1..];
+        let keyframes = unvendor(name) == "keyframes";
         let was = (self.run.in_keyframes, self.run.in_at_rule);
         if keyframes {
             self.run.in_keyframes = true;
@@ -1092,7 +1001,7 @@ impl<'a> Engine<'a> {
     fn at_root(&mut self, sel: Tpl, body: Block) -> R<()> {
         let mut at = self.run.parent;
         while at != ROOT {
-            let n = self.out.nodes[at as usize];
+            let n = self.sheet.out.nodes[at as usize];
             if n.kind != Kind::Rule {
                 return unsupported("@at-root inside an at-rule");
             }
@@ -1105,8 +1014,8 @@ impl<'a> Engine<'a> {
             self.exec(body)?;
         } else {
             let text = self.text_of(sel)?;
-            let parsed = self.parse_selector(text)?;
-            let sel = self.resolve_selector(parsed, self.run.outer_rule, self.run.outer_rule == NONE)?;
+            let parsed = self.sheet.sels.parse_selector(&mut self.v.strs, text)?;
+            let sel = self.sheet.sels.resolve_selector(&mut self.v.strs, parsed, self.run.outer_rule, self.run.outer_rule == NONE)?;
             self.rule_with(sel, body, NONE, NONE)?;
         }
         self.run.parent = parent;
@@ -1116,11 +1025,6 @@ impl<'a> Engine<'a> {
         Ok(())
     }
 
-    /// The current rule's output node, for `@extend`.
-    pub fn current_rule(&self) -> u32 {
-        self.run.rule_node
-    }
-
     // ---- calls ----------------------------------------------------------
 
     /// Adds the name of a call to an error that came out of it.
@@ -1128,7 +1032,7 @@ impl<'a> Engine<'a> {
     #[inline(never)]
     fn inside_of<T>(&self, what: &str, call: u32, mut e: Box<Error>) -> R<T> {
         if e.message.len() < 2000 {
-            e.message.push_str(&format!("\n  in {what} {}", self.strs.get(self.ast.calls[call as usize].sym)));
+            e.message.push_str(&format!("\n  in {what} {}", self.v.strs.get(self.ast.calls[call as usize].sym)));
         }
         Err(e)
     }
@@ -1153,12 +1057,12 @@ impl<'a> Engine<'a> {
         }
         for i in args.start..args.start + args.len {
             let v = self.operand(self.ast.extra[i as usize])?;
-            let v = self.unslash(v);
+            let v = self.v.unslash(v);
             self.run.stack.push(v);
         }
         self.run.stack.resize(base + params, V::Undef);
         if decl.rest {
-            let v = self.arg_list(&[], Sep::Comma, false, NO_KEYWORDS);
+            let v = self.v.arg_list(&[], Sep::Comma, false, NO_KEYWORDS);
             self.run.stack.push(v);
         }
         Ok((base, params + usize::from(decl.rest)))
@@ -1168,19 +1072,19 @@ impl<'a> Engine<'a> {
         let mut list = ArgList::default();
         for i in args.start..args.start + args.len {
             let v = self.expr(self.ast.extra[i as usize])?;
-            list.pos.push(self.unslash(v));
+            list.pos.push(self.v.unslash(v));
         }
         for i in 0..args.named_len {
             let at = (args.named + i * 2) as usize;
             let v = self.expr(self.ast.extra[at + 1])?;
-            list.named.push((self.ast.extra[at], self.unslash(v)));
+            list.named.push((self.ast.extra[at], self.v.unslash(v)));
         }
         if args.rest != NONE {
             let rest = self.expr(args.rest)?;
             self.spread(&mut list, rest)?;
             if args.keyword_rest != NONE {
                 let map = self.expr(args.keyword_rest)?;
-                match self.as_map(map) {
+                match self.v.as_map(map) {
                     Some(m) => self.spread_map(&mut list, m)?,
                     None => return error("Variable keyword arguments must be a map."),
                 }
@@ -1191,18 +1095,18 @@ impl<'a> Engine<'a> {
 
     fn spread(&mut self, list: &mut ArgList, rest: V) -> R<()> {
         match rest.k() {
-            K::Map(m) => self.spread_map(list, self.maps[m as usize]),
+            K::Map(m) => self.spread_map(list, self.v.maps[m as usize]),
             K::List(l) => {
-                let l = self.lists[l as usize];
+                let l = self.v.lists[l as usize];
                 list.sep = (l.sep != Sep::Undecided).then_some(l.sep);
-                list.pos.extend(l.items().iter().map(|&v| self.unslash(v)));
+                list.pos.extend(l.items().iter().map(|&v| self.v.unslash(v)));
                 if l.is_args() && l.keywords != NO_KEYWORDS {
-                    self.spread_map(list, self.maps[l.keywords as usize])?;
+                    self.spread_map(list, self.v.maps[l.keywords as usize])?;
                 }
                 Ok(())
             }
             _ => {
-                list.pos.push(self.unslash(rest));
+                list.pos.push(self.v.unslash(rest));
                 Ok(())
             }
         }
@@ -1211,14 +1115,14 @@ impl<'a> Engine<'a> {
     fn spread_map(&mut self, list: &mut ArgList, map: Map) -> R<()> {
         for e in map.entries() {
             let K::Str(_, key) = e.key.k() else {
-                return error(format!("Variable keyword argument map must have string keys: {}", self.inspect(e.key)));
+                return error(format!("Variable keyword argument map must have string keys: {}", self.v.inspect(e.key)));
             };
-            let name = self.strs.get(key);
-            let sym = if name.contains('_') { self.strs.intern(&name.replace('_', "-")) } else { key };
+            let name = self.v.strs.get(key);
+            let sym = if name.contains('_') { self.v.strs.intern(&name.replace('_', "-")) } else { key };
             if list.named.iter().any(|n| n.0 == sym) {
                 return error("Duplicate argument.");
             }
-            list.named.push((sym, self.unslash(e.value)));
+            list.named.push((sym, self.v.unslash(e.value)));
         }
         Ok(())
     }
@@ -1238,7 +1142,7 @@ impl<'a> Engine<'a> {
                 if i < direct {
                     return error(format!(
                         "Argument ${} was passed both by position and by name.",
-                        self.strs.get(sym)
+                        self.v.strs.get(sym)
                     ));
                 }
                 self.run.stack[base + i] = list.named.remove(at).1;
@@ -1252,7 +1156,7 @@ impl<'a> Engine<'a> {
                 ));
             }
             if let Some(n) = list.named.first() {
-                return error(format!("No parameter named ${}.", self.strs.get(n.0)));
+                return error(format!("No parameter named ${}.", self.v.strs.get(n.0)));
             }
             return Ok((base, params));
         }
@@ -1260,11 +1164,11 @@ impl<'a> Engine<'a> {
             NO_KEYWORDS
         } else {
             let entries: Vec<MapEntry> =
-                list.named.iter().map(|&(k, v)| self.entry(V::Str(false, k), v)).collect();
-            let K::Map(m) = self.map(&entries).k() else { unreachable!() };
+                list.named.iter().map(|&(k, v)| self.v.entry(V::Str(false, k), v)).collect();
+            let K::Map(m) = self.v.map(&entries).k() else { unreachable!() };
             m
         };
-        let v = self.arg_list(&list.pos[direct..], list.sep.unwrap_or(Sep::Comma), false, keywords);
+        let v = self.v.arg_list(&list.pos[direct..], list.sep.unwrap_or(Sep::Comma), false, keywords);
         self.run.stack.push(v);
         Ok((base, params + 1))
     }
@@ -1277,10 +1181,10 @@ impl<'a> Engine<'a> {
             if self.run.stack[base + i as usize].is_undef() {
                 let p = self.ast.params[(decl.params + i) as usize];
                 if p.default == NONE {
-                    return error(format!("Missing argument ${}.", self.strs.get(p.sym)));
+                    return error(format!("Missing argument ${}.", self.v.strs.get(p.sym)));
                 }
                 let v = self.operand(p.default)?;
-                self.run.stack[base + i as usize] = self.unslash(v);
+                self.run.stack[base + i as usize] = self.v.unslash(v);
             }
         }
         Ok(())
@@ -1296,14 +1200,14 @@ impl<'a> Engine<'a> {
             self.ast.calls[at].slot = call.slot;
             self.ast.calls[at].namespaced = false;
         }
-        let mut id = self.slots.mixin(call.slot);
+        let mut id = self.vars.slots.mixin(call.slot);
         if id == NONE && self.modules.any_stars {
             if let Some(slot) = self.star_slot(call.module, Member::Mixin, call.sym, call.slot)? {
-                id = self.slots.mixin(slot);
+                id = self.vars.slots.mixin(slot);
             }
         }
         if id == NONE {
-            return error(format!("Undefined mixin {}.", self.strs.get(call.sym)));
+            return error(format!("Undefined mixin {}.", self.v.strs.get(call.sym)));
         }
         if call.content != NONE && !self.ast.callables[id as usize].has_content {
             return error("Mixin doesn't accept a content block.");
@@ -1349,10 +1253,10 @@ impl<'a> Engine<'a> {
             if self.local(slot).is_undef() {
                 let p = self.ast.params[(decl.params + i) as usize];
                 if p.default == NONE {
-                    return error(format!("Missing argument ${}.", self.strs.get(p.sym)));
+                    return error(format!("Missing argument ${}.", self.v.strs.get(p.sym)));
                 }
                 let v = self.expr(p.default)?;
-                self.set_local(slot, self.unslash(v));
+                self.set_local(slot, self.v.unslash(v));
             }
         }
         let old_content = std::mem::replace(&mut self.run.content, c.outer);
@@ -1365,31 +1269,15 @@ impl<'a> Engine<'a> {
 
     /// Calls a user function whose arguments sit at `base`.
     fn run_function(&mut self, id: u32, base: usize, args: usize) -> R<V> {
-        #[cfg(not(feature = "no-memo"))]
-        let hash = {
-            let mut hash = u64::from(id);
-            for &v in &self.run.stack[base..base + args] {
-                let (a, b) = v.words();
-                hash = mix(hash ^ a, b);
-            }
-            if let Some(v) = self.remembered(hash, id, base, args) {
+        let given = &self.run.stack[base..base + args];
+        let call = match self.vars.enter_function(id, given) {
+            Ok(result) => {
                 self.run.stack.truncate(base);
-                return Ok(v);
+                return Ok(result);
             }
-            hash
+            Err(call) => call,
         };
         self.enter()?;
-        self.memo.stamps += 1;
-        let stamp = std::mem::replace(&mut self.memo.stamp, self.memo.stamps);
-        let reads = self.memo.reads.len();
-        let impure = self.memo.impure;
-        #[cfg(not(feature = "no-memo"))]
-        let key = {
-            let at = self.memo.args.len();
-            self.memo.args.extend_from_slice(&self.run.stack[base..base + args]);
-            at
-        };
-        self.run.in_function += 1;
         let old_base = std::mem::replace(&mut self.run.base, base);
         self.defaults(id, base)?;
         let returned = self.exec(self.ast.callables[id as usize].body)?;
@@ -1398,106 +1286,9 @@ impl<'a> Engine<'a> {
         }
         self.run.base = old_base;
         self.run.stack.truncate(base);
-        self.run.in_function -= 1;
         self.run.depth -= 1;
-        self.memo.stamp = stamp;
-        let result = self.run.ret;
-        #[cfg(not(feature = "no-memo"))]
-        if self.memo.impure == impure {
-            self.remember(hash, id, key, args, reads, result);
-        }
-        let _ = (impure, reads);
-        if self.run.in_function == 0 {
-            self.memo.reads.clear();
-        }
-        Ok(result)
-    }
-
-    #[cfg(not(feature = "no-memo"))]
-    fn remembered(&mut self, hash: u64, id: u32, base: usize, args: usize) -> Option<V> {
-        let mask = self.memo.table.len() - 1;
-        let mut at = hash as usize & mask;
-        loop {
-            let e = self.memo.table[at];
-            if e == NONE {
-                return None;
-            }
-            let entry = &self.memo.entries[e as usize];
-            if entry.hash == hash && entry.callable == id && entry.args_len as usize == args {
-                let key = &self.memo.args[entry.args as usize..entry.args as usize + args];
-                let same = key.iter().zip(&self.run.stack[base..]).all(|(a, b)| a == b);
-                if same {
-                    let (deps, len) = (entry.deps as usize, entry.deps_len as usize);
-                    if entry.epoch != self.memo.epoch {
-                        let fresh = self.memo.deps[deps..deps + len]
-                            .iter()
-                            .all(|&(slot, version)| self.slots.version(slot) == version);
-                        if !fresh {
-                            return None;
-                        }
-                        self.memo.entries[e as usize].epoch = self.memo.epoch;
-                    }
-                    if self.run.in_function > 0 {
-                        for i in deps..deps + len {
-                            let slot = self.memo.deps[i].0;
-                            self.read_global(slot);
-                        }
-                    }
-                    return Some(self.memo.entries[e as usize].result);
-                }
-            }
-            at = (at + 1) & mask;
-        }
-    }
-
-    #[cfg(not(feature = "no-memo"))]
-    fn remember(&mut self, hash: u64, id: u32, key: usize, args: usize, reads: usize, result: V) {
-        let deps = self.memo.deps.len();
-        for i in reads..self.memo.reads.len() {
-            let slot = self.memo.reads[i];
-            let dep = (slot, self.slots.version(slot));
-            if !self.memo.deps[deps..].contains(&dep) {
-                self.memo.deps.push(dep);
-            }
-        }
-        let entry = Entry {
-            hash,
-            callable: id,
-            args: key as u32,
-            args_len: args as u32,
-            deps: deps as u32,
-            deps_len: (self.memo.deps.len() - deps) as u32,
-            epoch: self.memo.epoch,
-            result,
-        };
-        let mask = self.memo.table.len() - 1;
-        let mut at = hash as usize & mask;
-        loop {
-            let e = self.memo.table[at];
-            if e == NONE {
-                break;
-            }
-            // A stale entry for the same call makes way.
-            let old = &self.memo.entries[e as usize];
-            if old.hash == hash && old.callable == id {
-                self.memo.entries[e as usize] = entry;
-                return;
-            }
-            at = (at + 1) & mask;
-        }
-        self.memo.table[at] = self.memo.entries.len() as u32;
-        self.memo.entries.push(entry);
-        if self.memo.entries.len() * 2 > self.memo.table.len() {
-            let size = self.memo.table.len() * 4;
-            self.memo.table = vec![NONE; size];
-            for (i, e) in self.memo.entries.iter().enumerate() {
-                let mut at = e.hash as usize & (size - 1);
-                while self.memo.table[at] != NONE {
-                    at = (at + 1) & (size - 1);
-                }
-                self.memo.table[at] = i as u32;
-            }
-        }
+        self.vars.leave_function(call, self.run.ret);
+        Ok(self.run.ret)
     }
 
     fn call(&mut self, id: u32) -> R<V> {
@@ -1505,22 +1296,22 @@ impl<'a> Engine<'a> {
         self.price_of_a_name(call.sym);
         let quick = call.quick;
         if quick != Quick::No
-            && self.slots.function(call.slot) == NONE
+            && self.vars.slots.function(call.slot) == NONE
             && !(self.modules.any_stars && self.star_function(id)?)
         {
             let call = &self.ast.calls[id as usize];
             let at = call.args.start as usize;
             let v = self.operand(self.ast.extra[at])?;
             if quick == Quick::TypeOf {
-                return Ok(V::Str(false, self.type_ids[crate::builtins::type_index(self, v)]));
+                return Ok(V::Str(false, self.v.type_ids[builtins::type_index(&self.v, v)]));
             }
             let key = self.ast.extra[at + 1];
             if let (K::Map(m), Expr::Lit(key)) = (v.k(), self.ast.exprs[key as usize]) {
-                let map = self.maps[m as usize];
+                let map = self.v.maps[m as usize];
                 let call = &self.ast.calls[id as usize];
                 let mut at = call.last_at;
                 if call.last_map != m {
-                    let found = self.map_find(map, self.ast.lits[key as usize]);
+                    let found = self.v.map_find(map, self.ast.lits[key as usize]);
                     at = found.map_or(NONE, |i| i as u32);
                     let call = &mut self.ast.calls[id as usize];
                     (call.last_map, call.last_at) = (m, at);
@@ -1528,15 +1319,15 @@ impl<'a> Engine<'a> {
                 return Ok(match quick {
                     Quick::MapHasKey => V::Bool(at != NONE),
                     _ if at == NONE => V::Null,
-                    _ => self.unslash(map.entries()[at as usize].value),
+                    _ => self.v.unslash(map.entries()[at as usize].value),
                 });
             }
             let key = self.operand(key)?;
-            let map = crate::builtins::the_map(self, v, "map")?;
-            let found = self.map_find(map, key);
+            let map = builtins::the_map(&self.v, v, "map")?;
+            let found = self.v.map_find(map, key);
             return Ok(match quick {
                 Quick::MapHasKey => V::Bool(found.is_some()),
-                _ => found.map_or(V::Null, |i| self.unslash(map.entries()[i].value)),
+                _ => found.map_or(V::Null, |i| self.v.unslash(map.entries()[i].value)),
             });
         }
         let mut call = self.ast.calls[id as usize];
@@ -1549,10 +1340,10 @@ impl<'a> Engine<'a> {
             let name = self.text_of(call.dynamic_name)?;
             return self.plain_call(name, &call.args);
         }
-        let mut f = self.slots.function(call.slot);
+        let mut f = self.vars.slots.function(call.slot);
         if f == NONE && self.modules.any_stars {
             if let Some(slot) = self.star_slot(call.module, Member::Function, call.sym, call.slot)? {
-                f = self.slots.function(slot);
+                f = self.vars.slots.function(slot);
             }
         }
         if f & (BUILTIN | PLAIN) == 0 {
@@ -1560,8 +1351,8 @@ impl<'a> Engine<'a> {
             return self.run_function(f, base, args);
         }
         // Calculations and built-in functions, unless the name was defined.
-        let builtin = call.sym.wrapping_sub(crate::syms::FIRST_BUILTIN);
-        if let Some(b) = crate::builtins::BUILTINS.get(builtin as usize) {
+        let builtin = call.sym.wrapping_sub(names::FIRST_BUILTIN);
+        if let Some(b) = builtins::BUILTINS.get(builtin as usize) {
             if let Some(kind) = b.calc {
                 if let Some(v) = self.calculation(kind, call.name, &call.args)? {
                     return Ok(v);
@@ -1569,12 +1360,12 @@ impl<'a> Engine<'a> {
             }
             self.modules.caller = call.module;
             let v = self.call_builtin(builtin, &call.args)?;
-            return Ok(self.unslash(v));
+            return Ok(self.v.unslash(v));
         }
-        let name = self.strs.get(call.name);
+        let name = self.v.strs.get(call.name);
         if name.bytes().any(|b| b.is_ascii_uppercase()) {
             let lower = name.to_ascii_lowercase();
-            let known = crate::builtins::BUILTINS.iter().any(|b| b.calc.is_some() && b.name == lower);
+            let known = builtins::BUILTINS.iter().any(|b| b.calc.is_some() && b.name == lower);
             if known {
                 return unsupported("calculations written in capitals");
             }
@@ -1592,35 +1383,35 @@ impl<'a> Engine<'a> {
 
     /// A function Sass does not know, passed through as CSS.
     fn plain_call(&mut self, name: u32, args: &Args) -> R<V> {
-        let mark = self.scratch.len();
+        let mark = self.v.scratch.len();
         self.append_plain_call(name, args)?;
-        Ok(V::Str(false, self.scratch_done(mark)))
+        Ok(V::Str(false, self.v.scratch_done(mark)))
     }
 
     fn append_plain_call(&mut self, name: u32, args: &Args) -> R<()> {
         if args.named_len > 0 || args.keyword_rest != NONE {
             return error("Plain CSS functions don't support keyword arguments.");
         }
-        put(&mut self.scratch, self.strs.get(name).as_bytes());
-        self.scratch.push(b'(');
+        put(&mut self.v.scratch, self.v.strs.get(name).as_bytes());
+        self.v.scratch.push(b'(');
         for i in 0..args.len {
             if i > 0 {
-                put(&mut self.scratch, b", ");
+                put(&mut self.v.scratch, b", ");
             }
             let arg = self.ast.extra[(args.start + i) as usize];
             if self.append_direct(arg)?.is_none() {
                 let v = self.operand(arg)?;
-                self.scratch_write(v, true)?;
+                self.v.scratch_write(v, true)?;
             }
         }
         if args.rest != NONE {
             let rest = self.operand(args.rest)?;
             if args.len > 0 {
-                put(&mut self.scratch, b", ");
+                put(&mut self.v.scratch, b", ");
             }
-            self.scratch_write(rest, true)?;
+            self.v.scratch_write(rest, true)?;
         }
-        self.scratch.push(b')');
+        self.v.scratch.push(b')');
         Ok(())
     }
 
@@ -1628,23 +1419,23 @@ impl<'a> Engine<'a> {
     pub fn call_value(&mut self, f: u32, list: ArgList) -> R<V> {
         if f & BUILTIN != 0 {
             let v = self.call_builtin_list(f & !BUILTIN, list)?;
-            return Ok(self.unslash(v));
+            return Ok(self.v.unslash(v));
         }
         if f & PLAIN != 0 {
             if !list.named.is_empty() {
                 return error("Plain CSS functions don't support keyword arguments.");
             }
-            let mut buf = self.strs.get(f & !PLAIN).as_bytes().to_vec();
+            let mut buf = self.v.strs.get(f & !PLAIN).as_bytes().to_vec();
             buf.push(b'(');
             for (i, &v) in list.pos.iter().enumerate() {
                 if i > 0 {
                     put(&mut buf, b", ");
                 }
-                self.write(&mut buf, v, false, true)?;
+                self.v.write(&mut buf, v, false, true)?;
             }
             buf.push(b')');
             let text = String::from_utf8(buf).unwrap();
-            return Ok(self.str(false, &text));
+            return Ok(self.v.str(false, &text));
         }
         let base = self.run.stack.len();
         let (base, args) = self.bind_list(f, base, list)?;
@@ -1654,51 +1445,41 @@ impl<'a> Engine<'a> {
     /// The function a name refers to now: a tagged id for `V::Func`.
     pub fn find_function(&mut self, sym: u32) -> R<Option<u32>> {
         let module = self.modules.caller;
-        let mut slot = self.slots.of(module, Member::Function, sym);
-        if self.slots.function(slot) == NONE && self.modules.any_stars {
+        let mut slot = self.vars.slots.of(module, Member::Function, sym);
+        if self.vars.slots.function(slot) == NONE && self.modules.any_stars {
             slot = self.star_slot(module, Member::Function, sym, slot)?.unwrap_or(slot);
         }
-        let f = self.slots.function(slot);
+        let f = self.vars.slots.function(slot);
         if f != NONE {
             return Ok(Some(f));
         }
-        let b = sym.wrapping_sub(crate::syms::FIRST_BUILTIN);
-        let named = crate::builtins::BUILTINS.get(b as usize).is_some_and(|b| !b.name.contains('.'));
+        let b = sym.wrapping_sub(names::FIRST_BUILTIN);
+        let named = builtins::BUILTINS.get(b as usize).is_some_and(|b| !b.name.contains('.'));
         Ok(named.then_some(BUILTIN | b))
     }
 
-    pub fn function_name(&self, f: u32) -> &'a str {
-        if f & BUILTIN != 0 {
-            crate::builtins::BUILTINS[(f & !BUILTIN) as usize].name
-        } else if f & PLAIN != 0 {
-            self.strs.get(f & !PLAIN)
-        } else {
-            self.strs.get(self.ast.callables[f as usize].name)
-        }
-    }
-
     pub fn global_exists(&mut self, sym: u32) -> R<bool> {
-        let slot = self.slots.of(self.modules.caller, Member::Var, sym);
+        let slot = self.vars.slots.of(self.modules.caller, Member::Var, sym);
         Ok(!self.variable(slot)?.is_undef())
     }
 
     pub fn mixin_exists(&mut self, sym: u32) -> R<bool> {
         let module = self.modules.caller;
-        let mut slot = self.slots.of(module, Member::Mixin, sym);
-        if self.slots.mixin(slot) == NONE && self.modules.any_stars {
+        let mut slot = self.vars.slots.of(module, Member::Mixin, sym);
+        if self.vars.slots.mixin(slot) == NONE && self.modules.any_stars {
             slot = self.star_slot(module, Member::Mixin, sym, slot)?.unwrap_or(slot);
         }
-        Ok(self.slots.mixin(slot) != NONE)
+        Ok(self.vars.slots.mixin(slot) != NONE)
     }
 
     /// The value of a global, which `as *` may supply. Undef if none does.
     #[inline]
     fn variable(&mut self, slot: u32) -> R<V> {
         self.price_of_a_name(slot);
-        let v = self.read_global(slot);
+        let v = self.vars.read_global(slot);
         if v.is_undef() && self.modules.any_stars {
             if let Some(slot) = self.star_variable(slot)? {
-                return Ok(self.read_global(slot));
+                return Ok(self.vars.read_global(slot));
             }
         }
         Ok(v)
@@ -1710,7 +1491,7 @@ impl<'a> Engine<'a> {
     #[inline(always)]
     fn price_of_a_name(&self, name: u32) {
         if cfg!(feature = "name-lookups") {
-            std::hint::black_box(self.slots.known(std::hint::black_box(0), Member::Var, name));
+            std::hint::black_box(self.vars.slots.known(std::hint::black_box(0), Member::Var, name));
         }
     }
 
@@ -1754,14 +1535,14 @@ impl<'a> Engine<'a> {
             Expr::Bin(op, a, b) => {
                 let a = self.operand(a)?;
                 let b = self.operand(b)?;
-                self.binary(op, a, b)
+                self.v.binary(op, a, b)
             }
             Expr::If(parts) => {
                 let at = parts as usize;
                 let cond = self.operand(self.ast.extra[at])?;
                 let e = self.ast.extra[at + if truthy(cond) { 1 } else { 2 }];
                 let v = self.operand(e)?;
-                Ok(self.unslash(v))
+                Ok(self.v.unslash(v))
             }
             Expr::And(a, b) => {
                 let v = self.operand(a)?;
@@ -1780,29 +1561,28 @@ impl<'a> Engine<'a> {
                     for i in 0..l.len {
                         items[i as usize] = self.operand(self.ast.extra[(l.start + i) as usize])?;
                     }
-                    return Ok(self.list(&items[..l.len as usize], l.sep, l.brackets));
+                    return Ok(self.v.list(&items[..l.len as usize], l.sep, l.brackets));
                 }
                 let mut items = Vec::with_capacity(l.len as usize);
                 for i in 0..l.len {
                     items.push(self.operand(self.ast.extra[(l.start + i) as usize])?);
                 }
-                Ok(self.list(&items, l.sep, l.brackets))
+                Ok(self.v.list(&items, l.sep, l.brackets))
             }
             Expr::Map(start, pairs) => {
                 let mut values = Vec::with_capacity(pairs as usize * 2);
                 for i in 0..pairs * 2 {
                     values.push(self.operand(self.ast.extra[(start + i) as usize])?);
                 }
-                self.map_from_pairs(&values)
+                self.v.map_from_pairs(&values)
             }
             Expr::Slash(a, b) => {
                 let left = self.operand(a)?;
                 let right = self.operand(b)?;
-                let v = self.binary(Op::Div, left, right)?;
-                match (v.k(), self.unslash(left).k(), self.unslash(right).k()) {
+                let v = self.v.binary(Op::Div, left, right)?;
+                match (v.k(), self.v.unslash(left).k(), self.v.unslash(right).k()) {
                     (K::Num(unit, n), K::Num(..), K::Num(..)) => {
-                        self.slashes.push(SlashNum { unit, n, left, right });
-                        Ok(V::Slash(self.slashes.len() as u32 - 1))
+                        Ok(self.v.slash(SlashNum { unit, n, left, right }))
                     }
                     _ => Ok(v),
                 }
@@ -1812,183 +1592,46 @@ impl<'a> Engine<'a> {
                 let v = self.value_of(a)?;
                 match v.k() {
                     K::Num(u, n) => Ok(V::Num(u, -n)),
-                    _ => self.prefixed(b'-', v),
+                    _ => self.v.prefixed(b'-', v),
                 }
             }
             Expr::Pos(a) => {
                 let v = self.value_of(a)?;
                 match v.k() {
                     K::Num(..) => Ok(v),
-                    _ => self.prefixed(b'+', v),
+                    _ => self.v.prefixed(b'+', v),
                 }
             }
             Expr::UnaryDiv(a) => {
                 let v = self.value_of(a)?;
-                self.prefixed(b'/', v)
+                self.v.prefixed(b'/', v)
             }
             Expr::Parent => {
-                self.memo.impure += 1;
+                self.vars.impure();
                 // `@at-root` leaves the rule but not its `&`.
                 if self.run.outer_rule == NONE {
                     return Ok(V::Null);
                 }
-                Ok(self.selector_value(self.run.outer_rule))
+                Ok(self.sheet.sels.selector_value(&mut self.v, self.run.outer_rule))
             }
             Expr::Css(a) => {
                 let v = self.operand(a)?;
-                let mark = self.scratch.len();
-                self.scratch_write(v, true)?;
-                Ok(V::Str(false, self.scratch_done(mark)))
+                let mark = self.v.scratch.len();
+                self.v.scratch_write(v, true)?;
+                Ok(V::Str(false, self.v.scratch_done(mark)))
             }
             Expr::NsVar(r) => {
                 let slot = self.ns_target(r, Member::Var)?;
                 self.ast.exprs[e as usize] = Expr::Global(slot);
-                Ok(self.read_global(slot))
+                Ok(self.vars.read_global(slot))
             }
         }
     }
 
     fn value_of(&mut self, e: u32) -> R<V> {
         let v = self.expr(e)?;
-        Ok(self.unslash(v))
+        Ok(self.v.unslash(v))
     }
 
-    fn prefixed(&mut self, op: u8, v: V) -> R<V> {
-        if matches!(v.k(), K::Calc(_)) {
-            return error(format!("Undefined operation \"{}{}\".", op as char, self.inspect(v)));
-        }
-        let mut out = vec![op];
-        self.write(&mut out, v, false, true)?;
-        let text = String::from_utf8(out).unwrap();
-        Ok(self.str(false, &text))
-    }
-
-    /// A map from alternating keys and values.
-    pub fn map_from_pairs(&mut self, values: &[V]) -> R<V> {
-        let mut entries: Vec<MapEntry> = Vec::with_capacity(values.len() / 2);
-        for pair in values.chunks_exact(2) {
-            let e = self.entry(self.unslash(pair[0]), pair[1]);
-            if entries.iter().any(|o| o.hash == e.hash && self.eq(o.key, e.key)) {
-                return error("Duplicate key.");
-            }
-            entries.push(e);
-        }
-        Ok(self.map(&entries))
-    }
-
-    fn undefined_op(&self, op: &str, a: V, b: V) -> R<V> {
-        error(format!("Undefined operation \"{} {op} {}\".", self.inspect(a), self.inspect(b)))
-    }
-
-    /// Converts `b` to the unit of `a`. Returns the result's unit and `b`.
-    fn coerce(&self, (u1, _): (u32, f64), (u2, b): (u32, f64)) -> R<(u32, f64)> {
-        if u1 == u2 || u2 == 0 {
-            return Ok((u1, b));
-        }
-        if u1 == 0 {
-            return Ok((u2, b));
-        }
-        match self.unit_factor(u2, u1) {
-            Some(f) => Ok((u1, b * f)),
-            None => error(format!("{} and {} have incompatible units.", self.unit_string(u1), self.unit_string(u2))),
-        }
-    }
-
-    pub fn binary(&mut self, op: Op, a: V, b: V) -> R<V> {
-        let written = a;
-        let (a, b) = (self.unslash(a), self.unslash(b));
-        if let (K::Num(u1, x), K::Num(u2, y)) = (a.k(), b.k()) {
-            return Ok(match op {
-                Op::Mul => self.num_mul((u1, x), (u2, y), false),
-                Op::Div => self.num_mul((u1, x), (u2, y), true),
-                Op::Eq => V::Bool(self.eq(a, b)),
-                Op::Ne => V::Bool(!self.eq(a, b)),
-                _ => {
-                    let (unit, y) = self.coerce((u1, x), (u2, y))?;
-                    match op {
-                        Op::Add => V::Num(unit, x + y),
-                        Op::Sub => V::Num(unit, x - y),
-                        Op::Mod => V::Num(unit, modulo(x, y)),
-                        Op::Lt => V::Bool(fuzzy_lt(x, y)),
-                        Op::Le => V::Bool(fuzzy_le(x, y)),
-                        Op::Gt => V::Bool(fuzzy_lt(y, x)),
-                        _ => V::Bool(fuzzy_le(y, x)),
-                    }
-                }
-            });
-        }
-        match op {
-            Op::Eq => Ok(V::Bool(self.eq(a, b))),
-            Op::Ne => Ok(V::Bool(!self.eq(a, b))),
-            Op::Add => self.add(a, b),
-            Op::Sub | Op::Div => {
-                let symbol = if op == Op::Sub { "-" } else { "/" };
-                let strict = |v: V| matches!(v.k(), K::Num(..) | K::Color(_) | K::Calc(_));
-                // Colors and numbers only join with other kinds of value.
-                if strict(a) && strict(b) && (op != Op::Div || matches!(a.k(), K::Color(_)))
-                    || op == Op::Sub && matches!(a.k(), K::Calc(_))
-                {
-                    return self.undefined_op(symbol, a, b);
-                }
-                let mut out = Vec::new();
-                self.write(&mut out, if op == Op::Div { written } else { a }, false, true)?;
-                put(&mut out, symbol.as_bytes());
-                self.write(&mut out, b, false, true)?;
-                let text = String::from_utf8(out).unwrap();
-                Ok(self.str(false, &text))
-            }
-            Op::Mul => self.undefined_op("*", a, b),
-            Op::Mod => self.undefined_op("%", a, b),
-            Op::Lt => self.undefined_op("<", a, b),
-            Op::Le => self.undefined_op("<=", a, b),
-            Op::Gt => self.undefined_op(">", a, b),
-            Op::Ge => self.undefined_op(">=", a, b),
-        }
-    }
-
-    fn add(&mut self, a: V, b: V) -> R<V> {
-        let strict = |v: V| matches!(v.k(), K::Num(..) | K::Color(_) | K::Calc(_));
-        if strict(a) && strict(b) || matches!(a.k(), K::Calc(_)) && !matches!(b.k(), K::Str(..)) {
-            return self.undefined_op("+", a, b);
-        }
-        let quoted = match (a.k(), b.k()) {
-            (K::Str(q, _), _) => q,
-            (_, K::Str(q, _)) => q,
-            _ => false,
-        };
-        let mark = self.scratch.len();
-        for v in [a, b] {
-            match v.k() {
-                K::Str(_, id) => put(&mut self.scratch, self.strs.get(id).as_bytes()),
-                _ => self.scratch_write(v, true)?,
-            }
-        }
-        Ok(V::Str(quoted, self.scratch_done(mark)))
-    }
-
-    /// The unit and value of a number.
-    pub fn number(&self, v: V, name: &str) -> R<(u32, f64)> {
-        match self.unslash(v).k() {
-            K::Num(u, n) => Ok((u, n)),
-            _ => error(format!("{name}{} is not a number.", self.inspect(v))),
-        }
-    }
 }
 
-/// `%` takes the sign of the right operand.
-pub fn modulo(a: f64, b: f64) -> f64 {
-    if a.is_infinite() {
-        return f64::NAN;
-    }
-    if b.is_infinite() {
-        return if a.is_sign_negative() == b.is_sign_negative() { a } else { f64::NAN };
-    }
-    if b > 0.0 {
-        return a.rem_euclid(b);
-    }
-    if b == 0.0 {
-        return f64::NAN;
-    }
-    let r = a.rem_euclid(b);
-    if r == 0.0 { 0.0 } else { r + b }
-}

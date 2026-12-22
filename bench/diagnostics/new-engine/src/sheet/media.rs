@@ -1,7 +1,6 @@
 //! Media queries: parsing evaluated text and merging nested queries.
 
-use crate::base::*;
-use crate::Engine;
+use crate::values::*;
 
 #[derive(Clone, PartialEq, Eq)]
 pub struct Query {
@@ -103,13 +102,13 @@ impl Query {
     }
 }
 
-impl<'a> Engine<'a> {
+impl MediaTable {
     /// Parses evaluated query text; returns an index into `media.lists`.
-    pub fn parse_media(&mut self, text: u32) -> R<u32> {
-        if let Some(&(_, id)) = self.media.by_text.iter().find(|m| m.0 == text) {
+    pub fn parse_media<'a>(&mut self, strs: &mut Strs<'a>, text: u32) -> R<u32> {
+        if let Some(&(_, id)) = self.by_text.iter().find(|m| m.0 == text) {
             return Ok(id);
         }
-        let s = self.strs.get(text);
+        let s = strs.get(text);
         let mut queries = Vec::new();
         let (mut depth, mut from) = (0, 0);
         for (i, b) in s.bytes().chain([b',']).enumerate() {
@@ -117,19 +116,19 @@ impl<'a> Engine<'a> {
                 b'(' => depth += 1,
                 b')' => depth -= 1,
                 b',' if depth == 0 => {
-                    let q = self.parse_query(s[from..i].trim())?;
+                    let q = self.parse_query(strs, s[from..i].trim())?;
                     queries.push(q);
                     from = i + 1;
                 }
                 _ => {}
             }
         }
-        let id = self.add_media(queries);
-        self.media.by_text.push((text, id));
+        let id = self.add_media(strs, queries);
+        self.by_text.push((text, id));
         Ok(id)
     }
 
-    fn parse_query(&mut self, s: &str) -> R<Query> {
+    fn parse_query<'a>(&mut self, strs: &mut Strs<'a>, s: &str) -> R<Query> {
         // Split into words and parenthesised conditions.
         let mut words: Vec<&str> = Vec::new();
         let b = s.as_bytes();
@@ -182,7 +181,7 @@ impl<'a> Engine<'a> {
             q.kind = rest[0].to_owned();
             rest = &rest[1..];
             if rest.is_empty() {
-                q.text = self.strs.intern(&q.print());
+                q.text = strs.intern(&q.print());
                 return Ok(q);
             }
             if !is(rest[0], "and") {
@@ -209,17 +208,17 @@ impl<'a> Engine<'a> {
         if rest.len() % 2 == 0 {
             return error("expected media condition in parentheses.");
         }
-        q.text = self.strs.intern(&q.print());
+        q.text = strs.intern(&q.print());
         Ok(q)
     }
 
     /// Merges the queries of a nested rule into those around it. Returns the
     /// new list, or NONE if nothing can match, and every query it came from.
     /// `None` when CSS cannot express the result.
-    pub fn merge_media(&mut self, outer: u32, inner: u32, mut sources: Vec<u32>) -> Option<(u32, Vec<u32>)> {
+    pub fn merge_media<'a>(&mut self, strs: &mut Strs<'a>, outer: u32, inner: u32, mut sources: Vec<u32>) -> Option<(u32, Vec<u32>)> {
         let mut out = Vec::new();
-        for a in &self.media.lists[outer as usize] {
-            for b in &self.media.lists[inner as usize] {
+        for a in &self.lists[outer as usize] {
+            for b in &self.lists[inner as usize] {
                 match a.merge(b) {
                     Merged::Empty => {}
                     Merged::Impossible => return None,
@@ -231,19 +230,19 @@ impl<'a> Engine<'a> {
             return Some((NONE, sources));
         }
         for q in &mut out {
-            q.text = self.strs.intern(&q.print());
+            q.text = strs.intern(&q.print());
         }
         for list in [outer, inner] {
-            sources.extend(self.media.lists[list as usize].iter().map(|q| q.text));
+            sources.extend(self.lists[list as usize].iter().map(|q| q.text));
         }
-        Some((self.add_media(out), sources))
+        Some((self.add_media(strs, out), sources))
     }
 
-    fn add_media(&mut self, queries: Vec<Query>) -> u32 {
-        let text = queries.iter().map(|q| self.strs.get(q.text)).collect::<Vec<_>>().join(", ");
-        let text = self.strs.intern(&text);
-        self.media.lists.push(queries);
-        self.media.texts.push(text);
-        self.media.lists.len() as u32 - 1
+    fn add_media<'a>(&mut self, strs: &mut Strs<'a>, queries: Vec<Query>) -> u32 {
+        let text = queries.iter().map(|q| strs.get(q.text)).collect::<Vec<_>>().join(", ");
+        let text = strs.intern(&text);
+        self.lists.push(queries);
+        self.texts.push(text);
+        self.lists.len() as u32 - 1
     }
 }

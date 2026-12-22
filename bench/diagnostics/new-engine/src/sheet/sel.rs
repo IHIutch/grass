@@ -1,9 +1,7 @@
 //! Selectors as ids: a simple selector is an interned id, a complex selector
 //! a run of 32-bit tokens, a list a run of complex selectors.
 
-use crate::base::*;
-use crate::value::*;
-use crate::Engine;
+use crate::values::*;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(u8)]
@@ -218,84 +216,76 @@ fn is_an_plus_b(s: &str) -> bool {
     }
 }
 
-pub fn unvendor(name: &str) -> &str {
-    let b = name.as_bytes();
-    if b.len() < 2 || b[0] != b'-' || b[1] == b'-' {
-        return name;
-    }
-    name[1..].find('-').map_or(name, |i| &name[i + 2..])
-}
-
-impl<'a> Engine<'a> {
-    pub fn simple(&mut self, text: &str, kind: SimpleKind, inner: u32) -> u32 {
-        let text = self.strs.intern(text);
+impl Sels {
+    pub fn simple<'a>(&mut self, strs: &mut Strs<'a>, text: &str, kind: SimpleKind, inner: u32) -> u32 {
+        let text = strs.intern(text);
         self.simple_id(text, kind, inner)
     }
 
     /// For text that lives as long as the compile.
-    fn simple_static(&mut self, text: &'a str, kind: SimpleKind, inner: u32) -> u32 {
-        let text = self.strs.intern_static(text);
+    fn simple_static<'a>(&mut self, strs: &mut Strs<'a>, text: &'a str, kind: SimpleKind, inner: u32) -> u32 {
+        let text = strs.intern_static(text);
         self.simple_id(text, kind, inner)
     }
 
     fn simple_id(&mut self, text: u32, kind: SimpleKind, inner: u32) -> u32 {
-        let known = self.sels.by_text.get(text);
+        let known = self.by_text.get(text);
         if known != NONE {
             return known;
         }
-        let id = self.sels.simples.len() as u32;
-        self.sels.simples.push(Simple { text, kind, inner });
-        self.sels.by_text.set(text, id);
+        let id = self.simples.len() as u32;
+        self.simples.push(Simple { text, kind, inner });
+        self.by_text.set(text, id);
         id
     }
 
-    pub fn simple_text(&self, simple: u32) -> &'a str {
-        self.strs.get(self.sels.simples[simple as usize].text)
+    pub fn simple_text<'a>(&self, strs: &Strs<'a>, simple: u32) -> &'a str {
+        strs.get(self.simples[simple as usize].text)
     }
 
     /// Parses selector text. Equal text parses once per compile.
-    pub fn parse_selector(&mut self, text: u32) -> R<u32> {
-        let known = self.sels.parsed.get(text);
+    pub fn parse_selector<'a>(&mut self, strs: &mut Strs<'a>, text: u32) -> R<u32> {
+        let known = self.parsed.get(text);
         if known != NONE {
             return Ok(known);
         }
-        let s = self.strs.get(text);
+        let s = strs.get(text);
         let b = s.as_bytes();
         // One plain class, the commonest interpolated selector.
         let sel = if b.len() > 1 && b[0] == b'.' && is_name_start(b[1]) && b[2..].iter().all(|&c| is_name(c)) {
             let id = self.simple_id(text, SimpleKind::Class, NONE);
-            let start = self.sels.tokens.len() as u32;
-            self.sels.tokens.push(id);
-            self.sels.complexes.push(Complex { start, len: 1, line_break: false, hidden: false });
-            self.sels.lists.push(Sel {
-                start: self.sels.complexes.len() as u32 - 1,
+            let start = self.tokens.len() as u32;
+            self.tokens.push(id);
+            self.complexes.push(Complex { start, len: 1, line_break: false, hidden: false });
+            self.lists.push(Sel {
+                start: self.complexes.len() as u32 - 1,
                 len: 1,
                 has_parent: false,
                 hidden: false,
                 any_hidden: false,
             });
-            self.sels.lists.len() as u32 - 1
+            self.lists.len() as u32 - 1
         } else {
             let mut p = P { text: s, s: b, at: 0 };
-            let sel = self.selector_list(&mut p)?;
+            let sel = self.selector_list(strs, &mut p)?;
             if p.at < b.len() {
                 return error(format!("expected selector in \"{s}\"."));
             }
             sel
         };
-        self.sels.parsed.set(text, sel);
+        self.parsed.set(text, sel);
         Ok(sel)
     }
 
-    fn selector_list(&mut self, p: &mut P<'a>) -> R<u32> {
+    fn selector_list<'a>(&mut self, strs: &mut Strs<'a>, p: &mut P<'a>) -> R<u32> {
         let mut line = p.at;
         p.space();
-        let first = self.complex_selector(p, false)?;
+        let first = self.complex_selector(strs, p, false)?;
         p.space();
         if p.peek() != b',' {
-            let start = self.sels.complexes.len();
-            self.sels.complexes.push(first);
-            return Ok(self.sels.close_list(start));
+            let start = self.complexes.len();
+            self.complexes.push(first);
+            return Ok(self.close_list(start));
         }
         let mut done = vec![first];
         while p.peek() == b',' {
@@ -309,19 +299,19 @@ impl<'a> Engine<'a> {
             if line_break {
                 line = p.at;
             }
-            let c = self.complex_selector(p, line_break)?;
+            let c = self.complex_selector(strs, p, line_break)?;
             done.push(c);
             p.space();
         }
-        let start = self.sels.complexes.len();
-        self.sels.complexes.extend(done);
-        Ok(self.sels.close_list(start))
+        let start = self.complexes.len();
+        self.complexes.extend(done);
+        Ok(self.close_list(start))
     }
 
-    fn complex_selector(&mut self, p: &mut P<'a>, line_break: bool) -> R<Complex> {
+    fn complex_selector<'a>(&mut self, strs: &mut Strs<'a>, p: &mut P<'a>, line_break: bool) -> R<Complex> {
         // Nested selectors in pseudo arguments push tokens too, so collect
         // here and store at the end.
-        let mut tokens = self.sels.pool.pop().unwrap_or_default();
+        let mut tokens = self.pool.pop().unwrap_or_default();
         let mut pending = 0u32;
         loop {
             p.space();
@@ -338,7 +328,7 @@ impl<'a> Engine<'a> {
                     if pending != 0 {
                         tokens.push(pending);
                     }
-                    self.compound_selector(p, &mut tokens)?;
+                    self.compound_selector(strs, p, &mut tokens)?;
                     pending = DESC;
                 }
             }
@@ -349,14 +339,14 @@ impl<'a> Engine<'a> {
         if tokens.is_empty() {
             return unsupported("this selector: expected a selector");
         }
-        let start = self.sels.tokens.len();
-        put_ids(&mut self.sels.tokens, &tokens);
+        let start = self.tokens.len();
+        put_ids(&mut self.tokens, &tokens);
         tokens.clear();
-        self.sels.pool.push(tokens);
-        Ok(self.sels.close_complex(start, line_break))
+        self.pool.push(tokens);
+        Ok(self.close_complex(start, line_break))
     }
 
-    fn compound_selector(&mut self, p: &mut P<'a>, tokens: &mut Vec<u32>) -> R<()> {
+    fn compound_selector<'a>(&mut self, strs: &mut Strs<'a>, p: &mut P<'a>, tokens: &mut Vec<u32>) -> R<()> {
         let first = p.at;
         loop {
             let start = p.at;
@@ -370,7 +360,7 @@ impl<'a> Engine<'a> {
                         b'%' => SimpleKind::Placeholder,
                         _ => SimpleKind::Id,
                     };
-                    self.simple_static(&p.text[start..p.at], kind, NONE)
+                    self.simple_static(strs, &p.text[start..p.at], kind, NONE)
                 }
                 b'&' => {
                     if start != first {
@@ -380,23 +370,23 @@ impl<'a> Engine<'a> {
                     while is_name(p.peek()) || p.peek() == b'\\' {
                         p.at += 1;
                     }
-                    self.simple_static(&p.text[start..p.at], SimpleKind::Parent, NONE)
+                    self.simple_static(strs, &p.text[start..p.at], SimpleKind::Parent, NONE)
                 }
-                b'[' => self.attribute_selector(p)?,
-                b':' => self.pseudo_selector(p)?,
+                b'[' => self.attribute_selector(strs, p)?,
+                b':' => self.pseudo_selector(strs, p)?,
                 b'*' if start == first => {
                     p.at += 1;
                     if p.peek() == b'|' {
                         return unsupported("namespaces in selectors");
                     }
-                    self.simple("*", SimpleKind::Universal, NONE)
+                    self.simple(strs, "*", SimpleKind::Universal, NONE)
                 }
                 _ if start == first => {
                     p.ident()?;
                     if p.peek() == b'|' {
                         return unsupported("namespaces in selectors");
                     }
-                    self.simple_static(&p.text[start..p.at], SimpleKind::Type, NONE)
+                    self.simple_static(strs, &p.text[start..p.at], SimpleKind::Type, NONE)
                 }
                 b'*' | b'|' => return error("expected selector."),
                 _ if is_name(c) => return unsupported("this selector"),
@@ -407,7 +397,7 @@ impl<'a> Engine<'a> {
         Ok(())
     }
 
-    fn attribute_selector(&mut self, p: &mut P<'a>) -> R<u32> {
+    fn attribute_selector<'a>(&mut self, strs: &mut Strs<'a>, p: &mut P<'a>) -> R<u32> {
         p.at += 1;
         p.space();
         let (s, e) = p.ident()?;
@@ -471,10 +461,10 @@ impl<'a> Engine<'a> {
         p.at += 1;
         out.push(b']');
         let text = String::from_utf8(out).unwrap();
-        Ok(self.simple(&text, SimpleKind::Attr, NONE))
+        Ok(self.simple(strs, &text, SimpleKind::Attr, NONE))
     }
 
-    fn pseudo_selector(&mut self, p: &mut P<'a>) -> R<u32> {
+    fn pseudo_selector<'a>(&mut self, strs: &mut Strs<'a>, p: &mut P<'a>) -> R<u32> {
         let start = p.at;
         p.at += 1;
         let element = p.peek() == b':';
@@ -489,7 +479,7 @@ impl<'a> Engine<'a> {
             SimpleKind::PseudoClass
         };
         if p.peek() != b'(' {
-            return Ok(self.simple_static(&p.text[start..e], kind, NONE));
+            return Ok(self.simple_static(strs, &p.text[start..e], kind, NONE));
         }
         p.at += 1;
         p.space();
@@ -497,17 +487,17 @@ impl<'a> Engine<'a> {
         text.push('(');
         let mut inner = NONE;
         if takes_selector(name) {
-            inner = self.selector_list(p)?;
+            inner = self.selector_list(strs, p)?;
             if unvendor(name) != "has"
-                && self.sels.complexes_of(inner).iter().any(|c| self.sels.tokens[c.start as usize] >= COMB)
+                && self.complexes_of(inner).iter().any(|c| self.tokens[c.start as usize] >= COMB)
             {
                 return unsupported("a combinator at the start of a pseudo-class argument");
             }
-            if self.sels.complexes_of(inner).iter().any(|c| c.line_break) {
+            if self.complexes_of(inner).iter().any(|c| c.line_break) {
                 return unsupported("a line break inside a pseudo-class argument");
             }
             let mut buf = Vec::new();
-            self.write_selector(&mut buf, inner, None);
+            self.write_selector(strs, &mut buf, inner, None);
             text.push_str(std::str::from_utf8(&buf).unwrap());
         } else if matches!(unvendor(name), "nth-child" | "nth-last-child") {
             // an+b, printed without spaces, then maybe `of <selector>`.
@@ -561,20 +551,20 @@ impl<'a> Engine<'a> {
         }
         p.at += 1;
         text.push(')');
-        Ok(self.simple(&text, kind, inner))
+        Ok(self.simple(strs, &text, kind, inner))
     }
 
     // ---- parents --------------------------------------------------------
 
     /// Replaces `&` with `parent`, or nests below it if there is no `&`.
     /// A selector with `&` takes only its parent's line breaks.
-    pub fn resolve_selector(&mut self, sel: u32, parent: u32, implicit: bool) -> R<u32> {
-        let info = self.sels.lists[sel as usize];
+    pub fn resolve_selector<'a>(&mut self, strs: &mut Strs<'a>, sel: u32, parent: u32, implicit: bool) -> R<u32> {
+        let info = self.lists[sel as usize];
         if parent == NONE {
             if info.has_parent {
                 return unsupported("& at the top level");
             }
-            if self.sels.complexes_of(sel).iter().any(|c| self.sels.tokens[c.start as usize] >= COMB) {
+            if self.complexes_of(sel).iter().any(|c| self.tokens[c.start as usize] >= COMB) {
                 return unsupported("a top-level selector that starts with a combinator");
             }
             return Ok(sel);
@@ -582,14 +572,14 @@ impl<'a> Engine<'a> {
         if !info.has_parent && !implicit {
             return Ok(sel);
         }
-        let parents = self.sels.lists[parent as usize];
+        let parents = self.lists[parent as usize];
         let mut done: Vec<Complex> = Vec::with_capacity((info.len * parents.len) as usize);
         // Where the results of each complex selector end in `done`.
         let mut counts: Vec<usize> = Vec::with_capacity(info.len as usize);
         for i in info.start..info.start + info.len {
-            let c = self.sels.complexes[i as usize];
+            let c = self.complexes[i as usize];
             let (from, to) = (c.start as usize, (c.start + c.len) as usize);
-            let has_parent = info.has_parent && self.sels.tokens[from..to].iter().any(|&t| self.has_parent(t));
+            let has_parent = info.has_parent && self.tokens[from..to].iter().any(|&t| self.has_parent(t));
             if !has_parent {
                 if !implicit {
                     done.push(c);
@@ -597,16 +587,16 @@ impl<'a> Engine<'a> {
                     continue;
                 }
                 for j in parents.start..parents.start + parents.len {
-                    let p = self.sels.complexes[j as usize];
-                    let start = self.sels.tokens.len();
-                    put_own(&mut self.sels.tokens, p.start as usize..(p.start + p.len) as usize);
-                    if self.sels.tokens[from] < COMB {
-                        self.sels.tokens.push(DESC);
+                    let p = self.complexes[j as usize];
+                    let start = self.tokens.len();
+                    put_own(&mut self.tokens, p.start as usize..(p.start + p.len) as usize);
+                    if self.tokens[from] < COMB {
+                        self.tokens.push(DESC);
                     }
-                    put_own(&mut self.sels.tokens, from..to);
+                    put_own(&mut self.tokens, from..to);
                     done.push(Complex {
                         start: start as u32,
-                        len: (self.sels.tokens.len() - start) as u32,
+                        len: (self.tokens.len() - start) as u32,
                         line_break: c.line_break || p.line_break,
                         hidden: c.hidden || p.hidden,
                     });
@@ -614,117 +604,117 @@ impl<'a> Engine<'a> {
                 counts.push(done.len());
                 continue;
             }
-            let first = self.sels.tokens[from];
+            let first = self.tokens[from];
             if first < COMB
-                && self.sels.simples[first as usize].kind == SimpleKind::Parent
-                && !self.sels.tokens[from + 1..to].iter().any(|&t| self.has_parent(t))
+                && self.simples[first as usize].kind == SimpleKind::Parent
+                && !self.tokens[from + 1..to].iter().any(|&t| self.has_parent(t))
             {
                 // `&` once, at the start: the common `&:hover` and `&-suffix`.
                 for j in parents.start..parents.start + parents.len {
-                    let p = self.sels.complexes[j as usize];
-                    let start = self.sels.tokens.len();
-                    put_own(&mut self.sels.tokens, p.start as usize..(p.start + p.len) as usize);
-                    self.apply_suffix(first)?;
-                    put_own(&mut self.sels.tokens, from + 1..to);
-                    done.push(self.sels.close_complex(start, p.line_break));
+                    let p = self.complexes[j as usize];
+                    let start = self.tokens.len();
+                    put_own(&mut self.tokens, p.start as usize..(p.start + p.len) as usize);
+                    self.apply_suffix(strs, first)?;
+                    put_own(&mut self.tokens, from + 1..to);
+                    done.push(self.close_complex(start, p.line_break));
                 }
                 counts.push(done.len());
                 continue;
             }
             // General case: every `&` multiplies the results.
-            let tokens = self.sels.tokens[from..to].to_vec();
+            let tokens = self.tokens[from..to].to_vec();
             let mut results: Vec<(Vec<u32>, bool)> = vec![(Vec::new(), false)];
             for t in tokens {
                 if !self.has_parent(t) {
                     results.iter_mut().for_each(|r| r.0.push(t));
-                } else if self.sels.simples[t as usize].kind == SimpleKind::Parent {
+                } else if self.simples[t as usize].kind == SimpleKind::Parent {
                     let mut next = Vec::with_capacity(results.len() * parents.len as usize);
                     for (tokens, line_break) in &results {
                         for j in parents.start..parents.start + parents.len {
-                            let p = self.sels.complexes[j as usize];
-                            let start = self.sels.tokens.len();
-                            self.sels.tokens.extend_from_slice(tokens);
-                            put_own(&mut self.sels.tokens, p.start as usize..(p.start + p.len) as usize);
-                            self.apply_suffix(t)?;
-                            next.push((self.sels.tokens.split_off(start), *line_break || p.line_break));
+                            let p = self.complexes[j as usize];
+                            let start = self.tokens.len();
+                            self.tokens.extend_from_slice(tokens);
+                            put_own(&mut self.tokens, p.start as usize..(p.start + p.len) as usize);
+                            self.apply_suffix(strs, t)?;
+                            next.push((self.tokens.split_off(start), *line_break || p.line_break));
                         }
                     }
                     results = next;
                 } else {
-                    let simple = self.sels.simples[t as usize];
-                    let inner = self.resolve_selector(simple.inner, parent, false)?;
-                    if self.sels.complexes_of(inner).iter().any(|c| c.line_break) {
+                    let simple = self.simples[t as usize];
+                    let inner = self.resolve_selector(strs, simple.inner, parent, false)?;
+                    if self.complexes_of(inner).iter().any(|c| c.line_break) {
                         return unsupported("a line break inside a pseudo-class argument");
                     }
-                    let old = self.strs.get(simple.text);
+                    let old = strs.get(simple.text);
                     let mut text = old.as_bytes()[..=old.find('(').unwrap()].to_vec();
-                    self.write_selector(&mut text, inner, None);
+                    self.write_selector(strs, &mut text, inner, None);
                     text.push(b')');
-                    let id = self.simple(std::str::from_utf8(&text).unwrap(), simple.kind, inner);
+                    let id = self.simple(strs, std::str::from_utf8(&text).unwrap(), simple.kind, inner);
                     results.iter_mut().for_each(|r| r.0.push(id));
                 }
             }
             for (tokens, line_break) in results {
-                let start = self.sels.tokens.len();
-                self.sels.tokens.extend_from_slice(&tokens);
-                done.push(self.sels.close_complex(start, line_break));
+                let start = self.tokens.len();
+                self.tokens.extend_from_slice(&tokens);
+                done.push(self.close_complex(start, line_break));
             }
             counts.push(done.len());
         }
-        let start = self.sels.complexes.len();
+        let start = self.complexes.len();
         if counts.len() == 1 {
-            self.sels.complexes.extend(done);
+            self.complexes.extend(done);
         } else {
             // The first result of each, then the second of each, and so on.
             let mut round = 0;
-            while self.sels.complexes.len() - start < done.len() {
+            while self.complexes.len() - start < done.len() {
                 let mut from = 0;
                 for &to in &counts {
                     if from + round < to {
-                        self.sels.complexes.push(done[from + round]);
+                        self.complexes.push(done[from + round]);
                     }
                     from = to;
                 }
                 round += 1;
             }
         }
-        Ok(self.sels.close_list(start))
+        Ok(self.close_list(start))
     }
 
     fn has_parent(&self, token: u32) -> bool {
         token < COMB && {
-            let s = &self.sels.simples[token as usize];
-            s.kind == SimpleKind::Parent || s.inner != NONE && self.sels.lists[s.inner as usize].has_parent
+            let s = &self.simples[token as usize];
+            s.kind == SimpleKind::Parent || s.inner != NONE && self.lists[s.inner as usize].has_parent
         }
     }
 
     /// Joins the suffix of `&-suffix` to the last simple selector pushed.
-    fn apply_suffix(&mut self, parent: u32) -> R<()> {
-        let suffix = &self.simple_text(parent)[1..];
+    fn apply_suffix<'a>(&mut self, strs: &mut Strs<'a>, parent: u32) -> R<()> {
+        let suffix = &self.simple_text(strs, parent)[1..];
         if suffix.is_empty() {
             return Ok(());
         }
-        let last = *self.sels.tokens.last().unwrap();
-        let simple = self.sels.simples[last as usize];
-        let text = self.strs.get(simple.text);
+        let last = *self.tokens.last().unwrap();
+        let simple = self.simples[last as usize];
+        let text = strs.get(simple.text);
         if matches!(simple.kind, SimpleKind::Universal | SimpleKind::Attr) || text.ends_with(')') {
             return error(format!("Parent \"{text}\" is incompatible with this selector."));
         }
-        let id = self.simple(&format!("{text}{suffix}"), simple.kind, NONE);
-        *self.sels.tokens.last_mut().unwrap() = id;
+        let id = self.simple(strs, &format!("{text}{suffix}"), simple.kind, NONE);
+        *self.tokens.last_mut().unwrap() = id;
         Ok(())
     }
 
     // ---- text -----------------------------------------------------------
 
     pub fn sel_invisible(&self, sel: u32) -> bool {
-        self.sels.lists[sel as usize].hidden
+        self.lists[sel as usize].hidden
     }
 
-    fn write_complex(&self, out: &mut Vec<u8>, c: Complex) {
-        for (i, &t) in self.sels.tokens_of(c).iter().enumerate() {
+    fn write_complex<'a>(&self, strs: &Strs<'a>, out: &mut Vec<u8>, c: Complex) {
+        for (i, &t) in self.tokens_of(c).iter().enumerate() {
             if t < COMB {
-                put(out, self.simple_text(t).as_bytes());
+                put(out, self.simple_text(strs, t).as_bytes());
             } else if t == DESC {
                 out.push(b' ');
             } else {
@@ -739,9 +729,9 @@ impl<'a> Engine<'a> {
 
     /// Writes a selector list. With an indentation, line breaks from the
     /// source are kept and hidden selectors dropped.
-    pub fn write_selector(&self, out: &mut Vec<u8>, sel: u32, depth: Option<usize>) {
+    pub fn write_selector<'a>(&self, strs: &Strs<'a>, out: &mut Vec<u8>, sel: u32, depth: Option<usize>) {
         let mut first = true;
-        for &c in self.sels.complexes_of(sel) {
+        for &c in self.complexes_of(sel) {
             if depth.is_some() && c.hidden {
                 continue;
             }
@@ -749,51 +739,51 @@ impl<'a> Engine<'a> {
                 out.push(b',');
                 if let (true, Some(depth)) = (c.line_break, depth) {
                     out.push(b'\n');
-                    crate::out::indent(out, depth);
+                    super::out::indent(out, depth);
                 } else {
                     out.push(b' ');
                 }
             }
             first = false;
-            self.write_complex(out, c);
+            self.write_complex(strs, out, c);
         }
     }
 
-    pub fn write_rule_selector(&self, out: &mut Vec<u8>, sel: u32, depth: usize) -> R<()> {
-        for &c in self.sels.complexes_of(sel) {
-            for &t in self.sels.tokens_of(c) {
+    pub fn write_rule_selector<'a>(&self, strs: &Strs<'a>, out: &mut Vec<u8>, sel: u32, depth: usize) -> R<()> {
+        for &c in self.complexes_of(sel) {
+            for &t in self.tokens_of(c) {
                 if t < COMB {
-                    let inner = self.sels.simples[t as usize].inner;
-                    if inner != NONE && self.sels.lists[inner as usize].any_hidden {
+                    let inner = self.simples[t as usize].inner;
+                    if inner != NONE && self.lists[inner as usize].any_hidden {
                         return unsupported("a placeholder inside a pseudo-class");
                     }
                 }
             }
         }
-        self.write_selector(out, sel, Some(depth));
+        self.write_selector(strs, out, sel, Some(depth));
         Ok(())
     }
 
     /// The value of `&`: a comma list of space lists of strings.
-    pub fn selector_value(&mut self, sel: u32) -> V {
-        let complexes: Vec<Complex> = self.sels.complexes_of(sel).to_vec();
+    pub fn selector_value(&self, v: &mut Values, sel: u32) -> V {
+        let complexes: Vec<Complex> = self.complexes_of(sel).to_vec();
         let mut items = Vec::with_capacity(complexes.len());
         for c in complexes {
             let (mut parts, mut compound) = (Vec::new(), String::new());
-            for t in self.sels.tokens_of(c).to_vec() {
+            for t in self.tokens_of(c).to_vec() {
                 if t < COMB {
-                    compound.push_str(self.simple_text(t));
+                    compound.push_str(self.simple_text(&v.strs, t));
                     continue;
                 }
-                parts.push(self.str(false, &compound));
+                parts.push(v.str(false, &compound));
                 compound.clear();
                 if t != DESC {
-                    parts.push(self.str(false, &char::from(t as u8).to_string()));
+                    parts.push(v.str(false, &char::from(t as u8).to_string()));
                 }
             }
-            parts.push(self.str(false, &compound));
-            items.push(self.list(&parts, Sep::Space, false));
+            parts.push(v.str(false, &compound));
+            items.push(v.list(&parts, Sep::Space, false));
         }
-        self.list(&items, Sep::Comma, false)
+        v.list(&items, Sep::Comma, false)
     }
 }

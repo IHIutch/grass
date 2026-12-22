@@ -1,8 +1,7 @@
 //! Legacy colors: RGB, HSL and HWB.
 
-use crate::base::*;
-use crate::value::*;
-use crate::Engine;
+use super::base::*;
+use super::value::*;
 
 pub static NAMES: [(&str, u32); 148] = [
     ("aliceblue", 0xf0f8ff), ("antiquewhite", 0xfaebd7), ("aqua", 0x00ffff), ("aquamarine", 0x7fffd4),
@@ -183,7 +182,7 @@ fn hsl_to_rgb([h, s, l]: [f64; 3]) -> [f64; 3] {
     [hue + 1.0 / 3.0, hue, hue - 1.0 / 3.0].map(|h| hue_channel(m1, m2, h) * 255.0)
 }
 
-impl<'a> Engine<'a> {
+impl Values<'_> {
     pub fn write_color(&self, out: &mut Vec<u8>, id: u32, inspect: bool) {
         let c = &self.colors[id as usize];
         if c.format < FORMAT_FN {

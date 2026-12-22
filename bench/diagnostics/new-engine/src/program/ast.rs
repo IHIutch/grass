@@ -1,6 +1,6 @@
 //! The syntax tree: flat arrays of small `Copy` nodes with 32-bit ids.
 
-use crate::value::V;
+use crate::values::{Op, Sep, V};
 
 /// Text with interpolation: a run of `Ast::extra`. Each part is a string id,
 /// or an expression id with `EXPR` set.
@@ -16,22 +16,6 @@ pub const EXPR: u32 = 1 << 31;
 pub struct Block {
     pub start: u32,
     pub len: u32,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-#[repr(u8)]
-pub enum Op {
-    Add,
-    Sub,
-    Mul,
-    Div,
-    Mod,
-    Eq,
-    Ne,
-    Lt,
-    Le,
-    Gt,
-    Ge,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -74,7 +58,7 @@ pub enum Expr {
 pub struct ListExpr {
     pub start: u32,
     pub len: u32,
-    pub sep: crate::value::Sep,
+    pub sep: Sep,
     pub brackets: bool,
 }
 
@@ -145,6 +129,7 @@ pub struct Callable {
     pub body: Block,
     /// Slots its frame needs. Parameters come first, then the rest list.
     pub slots: u32,
+    #[allow(dead_code)]
     pub module: u32,
     pub has_content: bool,
 }

@@ -335,3 +335,12 @@ static CLASS: [u8; 256] = {
     }
     t
 };
+
+/// A name without its vendor prefix.
+pub fn unvendor(name: &str) -> &str {
+    let b = name.as_bytes();
+    if b.len() < 2 || b[0] != b'-' || b[1] == b'-' {
+        return name;
+    }
+    name[1..].find('-').map_or(name, |i| &name[i + 2..])
+}

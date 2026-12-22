@@ -11,10 +11,9 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::hash::{BuildHasherDefault, Hasher};
 
-use crate::base::*;
-use crate::out::Kind;
-use crate::sel::*;
-use crate::Engine;
+use super::out::{Kind, Out, Sheet, ROOT};
+use super::sel::*;
+use crate::values::*;
 
 #[derive(Default)]
 pub struct IdHasher(u64);
@@ -112,8 +111,22 @@ struct Rule {
     changed: bool,
 }
 
+/// How modules use each other, which decides how far an `@extend` reaches.
+pub struct ModuleGraph {
+    /// Output nodes from this one on belong to this module.
+    pub marks: Vec<(u32, u32)>,
+    /// The modules each module uses.
+    pub upstream: Vec<Vec<u32>>,
+    /// Every module before those it uses.
+    pub users_first: Vec<usize>,
+}
+
 struct Extender<'e, 'a> {
-    e: &'e mut Engine<'a>,
+    strs: &'e mut Strs<'a>,
+    sels: &'e mut Sels,
+    out: &'e mut Out,
+    /// The modules each module uses.
+    upstream: &'e [Vec<u32>],
     compounds: Slices,
     complexes: Slices,
     /// Lowest and highest specificity by complex id.
@@ -283,7 +296,7 @@ impl<'a> Extender<'_, 'a> {
     // ---- simple selectors -----------------------------------------------
 
     fn kind(&self, simple: u32) -> SimpleKind {
-        self.e.sels.simples[simple as usize].kind
+        self.sels.simples[simple as usize].kind
     }
 
     fn is_pseudo(&self, simple: u32) -> bool {
@@ -291,12 +304,12 @@ impl<'a> Extender<'_, 'a> {
     }
 
     fn has_argument_list(&self, simple: u32) -> bool {
-        self.e.sels.simples[simple as usize].inner != NONE
+        self.sels.simples[simple as usize].inner != NONE
     }
 
     /// The name of a pseudo selector without colons and argument.
     fn name(&self, simple: u32) -> &'a str {
-        let text = self.e.simple_text(simple).trim_start_matches(':');
+        let text = self.sels.simple_text(self.strs, simple).trim_start_matches(':');
         text.split('(').next().unwrap()
     }
 
@@ -328,13 +341,13 @@ impl<'a> Extender<'_, 'a> {
 
     fn compound(&mut self, simples: &[u32]) -> R<u32> {
         for &s in simples {
-            let simple = self.e.sels.simples[s as usize];
+            let simple = self.sels.simples[s as usize];
             if simple.kind == SimpleKind::PseudoElement {
                 // `:before` equals `::before` but has another id here.
-                let text = self.e.strs.get(simple.text);
+                let text = self.strs.get(simple.text);
                 if !text.starts_with("::") {
-                    let modern = self.e.strs.intern(&format!(":{text}"));
-                    if self.e.sels.by_text.get(modern) != NONE {
+                    let modern = self.strs.intern(&format!(":{text}"));
+                    if self.sels.by_text.get(modern) != NONE {
                         return unsupported("@extend with both :before and ::before");
                     }
                 }
@@ -364,10 +377,10 @@ impl<'a> Extender<'_, 'a> {
     }
 
     fn list(&mut self, sel: u32) -> R<Vec<Cx>> {
-        let complexes = self.e.sels.complexes_of(sel).to_vec();
+        let complexes = self.sels.complexes_of(sel).to_vec();
         let mut list = Vec::with_capacity(complexes.len());
         for c in complexes {
-            let simples = self.e.sels.tokens_of(c).to_vec();
+            let simples = self.sels.tokens_of(c).to_vec();
             let mut tokens = Vec::with_capacity(4);
             for part in simples.split_inclusive(|&t| is_comb(t)) {
                 let (compound, comb) = match part.split_last() {
@@ -411,7 +424,7 @@ impl<'a> Extender<'_, 'a> {
             }
             complexes.push((tokens, c.line_break));
         }
-        self.e.sels.build(&complexes)
+        self.sels.build(&complexes)
     }
 
     // ---- unification ----------------------------------------------------
@@ -1147,13 +1160,13 @@ impl<'a> Extender<'_, 'a> {
         if list.iter().skip(1).any(|c| c.line_break) {
             return unsupported("a line break inside a pseudo-class argument");
         }
-        let simple = self.e.sels.simples[s as usize];
-        let old = self.e.strs.get(simple.text);
+        let simple = self.sels.simples[s as usize];
+        let old = self.strs.get(simple.text);
         let mut text = old.as_bytes()[..=old.find('(').unwrap()].to_vec();
         let inner = self.add_list(list);
-        self.e.write_selector(&mut text, inner, None);
+        self.sels.write_selector(self.strs, &mut text, inner, None);
         text.push(b')');
-        let id = self.e.simple(std::str::from_utf8(&text).unwrap(), simple.kind, inner);
+        let id = self.sels.simple(self.strs, std::str::from_utf8(&text).unwrap(), simple.kind, inner);
         if list.iter().any(|c| c.original) {
             self.inner_original.insert(id);
         }
@@ -1233,12 +1246,12 @@ impl<'a> Extender<'_, 'a> {
     }
 
     fn add_rule(&mut self, node: u32) -> R<()> {
-        let n = self.e.out.nodes[node as usize];
+        let n = self.out.nodes[node as usize];
         let mut selector = self.top_list(n.a)?;
         let mut media = NONE;
         let mut at = n.parent;
-        while at != crate::out::ROOT {
-            let up = &self.e.out.nodes[at as usize];
+        while at != ROOT {
+            let up = &self.out.nodes[at as usize];
             if up.kind == Kind::Media {
                 media = up.a;
                 break;
@@ -1492,13 +1505,13 @@ impl<'a> Extender<'_, 'a> {
                 unmatched.retain(|(_, origin)| !found.contains(origin));
             }
             if !self.store.extensions.is_empty() {
-                for &up in &self.e.modules.all[module].upstream {
+                for &up in &self.upstream[module] {
                     users[up as usize].push(module);
                 }
             }
         }
         if let Some((target, _)) = unmatched.first() {
-            let target = self.e.simple_text(*target);
+            let target = self.sels.simple_text(self.strs, *target);
             return error(format!(
                 "The target selector was not found.\nUse \"@extend {target} !optional\" to avoid this error."
             ));
@@ -1536,19 +1549,17 @@ fn merge_runs(one: &[u32], two: &[u32]) -> Option<Tokens> {
     }
 }
 
-impl<'a> Engine<'a> {
-    pub fn add_extend(&mut self, text: u32, optional: bool) -> R<()> {
-        let node = self.current_rule();
-        if node == NONE || self.rule == NONE {
-            return error("@extend may only be used within style rules.");
-        }
+impl Sheet {
+    /// Adds an `@extend` in the rule of `node`, inside the media query list
+    /// `media` or NONE.
+    pub fn add_extend(&mut self, strs: &mut Strs, text: u32, optional: bool, node: u32, media: u32, module: u32) -> R<()> {
         let n = &self.out.nodes[node as usize];
         let rule = if n.b == NONE { node } else { n.b };
-        let media = match self.run.media {
+        let media = match media {
             NONE => NONE,
             list => self.media.texts[list as usize],
         };
-        let list = self.parse_selector(text)?;
+        let list = self.sels.parse_selector(strs, text)?;
         for c in self.sels.complexes_of(list).to_vec() {
             let tokens = self.sels.tokens_of(c);
             if tokens.iter().any(|&t| is_comb(t)) {
@@ -1560,23 +1571,26 @@ impl<'a> Engine<'a> {
             if self.sels.simples[target as usize].kind == SimpleKind::Parent {
                 return error("Parent selectors aren't allowed here.");
             }
-            let module = self.modules.now;
             self.extends.push(Extend { at: self.out.nodes.len() as u32, module, rule, target, optional, media });
         }
         Ok(())
     }
 
-    pub fn run_extends(&mut self) -> R<()> {
+    pub(super) fn run_extends(&mut self, strs: &mut Strs, modules: impl FnOnce() -> ModuleGraph) -> R<()> {
         if self.extends.is_empty() {
             return Ok(());
         }
         let extends = std::mem::take(&mut self.extends);
-        let base = self.simple("%", SimpleKind::Placeholder, NONE);
-        let stores: Vec<Store> = self.modules.all.iter().map(|_| Store::default()).collect();
-        let mut marks = std::mem::take(&mut self.modules.marks).into_iter().peekable();
+        let modules = modules();
+        let base = self.sels.simple(strs, "%", SimpleKind::Placeholder, NONE);
+        let stores: Vec<Store> = modules.upstream.iter().map(|_| Store::default()).collect();
+        let mut marks = modules.marks.iter().peekable();
         let mut now = 0;
         let mut x = Extender {
-            e: self,
+            strs,
+            sels: &mut self.sels,
+            out: &mut self.out,
+            upstream: &modules.upstream,
             compounds: Slices::default(),
             complexes: Slices::default(),
             specificity: Vec::new(),
@@ -1591,19 +1605,19 @@ impl<'a> Engine<'a> {
         };
         let mut index: Ids<u32> = Ids::default();
         // Which selector lists mention a target: 0 not yet known, 1 no, 2 yes.
-        let mut known: Vec<u8> = vec![0; x.e.sels.lists.len()];
-        let mut targets = vec![false; x.e.sels.simples.len()];
+        let mut known: Vec<u8> = vec![0; x.sels.lists.len()];
+        let mut targets = vec![false; x.sels.simples.len()];
         extends.iter().for_each(|e| targets[e.target as usize] = true);
         let mut next = 0;
-        let end = x.e.out.nodes.len() as u32;
+        let end = x.out.nodes.len() as u32;
         for i in 0..=extends.len() {
             let until = extends.get(i).map_or(end, |e| e.at);
             while next < until {
-                while let Some((_, module)) = marks.next_if(|m| m.0 <= next) {
+                while let Some(&(_, module)) = marks.next_if(|m| m.0 <= next) {
                     now = module as usize;
                 }
-                let n = x.e.out.nodes[next as usize];
-                if n.kind == Kind::Rule && n.b == NONE && mentions(&x.e.sels, n.a, &targets, &mut known) {
+                let n = x.out.nodes[next as usize];
+                if n.kind == Kind::Rule && n.b == NONE && mentions(x.sels, n.a, &targets, &mut known) {
                     if x.module != now {
                         x.switch(now);
                     }
@@ -1619,14 +1633,13 @@ impl<'a> Engine<'a> {
             let extenders = match index.get(&extend.rule) {
                 Some(&r) => x.store.rules[r as usize].selector.clone(),
                 None => {
-                    let sel = x.e.out.nodes[extend.rule as usize].a;
+                    let sel = x.out.nodes[extend.rule as usize].a;
                     x.top_list(sel)?
                 }
             };
             x.add_extension(extend, &extenders)?;
         }
-        let order = x.e.modules.users_first();
-        x.cross_modules(&order)?;
+        x.cross_modules(&modules.users_first)?;
         x.switch(0);
         let mut changed: Ids<u32> = Ids::default();
         std::mem::swap(&mut x.store, &mut x.stores[0]);

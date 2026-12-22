@@ -3,8 +3,10 @@
 //! nested rule relative to its siblings, not in the order text is produced.
 //! Selectors stay as ids until the end, when every `@extend` is known.
 
-use crate::base::*;
-use crate::Engine;
+use super::extend::{Extend, ModuleGraph};
+use super::media::MediaTable;
+use super::sel::Sels;
+use crate::values::*;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(u8)]
@@ -120,7 +122,20 @@ impl Out {
     }
 }
 
-impl<'a> Engine<'a> {
+/// The stylesheet that a compile builds: selectors, media queries, `@extend`s
+/// and output nodes. Its methods get the text table, and know no other value.
+pub struct Sheet {
+    pub sels: Sels,
+    pub media: MediaTable,
+    pub out: Out,
+    pub(super) extends: Vec<Extend>,
+}
+
+impl Sheet {
+    pub fn new() -> Self {
+        Sheet { sels: Sels::new(), media: MediaTable::default(), out: Out::new(), extends: Vec::new() }
+    }
+
     /// Whether anything visible follows `node` in its parent.
     #[inline]
     fn has_following(&self, node: u32) -> R<bool> {
@@ -151,7 +166,7 @@ impl<'a> Engine<'a> {
     fn node_counts(&self, node: u32, extended: bool) -> bool {
         let n = &self.out.nodes[node as usize];
         match n.kind {
-            Kind::Rule if !extended && self.sel_invisible(n.a) => false,
+            Kind::Rule if !extended && self.sels.sel_invisible(n.a) => false,
             Kind::Rule | Kind::Media | Kind::Supports | Kind::Keyframe => {
                 let mut at = n.first;
                 while at != NONE {
@@ -203,8 +218,8 @@ impl<'a> Engine<'a> {
 
     // ---- final assembly -------------------------------------------------
 
-    pub fn finish(&mut self) -> R<String> {
-        self.run_extends()?;
+    pub fn finish(&mut self, strs: &mut Strs, modules: impl FnOnce() -> ModuleGraph) -> R<String> {
+        self.run_extends(strs, modules)?;
         let mut out = Vec::with_capacity(self.out.text.len() * 3 / 2 + 1024);
         let mut previous: Option<Node> = None;
         let mut at = self.out.nodes[0].first;
@@ -227,7 +242,7 @@ impl<'a> Engine<'a> {
                     }
                 }
             }
-            self.write_node(&mut out, &node)?;
+            self.write_node(strs, &mut out, &node)?;
             previous = Some(node);
         }
         if let Some(p) = previous {
@@ -248,7 +263,7 @@ impl<'a> Engine<'a> {
 
     fn visible(&self, n: &Node) -> bool {
         match n.kind {
-            Kind::Rule if self.sel_invisible(n.a) => false,
+            Kind::Rule if self.sels.sel_invisible(n.a) => false,
             Kind::Rule | Kind::Media | Kind::Supports | Kind::Keyframe => {
                 let mut at = n.first;
                 while at != NONE {
@@ -264,7 +279,7 @@ impl<'a> Engine<'a> {
         }
     }
 
-    fn write_node(&self, out: &mut Vec<u8>, n: &Node) -> R<()> {
+    fn write_node<'a>(&self, strs: &Strs<'a>, out: &mut Vec<u8>, n: &Node) -> R<()> {
         match n.kind {
             Kind::Text => {
                 out.extend_from_slice(&self.out.text[n.a as usize..n.b as usize]);
@@ -279,16 +294,16 @@ impl<'a> Engine<'a> {
             _ => indent(out, n.depth as usize),
         }
         match n.kind {
-            Kind::Rule => self.write_rule_selector(out, n.a, n.depth as usize)?,
+            Kind::Rule => self.sels.write_rule_selector(strs, out, n.a, n.depth as usize)?,
             Kind::Media => {
                 put(out, b"@media ");
-                put(out, self.strs.get(n.a).as_bytes());
+                put(out, strs.get(n.a).as_bytes());
             }
             Kind::Supports => {
                 put(out, b"@supports ");
-                put(out, self.strs.get(n.a).as_bytes());
+                put(out, strs.get(n.a).as_bytes());
             }
-            _ => put(out, self.strs.get(n.a).as_bytes()),
+            _ => put(out, strs.get(n.a).as_bytes()),
         }
         if n.kind == Kind::AtLeaf {
             return Ok(());
@@ -306,7 +321,7 @@ impl<'a> Engine<'a> {
                 out.push(b';');
             }
             out.push(if child.trailing { b' ' } else { b'\n' });
-            self.write_node(out, &child)?;
+            self.write_node(strs, out, &child)?;
             previous = Some(child);
             count += 1;
         }
