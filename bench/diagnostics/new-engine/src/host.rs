@@ -1,0 +1,230 @@
+//! What a program that uses the engine can add to Sass: functions, and ways to
+//! find and load modules. The host implements the traits here.
+//!
+//! A compile may start over (see `compile`). The host does not notice: a run
+//! gets the answers that the runs before it got, and asks only for new ones.
+
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
+
+/// A function that stylesheets can call.
+pub trait Function {
+    /// Gets one value for each parameter of the signature. An error is reported
+    /// at the call.
+    fn call(&self, arguments: &[Value]) -> Result<Value, String>;
+}
+
+impl<F: Fn(&[Value]) -> Result<Value, String>> Function for F {
+    fn call(&self, arguments: &[Value]) -> Result<Value, String> {
+        self(arguments)
+    }
+}
+
+/// Finds and loads modules that are not among the files of a compile. It works
+/// like an importer of Dart Sass.
+pub trait Importer {
+    /// The absolute URL of the module that `url` names, if there is one. The
+    /// same module must always get the same URL. A file has a `file:` URL.
+    fn canonicalize(&self, url: &str, context: &Context) -> Result<Option<String>, String>;
+
+    /// Loads what has a URL that `canonicalize` returned.
+    fn load(&self, url: &str) -> Result<Option<Loaded>, String>;
+
+    /// Whether `canonicalize` never returns a URL with this scheme. Only then
+    /// does it learn which file loads such a URL.
+    fn is_non_canonical(&self, _scheme: &str) -> bool {
+        false
+    }
+}
+
+/// The source of a module, in the SCSS syntax.
+#[derive(Clone)]
+pub struct Loaded {
+    pub text: String,
+    /// What the source map calls it. Without this, the map holds the whole text
+    /// in a `data:` URL.
+    pub source_map_url: Option<String>,
+}
+
+/// Where a URL comes from.
+pub struct Context {
+    /// Whether an `@import` loads it.
+    pub from_import: bool,
+    containing: Option<String>,
+    asked: Cell<bool>,
+}
+
+impl Context {
+    /// The URL of the file that loads it, if that can matter: an importer may
+    /// answer differently for each file only if it asks for this.
+    pub fn containing_url(&self) -> Option<&str> {
+        self.asked.set(true);
+        self.containing.as_deref()
+    }
+}
+
+/// A Sass value.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Value {
+    Null,
+    Bool(bool),
+    Number(Number),
+    String { text: String, quoted: bool },
+    Color(Color),
+    List { items: Vec<Value>, separator: Separator, brackets: bool },
+    Arguments(Arguments),
+    Map(Vec<(Value, Value)>),
+    /// A calculation that has no simpler form, such as `min(1px, 2vw)`.
+    Calculation { name: String, arguments: Vec<Value> },
+    /// Only inside calculations: the operator is one of `+-*/`.
+    Operation(char, Box<Value>, Box<Value>),
+    Reference(Reference),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Number {
+    pub value: f64,
+    pub numerators: Vec<String>,
+    pub denominators: Vec<String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Separator {
+    Comma,
+    Space,
+    Slash,
+    /// That of a list with fewer than two items.
+    Undecided,
+}
+
+/// The channels are in the order and the units of the space: from 0 to 255 for
+/// `rgb`, otherwise degrees and then percentages.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Color {
+    pub space: ColorSpace,
+    pub channels: [f64; 3],
+    pub alpha: f64,
+    /// How the stylesheet wrote it, if it matters.
+    pub(crate) format: Option<String>,
+    pub(crate) as_function: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ColorSpace {
+    Rgb,
+    Hsl,
+    Hwb,
+}
+
+impl Color {
+    pub fn new(space: ColorSpace, channels: [f64; 3], alpha: f64) -> Color {
+        Color { space, channels, alpha, format: None, as_function: false }
+    }
+}
+
+/// What a parameter like `$rest...` gets.
+#[derive(Clone, Debug)]
+pub struct Arguments {
+    pub items: Vec<Value>,
+    pub separator: Separator,
+    keywords: Vec<(String, Value)>,
+    read: Cell<bool>,
+}
+
+impl PartialEq for Arguments {
+    fn eq(&self, other: &Self) -> bool {
+        (&self.items, self.separator, &self.keywords) == (&other.items, other.separator, &other.keywords)
+    }
+}
+
+impl Arguments {
+    pub(crate) fn new(items: Vec<Value>, separator: Separator, keywords: Vec<(String, Value)>) -> Self {
+        Arguments { items, separator, keywords, read: Cell::new(false) }
+    }
+
+    /// The arguments that were passed by name. If the function does not look
+    /// at them, they are an error.
+    pub fn keywords(&self) -> &[(String, Value)] {
+        self.read.set(true);
+        &self.keywords
+    }
+
+    pub(crate) fn known(&self) -> &[(String, Value)] {
+        &self.keywords
+    }
+}
+
+/// A reference to a function or a mixin, which the host can pass on.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Reference {
+    pub(crate) id: u32,
+    pub(crate) mixin: bool,
+    /// The run it belongs to.
+    pub(crate) run: u32,
+}
+
+/// The parts of the host, and what it answered so far.
+pub(crate) struct Host<'h> {
+    pub functions: &'h [(&'h str, &'h dyn Function)],
+    pub importers: &'h [&'h dyn Importer],
+    calls: RefCell<Vec<Call>>,
+    found: RefCell<HashMap<Question, Result<Option<String>, String>>>,
+    loaded: RefCell<HashMap<String, Result<Option<Loaded>, String>>>,
+}
+
+/// An answer of a function.
+#[derive(Clone)]
+struct Call {
+    function: usize,
+    result: Result<Value, String>,
+    /// Whether it looked at the arguments that have names.
+    read: bool,
+}
+
+/// The importer, the URL, whether it is for `@import`, and the file it is in if
+/// the importer looked at that.
+type Question = (usize, String, bool, Option<String>);
+
+impl<'h> Host<'h> {
+    pub fn new(functions: &'h [(&'h str, &'h dyn Function)], importers: &'h [&'h dyn Importer]) -> Self {
+        Host { functions, importers, calls: Default::default(), found: Default::default(), loaded: Default::default() }
+    }
+
+    /// Calls a function. `number` counts the calls of this run. None if an
+    /// earlier run made another call here. Also returns whether it looked at
+    /// the arguments that have names.
+    pub fn call(&self, number: usize, function: usize, arguments: &[Value]) -> Option<(Result<Value, String>, bool)> {
+        if let Some(call) = self.calls.borrow().get(number) {
+            return (call.function == function).then(|| (call.result.clone(), call.read));
+        }
+        let result = self.functions[function].1.call(arguments);
+        let read = matches!(arguments.last(), Some(Value::Arguments(rest)) if rest.read.get());
+        self.calls.borrow_mut().push(Call { function, result: result.clone(), read });
+        Some((result, read))
+    }
+
+    /// Asks an importer for the URL of a module.
+    pub fn canonicalize(&self, importer: usize, url: &str, from_import: bool, containing: Option<&str>) -> Result<Option<String>, String> {
+        let question = |file: Option<&str>| (importer, url.to_owned(), from_import, file.map(str::to_owned));
+        for file in [None, containing] {
+            if let Some(answer) = self.found.borrow().get(&question(file)) {
+                return answer.clone();
+            }
+        }
+        let context = Context { from_import, containing: containing.map(str::to_owned), asked: Cell::new(false) };
+        let answer = self.importers[importer].canonicalize(url, &context);
+        let file = containing.filter(|_| context.asked.get());
+        self.found.borrow_mut().insert(question(file), answer.clone());
+        answer
+    }
+
+    /// Loads a module, once for each URL.
+    pub fn load(&self, importer: usize, url: &str) -> Result<Option<Loaded>, String> {
+        if let Some(loaded) = self.loaded.borrow().get(url) {
+            return loaded.clone();
+        }
+        let loaded = self.importers[importer].load(url);
+        self.loaded.borrow_mut().insert(url.to_owned(), loaded.clone());
+        loaded
+    }
+}

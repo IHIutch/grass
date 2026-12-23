@@ -16,6 +16,8 @@
 //!          gates/spec.sh. Build with `--profile spec`, which can catch panics.
 //!   serve  compile what the fuzzers send, see serve.rs
 //!
+//! `--host yes` adds the functions and importers of host.rs to the engine.
+//!
 //! `--mode` picks what a compile gives:
 //!   quiet     only the CSS, the default
 //!   messages  also every warning and `@debug`, with its text and place. The
@@ -24,6 +26,7 @@
 //!   verbose   the same as messages with all deprecations
 //!   all       everything
 
+mod host;
 mod serve;
 mod spec;
 
@@ -131,6 +134,8 @@ struct Input {
     load_paths: Vec<String>,
     /// Messages show paths from here, or from the entry if it is empty.
     directory: String,
+    /// Whether the engine gets the functions and importers of host.rs.
+    host: bool,
 }
 
 impl Input {
@@ -174,7 +179,16 @@ impl Input {
                     Mode::Messages | Mode::Map => new_engine::Messages::Some,
                     Mode::Verbose | Mode::All => new_engine::Messages::All,
                 };
-                let options = new_engine::Options { load_paths, style, messages, source_map: self.mode.maps() };
+                let host = host::TestHost::new(&self.grass.files, Path::new(entry).parent().unwrap());
+                let (functions, importers) = if self.host { (host.functions(), host.importers()) } else { Default::default() };
+                let options = new_engine::Options {
+                    load_paths,
+                    style,
+                    messages,
+                    source_map: self.mode.maps(),
+                    functions: &functions,
+                    importers: &importers,
+                };
                 match new_engine::compile(&self.new, entry, &options) {
                     Ok(output) => {
                         let map = output.map.map(|map| {
@@ -230,7 +244,7 @@ fn load(root: &Path, input: &mut Input) {
                 if name != ".git" && name != "docs" && name != "site" && name != "dist" {
                     stack.push(path);
                 }
-            } else if [".scss", ".sass", ".css"].iter().any(|e| name.ends_with(e)) {
+            } else if path.to_str().unwrap().contains("/host:") || [".scss", ".sass", ".css"].iter().any(|e| name.ends_with(e)) {
                 add(input, &path, std::fs::read(&path).unwrap());
             }
         }
@@ -271,6 +285,7 @@ fn main() {
     let mut replace: Vec<(String, String)> = Vec::new();
     let mut load_paths = Vec::new();
     let mut mode_of_compile = Mode::Quiet;
+    let mut host = false;
     while let Some(flag) = args.next() {
         let value = args.next().expect("value");
         match flag.as_str() {
@@ -283,6 +298,7 @@ fn main() {
             "--entry-text" => entry_text = Some(value),
             "--append" => append.push(value),
             "--mode" => mode_of_compile = parse_mode(&value),
+            "--host" => host = value == "yes",
             "--load-path" => load_paths.push(value),
             // file=replacement file: compile with one file's content changed
             "--replace" => {
@@ -304,6 +320,7 @@ fn main() {
             .map(|p| root.join(p).to_str().unwrap().to_owned())
             .collect(),
         directory: root.to_str().unwrap().to_owned(),
+        host,
     };
     if mode == "spec" {
         input.directory.clear();

@@ -156,7 +156,7 @@ impl Engine<'_> {
 
     /// The map with the paths of its files.
     pub fn source_map(&self, map: Map) -> SourceMap {
-        let sources = map.files.iter().map(|&path| self.v.text(path).to_owned()).collect();
+        let sources = map.files.iter().map(|&path| self.files.source_map_url(&self.v, path)).collect();
         SourceMap { sources, mappings: map.mappings }
     }
 

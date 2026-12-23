@@ -1,7 +1,9 @@
 //! What the engine must refuse, and small checks of what it does itself.
 //! Whole projects and sass-spec are compared by the scripts in `gates/`.
 
+use new_engine::host::{Context, Importer, Loaded, Number, Value};
 use new_engine::{Options, compile, FileTree, Messages, Style};
+use std::cell::Cell;
 
 fn run(files: &[(&str, &str)]) -> Result<String, String> {
     let mut tree = FileTree::default();
@@ -98,7 +100,7 @@ fn refuses_what_it_does_not_support() {
     let cases = [
         // Loading files.
         "@import 'x\\y.css';",
-        "@use 'pkg:x';",
+        "@use 'file:///x';",
         "@forward 'sass:math';",
         // Statements.
         "a { *width: 1px }",
@@ -624,4 +626,41 @@ fn leaves_the_blocks_that_at_root_names() {
         "a { @at-root (without: 1) { b: c } }",
         "a { @at-root (without: media) d { b: c } }",
     ]);
+}
+
+/// A host with one function, which counts its calls, and one importer.
+#[test]
+fn asks_the_host_once() {
+    struct Colors;
+    impl Importer for Colors {
+        fn canonicalize(&self, url: &str, _: &Context) -> Result<Option<String>, String> {
+            Ok(url.starts_with("host:").then(|| url.to_owned()))
+        }
+        fn load(&self, url: &str) -> Result<Option<Loaded>, String> {
+            let text = "$main: teal;".to_owned();
+            Ok((url == "host:colors").then_some(Loaded { text, source_map_url: None }))
+        }
+    }
+    let count = Cell::new(0.0);
+    let next = |_: &[Value]| {
+        count.set(count.get() + 1.0);
+        Ok(Value::Number(Number { value: count.get(), numerators: vec![], denominators: vec![] }))
+    };
+    let run = |source: &str| {
+        count.set(0.0);
+        let mut tree = FileTree::default();
+        tree.insert("/a.scss".to_owned(), source.as_bytes().to_vec());
+        let options = Options { functions: &[("next()", &next)], importers: &[&Colors], ..Options::default() };
+        let css = compile(&tree, "/a.scss", &options).map(|output| output.css).map_err(|e| e.text);
+        (css, count.get())
+    };
+    let source = "@use \"host:colors\";\n@function twice($x) { @return next() + $x; }\n\
+                  .a { color: colors.$main; b: twice(1) twice(1) next(); }";
+    assert_eq!(run(source), (Ok(".a {\n  color: teal;\n  b: 2 3 3;\n}\n".to_owned()), 3.0));
+    // This starts over to find the places of the error.
+    let (error, calls) = run(".a { b: next() next(); @extend .none; }");
+    assert!(error.unwrap_err().contains("The target selector was not found."));
+    assert_eq!(calls, 2.0);
+    let (error, _) = run("@use \"host:other\";");
+    assert!(error.unwrap_err().starts_with("Error: Can't find stylesheet to import."));
 }

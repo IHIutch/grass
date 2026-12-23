@@ -3,12 +3,13 @@
 //! implement. See README.md.
 //!
 //! Each layer uses only the ones before it:
-//! `values`, `files`, `report`, `restate`, `vars`, `program`, `sheet`, `engine`.
+//! `host`, `values`, `files`, `report`, `restate`, `vars`, `program`, `sheet`, `engine`.
 
 #![allow(clippy::needless_range_loop)]
 
 mod engine;
 mod files;
+pub mod host;
 mod program;
 mod report;
 mod restate;
@@ -27,6 +28,11 @@ pub struct Options<'a> {
     pub messages: Messages,
     /// Whether to make a source map.
     pub source_map: bool,
+    /// Functions of the host with their signatures, as in `size($file, $by: 1)`.
+    pub functions: &'a [(&'a str, &'a dyn host::Function)],
+    /// Asked in this order for what is not relative to a file, before the load
+    /// paths.
+    pub importers: &'a [&'a dyn host::Importer],
 }
 
 /// Which warnings and `@debug` messages to collect.
@@ -65,11 +71,13 @@ pub struct Failure {
 
 /// Compiles `entry` to expanded CSS.
 pub fn compile(tree: &FileTree, entry: &str, options: &Options) -> Result<Output, Failure> {
-    let (mut clash, mut remembered) = (None, Vec::new());
+    let host = host::Host::new(options.functions, options.importers);
+    let (mut clash, mut remembered, mut run) = (None, Vec::new(), 0);
     let mut track = if options.source_map { engine::Track::Rules } else { engine::Track::None };
     loop {
+        run += 1;
         let bump = values::Bump::new();
-        let mut engine = engine::Engine::new(tree, options, track, &remembered, &bump);
+        let mut engine = engine::Engine::new(tree, options, &host, run, track, &remembered, &bump);
         let result = engine.compile(entry, clash.take());
         if let Some(variable) = engine.forgotten() {
             remembered.push(variable);

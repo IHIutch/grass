@@ -6,7 +6,7 @@
 mod base;
 pub mod builtins;
 pub mod calc;
-mod color;
+pub mod color;
 pub mod deprecated;
 mod number;
 mod ops;

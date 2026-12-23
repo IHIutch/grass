@@ -1257,6 +1257,46 @@ impl<'a> Parser<'_, 'a> {
         Ok(())
     }
 
+    /// The signature of a function of the host.
+    pub fn signature(mut self) -> R<Callable> {
+        let start = self.at;
+        let name = self.ident()?;
+        let sym = self.v.symbol(name);
+        let mut decl = self.callable(sym);
+        self.parameters(&mut decl)?;
+        if self.at < self.s.len() {
+            return self.err("expected no more input.");
+        }
+        if self.src.contains(":") && self.src[self.src.find(':').unwrap()..].contains(['(', '#']) || self.src.matches('$').count() > decl.params_len as usize + usize::from(decl.rest) {
+            // Dart Sass looks for what they name where the call is.
+            return self.todo("a default that depends on other values in a signature of the host");
+        }
+        decl.span = self.span(start, self.at);
+        decl.slots = self.frame.max;
+        self.v.name_callable(sym);
+        Ok(decl)
+    }
+
+    /// A callable of which only the name is known.
+    fn callable(&self, name: u32) -> Callable {
+        let here = self.span(self.at, self.at);
+        Callable {
+            name,
+            params_span: here,
+            span: here,
+            params: 0,
+            params_len: 0,
+            rest: false,
+            body: Block { start: 0, len: 0 },
+            slots: 0,
+            states: 0,
+            env: self.env,
+            has_content: false,
+            taken: false,
+            outer: NONE,
+        }
+    }
+
     /// The rest of the `@mixin` or `@function` at `start`.
     fn define(&mut self, mixin: bool, start: usize) -> R<Stmt> {
         let at = self.at;
@@ -1273,22 +1313,7 @@ impl<'a> Parser<'_, 'a> {
         }
         let sym = self.v.symbol(name);
         self.ws()?;
-        let here = self.span(self.at, self.at);
-        let mut decl = Callable {
-            name: sym,
-            params_span: here,
-            span: here,
-            params: 0,
-            params_len: 0,
-            rest: false,
-            body: Block { start: 0, len: 0 },
-            slots: 0,
-            states: 0,
-            env: self.env,
-            has_content: false,
-            taken: false,
-            outer: NONE,
-        };
+        let mut decl = self.callable(sym);
         let in_mixin = self.kind == In::Mixin || self.in_content;
         let in_block = self.depth > 0;
         let in_control = std::mem::take(&mut self.in_control);
@@ -1394,6 +1419,7 @@ impl<'a> Parser<'_, 'a> {
             path: NONE,
             body: Block { start: 0, len: 0 },
             failed: None,
+            asked: NONE,
             notices: Vec::new(),
             own: None,
             visible: NO_TPL,
@@ -1410,8 +1436,9 @@ impl<'a> Parser<'_, 'a> {
 
     fn inline_file(&mut self, url: u32, file: &mut Inline) -> R<()> {
         let here = *self.open.last().unwrap();
-        let path = self.files.find(self.v, here, url, true)?;
+        let (path, asked) = self.files.find(self.v, here, url, true)?;
         file.path = path;
+        file.asked = if asked { url } else { NONE };
         if self.open.contains(&path) {
             // The program stops there.
             return Ok(());

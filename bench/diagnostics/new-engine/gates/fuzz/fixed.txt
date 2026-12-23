@@ -372,3 +372,18 @@ y, y.a { w: r0; @extend .a }
 === extend/lines-in-argument
 .a.d:not(:is(.a)),
 .b%p::before { @extend .a }
+=== functions of the host, which are not remembered
+@use "sass:meta";
+@function twice($x) { @return next() + $x }
+$m: host-echo((a: 1px, "b": red #f00 hsl(1, 2%, 3%)));
+.a { a: meta.inspect($m); b: twice(1) twice(1); c: meta.inspect(host-names($a: 1, $b_c: 2) meta.keywords(host-args(1)));
+  d: host-min(1px, 2vw) host-min(calc(1px + 2vw), 3px); e: meta.function-exists(host_pair) meta.function-exists(host-pair);
+  f: meta.call(meta.get-function(host_pair), 1); g: host-color(red) host-color(null); h: lighten(red, 10%) }
+=== importers of the host
+@import "how", "who", "lib", "b"; .c { @import "lib" }
+--- b.scss
+@use "how"; @use "who"; @use "lib" as l; @use "gen:2" as gen with ($n: 7); x { y: l.$z; z: how.$of who.$of gen.n() }
+--- host:lib
+$z: 1; @import "./x"; @debug $z;
+--- host:x
+.x { a: (1/2) }

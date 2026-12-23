@@ -537,6 +537,16 @@ impl<'a> Values<'a> {
         V::Calc(self.calcs.len() as u32 - 1)
     }
 
+    /// The name and the arguments of a calculation.
+    pub fn calc_at(&self, id: u32) -> (&'a str, &'a [V]) {
+        let Calc { name, args } = self.calcs[id as usize];
+        (self.text(name), args)
+    }
+
+    pub fn calc_op_at(&self, id: u32) -> CalcOp {
+        self.calc_ops[id as usize]
+    }
+
     // ---- units ----------------------------------------------------------
 
     pub fn unit_parts(&self, unit: u32) -> ComplexUnit {

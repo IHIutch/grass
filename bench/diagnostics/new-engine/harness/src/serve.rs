@@ -6,7 +6,8 @@
 //! `<status> <bytes>\n` and the messages, each with a zero byte after it,
 //! then the map in the mode `all`, with a zero
 //! byte after it, and then the CSS or the error. The status is one of css, error, refused and
-//! panic.
+//! panic. Both engines of a comparison have the host in host.rs, for which there
+//! are the files whose names start with `host:`.
 
 use std::{
     io::{BufRead, Write},
@@ -32,6 +33,7 @@ fn answer(from: &mut impl BufRead, request: &str) -> (&'static str, String) {
         entry: String::new(),
         load_paths: Vec::new(),
         directory: String::new(),
+        host: true,
     };
     for _ in 0..count.parse().unwrap() {
         let header = line(from).unwrap();

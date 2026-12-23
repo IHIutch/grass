@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {parentPort, workerData} from 'node:worker_threads';
+import {host} from './host.mjs';
 import {difference, read} from './map.mjs';
 
 const {dir, binary} = workerData;
@@ -51,14 +52,14 @@ async function run(which, files, mode = 'quiet') {
 
 function dart(files) {
   for (const name of fs.readdirSync(dir)) fs.rmSync(path.join(dir, name));
-  for (const [name, text] of Object.entries(files)) fs.writeFileSync(path.join(dir, name), text);
+  for (const [name, text] of Object.entries(files)) if (!name.startsWith('host:')) fs.writeFileSync(path.join(dir, name), text);
   // Without a logger it prints each message as its command line does.
   const print = process.stderr.write, messages = [];
   process.stderr.write = text => messages.push(text.slice(0, -1));
   try {
     const {css, sourceMap: {sources, mappings}} = sass.compile(path.join(dir, 'a.scss'),
-      {alertAscii: true, alertColor: false, verbose: true, sourceMap: true});
-    return {status: 'css', text: css && css + '\n', messages, map: [sources.map(url => fileURLToPath(url)), mappings]};
+      {alertAscii: true, alertColor: false, verbose: true, sourceMap: true, ...host(sass, workerData.sass, files, dir)});
+    return {status: 'css', text: css && css + '\n', messages, map: [sources.map(url => url.startsWith('file:') ? fileURLToPath(url) : url), mappings]};
   } catch (error) {
     return {status: 'error', text: `Error: ${error.message}`, messages};
   } finally {
@@ -70,7 +71,7 @@ function dart(files) {
 // Sass draws a snippet inside a message with Unicode even in ASCII.
 const glyphs = {'╷': ',', '│': '|', '╵': "'", '┌': '+', '└': '+', '─': '-'};
 const plain = text => text.replace(/[^\s"(]*\/([^\/\s]+\.s?css)/g, '$1').replace(/[╷│╵┌└─]/g, c => glyphs[c])
-  .replace(/^( *\d* *\| )[,'/\\](?=[ -])/gm, '$1+').replace(/^(  \S+ \d+:\d+) +/gm, '$1  ').trim();
+  .replace(/^( *\d* *\| )[,'/\\](?=[ -])/gm, '$1+').replace(/^((?:  )?  \S+ \d+:\d+) +/gm, '$1  ').trim();
 
 // Written in JavaScript, Dart Sass rounds the digits of large integers.
 const rounded = css => css.replace(/\d{17,}/g, digits => String(+digits));

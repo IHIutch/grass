@@ -4,11 +4,12 @@
 //! `eval` runs statements and expressions, which contain each other. `call`
 //! arranges arguments and `loops` runs loops of arithmetic for it. `errors`
 //! finds out where an error happened, `messages` keeps the warnings and
-//! `origins` knows where values were written.
+//! `origins` knows where values were written. `hosted` calls functions of the host.
 
 mod call;
 mod errors;
 mod eval;
+mod hosted;
 mod loops;
 mod messages;
 mod meta;

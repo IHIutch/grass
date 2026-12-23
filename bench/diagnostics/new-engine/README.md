@@ -173,8 +173,14 @@ say the place.
 
 *Here* the engine remembers results of functions in the stylesheet, which must not
 include `twice()`. It counts as one that has an effect, like one with `@warn`. The
-host implements a Rust trait. When the engine starts over, it gives the host's
-first answers again instead of asking twice.
+host implements the Rust traits in `src/host.rs`. When the engine starts over, it
+gives the host's first answers again instead of asking twice.
+
+Three things a host may notice: values are copied on the way in and out, so a
+function that gets a large map pays for its size. An `@import` in a block asks an
+importer while the engine reads the block, even if it never runs. And an importer
+that answers with a `file:` URL has to load that file itself, because there is
+nothing yet like `findFileUrl` of Dart Sass.
 
 ### G. Compressed output
 

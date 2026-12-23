@@ -2,10 +2,12 @@
 //! stack.
 
 use super::call::{check_positional, misfit, place, simple_places, ArgList};
+use super::hosted::Hosted;
 use super::loops::Loops;
 use super::messages::Said;
 use super::origins::{Origins, Track};
 use crate::files::{FileTree, Files};
+use crate::host::Host;
 use crate::program::*;
 use crate::report::Style;
 use crate::sheet::{Map, Sheet};
@@ -105,6 +107,7 @@ pub struct Engine<'a> {
     pub(super) style: &'a Style,
     pub(super) said: Said,
     pub(super) origins: Origins,
+    pub(super) hosted: Hosted<'a>,
 }
 
 /// The value of a variable, unless it has none.
@@ -124,13 +127,13 @@ const MAX_DEPTH: usize = 400;
 
 impl<'a> Engine<'a> {
     /// `remembered` lists what earlier runs found in `forgotten`.
-    pub fn new(tree: &'a FileTree, options: &'a Options<'a>, track: Track, remembered: &[(u32, String)], bump: &'a Bump) -> Self {
+    pub fn new(tree: &'a FileTree, options: &'a Options<'a>, host: &'a Host<'a>, run: u32, track: Track, remembered: &[(u32, String)], bump: &'a Bump) -> Self {
         let mut v = Values::new(bump, BUILTINS.iter().map(|b| b.name));
         v.tell = options.messages != Messages::None;
         let mut vars = Vars::new();
         vars.remembered = remembered.iter().map(|(module, name)| (*module, v.intern(name))).collect();
         Engine {
-            files: Files::new(tree, options.load_paths),
+            files: Files::new(tree, options.load_paths, host),
             v,
             vars,
             ast: Ast::new(),
@@ -156,6 +159,7 @@ impl<'a> Engine<'a> {
             style: &options.style,
             said: Said::new(options.messages),
             origins: Origins::new(track),
+            hosted: Hosted::new(host, run),
         }
     }
 
@@ -236,6 +240,7 @@ impl<'a> Engine<'a> {
         }
         let path = self.v.intern(entry);
         self.vars.enter_module(path, Config::default());
+        self.add_host_functions()?;
         self.run.loading.push((path, None));
         self.run_file(path, false)?;
         self.sheet.finish(&mut self.v, &self.files.sources)
@@ -360,7 +365,11 @@ impl<'a> Engine<'a> {
     /// Finds the file for the last load, which is in the file `from`.
     fn resolve(&mut self, from: u32, url: u32, import: bool) -> R<u32> {
         let found = self.files.find(&mut self.v, from, url, import);
-        found.map_err(|e| self.at_load(e))
+        let (path, asked) = found.map_err(|e| self.at_load(e))?;
+        if asked {
+            self.files.sources.asked.push((url, path));
+        }
+        Ok(path)
     }
 
     /// Runs the file of an `@import` in a block, which is a part of that.
@@ -370,6 +379,9 @@ impl<'a> Engine<'a> {
         self.enter(at, Member::Import)?;
         let file = &mut self.ast.inlines[id as usize];
         let (path, body, own, failed) = (file.path, file.body, file.own, file.failed.clone());
+        if file.asked != NONE {
+            self.files.sources.asked.push((file.asked, path));
+        }
         if path != NONE {
             self.starts_loading(path, "This file is already being loaded.")?;
         }
@@ -451,10 +463,6 @@ impl<'a> Engine<'a> {
     /// that nothing used and whether it ran now. `named` is whether messages
     /// name the module.
     pub(super) fn load(&mut self, from: u32, url: u32, config: Config, named: bool) -> R<(u32, Config, bool)> {
-        let text = self.v.text(url);
-        if text.starts_with("pkg:") || text.contains("://") {
-            return unsupported("this kind of module URL");
-        }
         let id = self.resolve(from, url, false)?;
         let what = |engine: &Self| {
             if named {
@@ -1147,6 +1155,7 @@ impl<'a> Engine<'a> {
                     && call.slot != NONE
                     && self.callee(Kind::Function, &call).map_err(|error| located(error, self.ast.expr_spans[e as usize]))? == NONE
                     && call.sym.wrapping_sub(FIRST_NAME) as usize >= BUILTINS.len()
+                    && self.hosted.find(call.sym).is_none()
                     && !self.v.text(call.name).bytes().any(|b| b.is_ascii_uppercase());
                 if !plain {
                     return Ok(None);
@@ -1419,7 +1428,7 @@ impl<'a> Engine<'a> {
 
     /// Places arguments into the parameters of `id` at `base`, which must be
     /// the top of the stack.
-    fn bind_list(&mut self, id: u32, base: usize, mut list: ArgList, at: Span) -> R<(usize, usize)> {
+    pub(super) fn bind_list(&mut self, id: u32, base: usize, mut list: ArgList, at: Span) -> R<(usize, usize)> {
         let decl = self.ast.callables[id as usize];
         let params = decl.params_len as usize;
         debug_assert_eq!(base, self.run.stack.len());
@@ -1476,7 +1485,7 @@ impl<'a> Engine<'a> {
     /// The keyword arguments that a call collected in its rest parameter, and
     /// how many were read before.
     #[inline]
-    fn keywords(&self, id: u32, base: usize) -> (u32, usize) {
+    pub(super) fn keywords(&self, id: u32, base: usize) -> (u32, usize) {
         let decl = &self.ast.callables[id as usize];
         if !decl.rest {
             return (NO_KEYWORDS, 0);
@@ -1489,7 +1498,7 @@ impl<'a> Engine<'a> {
 
     /// Fails if a call that ends now did not look at them.
     #[inline]
-    fn check_keywords(&self, (keywords, before): (u32, usize), at: Span, id: u32) -> R<()> {
+    pub(super) fn check_keywords(&self, (keywords, before): (u32, usize), at: Span, id: u32) -> R<()> {
         if keywords == NO_KEYWORDS || self.v.keywords_read[before..].contains(&keywords) {
             return Ok(());
         }
@@ -1506,7 +1515,7 @@ impl<'a> Engine<'a> {
     }
 
     /// Fills in defaults for the frame at `base`, which becomes current.
-    fn defaults(&mut self, id: u32, base: usize, at: Span) -> R<()> {
+    pub(super) fn defaults(&mut self, id: u32, base: usize, at: Span) -> R<()> {
         let decl = self.ast.callables[id as usize];
         self.run.stack.resize(base + decl.slots as usize, V::Undef);
         for i in 0..decl.params_len {
@@ -1777,6 +1786,10 @@ impl<'a> Engine<'a> {
             let v = self.call_builtin(builtin, &call, id, e)?;
             return Ok(self.returned(v, e));
         }
+        if let Some(f) = self.hosted.find(call.sym) {
+            let list = self.arg_list_of(&call.args)?;
+            return self.call_host(f, list, self.ast.expr_spans[e as usize]);
+        }
         let name = self.v.text(call.name);
         if name.bytes().any(|b| b.is_ascii_uppercase()) {
             let lower = name.to_ascii_lowercase();
@@ -1870,7 +1883,8 @@ impl<'a> Engine<'a> {
                 }
                 return Ok(V::Func(PLAIN | name));
             }
-            return match self.find_function(sym, module)?.or_else(|| global_function(sym).filter(|_| module.is_none())) {
+            let global = global_function(sym).or_else(|| self.hosted.find(sym)).filter(|_| module.is_none());
+            return match self.find_function(sym, module)?.or(global) {
                 Some(f) if calc_only(f) => unsupported("a reference to a calculation function"),
                 Some(f) => {
                     self.take(f);
@@ -1886,7 +1900,9 @@ impl<'a> Engine<'a> {
             // The global functions count whatever `$module` is, but only under
             // their exact name.
             Ask::Function => {
-                self.find_function(sym, module)?.is_some() || global_function(name).is_some_and(|f| !calc_only(f))
+                self.find_function(sym, module)?.is_some()
+                    || global_function(name).is_some_and(|f| !calc_only(f))
+                    || self.hosted.find(name).is_some()
             }
             _ => self.find_mixin(sym, module)?.is_some(),
         }))
@@ -2104,6 +2120,9 @@ impl<'a> Engine<'a> {
             buf.push(b')');
             let text = String::from_utf8(buf).unwrap();
             return Ok(self.v.str(false, &text));
+        }
+        if self.hosted.has(f) {
+            return self.call_host(f, list, at);
         }
         let base = self.run.stack.len();
         self.enter(at, Member::Callable(self.ast.callables[f as usize].name))?;

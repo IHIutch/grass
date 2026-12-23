@@ -115,7 +115,8 @@ impl Style {
                 Place::Source(span) => {
                     let (path, text, start) = sources.find(span.0);
                     let lines = sources.place(span.0).1;
-                    (Some(self.path(v.text(path))), Some(path), text, lines, start, start + (span.1 - span.0) as usize)
+                    let name = v.text(path);
+                    ((!name.is_empty()).then(|| self.path(name)), Some(path), text, lines, start, start + (span.1 - span.0) as usize)
                 }
                 Place::Text { name, text, start, end } => {
                     (name.map(str::to_owned), None, &text[..], Lines::new(text), *start, *end)
@@ -178,13 +179,16 @@ impl Style {
 
     /// The places in `trace` with what each is in, one per line.
     pub fn trace(&self, v: &Values, sources: &Sources, trace: &[(Place, String)], indent: &str) -> String {
+        // One place alone is in the entry, or came up after the program ended.
+        // Then Dart Sass shows what the file really is.
+        let name = |path| sources.asked_for(v, path).filter(|_| trace.len() > 1);
         let places: Vec<String> = trace
             .iter()
             .map(|(place, _)| {
                 let (path, at) = match place {
                     Place::Source(span) => {
                         let (path, _, at) = sources.place(span.0);
-                        (self.path(v.text(path)), at)
+                        (name(path).unwrap_or_else(|| self.path(v.text(path))), at)
                     }
                     Place::Text { name, text, start, .. } => (name.unwrap_or("-").to_owned(), Lines::new(text).at(*start)),
                 };
