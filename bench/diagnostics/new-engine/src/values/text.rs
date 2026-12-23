@@ -409,7 +409,7 @@ pub fn write_unquoted(out: &mut Vec<u8>, s: &str, form: Form) {
             ' ' if after_newline => {}
             _ => {
                 if is_private_use(c) && form != Form::Short {
-                    put(out, format!("\\{:x}", c as u32).as_bytes());
+                    write_escape(out, c);
                 } else {
                     put(out, c.encode_utf8(&mut [0; 4]).as_bytes());
                 }
@@ -439,7 +439,7 @@ pub fn write_quoted(out: &mut Vec<u8>, s: &str, form: Form) {
         match c {
             '\t' => out.push(b'\t'),
             _ if (c as u32) < 0x20 || c as u32 == 0x7f || is_private_use(c) && form != Form::Short => {
-                put(out, format!("\\{:x}", c as u32).as_bytes());
+                write_escape(out, c);
                 if chars.peek().is_some_and(|&n| n.is_ascii_hexdigit() || n == ' ' || n == '\t') {
                     out.push(b' ');
                 }

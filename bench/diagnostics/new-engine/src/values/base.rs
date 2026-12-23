@@ -309,7 +309,21 @@ pub fn put(out: &mut Vec<u8>, s: &[u8]) {
 
 const SPACES: [u8; 64] = [b' '; 64];
 
+#[inline]
 pub fn indent(out: &mut Vec<u8>, depth: usize) {
+    if depth > 8 {
+        return indent_far(out, depth);
+    }
+    out.reserve(16);
+    // SAFETY: 16 bytes are reserved and written.
+    unsafe {
+        out.as_mut_ptr().add(out.len()).cast::<[u8; 16]>().write([b' '; 16]);
+        out.set_len(out.len() + depth * 2);
+    }
+}
+
+#[cold]
+fn indent_far(out: &mut Vec<u8>, depth: usize) {
     let mut n = depth * 2;
     while n > 64 {
         out.extend_from_slice(&SPACES);

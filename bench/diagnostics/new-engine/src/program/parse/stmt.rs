@@ -102,9 +102,14 @@ impl<'a> Parser<'_, 'a> {
         self.tmp.push(stmt);
         self.tmp_spans.push(span);
         if !self.after.is_empty() {
-            for stmt in std::mem::take(&mut self.after) {
-                self.add_hidden(stmt);
-            }
+            self.add_after();
+        }
+    }
+
+    #[cold]
+    fn add_after(&mut self) {
+        for stmt in std::mem::take(&mut self.after) {
+            self.add_hidden(stmt);
         }
     }
 

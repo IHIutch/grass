@@ -207,6 +207,7 @@ impl<'a> Engine<'a> {
             })
         };
         let from = place(clash.from);
+        e.clash = None;
         match clash.part {
             None => {
                 e.marks = Some(Marks::at(place(clash.about)));
@@ -216,6 +217,7 @@ impl<'a> Engine<'a> {
                 let text = self.files.sources.text(from);
                 if text.contains("#{") || text.contains("/*") {
                     e.unsupported = true;
+                    e.message = "the place of an error in this selector".to_owned();
                     return e;
                 }
                 let (start, _, end) = selector_part(text, part as usize);
@@ -224,7 +226,6 @@ impl<'a> Engine<'a> {
                 e.marks = Some(Marks::with(place(clash.about), "", others));
             }
         }
-        e.clash = None;
         e
     }
 

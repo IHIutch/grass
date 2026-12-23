@@ -418,3 +418,13 @@ a { --b: { c: d;
 
      e: f }; --c: "x"  y }
 --- style:compressed
+=== @extend across media queries with a comment in the selector
+y::before  /* c */.a { @extend x }
+@media print { .c { @extend .a !optional } }
+=== @supports with a custom property over several lines
+@supports (--a:
+ ) { a { b: c } }
+@supports (--a: b
+
+   c) { a { b: c } }
+@supports (--a: \e001) { a { b: c } }

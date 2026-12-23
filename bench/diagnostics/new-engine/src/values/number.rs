@@ -67,9 +67,9 @@ pub fn write_f64(out: &mut Vec<u8>, n: f64) {
         }
         let scaled = a * 1e10;
         let rounded = scaled.round();
-        // Below 1e5 the shortest decimal and the double differ by well under
-        // 0.2 of the tenth decimal, so away from a tie both round alike.
-        if ((scaled - rounded).abs() - 0.5).abs() > 0.2 {
+        // The shortest decimal, the double and `scaled` differ by at most half
+        // a unit in the last place each, so away from a tie all round alike.
+        if ((scaled - rounded).abs() - 0.5).abs() > scaled * 2.3e-16 {
             let r = rounded as u64;
             if r == 0 {
                 out.truncate(start);
@@ -134,6 +134,15 @@ fn write_int(out: &mut Vec<u8>, mut n: u64) {
     out.extend_from_slice(&buf[at..]);
 }
 
+/// Writes a character as an escape.
+pub fn write_escape(out: &mut Vec<u8>, c: char) {
+    let digits = (32 - (c as u32 | 1).leading_zeros()).div_ceil(4);
+    out.push(b'\\');
+    for i in (0..digits).rev() {
+        out.push(b"0123456789abcdef"[(c as usize >> (i * 4)) & 15]);
+    }
+}
+
 #[cold]
 fn write_f64_slow(out: &mut Vec<u8>, n: f64) {
     let a = n.abs();
@@ -192,4 +201,33 @@ pub fn modulo(a: f64, b: f64) -> f64 {
     }
     let r = a.rem_euclid(b);
     if r == 0.0 { 0.0 } else { r + b }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The quick way to write a number has to round like the exact one.
+    #[test]
+    fn rounds_the_shortest_decimal() {
+        let (mut fast, mut slow) = (Vec::new(), Vec::new());
+        let mut check = |n: f64| {
+            fast.clear();
+            slow.clear();
+            write_f64(&mut fast, n);
+            write_f64_slow(&mut slow, n);
+            assert_eq!(std::str::from_utf8(&fast), std::str::from_utf8(&slow), "{n:e}");
+        };
+        let mut seed = 1_u64;
+        for i in 0..150_000 {
+            seed = seed.wrapping_mul(0x5851_f42d_4c95_7f2d).wrapping_add(0x1405_7b7e_f767_814f);
+            let (a, b) = (seed >> 40, (seed >> 20) & 0xf_ffff);
+            check(a as f64 / (b + 1) as f64);
+            // Ties, and the doubles next to them.
+            let tie = (a * 10 + 5) as f64 / 1e11 + (b >> (i % 21)) as f64 / 10.0;
+            for n in [tie, f64::from_bits(tie.to_bits() + 1), -f64::from_bits(tie.to_bits() - 1)] {
+                check(n);
+            }
+        }
+    }
 }

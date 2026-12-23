@@ -324,10 +324,12 @@ impl<'a> Parser<'_, 'a> {
         if self.s[from..].starts_with(b"--") {
             self.word(&mut parts, ":");
             let from = self.at;
-            self.any_value(&mut parts)?;
+            let mut value = self.vec();
+            self.any_value(&mut value)?;
             if self.at == from {
                 return self.err("Expected token.");
             }
+            self.unquoted(&mut parts, value);
         } else {
             self.ws()?;
             self.word(&mut parts, ": ");

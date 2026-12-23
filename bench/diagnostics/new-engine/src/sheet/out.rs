@@ -357,7 +357,7 @@ impl Out {
         let name_at = out.len() as u32;
         put(out, name[0]);
         put(out, name[1]);
-        out.extend_from_slice(if self.short { b":" } else { colon });
+        put(out, if self.short { b":" } else { colon });
         if let Some(map) = &mut self.map {
             let [name, value] = map.next;
             map.marks.push(Mark { at: name_at, source: name });
