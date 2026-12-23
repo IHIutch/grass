@@ -3,7 +3,7 @@
 use super::base::*;
 use super::color::FORMAT_FN;
 use super::number::*;
-use super::sass_modules::member_name;
+use super::sass_modules::{builtin_mixin_name, member_name};
 use super::value::*;
 
 impl<'a> Values<'a> {
@@ -120,7 +120,15 @@ impl<'a> Values<'a> {
                 write_quoted(out, self.function_name(f));
                 out.push(b')');
             }
-            K::Mixin(_) => return unsupported("writing a mixin reference"),
+            K::Mixin(f) => {
+                if !inspect {
+                    return error(format!("{} isn't a valid CSS value.", self.show(v)));
+                }
+                put(out, b"get-mixin(");
+                let name = if f & MEMBER != 0 { builtin_mixin_name(f & !MEMBER) } else { self.function_name(f) };
+                write_quoted(out, name);
+                out.push(b')');
+            }
         }
         Ok(())
     }

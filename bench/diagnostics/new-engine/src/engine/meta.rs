@@ -19,21 +19,22 @@ impl<'a> Engine<'a> {
     pub(super) fn include_built_in(&mut self, call: &Call, module: Option<&'static str>) -> R<()> {
         let name = self.v.text(call.sym);
         let known = match module {
-            Some(module) => builtin_mixin(module, name),
-            None => self.vars.star_built_in(call.env, |m| builtin_mixin(m, name).then_some(())).is_some(),
+            Some(module) => builtin_mixin(module, name).is_some(),
+            None => self.vars.star_built_in(call.env, |m| builtin_mixin(m, name)).is_some(),
         };
         if !known {
             return error("Undefined mixin.");
         }
         let list = self.arg_list_of(&call.args)?;
-        self.run_built_in_mixin(name, list, call.content, call.span)
+        let mark = self.run.contents.len();
+        let content = self.pass_content(call.content);
+        self.run_built_in_mixin(name, list, content, call.span)?;
+        self.run.contents.truncate(mark);
+        Ok(())
     }
 
     /// Runs `load-css()` or `apply()` with collected arguments.
-    fn run_built_in_mixin(&mut self, name: &str, list: ArgList, content: u32, at: Span) -> R<()> {
-        if name == "apply" {
-            return unsupported("meta.apply()");
-        }
+    pub(super) fn run_built_in_mixin(&mut self, name: &str, mut list: ArgList, content: u32, at: Span) -> R<()> {
         let names: Vec<&str> = list.named.iter().map(|n| self.v.text(n.0)).collect();
         let (whole, misfit) = signatures::mixin_misfit(name, list.pos.len(), &names);
         let declaration = || {
@@ -41,11 +42,24 @@ impl<'a> Engine<'a> {
             let place = Place::Text { name: Some("sass:meta"), text, start: 7, end: 7 + whole.len() };
             Marks::with(at, "invocation", vec![(place, "declaration".to_owned())])
         };
-        if content != NONE {
+        if content != NONE && name != "apply" {
             return error_at("Mixin doesn't accept a content block.", declaration());
         }
         if let Some(misfit) = misfit {
             return error_at(misfit.message, if misfit.declaration.is_some() { declaration() } else { Marks::at(at) });
+        }
+        if name == "apply" {
+            let mixin = if list.pos.is_empty() {
+                let at = list.named.iter().position(|n| self.v.text(n.0) == "mixin");
+                list.named.remove(at.expect("it is given")).1
+            } else {
+                list.origins.remove(0);
+                list.pos.remove(0)
+            };
+            let K::Mixin(mixin) = mixin.k() else {
+                return error(format!("$mixin: {} is not a mixin reference.", self.v.show(mixin)));
+            };
+            return self.apply(mixin, list, content, at);
         }
         let of = |i: usize, name: &str| {
             let named = || list.named.iter().find(|n| self.v.text(n.0) == name).map(|n| n.1);

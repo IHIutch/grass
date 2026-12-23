@@ -12,7 +12,7 @@ use crate::sheet::{Map, Sheet};
 use crate::values::builtins::{self, calc_only, name_of, string, Ask, Builtin, Does, BUILTINS};
 use crate::values::calc::CalcKind;
 use crate::values::signatures::{too_many, unknown_names};
-use crate::values::sass_modules::{behaves_as, builtin_function, builtin_mixin, builtin_module, builtin_variable};
+use crate::values::sass_modules::{behaves_as, builtin_function, builtin_mixin, builtin_mixin_name, builtin_module, builtin_variable};
 use crate::values::*;
 use crate::vars::{Config, Current, Forward, Given, Member as Kind, NsRef, Used, Vars};
 use crate::{Messages, Options};
@@ -24,6 +24,8 @@ pub(super) struct Content {
     base: usize,
     outer: u32,
     sees: Current,
+    /// See `Run::outer`.
+    around: u32,
 }
 
 /// What a call or a load runs. A callable goes by its name.
@@ -57,6 +59,9 @@ pub(super) struct Frame {
 pub(super) struct Run {
     pub stack: Vec<V>,
     pub base: usize,
+    /// Where the frame starts in which the running callable was defined. Only
+    /// one that a block defines looks there.
+    pub outer: u32,
     pub ret: V,
     pub contents: Vec<Content>,
     pub content: u32,
@@ -74,6 +79,8 @@ pub(super) struct Run {
     pub parsed: Vec<Parsed>,
     /// What to warn about in the file that is about to run.
     pub notices: Vec<Notice>,
+    /// Where the frames of files start that a function or mixin value needs.
+    pub kept: Vec<usize>,
 }
 
 /// A file that was parsed in an environment.
@@ -132,6 +139,7 @@ impl<'a> Engine<'a> {
             run: Run {
                 stack: Vec::with_capacity(4096),
                 base: 0,
+                outer: NONE,
                 ret: V::Null,
                 contents: Vec::with_capacity(64),
                 content: NONE,
@@ -143,6 +151,7 @@ impl<'a> Engine<'a> {
                 caller: 0,
                 parsed: Vec::new(),
                 notices: Vec::new(),
+                kept: Vec::new(),
             },
             style: &options.style,
             said: Said::new(options.messages),
@@ -254,7 +263,11 @@ impl<'a> Engine<'a> {
             Some(own) => self.import_with_modules(parsed.block, own, None)?,
             None => _ = self.exec(parsed.block)?,
         }
-        self.run.stack.truncate(new_base);
+        if !self.run.kept.iter().any(|&kept| kept >= new_base) {
+            self.run.stack.truncate(new_base);
+        } else if self.run.frames.iter().any(|f| matches!(f.runs, Member::Callable(_) | Member::Content)) {
+            return unsupported("a reference to a callable of a block in a file that a mixin loads");
+        }
         self.run.base = base;
         self.run.file = file;
         Ok(())
@@ -281,7 +294,7 @@ impl<'a> Engine<'a> {
                 }
             }
             let origins = &self.origins;
-            config = Some(self.vars.implicit_config(locals, |slot| origins.of_global(slot))?);
+            config = Some(self.vars.implicit_config(&self.v, locals, |slot| origins.of_global(slot))?);
         }
         let before = self.vars.start_import(own.env, config);
         if own.user {
@@ -291,13 +304,20 @@ impl<'a> Engine<'a> {
         let part = own.user.then(|| self.sheet.end_part());
         let forwarded = self.vars.end_import(own.env, before, inline.is_some());
         if let (Some((count, names)), Some(id)) = (forwarded, inline) {
-            let Inline { here, visible, before, .. } = self.ast.inlines[id as usize];
+            let Inline { here, callables_here, visible, before, .. } = self.ast.inlines[id as usize];
+            for i in (callables_here.start as usize..(callables_here.start + callables_here.len) as usize).step_by(2) {
+                let (name, slot) = (self.ast.extra[i], self.ast.extra[i + 1]);
+                let member = if name & MIXIN != 0 { Kind::Mixin } else { Kind::Function };
+                if names.contains(&(member, name & !MIXIN)) {
+                    self.set_local(slot, V::Undef);
+                }
+            }
             if self.local(before).is_undef() {
                 self.set_local(before, V::Num(0, count as f64));
             }
             for i in (here.start as usize..(here.start + here.len) as usize).step_by(2) {
                 let (sym, slot) = (self.ast.extra[i], self.ast.extra[i + 1]);
-                if !names.contains(&sym) || self.local(slot).is_undef() {
+                if !names.contains(&(Kind::Var, sym)) || self.local(slot).is_undef() {
                     continue;
                 }
                 self.set_local(slot, V::Undef);
@@ -654,6 +674,7 @@ impl<'a> Engine<'a> {
             }
             Stmt::DefineMixin(slot, id) => self.vars.define(Kind::Mixin, slot, id),
             Stmt::DefineFunction(slot, id) => self.vars.define(Kind::Function, slot, id),
+            Stmt::DefineLocal(slot, id) => self.define_local(slot, id)?,
             Stmt::SetNs(r, e, default) => {
                 let name = self.ast.ns_refs[r as usize];
                 if default && !matches!(self.vars.read(self.vars.named_assigned(&self.v, name)?).k(), K::Null) {
@@ -678,6 +699,28 @@ impl<'a> Engine<'a> {
         Ok(false)
     }
 
+    /// Defines a function or mixin in a block.
+    #[cold]
+    #[inline(never)]
+    fn define_local(&mut self, slot: u32, mut id: u32) -> R<()> {
+        let base = self.run.base as u32;
+        let mut callable = self.ast.callables[id as usize];
+        if callable.outer == base && callable.taken {
+            return unsupported("a reference to a callable of a block that runs again");
+        }
+        if callable.outer == NONE {
+            self.ast.callables[id as usize].outer = base;
+        } else if callable.outer != base {
+            (callable.outer, callable.taken) = (base, false);
+            id = self.ast.callables.len() as u32;
+            self.v.name_callable(callable.name);
+            self.ast.callables.push(callable);
+        }
+        self.vars.capture(id);
+        self.set_local(slot, V::Func(id));
+        Ok(())
+    }
+
     #[inline]
     fn local(&self, slot: u32) -> V {
         self.run.stack[self.run.base + slot as usize]
@@ -685,6 +728,12 @@ impl<'a> Engine<'a> {
     #[inline]
     fn set_local(&mut self, slot: u32, v: V) {
         self.run.stack[self.run.base + slot as usize] = v;
+    }
+
+    /// Where a slot is on the stack that may be marked `OUTER`.
+    fn place_of(&self, slot: u32) -> usize {
+        let base = if slot & OUTER == 0 { self.run.base } else { self.run.outer as usize };
+        base + (slot & !OUTER) as usize
     }
 
     fn set_maybe(&mut self, id: u32) -> R<()> {
@@ -768,10 +817,11 @@ impl<'a> Engine<'a> {
             return None;
         }
         let slots = sight.slots as usize..(sight.slots + sight.len) as usize;
-        self.ast.extra[slots].iter().copied().find(|&slot| !self.local(slot).is_undef())
+        self.ast.extra[slots].iter().copied().find(|&slot| !self.run.stack[self.place_of(slot)].is_undef())
     }
 
-    /// The local or the global slot of a sight that has the variable now.
+    /// The local or the global slot of a sight that has the variable now. See
+    /// `place_of`.
     #[cold]
     #[inline(never)]
     pub(super) fn found_in_sight(&mut self, sight: u32) -> (u32, u32) {
@@ -785,7 +835,7 @@ impl<'a> Engine<'a> {
     fn peek(&mut self, sight: u32) -> R<V> {
         let sight = self.ast.sights[sight as usize];
         match self.local_in_sight(sight) {
-            Some(slot) => Ok(self.local(slot)),
+            Some(slot) => Ok(self.run.stack[self.place_of(slot)]),
             None if sight.global == NONE => Ok(V::Undef),
             None => self.variable(sight.global),
         }
@@ -850,9 +900,14 @@ impl<'a> Engine<'a> {
                 return self.vars.must_remember_slot(sight.global);
             }
         }
-        let slot = *slot.get_or_insert(set.own);
-        self.note_local(slot, set.value);
-        self.set_local(slot, v);
+        let at = self.place_of(*slot.get_or_insert(set.own));
+        if self.origins.on {
+            let origin = self.origin_of(set.value);
+            self.origins.note(at, origin);
+        } else if at < self.run.base && self.origins.track == Track::Rules {
+            self.origins.missed = true;
+        }
+        self.run.stack[at] = v;
         if sight.state != NONE {
             self.remember(sight.state, V::Bool(false));
         }
@@ -1067,9 +1122,9 @@ impl<'a> Engine<'a> {
             }
             Expr::Call(c) => {
                 let call = self.ast.calls[c as usize];
-                let plain = !call.namespaced
+                let plain = call.whose == Whose::Global
                     && call.slot != NONE
-                    && self.function_of(&call).map_err(|error| located(error, self.ast.expr_spans[e as usize]))? == NONE
+                    && self.callee(Kind::Function, &call).map_err(|error| located(error, self.ast.expr_spans[e as usize]))? == NONE
                     && call.sym.wrapping_sub(FIRST_NAME) as usize >= BUILTINS.len()
                     && !self.v.text(call.name).bytes().any(|b| b.is_ascii_uppercase());
                 if !plain {
@@ -1451,7 +1506,7 @@ impl<'a> Engine<'a> {
         let at = call as usize;
         let mut call = self.ast.calls[at];
         self.vars.price_of_a_name(call.sym);
-        if call.namespaced {
+        if call.whose == Whose::Namespace {
             // Only looked up once: a defined member stays where it is.
             let NsRef { env, ns, .. } = self.ast.ns_refs[call.slot as usize];
             if let Used::BuiltIn(module) = self.vars.used_as(&self.v, env, ns)? {
@@ -1459,9 +1514,10 @@ impl<'a> Engine<'a> {
             }
             call.slot = self.named(call.slot, Kind::Mixin)?;
             self.ast.calls[at].slot = call.slot;
-            self.ast.calls[at].namespaced = false;
+            self.ast.calls[at].whose = Whose::Global;
+            call.whose = Whose::Global;
         }
-        let id = self.vars.callable(&self.v, Kind::Mixin, call.sym, call.slot)?;
+        let id = self.callee(Kind::Mixin, &call)?;
         if id == NONE {
             return self.include_built_in(&call, None);
         }
@@ -1470,28 +1526,66 @@ impl<'a> Engine<'a> {
         }
         let runs = Member::Callable(self.ast.callables[id as usize].name);
         let (base, _) = self.bind(id, &call.args, call.span, runs)?;
-        let old_base = std::mem::replace(&mut self.run.base, base);
-        let sees = self.vars.go_to(self.ast.callables[id as usize].env, id)?;
-        self.defaults(id, base, call.span)?;
-        let keywords = self.keywords(id, base);
         let mark = self.run.contents.len();
-        let mut content = NONE;
-        if call.content != NONE {
-            self.run.contents.push(Content { block: call.content, base: old_base, outer: self.run.content, sees });
-            content = mark as u32;
+        let content = self.pass_content(call.content);
+        self.run_mixin(id, base, content, call.span)?;
+        self.run.contents.truncate(mark);
+        Ok(())
+    }
+
+    /// Makes a content block ready for the mixin that gets it. Returns its
+    /// index in `Run::contents`.
+    #[inline(always)]
+    pub(super) fn pass_content(&mut self, block: u32) -> u32 {
+        if block == NONE {
+            return NONE;
         }
+        let Run { base, content, outer, .. } = self.run;
+        self.run.contents.push(Content { block, base, outer: content, sees: self.vars.current(), around: outer });
+        self.run.contents.len() as u32 - 1
+    }
+
+    /// Runs a mixin that was entered, whose arguments sit at `base`.
+    #[inline(always)]
+    fn run_mixin(&mut self, id: u32, base: usize, content: u32, at: Span) -> R<()> {
+        let Callable { env, outer, .. } = self.ast.callables[id as usize];
+        let old_base = std::mem::replace(&mut self.run.base, base);
+        let old_outer = std::mem::replace(&mut self.run.outer, outer);
+        let sees = self.vars.go_to(env, id)?;
+        self.defaults(id, base, at)?;
+        let keywords = self.keywords(id, base);
         let old_content = std::mem::replace(&mut self.run.content, content);
         if let Err(e) = self.exec(self.ast.callables[id as usize].body) {
-            return Err(self.thrown_by(e, call.span));
+            return Err(self.thrown_by(e, at));
         }
-        self.check_keywords(keywords, call.span, id)?;
+        self.check_keywords(keywords, at, id)?;
         self.run.content = old_content;
-        self.run.contents.truncate(mark);
         self.vars.back_to(sees);
+        self.run.outer = old_outer;
         self.run.base = old_base;
         self.run.stack.truncate(base);
         self.run.frames.pop();
         Ok(())
+    }
+
+    /// Runs the mixin of a reference with collected arguments.
+    pub(super) fn apply(&mut self, mixin: u32, mut list: ArgList, content: u32, at: Span) -> R<()> {
+        if self.origins.on {
+            // Dart Sass passes them on as one list.
+            let origin = self.origins.of_place(at);
+            list.origins.fill(origin);
+            list.named.iter_mut().for_each(|n| n.2 = origin);
+        }
+        if mixin & MEMBER != 0 {
+            return self.run_built_in_mixin(builtin_mixin_name(mixin & !MEMBER), list, content, at);
+        }
+        if content != NONE && !self.ast.callables[mixin as usize].has_content {
+            return self.misfit("Mixin doesn't accept a content block.", at, mixin);
+        }
+        let base = self.run.stack.len();
+        self.enter(at, Member::Callable(self.ast.callables[mixin as usize].name))?;
+        self.bind_list(mixin, base, list, at)?;
+        self.run_mixin(mixin, base, content, at)
     }
 
     fn content(&mut self, call: u32) -> R<()> {
@@ -1515,6 +1609,7 @@ impl<'a> Engine<'a> {
         let old_base = std::mem::replace(&mut self.run.base, c.base);
         let sees = self.vars.current();
         self.vars.back_to(c.sees);
+        let around = std::mem::replace(&mut self.run.outer, c.around);
         for i in 0..decl.states {
             self.set_local(decl.slots - 1 - i, V::Undef);
         }
@@ -1536,6 +1631,7 @@ impl<'a> Engine<'a> {
         self.exec(decl.body)?;
         self.check_keywords(keywords, span, c.block)?;
         self.vars.back_to(sees);
+        self.run.outer = around;
         self.run.content = old_content;
         self.run.base = old_base;
         self.run.frames.pop();
@@ -1553,12 +1649,14 @@ impl<'a> Engine<'a> {
             }
             Err(call) => call,
         };
-        if self.origins.on {
-            // What it says depends on more than its arguments.
+        let Callable { env, outer, .. } = self.ast.callables[id as usize];
+        if self.origins.on || outer != NONE {
+            // What it says or returns depends on more than its arguments.
             self.vars.impure();
         }
         let old_base = std::mem::replace(&mut self.run.base, base);
-        let sees = self.vars.go_to(self.ast.callables[id as usize].env, id)?;
+        let old_outer = std::mem::replace(&mut self.run.outer, outer);
+        let sees = self.vars.go_to(env, id)?;
         self.defaults(id, base, at)?;
         let keywords = self.keywords(id, base);
         let returned = match self.exec(self.ast.callables[id as usize].body) {
@@ -1571,6 +1669,7 @@ impl<'a> Engine<'a> {
         }
         self.check_keywords(keywords, at, id)?;
         self.vars.back_to(sees);
+        self.run.outer = old_outer;
         self.run.base = old_base;
         self.run.stack.truncate(base);
         self.run.frames.pop();
@@ -1621,16 +1720,17 @@ impl<'a> Engine<'a> {
             });
         }
         let mut call = self.ast.calls[id as usize];
-        if call.namespaced {
+        if call.whose == Whose::Namespace {
             call.slot = self.named(call.slot, Kind::Function)?;
             self.ast.calls[id as usize].slot = call.slot;
-            self.ast.calls[id as usize].namespaced = false;
+            self.ast.calls[id as usize].whose = Whose::Global;
+            call.whose = Whose::Global;
         }
         if call.slot == NONE {
             let name = self.text_of(call.dynamic_name)?;
             return self.plain_call(name, &call.args, e);
         }
-        let f = self.function_of(&call)?;
+        let f = self.callee(Kind::Function, &call)?;
         if f & (BUILTIN | PLAIN) == 0 {
             let at = self.ast.expr_spans[e as usize];
             let runs = Member::Callable(self.ast.callables[f as usize].name);
@@ -1666,10 +1766,37 @@ impl<'a> Engine<'a> {
         self.plain_call(call.name, &call.args, e)
     }
 
-    /// The user function a call names, or NONE.
+    /// The function or mixin of a stylesheet that a call names, or NONE.
     #[inline(always)]
-    fn function_of(&mut self, call: &Call) -> R<u32> {
-        self.vars.callable(&self.v, Kind::Function, call.sym, call.slot)
+    fn callee(&mut self, member: Kind, call: &Call) -> R<u32> {
+        if call.whose == Whose::Block {
+            return self.callee_in_block(member, call);
+        }
+        self.vars.callable(&self.v, member, call.sym, call.slot)
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn callee_in_block(&mut self, member: Kind, call: &Call) -> R<u32> {
+        match self.defined_in_block(member, call.slot, self.ast.chains[call.slot as usize].global)? {
+            Some(id) => Ok(id),
+            None => self.vars.callable(&self.v, member, call.sym, self.ast.chains[call.slot as usize].global),
+        }
+    }
+
+    /// The first one that the blocks of a `Chain` have defined.
+    fn defined_in_block(&self, member: Kind, chain: u32, global: u32) -> R<Option<u32>> {
+        let slots = self.ast.parts(self.ast.chains[chain as usize].slots);
+        let value = |&slot: &u32| match self.run.stack[self.place_of(slot & !FOREIGN)].k() {
+            K::Func(id) => Some((id, slot)),
+            _ => None,
+        };
+        let mut found = slots.iter().filter_map(value);
+        let Some((id, slot)) = found.next() else { return Ok(None) };
+        if slot & FOREIGN != 0 && (found.next().is_some() || self.vars.defined(member, global)) {
+            return unsupported("a callable of a block that an @import with modules defined again");
+        }
+        Ok(Some(id))
     }
 
     /// The slot of `ns.name`.
@@ -1691,10 +1818,29 @@ impl<'a> Engine<'a> {
     #[cold]
     #[inline(never)]
     fn answer(&mut self, ask: Ask, a: &[V]) -> R<V> {
+        if ask == Ask::AcceptsContent {
+            let K::Mixin(f) = a[0].k() else {
+                return error(format!("$mixin: {} is not a mixin reference.", self.v.show(a[0])));
+            };
+            let accepts = match f & MEMBER {
+                0 => self.ast.callables[f as usize].has_content,
+                _ => builtin_mixin_name(f & !MEMBER) == "apply",
+            };
+            return Ok(V::Bool(accepts));
+        }
         let sym = name_of(&mut self.v, a[0])?;
         let (_, name) = string(&self.v, a[0], "name")?;
         let module = a.get(if ask == Ask::GetFunction { 2 } else { 1 }).filter(|v| !v.is_unset());
         let module = module.map(|&v| string(&self.v, v, "module")).transpose()?.map(|s| s.1);
+        if ask == Ask::GetMixin {
+            return match self.find_mixin(sym, module)? {
+                Some(f) => {
+                    self.take(f);
+                    Ok(V::Mixin(f))
+                }
+                None => error(format!("Mixin not found: {}", self.v.show(a[0]))),
+            };
+        }
         if ask == Ask::GetFunction {
             if !a[1].is_undef() && truthy(a[1]) {
                 if module.is_some() {
@@ -1704,7 +1850,10 @@ impl<'a> Engine<'a> {
             }
             return match self.find_function(sym, module)?.or_else(|| global_function(sym).filter(|_| module.is_none())) {
                 Some(f) if calc_only(f) => unsupported("a reference to a calculation function"),
-                Some(f) => Ok(V::Func(f)),
+                Some(f) => {
+                    self.take(f);
+                    Ok(V::Func(f))
+                }
                 None => error(format!("Function not found: {}", self.v.show(a[0]))),
             };
         }
@@ -1717,8 +1866,23 @@ impl<'a> Engine<'a> {
             Ask::Function => {
                 self.find_function(sym, module)?.is_some() || global_function(name).is_some_and(|f| !calc_only(f))
             }
-            _ => self.mixin_exists(sym, module)?,
+            _ => self.find_mixin(sym, module)?.is_some(),
         }))
+    }
+
+    /// A value is about to refer to a function or mixin. If a block defined it,
+    /// the variables of that must stay.
+    fn take(&mut self, f: u32) {
+        if f & (BUILTIN | PLAIN | MEMBER) != 0 || self.ast.callables[f as usize].outer == NONE {
+            return;
+        }
+        // Another run may give another one.
+        self.vars.impure();
+        let callable = &mut self.ast.callables[f as usize];
+        callable.taken = true;
+        if !self.run.kept.contains(&(callable.outer as usize)) {
+            self.run.kept.push(callable.outer as usize);
+        }
     }
 
     /// Calls a built-in function. The expression `e` is the call `id`.
@@ -1946,10 +2110,14 @@ impl<'a> Engine<'a> {
         }
     }
 
-    fn mixin_exists(&mut self, sym: u32, ns: Option<u32>) -> R<bool> {
+    /// The same for a mixin and `V::Mixin`.
+    fn find_mixin(&mut self, sym: u32, ns: Option<u32>) -> R<Option<u32>> {
         let own = self.find(Kind::Mixin, sym, ns)?;
         let name = self.v.text(sym);
-        Ok(own != NONE || self.find_built_in(ns, |m| builtin_mixin(m, name).then_some(()))?.is_some())
+        match (own, self.find_built_in(ns, |m| builtin_mixin(m, name))?) {
+            (NONE, built_in) => Ok(built_in.map(|f| MEMBER | f)),
+            (own, _) => Ok(Some(own)),
+        }
     }
 
     /// Where the caller of the built-in function that is running may have a
@@ -1959,6 +2127,14 @@ impl<'a> Engine<'a> {
         let (_, start, len) = self.ast.in_sight[at];
         let names = &self.ast.extra[start as usize..(start + len) as usize];
         names.chunks(2).find(|n| n[0] == sym).map(|n| n[1])
+    }
+
+    /// The same for functions and mixins.
+    fn chain_of(&self, member: Kind, sym: u32) -> Option<u32> {
+        let at = self.ast.callables_in_sight.binary_search_by_key(&self.run.caller, |s| s.0).ok()?;
+        let (_, start, len) = self.ast.callables_in_sight[at];
+        let name = sym | if member == Kind::Mixin { MIXIN } else { 0 };
+        self.ast.parts(Tpl { start, len }).chunks(2).find(|n| n[0] == name).map(|n| n[1])
     }
 
     fn global_exists(&mut self, sym: u32) -> R<bool> {
@@ -1995,6 +2171,11 @@ impl<'a> Engine<'a> {
             None => {
                 let module = self.vars.module_of(self.caller());
                 let slot = self.vars.slot(module, member, sym);
+                if let Some(chain) = self.chain_of(member, sym) {
+                    if let Some(id) = self.defined_in_block(member, chain, slot)? {
+                        return Ok(id);
+                    }
+                }
                 self.vars.callable(&self.v, member, sym, slot)
             }
         }

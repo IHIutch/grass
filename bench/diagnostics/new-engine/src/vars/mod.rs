@@ -157,6 +157,16 @@ impl Vars {
         }
     }
 
+    /// Whether a slot holds a function or mixin.
+    pub fn defined(&self, member: Member, slot: u32) -> bool {
+        self.slots.defined(member, slot)
+    }
+
+    /// Notes a function or mixin that a block defines.
+    pub fn capture(&mut self, id: u32) {
+        self.modules.capture(id);
+    }
+
     pub fn in_function(&self) -> bool {
         self.results.in_function()
     }
@@ -233,9 +243,9 @@ impl Vars {
     }
 
     /// Ends it, and brings what it forwards in sight of the running code. For
-    /// an `@import` in a block that returns the variables among these, and what
-    /// to give to `drop_forwards` when the block ends.
-    pub fn end_import(&mut self, env: u32, before: Importing, in_block: bool) -> Option<(usize, Vec<u32>)> {
+    /// an `@import` in a block that returns their names, and what to give to
+    /// `drop_forwards` when the block ends.
+    pub fn end_import(&mut self, env: u32, before: Importing, in_block: bool) -> Option<(usize, Vec<(Member, u32)>)> {
         if !self.modules.end_import(env, before) {
             return None;
         }
@@ -262,8 +272,8 @@ impl Vars {
 
     /// The configuration for a file with `@forward`: `locals` and all others in
     /// sight. `origin` tells that of a slot.
-    pub fn implicit_config(&mut self, locals: Vec<Given>, origin: impl Fn(u32) -> u32) -> R<Config> {
-        self.modules.implicit_config(&self.slots, locals, origin)
+    pub fn implicit_config(&mut self, v: &Values, locals: Vec<Given>, origin: impl Fn(u32) -> u32) -> R<Config> {
+        self.modules.implicit_config(&self.slots, v, locals, origin)
     }
 
     // ---- loading --------------------------------------------------------

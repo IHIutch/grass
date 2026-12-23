@@ -90,9 +90,9 @@ pub struct Call {
     pub sym: u32,
     /// The environment of the file that contains the call.
     pub env: u32,
-    /// Slot in the function or mixin table, or an `ns_refs` index.
+    /// Slot in the function or mixin table, or an index: see `Whose`.
     pub slot: u32,
-    pub namespaced: bool,
+    pub whose: Whose,
     pub args: Args,
     /// The call as written, without a content block.
     pub span: Span,
@@ -112,6 +112,35 @@ pub struct Call {
     pub last_map: u32,
     pub last_at: u32,
 }
+
+/// Whose function or mixin a call names.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Whose {
+    /// One that everybody sees.
+    Global,
+    /// One of another module: `Call::slot` is an index into `ns_refs`.
+    Namespace,
+    /// Perhaps one that a block defines: an index into `chains`.
+    Block,
+}
+
+/// The slots that may hold a function or mixin where its name stands, from the
+/// innermost block outwards, as a run of `extra`.
+#[derive(Clone, Copy)]
+pub struct Chain {
+    pub slots: Tpl,
+    /// The slot of the global one.
+    pub global: u32,
+}
+
+/// Marks the name of a mixin.
+pub const MIXIN: u32 = 1 << 31;
+
+/// Marks a slot of the frame in which the running callable was defined.
+pub const OUTER: u32 = 1 << 31;
+/// Marks a slot of a `Chain` that a file with namespaces of its own fills. Dart
+/// Sass overlooks that if it remembers where the name was before.
+pub const FOREIGN: u32 = 1 << 30;
 
 /// The commonest built-in functions, called with plain arguments. They skip
 /// the general call unless a stylesheet defines a function of the same name.
@@ -147,6 +176,11 @@ pub struct Callable {
     /// The environment of its file.
     pub env: u32,
     pub has_content: bool,
+    /// Whether some value refers to it. Only for those defined in a block.
+    pub taken: bool,
+    /// Where the frame of the block starts that it was defined in, or NONE. A
+    /// block that runs again makes another callable.
+    pub outer: u32,
 }
 
 #[derive(Clone, Copy)]
@@ -308,6 +342,8 @@ pub enum Stmt {
     /// Slot, then callable.
     DefineMixin(u32, u32),
     DefineFunction(u32, u32),
+    /// The same for either of them in a block, whose slot is a local one.
+    DefineLocal(u32, u32),
     /// Index into `uses`.
     Use(u32),
     Forward(u32),
@@ -330,6 +366,8 @@ pub struct Inline {
     /// And those of the same block after it, a run of (name, slot), which what
     /// it forwards replaces.
     pub here: Tpl,
+    /// The same for functions, and for mixins with `MIXIN` set in the name.
+    pub callables_here: Tpl,
     /// The slot for `Stmt::DropForwards`.
     pub before: u32,
 }
@@ -414,6 +452,10 @@ pub struct Ast {
     /// The local variables in sight of a call that may ask for them by name:
     /// the call and a run of (name, index into `sights`) in `extra`.
     pub in_sight: Vec<(u32, u32, u32)>,
+    /// The same for functions, and for mixins with `MIXIN` set in the name. The
+    /// indexes are into `chains`.
+    pub callables_in_sight: Vec<(u32, u32, u32)>,
+    pub chains: Vec<Chain>,
     pub comments: Vec<Comment>,
     pub decls: Vec<Decl>,
     pub at_rules: Vec<AtRule>,
@@ -447,6 +489,8 @@ impl Ast {
             sights: Vec::new(),
             set_sights: Vec::new(),
             in_sight: Vec::new(),
+            callables_in_sight: Vec::new(),
+            chains: Vec::new(),
             comments: Vec::with_capacity(256),
             decls: Vec::with_capacity(1 << 13),
             at_rules: Vec::new(),

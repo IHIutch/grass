@@ -114,7 +114,7 @@ const MODULES: [(&str, &[(&str, &str)]); 7] = [
             ("keywords", "keywords"),
             ("calc-name", ""),
             ("calc-args", ""),
-            ("accepts-content", ""),
+            ("accepts-content", "meta.accepts-content"),
             ("global-variable-exists", "global-variable-exists"),
             ("variable-exists", "variable-exists"),
             ("function-exists", "function-exists"),
@@ -124,7 +124,7 @@ const MODULES: [(&str, &[(&str, &str)]); 7] = [
             ("module-functions", ""),
             ("module-mixins", ""),
             ("get-function", "get-function"),
-            ("get-mixin", ""),
+            ("get-mixin", "get-mixin"),
             ("call", "call"),
         ],
     ),
@@ -187,8 +187,15 @@ pub fn behaves_as(function: u32) -> R<&'static str> {
     }
 }
 
-pub fn builtin_mixin(module: &str, name: &str) -> bool {
-    module == "meta" && matches!(name, "load-css" | "apply")
+const MIXINS: [&str; 2] = ["load-css", "apply"];
+
+/// The number of a mixin of a built-in module.
+pub fn builtin_mixin(module: &str, name: &str) -> Option<u32> {
+    MIXINS.iter().position(|m| module == "meta" && *m == name).map(|i| i as u32)
+}
+
+pub fn builtin_mixin_name(mixin: u32) -> &'static str {
+    MIXINS[mixin as usize]
 }
 
 pub fn builtin_module(name: &str) -> Option<&'static str> {

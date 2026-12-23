@@ -1,7 +1,7 @@
 //! Expressions, and text with expressions in it.
 
 use super::cursor::*;
-use super::{Local, Parser, ANY};
+use super::{Local, LocalCallable, Name, Parser, Waiting, ANY};
 use crate::program::ast::*;
 use crate::values::sass_modules::{behaves_as, builtin_function, builtin_variable};
 use crate::values::deprecated::{successor, Deprecation};
@@ -740,14 +740,13 @@ impl<'a> Parser<'_, 'a> {
         }
         self.note_read(sym);
         let several = |p: &Self| {
-            p.state(sym).is_some() || p.frame.locals.iter().filter(|l| l.sym == sym).count() > 1
+            p.in_block || p.state(sym).is_some() || p.frame.locals.iter().filter(|l| l.sym == sym).count() > 1
         };
         let e = match found {
-            Some((slot, NONE)) if self.frame.states.is_empty() => Expr::Local(slot),
+            Some((slot, NONE)) if self.state(sym).is_none() => Expr::Local(slot),
             Some(_) if several(self) => Expr::Sight(self.sight(sym)),
-            Some((slot, NONE)) => Expr::Local(slot),
             Some((slot, global)) => Expr::Maybe(slot, global),
-            None if self.state(sym).is_some() => Expr::Sight(self.sight(sym)),
+            None if self.state(sym).is_some() || self.in_block => Expr::Sight(self.sight(sym)),
             None => {
                 let module = self.module;
                 Expr::Global(self.vars.slot(module, Member::Var, sym))
@@ -1127,7 +1126,7 @@ impl<'a> Parser<'_, 'a> {
             return Ok(self.push(Expr::Call(call)));
         }
         let slot = self.ns_ref(ns, sym);
-        let call = Call { namespaced: true, ..self.call_to(sym, sym, slot, args) };
+        let call = Call { whose: Whose::Namespace, ..self.call_to(sym, sym, slot, args) };
         let call = self.push_call(call);
         Ok(self.push(Expr::Call(call)))
     }
@@ -1185,14 +1184,49 @@ impl<'a> Parser<'_, 'a> {
         Ok(self.lit(v))
     }
 
-    /// Notes the local variables that a call may ask for by name. They have
-    /// none when the program runs.
+    /// The call may name one of the functions or mixins of the open blocks.
+    pub(super) fn may_be_local(&mut self, call: u32, member: Member, sym: u32) {
+        if self.in_block {
+            let what = Name::Callable(member, call);
+            self.waiting.push(Waiting { what, sym, slots: Vec::new(), all: Vec::new() });
+        } else if !self.frame.callables.is_empty() {
+            let own = self.frame.callables.iter().rev().filter(|c| (c.member, c.sym) == (member, sym));
+            let slots: Vec<u32> = own.map(|c| self.seen_from_here(c)).collect();
+            self.chain(call, &slots);
+        }
+    }
+
+    fn seen_from_here(&self, c: &LocalCallable) -> u32 {
+        // A content block remembers nothing yet.
+        c.slot | if c.env != self.env && !self.in_content { FOREIGN } else { 0 }
+    }
+
+    /// Lets a call look in these slots first.
+    pub(super) fn chain(&mut self, call: u32, slots: &[u32]) {
+        if slots.is_empty() {
+            return;
+        }
+        let slots = self.tpl(slots);
+        let call = &mut self.ast.calls[call as usize];
+        self.ast.chains.push(Chain { slots, global: call.slot });
+        (call.whose, call.slot) = (Whose::Block, self.ast.chains.len() as u32 - 1);
+        (call.quick, call.then) = (Quick::No, Quick::No);
+    }
+
+    /// Notes the local variables, functions and mixins that a call may ask for
+    /// by name. They have none when the program runs.
     fn note_in_sight(&mut self, call: u32, function: &str) {
-        if self.frame.locals.is_empty() && self.frame.loops.is_empty() || !matches!(function, "variable-exists" | "call") {
+        if matches!(function, "function-exists" | "mixin-exists" | "get-function" | "get-mixin" | "call") {
+            self.note_callables(call);
+        }
+        if self.frame.locals.is_empty() && self.frame.loops.is_empty() && !self.in_block
+            || !matches!(function, "variable-exists" | "call")
+        {
             return;
         }
         let args = self.ast.calls[call as usize].args;
         let name = (function != "call" && args.len == 1).then(|| self.literal(self.ast.extra[args.start as usize]));
+        let mut any = false;
         let mut syms: Vec<u32> = match name.flatten().map(V::k) {
             Some(K::Str(_, id)) => {
                 let sym = self.v.symbol_of(id);
@@ -1200,21 +1234,54 @@ impl<'a> Parser<'_, 'a> {
                 vec![sym]
             }
             _ => {
+                any = true;
                 if !self.frame.loops.is_empty() {
                     self.frame.reads.push(ANY);
                 }
-                self.frame.locals.iter().map(|l| l.sym).collect()
+                let local = self.frame.locals.iter().map(|l| l.sym);
+                local.chain(self.frame.states.iter().map(|s| s.0)).collect()
             }
         };
         syms.sort_unstable();
         syms.dedup();
+        syms.retain(|&sym| self.in_block || self.local(sym).is_some());
         let mut found = self.vec();
-        for sym in syms.into_iter().filter(|&sym| self.local(sym).is_some()).collect::<Vec<_>>() {
+        for sym in syms {
             self.note_read(sym);
             found.extend([sym, self.sight(sym)]);
         }
         let found = self.tpl_of(found);
         self.ast.in_sight.push((call, found.start, found.len));
+        if self.in_block && any {
+            let what = Name::Variables(self.ast.in_sight.len() - 1);
+            self.waiting.push(Waiting { what, sym: NONE, slots: Vec::new(), all: Vec::new() });
+        }
+    }
+
+    fn note_callables(&mut self, call: u32) {
+        if self.frame.callables.is_empty() && !self.in_block {
+            return;
+        }
+        let mut all: Vec<(u32, Vec<u32>)> = Vec::new();
+        for c in self.frame.callables.iter().rev() {
+            add_name(&mut all, c.name(), self.seen_from_here(c));
+        }
+        let found = self.chains_of(&all);
+        self.ast.callables_in_sight.push((call, found.start, found.len));
+        if self.in_block {
+            let what = Name::Callables(self.ast.callables_in_sight.len() - 1);
+            self.waiting.push(Waiting { what, sym: NONE, slots: Vec::new(), all });
+        }
+    }
+
+    pub(super) fn chains_of(&mut self, all: &[(u32, Vec<u32>)]) -> Tpl {
+        let mut found = self.vec();
+        for (name, slots) in all {
+            let slots = self.tpl(slots);
+            self.ast.chains.push(Chain { slots, global: NONE });
+            found.extend([*name, self.ast.chains.len() as u32 - 1]);
+        }
+        self.tpl_of(found)
     }
 
     fn function(&mut self, text: &'a str) -> R<u32> {
@@ -1272,6 +1339,7 @@ impl<'a> Parser<'_, 'a> {
             call.then = std::mem::replace(&mut call.quick, Quick::No);
         }
         let call = self.push_call(call);
+        self.may_be_local(call, Member::Function, sym);
         self.note_in_sight(call, target.0);
         Ok(self.push(Expr::Call(call)))
     }
@@ -1531,7 +1599,7 @@ impl<'a> Parser<'_, 'a> {
             sym,
             env: self.env,
             slot,
-            namespaced: false,
+            whose: Whose::Global,
             args,
             span: Span(0, 0),
             content: NONE,
@@ -1548,6 +1616,14 @@ impl<'a> Parser<'_, 'a> {
     pub(super) fn push_call(&mut self, call: Call) -> u32 {
         self.ast.calls.push(call);
         self.ast.calls.len() as u32 - 1
+    }
+}
+
+/// Adds a slot to those of a name.
+pub fn add_name(all: &mut Vec<(u32, Vec<u32>)>, name: u32, slot: u32) {
+    match all.iter_mut().find(|a| a.0 == name) {
+        Some(known) => known.1.push(slot),
+        None => all.push((name, vec![slot])),
     }
 }
 

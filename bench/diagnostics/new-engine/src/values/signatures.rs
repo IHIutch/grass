@@ -43,6 +43,8 @@ const SIGNATURES: &[(&str, &str, &[&str])] = &[
     ("function-exists", "sass:meta", &["function-exists($name, $module: null)"]),
     ("mixin-exists", "sass:meta", &["mixin-exists($name, $module: null)"]),
     ("get-function", "sass:meta", &["get-function($name, $css: false, $module: null)"]),
+    ("get-mixin", "sass:meta", &["get-mixin($name, $module: null)"]),
+    ("meta.accepts-content", "sass:meta", &["accepts-content($mixin)"]),
     ("call", "sass:meta", &["call($function, $args...)"]),
     ("round", "sass:math", &["round($number)"]),
     ("abs", "sass:math", &["abs($number)"]),

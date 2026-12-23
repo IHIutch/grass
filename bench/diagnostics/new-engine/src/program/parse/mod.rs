@@ -53,6 +53,51 @@ struct Frame {
     /// The `Sight::state` of each name that has one here. A content block has
     /// its own.
     states: Vec<(u32, u32)>,
+    /// Functions and mixins that the open blocks have defined.
+    callables: Vec<LocalCallable>,
+    /// Whether some block did. From then on no two variables share a slot,
+    /// because a callable may outlive its block.
+    unshared: bool,
+}
+
+struct LocalCallable {
+    member: Member,
+    sym: u32,
+    slot: u32,
+    env: u32,
+    scope: u32,
+}
+
+impl LocalCallable {
+    /// The name, with `MIXIN` for a mixin.
+    fn name(&self) -> u32 {
+        self.sym | if self.member == Member::Mixin { MIXIN } else { 0 }
+    }
+}
+
+/// A name in the body of a callable that a block defines. It may mean something
+/// in the blocks around that, even if it comes after the definition there, so
+/// it has to wait until they end.
+struct Waiting {
+    what: Name,
+    sym: u32,
+    /// Its slots so far, from the innermost block outwards.
+    slots: Vec<u32>,
+    /// The same for `Name::Variables` and `Name::Callables`, by name.
+    all: Vec<(u32, Vec<u32>)>,
+}
+
+enum Name {
+    /// Index into `sights`.
+    Variable(u32),
+    /// `!global` sets it.
+    Global,
+    /// What a call calls.
+    Callable(Member, u32),
+    /// Every variable: index into `in_sight`.
+    Variables(usize),
+    /// Every function and mixin: index into `callables_in_sight`.
+    Callables(usize),
 }
 
 /// A loop has one scope for all its rounds, so a variable set in the body can
@@ -96,6 +141,10 @@ pub struct Parser<'e, 'a> {
     base: u32,
     frame: Frame,
     kind: In,
+    in_content: bool,
+    /// Whether the callable being parsed is defined in a block.
+    in_block: bool,
+    waiting: Vec<Waiting>,
     /// Inside a style rule, mixin, content block or unknown at-rule, where
     /// declarations may be written.
     declares: bool,
@@ -139,8 +188,8 @@ pub struct Parser<'e, 'a> {
     /// Modules used with `as *`: the built-in ones, and whether there are others.
     star_builtins: Vec<&'static str>,
     stars: bool,
-    /// Variables that `!global` sets.
-    deep_globals: Vec<u32>,
+    /// Variables that `!global` sets, and where it first does.
+    deep_globals: Vec<(u32, Span)>,
     notices: Vec<Notice>,
     /// Those about the operators of an expression, which Dart Sass finds only
     /// after the first operand of the next one.
@@ -156,8 +205,8 @@ struct Part<'a> {
     kind: In,
     top: u32,
     depth: u32,
-    flags: [bool; 6],
-    deep_globals: Vec<u32>,
+    flags: [bool; 7],
+    deep_globals: Vec<(u32, Span)>,
     notices: Vec<Notice>,
     late: Vec<Notice>,
     after: Vec<Stmt>,
@@ -173,7 +222,7 @@ struct Part<'a> {
     locals: usize,
     next: u32,
     scope: u32,
-    opened: [usize; 3],
+    opened: [usize; 5],
     forwarding: (bool, Option<u32>),
 }
 
@@ -206,6 +255,9 @@ impl<'e, 'a> Parser<'e, 'a> {
             base: file.base,
             frame: Frame::default(),
             kind: In::File,
+            in_content: false,
+            in_block: false,
+            waiting: Vec::new(),
             declares: false,
             extends: false,
             flow_only: true,
@@ -350,6 +402,7 @@ impl<'e, 'a> Parser<'e, 'a> {
                 self.has_content,
                 self.seen_non_use,
                 self.in_declaration,
+                self.in_content,
             ],
             deep_globals: std::mem::take(&mut self.deep_globals),
             notices: std::mem::take(&mut self.notices),
@@ -366,11 +419,17 @@ impl<'e, 'a> Parser<'e, 'a> {
             locals: self.frame.locals.len(),
             next: self.frame.next,
             scope: self.frame.scope,
-            opened: [self.frame.clears.len(), self.frame.loops.len(), self.frame.outside],
+            opened: [
+                self.frame.clears.len(),
+                self.frame.loops.len(),
+                self.frame.outside,
+                self.frame.callables.len(),
+                self.waiting.len(),
+            ],
             forwarding: (self.frame.forwarding, self.frame.before_forwards),
         };
         (self.declares, self.extends, self.in_control, self.has_content) = (false, false, false, false);
-        (self.seen_non_use, self.in_declaration) = (false, false);
+        (self.seen_non_use, self.in_declaration, self.in_content) = (false, false, false);
         self.open.push(path);
         self.start_file();
         self.matched = (0, 0);
@@ -384,8 +443,15 @@ impl<'e, 'a> Parser<'e, 'a> {
         self.open.pop();
         (self.s, self.src, self.at, self.base, self.kind, self.top) =
             (part.s, part.src, part.at, part.base, part.kind, part.top);
-        [self.declares, self.extends, self.in_control, self.has_content, self.seen_non_use, self.in_declaration] =
-            part.flags;
+        [
+            self.declares,
+            self.extends,
+            self.in_control,
+            self.has_content,
+            self.seen_non_use,
+            self.in_declaration,
+            self.in_content,
+        ] = part.flags;
         self.matched = (0, 0);
         self.deep_globals = part.deep_globals;
         let notices = std::mem::replace(&mut self.notices, part.notices);
@@ -407,6 +473,8 @@ impl<'e, 'a> Parser<'e, 'a> {
             (self.frame.next, self.frame.scope, self.frame.states) = (part.next, part.scope, states);
             self.frame.clears.truncate(part.opened[0]);
             self.frame.loops.truncate(part.opened[1]);
+            self.frame.callables.truncate(part.opened[3]);
+            self.waiting.truncate(part.opened[4]);
             (self.frame.forwarding, self.frame.before_forwards) = part.forwarding;
         }
         Ok((block?, notices, own))

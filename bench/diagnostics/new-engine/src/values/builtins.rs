@@ -19,6 +19,9 @@ pub enum Ask {
     Function,
     Mixin,
     GetFunction,
+    GetMixin,
+    /// Whether a mixin has `@content`.
+    AcceptsContent,
 }
 
 /// How a built-in function gets its result.
@@ -305,7 +308,7 @@ pub static BUILTINS: &[Builtin] = &[
     no("module-variables"),
     no("module-functions"),
     no("module-mixins"),
-    no("get-mixin"),
+    ask("get-mixin", &["name", "module"], Ask::GetMixin),
     // The parser handles its calls.
     no("if"),
     // Selectors.
@@ -455,6 +458,7 @@ pub static BUILTINS: &[Builtin] = &[
     }),
     // Members of `sass:` modules that differ from the global function. The dot
     // keeps their names apart from anything a stylesheet can define.
+    ask("meta.accepts-content", &["mixin"], Ask::AcceptsContent),
     f("math.div", &["number1", "number2"], 2, |e, a| {
         if !matches!((a[0].k(), a[1].k()), (K::Num(..), K::Num(..))) {
             return unsupported("math.div() with something other than numbers");

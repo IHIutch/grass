@@ -100,10 +100,7 @@ fn refuses_what_it_does_not_support() {
         "@import 'x\\y.css';",
         "@use 'pkg:x';",
         "@forward 'sass:math';",
-        "@use 'sass:meta'; @include meta.apply(meta.get-mixin('x'));",
         // Statements.
-        "a { @mixin m { b: c } }",
-        "a { @function f() { @return 1 } }",
         "a { *width: 1px }",
         "a { --x:; }",
         "a { --x: 1\n2; }",
@@ -512,6 +509,54 @@ fn imports_files_that_use_modules() {
     let user = "@use 'sass:map'; @import 'b'; a { b: function-exists(get, map); c: function-exists(nth, list) }";
     let error = run(&[("a.scss", user), ("b.scss", "@use 'sass:list'; c { d: list.nth(1, 1) }")]).unwrap_err();
     assert!(error.contains("There is no module with the namespace \"list\"."), "{error}");
+}
+
+/// They are like the variables of the block, whose later changes they see.
+#[test]
+fn defines_mixins_and_functions_in_blocks() {
+    let source = "@use 'sass:meta';
+        .a {
+          $n: 1;
+          @mixin show($x) { value: $n + $x; @content; }
+          $n: 5;
+          @include show(4);
+          @include meta.apply(meta.get-mixin('show'), 1) { extra: yes; }
+        }
+        .b { exists: mixin-exists(show); }";
+    let css = ".a {\n  value: 9;\n  value: 6;\n  extra: yes;\n}\n\n.b {\n  exists: false;\n}\n";
+    assert_eq!(run(&[("a.scss", source)]).unwrap(), css);
+    gives(&[
+        // They call each other and set variables of the block.
+        (
+            "a { @function f() { $n: $n + 1; @return g() } @function g() { @return $n } $n: 1; b: f() f(); c: $n }",
+            "a {\n  b: 2 3;\n  c: 3;\n}\n",
+        ),
+        // An inner one hides an outer one until its block ends.
+        ("@mixin m { b: c } a { d { @mixin m { e: f } @include m } @include m }", "a d {\n  e: f;\n}\na {\n  b: c;\n}\n"),
+        // A reference outlives the block, and so do its variables.
+        (
+            "$f: null; a { $n: 1; @function f() { $n: $n + 1; @return $n } $f: get-function(f) !global } b { $x: 9; c: call($f) call($f) }",
+            "b {\n  c: 2 3;\n}\n",
+        ),
+        (
+            "@use 'sass:meta'; @mixin m { @content } a { b: meta.inspect(meta.get-mixin(m)) meta.accepts-content(meta.get-mixin(m)) }",
+            "a {\n  b: get-mixin(\"m\") true;\n}\n",
+        ),
+    ]);
+    let rejected = [
+        ("a { @if true { @mixin m { b: c } } }", "Mixins may not be declared in control directives."),
+        ("@mixin m { a { @function f() { @return 1 } } }", "Mixins may not contain function declarations."),
+        ("@use 'sass:meta'; @include meta.apply(1);", "$mixin: 1 is not a mixin reference."),
+        ("@use 'sass:meta'; @include meta.apply(meta.get-mixin('x'));", "Mixin not found: \"x\""),
+    ];
+    for (source, message) in rejected {
+        let error = run(&[("a.scss", source)]).unwrap_err();
+        assert!(error.contains(message), "{error}");
+    }
+    // Which `m` is meant depends on whether Dart Sass looked for it before.
+    let source = "@mixin m { b: c } a { @import 'b'; @include m }";
+    let error = run(&[("a.scss", source), ("b.scss", "@use 'sass:map'; @mixin m { d: e }")]).unwrap_err();
+    assert!(error.starts_with("unsupported"), "{error}");
 }
 
 #[test]

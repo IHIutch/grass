@@ -434,7 +434,7 @@ impl Modules {
 
     /// The configuration for a file with `@forward`: all variables in sight,
     /// where `locals` come first.
-    pub fn implicit_config(&mut self, slots: &Slots, mut locals: Vec<Given>, origin: impl Fn(u32) -> u32) -> R<Config> {
+    pub fn implicit_config(&mut self, slots: &Slots, v: &Values, mut locals: Vec<Given>, origin: impl Fn(u32) -> u32) -> R<Config> {
         let module = self.now;
         let given = |sym, slot| Given { sym, value: slots.value(slot), at: Span(0, 0), origin: origin(slot) };
         let mut others = Vec::new();
@@ -444,7 +444,9 @@ impl Modules {
                 return unsupported("a variable of a block that also imported one of that name");
             }
         }
-        others.extend(slots.variables_of(module).map(|(sym, slot)| given(sym, slot)));
+        // Some slots are not of variables: see `Parser::known_states`.
+        let own = slots.variables_of(module).filter(|&(sym, _)| !v.text(sym).starts_with('$'));
+        others.extend(own.map(|(sym, slot)| given(sym, slot)));
         others.extend(self.all[module as usize].imported.iter().filter(|m| m.0 == Member::Var).map(|m| given(m.1, m.2)));
         for other in others.into_iter().filter(|o| !o.value.is_undef()) {
             if !locals.iter().any(|l| l.sym == other.sym) {
@@ -492,8 +494,8 @@ impl Modules {
     }
 
     /// The same for an `@import` in a block. Returns how many entries the list
-    /// had, and the variables.
-    pub fn nest_forwards(&mut self, from: u32) -> (usize, Vec<u32>) {
+    /// had, and the members.
+    pub fn nest_forwards(&mut self, from: u32) -> (usize, Vec<(Member, u32)>) {
         if self.current.nested == NONE {
             self.current.nested = self.nested.len() as u32;
             self.nested.push(Vec::new());
@@ -506,7 +508,7 @@ impl Modules {
             list[before + by as usize].push(member);
         }
         self.any_stars = true;
-        (before, forwarded.iter().filter(|m| m.0 == Member::Var).map(|m| m.1).collect())
+        (before, forwarded.iter().map(|m| (m.0, m.1)).collect())
     }
 
     /// A block ends in which the list had this many entries before the first
@@ -810,6 +812,10 @@ impl Modules {
     #[cold]
     pub fn star_assigned(&mut self, slots: &Slots, v: &Values, slot: u32) -> R<u32> {
         let Some(found) = self.star_variable(slots, v, slot)? else { return Ok(slot) };
+        if self.in_blocks(Member::Var, slots.variable_name(slot).1).is_some() {
+            // Dart Sass now remembers that the name is global.
+            return unsupported("!global with a variable that a file forwards in a block");
+        }
         self.check_hiding(found)?;
         Ok(found)
     }
