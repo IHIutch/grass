@@ -92,8 +92,9 @@ impl<'a> Parser<'_, 'a> {
 
     /// At `#{`: parses to the matching brace.
     pub(super) fn interpolation(&mut self) -> R<u32> {
+        let start = self.at;
         self.at += 2;
-        self.matched = (self.at - 2, self.at);
+        self.matched = (start, self.at);
         let calc = std::mem::replace(&mut self.in_calc, false);
         let line = std::mem::replace(&mut self.indent.line, false);
         self.ws()?;
@@ -102,6 +103,9 @@ impl<'a> Parser<'_, 'a> {
         self.ws()?;
         self.expect(b'}')?;
         self.indent.line = line;
+        if self.plain {
+            return self.err_from("Interpolation isn't allowed in plain CSS.", start);
+        }
         Ok(e | EXPR)
     }
 
@@ -388,6 +392,7 @@ impl<'a> Parser<'_, 'a> {
         }
         let mut items = self.vec();
         items.push(first);
+        let expression = std::mem::replace(&mut self.in_expression, true);
         while self.peek() == b',' {
             self.at += 1;
             self.ws()?;
@@ -399,7 +404,7 @@ impl<'a> Parser<'_, 'a> {
             items.push(self.space_list(within)?);
             self.ws()?;
         }
-        self.in_parens = parens;
+        (self.in_parens, self.in_expression) = (parens, expression);
         let e = self.list_of(items, Sep::Comma);
         self.is_at(e, start, self.at);
         Ok(e)
@@ -446,7 +451,9 @@ impl<'a> Parser<'_, 'a> {
         let (start, slashes, notices) = (self.at, self.paren_slashes, self.notices.len());
         self.operators = 0;
         let late = std::mem::take(&mut self.late);
+        let expression = std::mem::replace(&mut self.in_expression, true);
         let first = self.space_items(within, start, slashes, notices);
+        self.in_expression = expression;
         self.notices.append(&mut self.late);
         self.late = late;
         self.depth -= 1;
@@ -534,6 +541,7 @@ impl<'a> Parser<'_, 'a> {
                 b'*' | b'/' => (7, 1),
                 b'%' if self.nothing_after(1)? => (0, 0),
                 b'%' => (7, 1),
+                b'a' | b'o' if self.plain => (0, 0),
                 b'a' => self.word_len("and").map_or((0, 0), |len| (3, len)),
                 b'o' => self.word_len("or").map_or((0, 0), |len| (2, len)),
                 b'=' if within == Within::Argument => (1, 1),
@@ -546,6 +554,9 @@ impl<'a> Parser<'_, 'a> {
                 return Ok(left);
             }
             let op = self.peek();
+            if self.plain && !matches!((op, level), (_, 1) | (b'+' | b'-' | b'*' | b'/', _)) {
+                return self.err_at("Operators aren't allowed in plain CSS.", self.at, self.at + len);
+            }
             self.at += len;
             let comment = self.peek() == b'/' && matches!(self.peek_at(1), b'/' | b'*');
             let tight = level == 6 && self.in_calc && !(spaced && (is_space(self.peek()) || comment));
@@ -602,6 +613,9 @@ impl<'a> Parser<'_, 'a> {
             left_slash = op == b'/' && left_slash && right_slash;
             if tight {
                 self.ast.tight.push(left);
+            }
+            if self.plain && level > 5 && op != b'/' {
+                left = self.not_css(left);
             }
         }
     }
@@ -698,9 +712,7 @@ impl<'a> Parser<'_, 'a> {
     fn operand(&mut self) -> R<u32> {
         match self.peek() {
             b'$' => {
-                self.at += 1;
-                let name = self.ident()?;
-                let sym = self.v.symbol(name);
+                let sym = self.variable_name()?;
                 self.variable_ref(sym)
             }
             b'"' | b'\'' => self.string(),
@@ -712,6 +724,9 @@ impl<'a> Parser<'_, 'a> {
                 || self.peek_at(1) == b'.' && self.peek_at(2).is_ascii_digit() => self.number(),
             b'-' if self.starts_interp_ident() => self.identifier_like(),
             c @ (b'-' | b'+' | b'/') => {
+                if self.plain && c != b'/' {
+                    return self.err_at("Operators aren't allowed in plain CSS.", self.at, self.at + 1);
+                }
                 self.at += 1;
                 self.ws_all()?;
                 let e = self.unary()?;
@@ -722,6 +737,9 @@ impl<'a> Parser<'_, 'a> {
                 }))
             }
             b'&' => {
+                if self.plain {
+                    return self.err_at("The parent selector isn't allowed in plain CSS.", self.at, self.at + 1);
+                }
                 self.at += 1;
                 if self.peek() == b'&' {
                     let text = "In Sass, \"&&\" means two copies of the parent selector. You probably want to use \
@@ -902,7 +920,7 @@ impl<'a> Parser<'_, 'a> {
         Ok(self.lit(V::Num(unit, n)))
     }
 
-    fn word_literal(&mut self, text: &'static str) -> u32 {
+    pub(super) fn word_literal(&mut self, text: &'static str) -> u32 {
         let id = self.v.intern_static(text);
         self.lit(V::Str(false, id))
     }
@@ -992,7 +1010,7 @@ impl<'a> Parser<'_, 'a> {
         Ok(self.lit(v))
     }
 
-    fn string(&mut self) -> R<u32> {
+    pub(super) fn string(&mut self) -> R<u32> {
         let t = self.quoted_template()?;
         if t.len <= 1 {
             let id = if t.len == 0 { 0 } else { self.ast.extra[t.start as usize] };
@@ -1053,6 +1071,9 @@ impl<'a> Parser<'_, 'a> {
     }
 
     fn in_parentheses(&mut self) -> R<u32> {
+        if self.plain {
+            return self.css_parentheses();
+        }
         let (start, slashes) = (self.at, self.paren_slashes);
         self.expect(b'(')?;
         let was = std::mem::replace(&mut self.in_parens, true);
@@ -1135,6 +1156,9 @@ impl<'a> Parser<'_, 'a> {
     }
 
     fn identifier_like(&mut self) -> R<u32> {
+        if self.plain {
+            return self.css_word();
+        }
         let start = self.at;
         if self.peek() != b'#' {
             // The common case: a plain word.
@@ -1161,8 +1185,7 @@ impl<'a> Parser<'_, 'a> {
                     }
                 }
                 match text {
-                    // A hack for old browsers, unlike other names with a zero.
-                    "\u{fffd}" if self.src[start..].starts_with("\\0") => return Ok(self.word_literal("\\0 ")),
+                    "\u{fffd}" => return Ok(self.zero(start)),
                     "not" => {
                         self.ws_all()?;
                         let e = self.unary()?;
@@ -1192,14 +1215,21 @@ impl<'a> Parser<'_, 'a> {
         Ok(self.push(Expr::Text(false, name)))
     }
 
+    /// The word `\0`, a hack for old browsers that stays, unlike other names
+    /// with a zero.
+    #[cold]
+    pub(super) fn zero(&mut self, start: usize) -> u32 {
+        self.word_literal(if self.src[start..].starts_with("\\0") { "\\0 " } else { "\u{fffd}" })
+    }
+
     /// A call of a function that is certainly one of CSS.
-    fn css_call(&mut self, name: Tpl, args: Args) -> u32 {
+    pub(super) fn css_call(&mut self, name: Tpl, args: Args) -> u32 {
         let call = self.push_call(Call { dynamic_name: name, ..self.call_to(0, 0, NONE, args) });
         self.push(Expr::Call(call))
     }
 
     /// After the name of a namespace, which is at `start`.
-    fn namespaced(&mut self, ns: u32, start: usize) -> R<u32> {
+    pub(super) fn namespaced(&mut self, ns: u32, start: usize) -> R<u32> {
         let builtin = self.namespace(ns).flatten();
         self.at += 1;
         if self.peek() == b'$' {
@@ -1226,8 +1256,7 @@ impl<'a> Parser<'_, 'a> {
         if let Some(function) = builtin.and_then(|module| builtin_function(module, self.v.text(sym))) {
             let target = behaves_as(function)?;
             let sym = self.v.intern_static(target);
-            // No stylesheet can replace it, so its slot is one that stays empty.
-            let slot = self.vars.slot(0, Member::Function, PERCENT);
+            let slot = self.no_function();
             let call = Call { quick: quick_for(target, &args), global: false, ..self.call_to(sym, sym, slot, args) };
             let call = self.push_call(call);
             self.note_in_sight(call, target);
@@ -1347,16 +1376,8 @@ impl<'a> Parser<'_, 'a> {
         } else {
             text
         };
-        match unvendor(lower) {
-            "url" => {
-                if let Some(e) = self.plain_url(lower, start)? {
-                    return Ok(e);
-                }
-            }
-            "element" | "expression" => return self.raw_function(lower, start),
-            "calc" if lower != "calc" => return self.raw_function(lower, start),
-            _ if lower == "type" => return self.raw_function(lower, start),
-            _ => {}
+        if let Some(e) = self.special_function(lower, start)? {
+            return Ok(e);
         }
         if lower == "if" {
             return self.with_line(false, |p| p.if_function(start, text == "if"));
@@ -1396,6 +1417,19 @@ impl<'a> Parser<'_, 'a> {
         Ok(self.push(Expr::Call(call)))
     }
 
+    /// A function of CSS with a syntax of its own.
+    #[inline]
+    pub(super) fn special_function(&mut self, lower: &str, start: usize) -> R<Option<u32>> {
+        match unvendor(lower) {
+            "url" => return self.plain_url(lower, start),
+            "element" | "expression" => {}
+            "calc" if lower != "calc" => {}
+            _ if lower == "type" => {}
+            _ => return Ok(None),
+        }
+        self.raw_function(lower, start).map(Some)
+    }
+
     /// Sass's `if()`, which starts at `start`. If it doesn't parse as a call,
     /// it has the form that CSS has too.
     fn if_function(&mut self, start: usize, call: bool) -> R<u32> {
@@ -1430,7 +1464,7 @@ impl<'a> Parser<'_, 'a> {
     }
 
     /// `(condition: value; else: value)`.
-    fn if_branches(&mut self) -> R<u32> {
+    pub(super) fn if_branches(&mut self) -> R<u32> {
         self.expect(b'(')?;
         self.ws()?;
         let was_calc = std::mem::replace(&mut self.in_calc, false);
@@ -1551,6 +1585,9 @@ impl<'a> Parser<'_, 'a> {
             let of = self.expression()?;
             self.ws()?;
             self.expect(b')')?;
+            if self.plain {
+                return self.err_from("sass() conditions aren't allowed in plain CSS", start);
+            }
             return Ok((self.condition(Condition::Sass, vec![of], start), false));
         }
         let name = self.interp_ident(true)?;
@@ -1667,7 +1704,7 @@ impl<'a> Parser<'_, 'a> {
 
     /// A function whose argument is not an expression: `expression(...)`,
     /// `progid:A.B(...)` and others.
-    fn raw_function(&mut self, name: &str, start: usize) -> R<u32> {
+    pub(super) fn raw_function(&mut self, name: &str, start: usize) -> R<u32> {
         let mut head = name.to_owned();
         while matches!(self.peek(), b':' | b'.' | b'a'..=b'z' | b'A'..=b'Z') {
             head.push(self.peek() as char);

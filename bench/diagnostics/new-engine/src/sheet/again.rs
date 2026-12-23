@@ -102,7 +102,7 @@ impl Sheet {
                     return error_at("Style rules may not be used within keyframe blocks.", Marks::at(n.span));
                 }
                 let sel = self.out.selector(node, changed);
-                self.open_selector(v, sel, n.span)?;
+                self.open_selector(v, sel, n.span, self.out.is_plain(node))?;
                 self.children_again(v, node, changed)?;
                 self.close_rule();
                 return Ok(());

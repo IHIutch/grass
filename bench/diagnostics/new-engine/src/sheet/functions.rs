@@ -89,7 +89,7 @@ impl Sels {
     /// The selector that an argument is. `name` stands before a message.
     fn argument(&mut self, v: &mut Values, value: V, name: &str, parents: bool) -> R<u32> {
         let text = argument_text(v, value, name)?;
-        self.parse_with(v, text, Allow { parents }).map_err(|e| about(name, e))
+        self.parse_with(v, text, Allow { parents, plain: false }).map_err(|e| about(name, e))
     }
 
     /// The same for all of them, with a warning about each that has combinators
@@ -137,7 +137,7 @@ impl Sels {
         }
         let outer = selector_text(v, a[step]).unwrap();
         let id = v.intern(&outer);
-        let places = match self.places(v, id) {
+        let places = match self.places(v, id, false) {
             Ok(places) => places[part],
             Err(e) => return e,
         };

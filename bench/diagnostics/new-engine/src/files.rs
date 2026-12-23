@@ -118,11 +118,7 @@ impl FileTree {
             let files = found.join("\n  ");
             return error(format!("It's not clear which file to import. Found:\n  {files}"));
         }
-        let found = found.pop();
-        match &found {
-            Some(f) if f.ends_with(".css") => unsupported(format!("importing {f}")),
-            _ => Ok(found),
-        }
+        Ok(found.pop())
     }
 }
 
@@ -152,8 +148,16 @@ pub struct File<'a> {
     pub text: &'a str,
     /// Where it starts in the program.
     pub base: u32,
-    /// Whether it is written in the indented syntax.
-    pub indented: bool,
+    pub syntax: Syntax,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Syntax {
+    Scss,
+    /// The indented syntax.
+    Sass,
+    /// Plain CSS.
+    Css,
 }
 
 impl<'a> Files<'a> {
@@ -254,6 +258,15 @@ impl<'a> Files<'a> {
         }
     }
 
+    /// The syntax that a file is written in.
+    pub fn syntax(&self, v: &Values, path: u32) -> Syntax {
+        match v.text(path).rsplit_once('.') {
+            Some((_, "sass")) if self.importer_of(path).is_none() => Syntax::Sass,
+            Some((_, "css")) if self.importer_of(path).is_none() => Syntax::Css,
+            _ => Syntax::Scss,
+        }
+    }
+
     /// Whether a file has this text anywhere.
     pub fn mentions(&self, v: &Values, path: u32, what: &[u8]) -> bool {
         self.bytes(v, path).windows(what.len()).any(|w| w == what)
@@ -265,8 +278,7 @@ impl<'a> Files<'a> {
         let bytes = self.bytes(v, path);
         match std::str::from_utf8(bytes) {
             Ok(text) => {
-                let indented = v.text(path).ends_with(".sass") && self.importer_of(path).is_none();
-                Ok(File { path, text, base: self.sources.add(path, text), indented })
+                Ok(File { path, text, base: self.sources.add(path, text), syntax: self.syntax(v, path) })
             }
             Err(_) if bytes.starts_with(&[0xfe, 0xff]) || bytes.starts_with(&[0xff, 0xfe]) => unsupported("UTF-16"),
             Err(e) => {

@@ -126,12 +126,22 @@ fn refuses_what_it_does_not_support() {
 
 #[test]
 fn refuses_other_syntaxes() {
-    let error = run(&[("a.css", "a { b: c }")]).unwrap_err();
-    assert!(error.starts_with("unsupported"), "{error}");
-    let error = run(&[("b.scss", "@import 'a';"), ("a.css", "a { b: c }")]).unwrap_err();
-    assert!(error.starts_with("unsupported"), "{error}");
     let error = run(&[("b.scss", "@import 'a';"), ("a.import.scss", "a { b: c }")]).unwrap_err();
     assert!(error.starts_with("unsupported"), "{error}");
+}
+
+#[test]
+fn reads_plain_css() {
+    assert_eq!(run(&[("a.css", "a { b: null; c { d: f($e: 1) } }")]).unwrap_err().lines().next(), Some("Error: Sass variables aren't allowed in plain CSS."));
+    let plain = |scss: &str, css: &str| run(&[("b.scss", scss), ("a.css", css)]).unwrap();
+    // Nesting stays, except in a rule of Sass, and copies are like those.
+    let css = "a { b: c; d { e: true } } & { f: g; @media h { i: j } }";
+    assert_eq!(plain("x { @import 'a'; y: z }", css), "\
+x {\n  & {\n    f: g;\n    @media h {\n      i: j;\n    }\n  }\n}\nx a {\n  b: c;\n  d {\n    e: true;\n  }\n}\nx {\n  y: z;\n}\n");
+    assert_eq!(plain("@use 'a'; .c { @extend .a }", ".a { b: c; .a & { d: e } }"), "\
+.a, .c {\n  b: c;\n  .a &, .c & {\n    d: e;\n  }\n}\n");
+    assert_eq!(plain("@use 'a'", "a { b: min(1px, 2px) MAX(3px, x) 1///c }"), "a {\n  b: 1px max(3px, x) 1///c;\n}\n");
+    assert_eq!(plain("@use 'a'", "@import 'x' screen; @use 'y';"), "@import \"x\" screen;\n@use 'y';\n");
 }
 
 #[test]

@@ -422,9 +422,7 @@ impl<'a> Parser<'_, 'a> {
     pub(super) fn statement(&mut self, start: usize) -> R<()> {
         let s = match self.peek() {
             b'$' => {
-                self.at += 1;
-                let name = self.ident()?;
-                let sym = self.v.symbol(name);
+                let sym = self.variable_name()?;
                 let globals = self.deep_globals.len();
                 let s = self.variable(sym, NONE)?;
                 self.add(s, start);
@@ -472,7 +470,7 @@ impl<'a> Parser<'_, 'a> {
     }
 
     /// The end of the statement that `what` names in messages.
-    fn end_of(&mut self, what: &str) -> R<()> {
+    pub(super) fn end_of(&mut self, what: &str) -> R<()> {
         self.ws()?;
         if self.indent.on {
             return self.end_of_line(what);
@@ -588,7 +586,7 @@ impl<'a> Parser<'_, 'a> {
         let mut plain = None;
         if !interpolated {
             let name = self.ident()?;
-            if self.peek() == b'.' && self.peek_at(1) == b'$' {
+            if self.peek() == b'.' && self.peek_at(1) == b'$' && !self.plain {
                 self.at += 2;
                 let ns = self.v.intern_static(name);
                 let var = self.ident()?;
@@ -664,14 +662,14 @@ impl<'a> Parser<'_, 'a> {
         }
         self.ws()?;
         let mut value = NONE;
-        if !self.at_block()? {
+        if !self.at_nested()? {
             value = self.expression()?;
         }
         let span = self.span(self.at, self.at);
         self.ast.decls.push(Decl { name, value, span });
         let decl = self.ast.decls.len() as u32 - 1;
         self.ws()?;
-        if self.at_block()? {
+        if self.at_nested()? {
             let was = std::mem::replace(&mut self.in_declaration, true);
             let (body, span) = self.block_with_span(None)?;
             self.ast.decls[decl as usize].span = span;
@@ -680,6 +678,15 @@ impl<'a> Parser<'_, 'a> {
         }
         self.end_statement()?;
         Ok(Stmt::Decl(decl))
+    }
+
+    /// Whether declarations in braces come next.
+    fn at_nested(&mut self) -> R<bool> {
+        let nested = self.at_block()?;
+        if nested && self.plain {
+            return self.err("Nested declarations aren't allowed in plain CSS.");
+        }
+        Ok(nested)
     }
 
     fn ends_with_block(&self) -> bool {
@@ -987,6 +994,9 @@ impl<'a> Parser<'_, 'a> {
         if self.peek() == b'#' {
             return self.todo("interpolation in an at-rule name");
         }
+        if self.plain && self.css_at_rule(name, rule)? {
+            return Ok(());
+        }
         if self.kind == In::Function
             && !matches!(
                 name,
@@ -1137,27 +1147,35 @@ impl<'a> Parser<'_, 'a> {
                     return self.document(rule, text);
                 }
                 let text = self.v.intern(&format!("@{name}"));
-                let css_function = self.in_css_function || name.eq_ignore_ascii_case("function");
                 let name = self.tpl(&[text]);
-                let value = if self.peek() == b'!' { NO_TPL } else { self.raw_at_rule()? };
-                let ends = |c| matches!(c, b'!' | b';' | b'{' | b'}');
-                if value.len == 0 && if self.indent.on { !self.at_line_end() && self.peek() != b'!' } else { self.at < self.s.len() && !ends(self.peek()) } {
-                    return self.err("Expected token.");
-                }
-                let (mut body, mut span) = (None, self.span(rule, self.at));
-                if self.at_block()? {
-                    let was = std::mem::replace(&mut self.in_css_function, css_function);
-                    let (block, inside) = self.block_with_span(Some(false))?;
-                    self.in_css_function = was;
-                    (body, span) = (Some(block), inside);
-                } else {
-                    self.end_statement()?;
-                }
-                self.ast.at_rules.push(AtRule { name, value, body, span });
-                Stmt::At(self.ast.at_rules.len() as u32 - 1)
+                return self.unknown_at_rule(name, rule);
             }
         };
         self.add(stmt, rule);
+        Ok(())
+    }
+
+    /// The rest of an at-rule that means nothing to Sass. The name is with its
+    /// `@`.
+    pub(super) fn unknown_at_rule(&mut self, name: Tpl, rule: usize) -> R<()> {
+        let plain = self.ast.parts(name);
+        let css_function = self.in_css_function || plain.len() == 1 && self.v.text(plain[0]).eq_ignore_ascii_case("@function");
+        let value = if self.peek() == b'!' { NO_TPL } else { self.raw_at_rule()? };
+        let ends = |c| matches!(c, b'!' | b';' | b'{' | b'}');
+        if value.len == 0 && if self.indent.on { !self.at_line_end() && self.peek() != b'!' } else { self.at < self.s.len() && !ends(self.peek()) } {
+            return self.err("Expected token.");
+        }
+        let (mut body, mut span) = (None, self.span(rule, self.at));
+        if self.at_block()? {
+            let was = std::mem::replace(&mut self.in_css_function, css_function);
+            let (block, inside) = self.block_with_span(Some(false))?;
+            self.in_css_function = was;
+            (body, span) = (Some(block), inside);
+        } else {
+            self.end_statement()?;
+        }
+        self.ast.at_rules.push(AtRule { name, value, body, span });
+        self.add(Stmt::At(self.ast.at_rules.len() as u32 - 1), rule);
         Ok(())
     }
 

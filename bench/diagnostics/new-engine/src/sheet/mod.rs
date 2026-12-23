@@ -29,7 +29,7 @@ use media::{Media, MediaTable};
 use modules::{Modules, Part};
 use out::{Kind, Out, ROOT};
 pub use sel::{find_name, Bogus, Written};
-use sel::Sels;
+use sel::{Allow, Sels};
 
 /// Where in the stylesheet the program is.
 #[derive(Clone, Copy)]
@@ -46,6 +46,11 @@ struct Place {
     media: Option<Media>,
     in_keyframes: bool,
     in_at_rule: bool,
+    /// Whether the current rule comes from plain CSS.
+    plain: bool,
+    /// Whether it is nested in another one for the browser to resolve. Then
+    /// everything stays where it is.
+    nested: bool,
 }
 
 pub struct Sheet {
@@ -62,6 +67,8 @@ pub struct Sheet {
     /// Whether it was unclear what an `@extend` had done by then. That is no
     /// longer supported, unless there is an error to report.
     unsure: bool,
+    /// Whether the file that runs is plain CSS.
+    pub plain: bool,
 }
 
 impl Sheet {
@@ -76,6 +83,7 @@ impl Sheet {
             outside: Vec::with_capacity(16),
             stop: None,
             unsure: false,
+            plain: false,
         }
     }
 
@@ -135,20 +143,47 @@ impl Sheet {
 
     /// Opens a style rule with this selector text.
     pub fn open_rule(&mut self, v: &mut Values, text: u32, span: Span) -> R<()> {
-        let parsed = self.sels.parse_selector(v, text)?;
-        self.open_selector(v, parsed, span)
+        let plain = self.plain;
+        let parsed = self.sels.parse_with(v, text, Allow { parents: true, plain })?;
+        if plain && !self.nests(parsed, plain) {
+            let leads = |c: &sel::Complex| self.sels.tokens_of(*c)[0] >= sel::COMB;
+            if let Some(i) = self.sels.complexes_of(parsed).iter().position(leads) {
+                let at = self.sels.places(v, text, plain)?[i].whole.0;
+                return error_in(v.text(text), at, at + 1, "Top-level leading combinators aren't allowed in plain CSS.");
+            }
+        }
+        self.open_selector(v, parsed, span, plain)
+    }
+
+    /// Whether a rule stays in the one around it.
+    fn nests(&self, parsed: u32, plain: bool) -> bool {
+        self.at.rule != NONE && (self.at.plain || plain && self.sels.list_has_parent(parsed))
     }
 
     /// The same for a selector that was read before.
     #[inline(always)]
-    fn open_selector(&mut self, v: &mut Values, parsed: u32, span: Span) -> R<()> {
-        let implicit = self.at.rule != NONE || self.at.outer_rule == NONE;
-        let rule = self.sels.resolve_selector(v, parsed, self.at.outer_rule, implicit)?;
-        let node = self.add_block(v, Kind::Rule, rule, NONE, None, span)?;
-        if self.at.outer_rule != NONE {
-            self.extends.nested(node, parsed, self.at.outer_node, implicit);
+    fn open_selector(&mut self, v: &mut Values, parsed: u32, span: Span, plain: bool) -> R<()> {
+        let nested = self.nests(parsed, plain);
+        let mut rule = parsed;
+        let node = if nested || plain && self.sels.list_has_parent(parsed) {
+            let nested = std::mem::replace(&mut self.at.nested, nested);
+            let node = self.add_block(v, Kind::Rule, rule, NONE, None, span)?;
+            self.at.nested = nested;
+            node
+        } else {
+            let implicit = self.at.rule != NONE || self.at.outer_rule == NONE;
+            rule = self.sels.resolve_selector(v, parsed, self.at.outer_rule, implicit)?;
+            let node = self.add_block(v, Kind::Rule, rule, NONE, None, span)?;
+            if self.at.outer_rule != NONE {
+                self.extends.nested(node, parsed, self.at.outer_node, implicit);
+            }
+            node
+        };
+        if plain {
+            self.out.plain.push(node);
         }
-        self.enter(Place { parent: node, rule, rule_node: node, outer_rule: rule, outer_node: node, ..self.at });
+        let place = Place { parent: node, rule, rule_node: node, outer_rule: rule, outer_node: node, ..self.at };
+        self.enter(Place { plain, nested, ..place });
         if self.stop == Some(Step::Rule(node)) { error("") } else { Ok(()) }
     }
 
@@ -180,7 +215,9 @@ impl Sheet {
         if self.sels.bogus(sel).0 {
             return Ok(Vec::new());
         }
-        Ok(self.sels.bogus_parts(v, sel))
+        let mut parts = self.sels.bogus_parts(v, sel);
+        parts.retain(|p| !self.plain || p.2 != Bogus::Leading);
+        Ok(parts)
     }
 
     /// Where the first thing in a rule comes from, or None if it has nothing,
@@ -217,7 +254,7 @@ impl Sheet {
 
     /// Where the parts of a selector text are.
     pub fn selector_places(&mut self, v: &mut Values, text: u32) -> R<Vec<sel::Spots>> {
-        self.sels.places(v, text)
+        self.sels.places(v, text, self.plain)
     }
 
     /// For each part of the selector of a rule, the part that was written for
@@ -290,11 +327,14 @@ impl Sheet {
     /// Opens `@media`. Reports whether its queries can match inside those
     /// around it; if not, there is no block.
     pub fn open_media(&mut self, v: &mut Values, query: u32, span: Span) -> R<bool> {
-        let Some(media) = self.media.nested(v, query, self.at.media, span)? else { return Ok(false) };
+        let around = self.at.media.filter(|_| !self.at.nested);
+        let Some(media) = self.media.nested(v, query, around, span)? else { return Ok(false) };
         let text = self.media.text(media.list);
         let node = self.add_block(v, Kind::Media, text, media.list, Some(media), media.block)?;
         self.enter_below_rule(node);
-        self.at.media = Some(media);
+        if !self.at.nested {
+            self.at.media = Some(media);
+        }
         Ok(true)
     }
 
@@ -327,7 +367,7 @@ impl Sheet {
     /// printed.
     fn enter_below_rule(&mut self, node: u32) {
         let mut parent = node;
-        if self.at.rule != NONE {
+        if self.at.rule != NONE && !self.at.nested {
             parent = self.out.add_like(node, self.at.rule_node, Kind::Rule, self.at.rule, self.at.rule_node);
         }
         self.enter(Place { parent, ..self.at });
@@ -336,6 +376,9 @@ impl Sheet {
     /// Adds a block, first climbing out of nodes that it cannot nest in: rules,
     /// and `@media` that `media` was merged from.
     fn add_block(&mut self, v: &mut Values, kind: Kind, a: u32, b: u32, media: Option<Media>, span: Span) -> R<u32> {
+        if self.at.nested {
+            return Ok(self.out.add(self.at.parent, kind, a, b, span));
+        }
         let parent = self.block_parent(v, |media_table, n| media.is_some_and(|m| media_table.merged_from(m, n)))?;
         Ok(self.out.add(parent, kind, a, b, span))
     }
@@ -574,6 +617,8 @@ impl Place {
             media: None,
             in_keyframes: false,
             in_at_rule: false,
+            plain: false,
+            nested: false,
         }
     }
 }

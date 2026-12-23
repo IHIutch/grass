@@ -67,6 +67,9 @@ impl<'a> Parser<'_, 'a> {
                 }
                 self.at += 1 + spaces(&self.s[self.at + 1..]);
             } else if c == b'/' && matches!(self.peek_at(1), b'/' | b'*') {
+                if self.plain && self.in_expression && self.peek_at(1) == b'/' {
+                    return Ok(());
+                }
                 self.comment()?;
             } else {
                 return Ok(());
@@ -88,6 +91,9 @@ impl<'a> Parser<'_, 'a> {
             if self.indent.on {
                 let comment = &self.s[self.matched.0..self.at];
                 self.at = self.matched.0 + comment.iter().position(|&c| is_newline(c)).unwrap_or(comment.len());
+            }
+            if self.plain {
+                return self.err_from("Silent comments aren't allowed in plain CSS.", self.matched.0);
             }
             return Ok(());
         }
@@ -128,6 +134,17 @@ impl<'a> Parser<'_, 'a> {
     pub(super) fn no_ident<T>(&mut self) -> R<T> {
         self.at += usize::from(self.peek() == b'-');
         self.err("Expected identifier.")
+    }
+
+    /// The name of a variable from its `$` on.
+    pub(super) fn variable_name(&mut self) -> R<u32> {
+        let start = self.at;
+        self.at += 1;
+        let name = self.ident()?;
+        if self.plain {
+            return self.err_from("Sass variables aren't allowed in plain CSS.", start);
+        }
+        Ok(self.v.symbol(name))
     }
 
     #[inline]

@@ -6,7 +6,7 @@ use super::hosted::Hosted;
 use super::loops::Loops;
 use super::messages::Said;
 use super::origins::{Origins, Track};
-use crate::files::{FileTree, Files};
+use crate::files::{FileTree, Files, Syntax};
 use crate::host::Host;
 use crate::program::*;
 use crate::report::Style;
@@ -314,9 +314,6 @@ impl<'a> Engine<'a> {
         if !self.files.has(entry) {
             return error(format!("no such file: {entry}"));
         }
-        if !entry.ends_with(".scss") && !entry.ends_with(".sass") {
-            return unsupported(format!("compiling {entry}"));
-        }
         let path = self.v.intern(entry);
         self.vars.enter_module(path, Config::default());
         self.add_host_functions()?;
@@ -359,7 +356,7 @@ impl<'a> Engine<'a> {
             let notices = std::mem::take(&mut self.run.notices);
             self.say_notices(notices);
         }
-        let file = std::mem::replace(&mut self.run.file, id);
+        let file = self.switch_file(id);
         let base = self.run.base;
         let new_base = self.run.stack.len();
         self.run.stack.resize(new_base + parsed.slots as usize, V::Undef);
@@ -374,8 +371,14 @@ impl<'a> Engine<'a> {
             return unsupported("a reference to a callable of a block in a file that a mixin loads");
         }
         self.run.base = base;
-        self.run.file = file;
+        self.switch_file(file);
         Ok(())
+    }
+
+    /// Says which file runs now. Returns the one that did.
+    fn switch_file(&mut self, id: u32) -> u32 {
+        self.sheet.plain = id != NONE && self.files.syntax(&self.v, id) == Syntax::Css;
+        std::mem::replace(&mut self.run.file, id)
     }
 
     /// Runs an imported file that uses modules. `inline` is the `@import` if
@@ -462,12 +465,12 @@ impl<'a> Engine<'a> {
         }
         let notices = std::mem::take(&mut self.ast.inlines[id as usize].notices);
         self.say_notices(notices);
-        let file = std::mem::replace(&mut self.run.file, path);
+        let file = self.switch_file(path);
         match own {
             Some(own) => self.import_with_modules(body, own, Some(id))?,
             None => _ = self.exec(body)?,
         }
-        self.run.file = file;
+        self.switch_file(file);
         self.run.loading.pop();
         self.run.frames.pop();
         Ok(())
@@ -2014,6 +2017,11 @@ impl<'a> Engine<'a> {
                 if let Some(v) = v? {
                     return Ok(v);
                 }
+                if call.dynamic_name.len > 0 {
+                    // Not one of the functions of Sass.
+                    let name = self.text_of(call.dynamic_name)?;
+                    return self.plain_call(name, &call.args, e);
+                }
             }
             let v = self.call_builtin(builtin, &call, id, e)?;
             return Ok(self.returned(v, e));
@@ -2580,7 +2588,7 @@ impl<'a> Engine<'a> {
             | Expr::If(_)
             | Expr::UnevenIf(_)
             | Expr::Branches(_) => true,
-            Expr::Paren(a) => self.calc_safe(a),
+            Expr::Paren(a) | Expr::NotCss(a) => self.calc_safe(a),
             Expr::Bin(Op::Add | Op::Sub | Op::Mul | Op::Div, a, b) | Expr::Div(a, b) | Expr::Slash(a, b) => {
                 self.calc_safe(a) && self.calc_safe(b)
             }
@@ -2596,6 +2604,7 @@ impl<'a> Engine<'a> {
 
     fn calc_operand(&mut self, e: u32, legacy: u32) -> R<V> {
         let v = match self.ast.exprs[e as usize] {
+            Expr::NotCss(inner) => return self.calc_operand(inner, legacy),
             Expr::Paren(inner) => {
                 let v = self.calc_operand(inner, legacy)?;
                 if let K::Str(false, id) = v.k() {
@@ -2664,6 +2673,14 @@ impl<'a> Engine<'a> {
                 error_at(format!("Value {} can't be used in a calculation.", self.v.show(v)), Marks::at(at))
             }
         }
+    }
+
+    #[cold]
+    fn not_css(&self, e: u32) -> R<V> {
+        if let Expr::Paren(_) = self.ast.exprs[e as usize] {
+            return error_at("Parentheses aren't allowed in plain CSS.", Marks::at(self.ast.expr_spans[e as usize]));
+        }
+        error_at("Operators aren't allowed in plain CSS.", Marks::at(self.operator_of(e)))
     }
 
     /// Where the operator of a binary operation is.
@@ -2796,6 +2813,7 @@ impl<'a> Engine<'a> {
                 }
             }
             Expr::Paren(a) => self.operand(a),
+            Expr::NotCss(a) => self.not_css(a),
             Expr::Neg(a) => {
                 let v = self.value_of(a)?;
                 match v.k() {

@@ -2227,7 +2227,7 @@ impl Extends {
         let n = &out.nodes[node as usize];
         let rule = if n.b == NONE { node } else { n.b };
         self.bogus |= sels.bogus(out.nodes[rule as usize].a).1 != Bogus::No;
-        let list = sels.parse_selector(v, text)?;
+        let list = sels.parse_with(v, text, Allow { parents: true, plain: false })?;
         for (n, &c) in sels.complexes_of(list).iter().enumerate() {
             let parent = sels.tokens_of(c).iter().find(|&&t| !is_comb(t) && sels.simple_at(t).kind == SimpleKind::Parent);
             if let Some(&parent) = parent {

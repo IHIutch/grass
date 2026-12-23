@@ -185,9 +185,9 @@ impl<'a> Engine<'a> {
             after = &rest[..rest.len() - rest.trim_start_matches([' ', '\t']).len()];
         }
         let newline = indented && !text.starts_with("@extend");
-        if done == 0 {
-            // Nothing but this was read before the end.
-            (start, end) = (after.len(), after.len());
+        if done == 0 || start == done && e.message == "expected selector." {
+            // This was read too.
+            (start, end) = (done + after.len(), done + after.len());
         }
         if !after.is_empty() || newline {
             let source = whole.0 + if indented { without_comments } else { at } as u32;

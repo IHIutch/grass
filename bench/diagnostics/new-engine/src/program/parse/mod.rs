@@ -5,16 +5,17 @@
 //! expressions, `conditions` uses both to parse what stands before the block of
 //! `@media`, `@supports` and `@at-root` or after the URL of `@import`, and
 //! `stmt` uses all of them to parse statements. `indented` has what is
-//! different in `.sass` files.
+//! different in `.sass` files, and `css` what is in `.css` files.
 
 mod conditions;
+mod css;
 mod cursor;
 mod expr;
 mod indented;
 mod stmt;
 
 use super::ast::*;
-use crate::files::{File, Files};
+use crate::files::{File, Files, Syntax};
 use crate::values::deprecated::Deprecation;
 use crate::values::*;
 use crate::vars::{Member, Vars};
@@ -131,6 +132,10 @@ pub struct Parser<'e, 'a> {
     src: &'a str,
     pub at: usize,
     indent: Indent,
+    /// Whether the file is plain CSS.
+    plain: bool,
+    /// Inside an expression, where plain CSS has no `//` comments.
+    in_expression: bool,
     module: u32,
     env: u32,
     /// Whether this file is imported.
@@ -211,6 +216,7 @@ struct Part<'a> {
     src: &'a str,
     at: usize,
     indent: Indent,
+    plain: bool,
     base: u32,
     kind: In,
     top: u32,
@@ -257,7 +263,9 @@ impl<'e, 'a> Parser<'e, 'a> {
             s: file.text.as_bytes(),
             src: file.text,
             at: 0,
-            indent: Indent::new(file.indented),
+            indent: Indent::new(file.syntax == Syntax::Sass),
+            plain: file.syntax == Syntax::Css,
+            in_expression: false,
             module,
             env,
             imported,
@@ -407,7 +415,8 @@ impl<'e, 'a> Parser<'e, 'a> {
             s: std::mem::replace(&mut self.s, file.text.as_bytes()),
             src: std::mem::replace(&mut self.src, file.text),
             at: self.at,
-            indent: std::mem::replace(&mut self.indent, Indent::new(file.indented)),
+            indent: std::mem::replace(&mut self.indent, Indent::new(file.syntax == Syntax::Sass)),
+            plain: std::mem::replace(&mut self.plain, file.syntax == Syntax::Css),
             base: std::mem::replace(&mut self.base, file.base),
             kind: std::mem::replace(&mut self.kind, In::File),
             top: std::mem::replace(&mut self.top, self.depth),
@@ -461,6 +470,7 @@ impl<'e, 'a> Parser<'e, 'a> {
         self.tmp_start = start;
         self.open.pop();
         (self.s, self.src, self.at, self.indent) = (part.s, part.src, part.at, part.indent);
+        (self.plain, self.in_expression) = (part.plain, false);
         (self.base, self.kind, self.top) = (part.base, part.kind, part.top);
         [
             self.declares,

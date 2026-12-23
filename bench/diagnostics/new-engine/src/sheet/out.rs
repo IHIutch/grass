@@ -70,6 +70,8 @@ pub struct Out {
     /// node and that.
     pub watched: bool,
     pub first: Vec<(u32, Span)>,
+    /// The rules that come from plain CSS, in the order of their nodes.
+    pub plain: Vec<u32>,
 }
 
 /// Offsets in the program.
@@ -94,6 +96,7 @@ impl Out {
             short,
             watched: false,
             first: Vec::new(),
+            plain: Vec::new(),
         };
         out.root();
         out
@@ -186,6 +189,12 @@ impl Out {
         let n = self.nodes[node as usize];
         let origin = if n.kind == Kind::Rule && n.b == NONE { node } else { n.b };
         self.add_like(parent, node, n.kind, n.a, origin)
+    }
+
+    /// Whether a rule comes from plain CSS. As in Dart Sass, copies of it do
+    /// not.
+    pub fn is_plain(&self, rule: u32) -> bool {
+        self.plain.binary_search(&rule).is_ok()
     }
 
     pub fn last_child(&self, node: u32) -> u32 {

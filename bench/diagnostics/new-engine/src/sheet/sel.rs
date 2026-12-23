@@ -243,6 +243,8 @@ impl Sels {
 pub struct Allow {
     /// `&`.
     pub parents: bool,
+    /// Only what plain CSS has. There `&` may stand anywhere.
+    pub plain: bool,
 }
 
 struct P<'s> {
@@ -572,15 +574,11 @@ impl Sels {
         v.text(self.simples[simple as usize].text)
     }
 
-    /// Parses selector text. Equal text parses once per compile.
-    pub fn parse_selector(&mut self, v: &mut Values, text: u32) -> R<u32> {
-        self.parse_with(v, text, Allow { parents: true })
-    }
-
-    /// The same if only some things are allowed.
+    /// Parses selector text. Equal text parses once per compile, unless it is
+    /// plain CSS.
     pub fn parse_with(&mut self, v: &mut Values, text: u32, allow: Allow) -> R<u32> {
         let known = self.parsed.get(text);
-        if known != NONE && (allow.parents || !self.lists[known as usize].has_parent) {
+        if known != NONE && !allow.plain && (allow.parents || !self.lists[known as usize].has_parent) {
             return Ok(known);
         }
         let s = v.text(text);
@@ -610,13 +608,15 @@ impl Sels {
             }
             sel
         };
-        self.parsed.set(text, sel);
+        if !allow.plain {
+            self.parsed.set(text, sel);
+        }
         Ok(sel)
     }
 
     /// The simple selectors of a text that is a compound selector without `&`.
     pub fn parse_compound(&mut self, v: &mut Values, text: u32) -> R<Vec<u32>> {
-        let mut p = P::new(v.text(text), Allow { parents: false });
+        let mut p = P::new(v.text(text), Allow { parents: false, plain: false });
         let mut tokens = Vec::new();
         self.compound_selector(v, &mut p, &mut tokens)?;
         if p.at < p.s.len() {
@@ -627,10 +627,10 @@ impl Sels {
 
     /// Where each complex selector is in a text that was parsed before.
     #[cold]
-    pub fn places(&mut self, v: &mut Values, text: u32) -> R<Vec<Spots>> {
+    pub fn places(&mut self, v: &mut Values, text: u32, plain: bool) -> R<Vec<Spots>> {
         self.places = Some(Vec::new());
         let text = v.text(text);
-        let done = self.selector_list(v, &mut P::new(text, Allow { parents: true }));
+        let done = self.selector_list(v, &mut P::new(text, Allow { parents: true, plain }));
         let places = self.places.take().unwrap_or_default();
         done.map(|_| places)
     }
@@ -703,7 +703,7 @@ impl Sels {
             }
             self.compound_selector(v, p, &mut tokens)?;
         }
-        if tokens.is_empty() {
+        if tokens.last().is_none_or(|&t| p.allow.plain && t >= COMB) {
             return p.err("expected selector.");
         }
         let start = self.tokens.len();
@@ -722,6 +722,9 @@ impl Sels {
                 b'.' | b'%' | b'#' => {
                     p.at += 1;
                     let name = p.ident()?;
+                    if c == b'%' && p.allow.plain {
+                        return error_in(p.text, start, p.at, "Placeholder selectors aren't allowed in plain CSS.");
+                    }
                     let kind = match c {
                         b'.' => SimpleKind::Class,
                         b'%' => SimpleKind::Placeholder,
@@ -730,11 +733,14 @@ impl Sels {
                     self.simple_named(v, p, start, 1, name, kind)
                 }
                 b'&' => {
-                    if start != first {
+                    if start != first && !p.allow.plain {
                         return p.err("\"&\" may only used at the beginning of a compound selector.");
                     }
                     p.at += 1;
                     let suffix = p.name(false)?;
+                    if p.allow.plain && p.at > start + 1 {
+                        return error_in(p.text, start, p.at, "Parent selectors can't have suffixes in plain CSS.");
+                    }
                     if !p.allow.parents {
                         return error_in(p.text, start, p.at, "Parent selectors aren't allowed here.");
                     }
@@ -1091,6 +1097,11 @@ impl Sels {
     fn is_bare(&self, simple: u32) -> bool {
         let s = &self.simples[simple as usize];
         s.kind == SimpleKind::Parent && self.bare == s.text
+    }
+
+    /// Whether a list has `&` anywhere.
+    pub fn list_has_parent(&self, sel: u32) -> bool {
+        self.lists[sel as usize].has_parent
     }
 
     pub fn has_parent(&self, token: u32) -> bool {

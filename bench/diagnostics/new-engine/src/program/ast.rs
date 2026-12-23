@@ -63,6 +63,9 @@ pub enum Expr {
     Map(u32, u32),
     /// Parentheses, kept only where a calculation may need them.
     Paren(u32),
+    /// Either of the last or an operation in plain CSS, which only allows them
+    /// in calculations.
+    NotCss(u32),
     Parent,
     /// A value as an unquoted string of its CSS.
     Css(u32),
