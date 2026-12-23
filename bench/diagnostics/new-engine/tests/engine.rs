@@ -104,10 +104,6 @@ fn refuses_what_it_does_not_support() {
         "@forward 'sass:math';",
         // Values.
         "a { b: CALC(1px + 2px) }",
-        // Built-in functions.
-        "a { b: random() }",
-        "a { b: unique-id() }",
-        "a { b: round($number: 1.5) }",
     ];
     let wrong: Vec<_> = cases
         .iter()
@@ -176,6 +172,8 @@ fn follows_dart_sass_in_rare_cases() {
     let result = run(&[("a.scss", user), ("b.scss", ".c + x.a { b: c; @extend .c }")]).unwrap();
     assert_eq!(result, ".c + x.a, x:is(.a, .e) + x.a, x:is(.a, .e) + x.a + x.a {\n  b: c;\n}\n");
     let cases = [
+        // The result of a function that is not the same each time is not kept.
+        ("@function f() { @return unique-id() } a { b: f() == f() }", "a {\n  b: false;\n}\n"),
         // Something that prints nothing still splits the rule.
         ("a { b: c; d { } f: g }", "a {\n  b: c;\n}\na {\n  f: g;\n}\n"),
         ("@media print { @media (x) { a { b: c } } @foo; }", "@media print and (x) {\n  a {\n    b: c;\n  }\n}\n@media print {\n  @foo;\n}\n"),

@@ -191,6 +191,8 @@ pub struct Parser<'e, 'a> {
     tmp_spans: Vec<Span>,
     /// Where the last operand of an expression ended.
     operand_end: usize,
+    /// The last list that was read without brackets or parentheses around it.
+    bare_list: u32,
     /// The last `#{` or `...`.
     matched: (usize, usize),
     pool: Vec<Vec<u32>>,
@@ -300,6 +302,7 @@ impl<'e, 'a> Parser<'e, 'a> {
             tmp_start: 0,
             tmp_spans: Vec::with_capacity(64),
             operand_end: 0,
+            bare_list: NONE,
             matched: (0, 0),
             pool: Vec::new(),
             depth: 0,

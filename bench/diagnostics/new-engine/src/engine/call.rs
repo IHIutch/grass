@@ -2,7 +2,7 @@
 //! a built-in function are.
 
 use crate::values::builtins::{Builtin, Does};
-use crate::values::signatures::form;
+use crate::values::signatures::{self, form};
 use crate::values::*;
 
 /// Arguments collected the slow way: positional values and (name, value,
@@ -114,9 +114,7 @@ pub fn place(v: &Values, b: &Builtin, list: ArgList) -> R<Vec<V>> {
         match params.iter().position(|p| p == name) {
             Some(at) if at >= given => values[at] = value,
             None if b.keywords => values.extend([V::Str(false, sym), value]),
-            None if b.name == "map-merge" || b.calc.is_some() || b.rest && !b.params.is_empty() => {
-                return unsupported(format!("{}() with an argument named ${name}", b.name));
-            }
+            None if b.rest && signatures::misfit(b.name, given, &names).is_none() => {}
             _ => return misfit(b),
         }
     }

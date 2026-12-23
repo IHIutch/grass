@@ -1,6 +1,8 @@
 //! Built-in functions. Every name Sass defines is listed, so an
 //! unimplemented one is an error rather than plain CSS.
 
+use std::hash::{BuildHasher, Hasher, RandomState};
+
 use super::base::*;
 use super::calc::CalcKind;
 use super::color::*;
@@ -57,6 +59,8 @@ pub enum Does {
     /// Not implemented.
     Nothing,
     Compute(F),
+    /// The same, with another result each time.
+    Vary(F),
     Ask(Ask),
 }
 
@@ -161,7 +165,7 @@ pub static BUILTINS: &[Builtin] = &[
         let (w, _) = e.number(a[1], "$number2: ")?;
         Ok(V::Bool(e.unit_compatible(u, w)))
     }),
-    no("random"),
+    Builtin { does: Does::Vary(random), ..f("random", &["limit"], 0, random) },
     // Lists.
     f("length", &["list"], 1, |e, a| Ok(V::Num(0, f64::from(length(e, a[0]))))),
     f("nth", &["list", "n"], 2, |e, a| {
@@ -240,8 +244,11 @@ pub static BUILTINS: &[Builtin] = &[
         let values: Vec<V> = the_map(e, a[0], "map")?.entries().iter().map(|e| e.value).collect();
         Ok(e.list(&values, Sep::Comma, false))
     }),
-    rest("map-merge", &["map1", "map2"], 2, |e, a| {
+    rest("map-merge", &["map1"], 1, |e, a| {
         let first = the_map(e, a[0], "map1")?;
+        if a.len() == 1 {
+            return error("Expected $args to contain a key.");
+        }
         let last = the_map(e, a[a.len() - 1], "map2")?;
         if a.len() == 2 {
             return Ok(e.map_merge(first, last.entries()));
@@ -275,6 +282,23 @@ pub static BUILTINS: &[Builtin] = &[
         let sub = e.text(string(e, a[1], "substring")?.1);
         let before = |i: usize| if s.is_ascii() { i } else { s[..i].chars().count() };
         Ok(s.find(sub).map_or(V::Null, |i| V::Num(0, (before(i) + 1) as f64)))
+    }),
+    f("string.split", &["string", "separator", "limit"], 2, |e, a| {
+        let (quoted, id) = string(e, a[0], "string")?;
+        let separator = e.text(string(e, a[1], "separator")?.1);
+        let limit = if a[2].is_unset() { i64::MAX } else { any_integer(e, a[2], "limit")? };
+        if limit < 1 {
+            return error(format!("$limit: Must be 1 or greater, was {limit}."));
+        }
+        let text = e.text(id);
+        let parts: Vec<V> = if separator.is_empty() {
+            text.char_indices().map(|(i, c)| e.str(quoted, &text[i..i + c.len_utf8()])).collect()
+        } else if text.is_empty() {
+            Vec::new()
+        } else {
+            text.splitn(limit as usize + 1, separator).map(|part| e.str(quoted, part)).collect()
+        };
+        Ok(e.list(&parts, Sep::Comma, true))
     }),
     f("str-slice", &["string", "start-at", "end-at"], 2, |e, a| {
         let (quoted, id) = string(e, a[0], "string")?;
@@ -326,7 +350,7 @@ pub static BUILTINS: &[Builtin] = &[
         let text = e.text(id).to_ascii_lowercase();
         Ok(e.str(quoted, &text))
     }),
-    no("unique-id"),
+    Builtin { does: Does::Vary(unique_id), ..f("unique-id", &[], 0, unique_id) },
     // Introspection.
     f("type-of", &["value"], 1, |e, a| {
         Ok(V::Str(false, e.type_name(a[0])))
@@ -454,7 +478,10 @@ pub static BUILTINS: &[Builtin] = &[
         let x = converted(e, a[1], "x", a[0], "y")?;
         Ok(e.degrees(y.atan2(x)))
     }),
-    rest("math.hypot", &[], 1, |e, a| {
+    rest("math.hypot", &[], 0, |e, a| {
+        if a.is_empty() {
+            return error("At least one argument must be passed.");
+        }
         let mut sum = 0.0;
         for &v in a {
             e.number(v, "")?;
@@ -483,16 +510,20 @@ pub static BUILTINS: &[Builtin] = &[
     }),
     f("math.round", NUMBER, 1, |e, a| rounding(e, a, f64::round)),
     f("math.abs", NUMBER, 1, |e, a| rounding(e, a, f64::abs)),
-    rest("math.min", &[], 1, |e, a| extreme(e, a, true)),
-    rest("math.max", &[], 1, |e, a| extreme(e, a, false)),
+    rest("math.min", &[], 0, |e, a| extreme(e, a, true)),
+    rest("math.max", &[], 0, |e, a| extreme(e, a, false)),
     rest("list.slash", &[], 0, |e, a| {
         if a.len() < 2 {
             return error("At least two elements are required.");
         }
         Ok(e.list(a, Sep::Slash, false))
     }),
-    rest("map.set", &["map", "key"], 3, |e, a| {
+    rest("map.set", &["map"], 1, |e, a| {
         let map = the_map(e, a[0], "map")?;
+        if a.len() < 3 {
+            let missing = if a.len() == 1 { "key" } else { "value" };
+            return error(format!("Expected $args to contain a {missing}."));
+        }
         let entry = e.entry(a[a.len() - 2], a[a.len() - 1]);
         if a.len() == 3 {
             return Ok(e.map_merge(map, &[entry]));
@@ -524,6 +555,40 @@ pub fn calc_only(f: u32) -> bool {
 }
 
 
+// ---- randomness ----------------------------------------------------------
+
+/// Different each time, because the standard library makes a new key for each
+/// hash map.
+fn random_bits() -> u64 {
+    RandomState::new().build_hasher().finish()
+}
+
+fn random(e: &mut Values, a: &[V]) -> R<V> {
+    if a[0].is_unset() {
+        return Ok(V::Num(0, (random_bits() >> 11) as f64 / (1u64 << 53) as f64));
+    }
+    let (unit, _) = number_named(e, a[0], "limit")?;
+    if unit != 0 {
+        e.say_random_unit(a[0], unit);
+    }
+    let limit = any_integer(e, a[0], "limit")?;
+    if limit < 1 {
+        return error(format!("$limit: Must be greater than 0, was {}.", e.show(a[0])));
+    }
+    Ok(V::Num(0, (random_bits() % limit as u64 + 1) as f64))
+}
+
+/// `u` and six digits in base 36, which grow by a random step so that nobody
+/// counts on the next one.
+fn unique_id(e: &mut Values, _: &[V]) -> R<V> {
+    const ALL: u64 = 36u64.pow(6);
+    let step = if e.last_id == 0 { ALL } else { 36 };
+    e.last_id = (e.last_id + random_bits() % step + 1) % ALL;
+    let digit = |i: u32| char::from_digit((e.last_id / 36u64.pow(5 - i) % 36) as u32, 36).unwrap();
+    let id: String = std::iter::once('u').chain((0..6).map(digit)).collect();
+    Ok(e.str(false, &id))
+}
+
 // ---- argument helpers ----------------------------------------------------
 
 pub fn string(e: &Values, v: V, name: &str) -> R<(bool, u32)> {
@@ -542,11 +607,15 @@ fn number_named(e: &Values, v: V, name: &str) -> R<(u32, f64)> {
 }
 
 fn integer(e: &Values, v: V, name: &str) -> R<i64> {
-    let (u, n) = number_named(e, v, name)?;
-    if u != 0 {
+    if number_named(e, v, name)?.0 != 0 {
         return error(format!("${name}: Expected {} to have no units.", e.show(v)));
     }
-    match fuzzy_int(n) {
+    any_integer(e, v, name)
+}
+
+/// The same, whatever its unit.
+fn any_integer(e: &Values, v: V, name: &str) -> R<i64> {
+    match fuzzy_int(number_named(e, v, name)?.1) {
         Some(i) => Ok(i),
         // Dart Sass forgets which argument these are.
         None if matches!(name, "start-at" | "end-at") => error(format!("{} is not an int.", e.show(v))),
@@ -747,6 +816,9 @@ fn of_plain(e: &mut Values, a: &[V], kind: CalcKind, names: &[&str]) -> R<V> {
 }
 
 fn extreme(e: &mut Values, a: &[V], min: bool) -> R<V> {
+    if a.is_empty() {
+        return error("At least one argument must be passed.");
+    }
     let mut best = e.number(a[0], "")?;
     for &v in &a[1..] {
         let (u, n) = e.number(v, "")?;

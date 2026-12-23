@@ -280,6 +280,8 @@ pub struct Values<'a> {
     pub(super) scratch: Vec<u8>,
     /// Keyword arguments that something looked at. Others are an error.
     pub keywords_read: Vec<u32>,
+    /// What `unique-id()` returned last, as a number.
+    pub(super) last_id: u64,
     /// Whether anyone wants to know about warnings.
     pub tell: bool,
     /// What the built-in function that runs had to say so far.
@@ -307,6 +309,7 @@ impl<'a> Values<'a> {
             callable_names: Vec::new(),
             scratch: Vec::with_capacity(4096),
             keywords_read: Vec::new(),
+            last_id: 0,
             tell: false,
             said: Vec::new(),
             global: false,

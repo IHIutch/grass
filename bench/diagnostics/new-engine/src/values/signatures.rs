@@ -83,6 +83,12 @@ const SIGNATURES: &[(&str, &str, &[&str])] = &[
     ("scale-color", "sass:color", &["scale($color, $kwargs...)"]),
     ("change-color", "sass:color", &["change($color, $kwargs...)"]),
     ("ie-hex-str", "sass:color", &["ie-hex-str($color)"]),
+    ("list.slash", "sass:list", &["slash($elements...)"]),
+    ("min", "sass:math", &["min($numbers...)"]),
+    ("max", "sass:math", &["max($numbers...)"]),
+    ("math.min", "sass:math", &["min($numbers...)"]),
+    ("math.max", "sass:math", &["max($numbers...)"]),
+    ("string.split", "sass:string", &["split($string, $separator, $limit: null)"]),
     ("math.div", "sass:math", &["div($number1, $number2)"]),
     ("math.sin", "sass:math", &["sin($number)"]),
     ("math.cos", "sass:math", &["cos($number)"]),
@@ -163,12 +169,12 @@ fn params(declaration: &'static str) -> (Vec<Param>, bool) {
 }
 
 /// The parameters of the form of a built-in function that takes `count`
-/// arguments and others called `names`, if it has several forms.
+/// arguments and others called `names`.
 pub fn form(function: &str, count: usize, names: &[&str]) -> Option<Vec<&'static str>> {
-    let &(_, _, declarations) = SIGNATURES.iter().find(|s| s.0 == function).filter(|s| s.2.len() > 1)?;
+    let &(_, _, declarations) = SIGNATURES.iter().find(|s| s.0 == function)?;
     declarations.iter().find_map(|declaration| {
         let (params, rest) = params(declaration);
-        let fits = !rest && check(&params, rest, count, names, ("", "")).is_none();
+        let fits = check(&params, rest, count, names, ("", "")).is_none();
         fits.then(|| params.iter().map(|p| p.name).collect())
     })
 }
@@ -192,18 +198,9 @@ pub fn unknown_names(names: &[&str]) -> String {
 /// function `function`. None if they do.
 #[cold]
 pub fn misfit(function: &str, count: usize, names: &[&str]) -> Option<Misfit> {
-    let without = |message: &str| Some(Misfit { message: message.to_owned(), declaration: None });
-    // Dart Sass finds these only in the function itself.
-    match (function, count) {
-        ("map-merge" | "map.set", 1) if names.is_empty() => return without("Expected $args to contain a key."),
-        ("map.set", 2) if names.is_empty() => return without("Expected $args to contain a value."),
-        ("list.slash", 0 | 1) => return without("At least two elements are required."),
-        ("list.slash", _) => {
-            let declaration = Some(("sass:list", "slash($elements...)"));
-            return Some(Misfit { message: unknown_names(names), declaration });
-        }
-        ("math.min" | "math.max" | "math.hypot", 0) => return without("At least one argument must be passed."),
-        _ => {}
+    if (function, count) == ("map-merge", 2) && !names.is_empty() && !names.contains(&"map1") && !names.contains(&"map2") {
+        // The function itself cannot tell that there were names.
+        return Some(Misfit { message: "Expected $args to contain a map.".to_owned(), declaration: None });
     }
     let &(_, module, declarations) = SIGNATURES.iter().find(|s| s.0 == function)?;
     let mut best: Option<(isize, Misfit)> = None;
@@ -219,6 +216,18 @@ pub fn misfit(function: &str, count: usize, names: &[&str]) -> Option<Misfit> {
         }
     }
     best.map(|b| b.1)
+}
+
+/// The same after `function` ran, for names that it had no use for.
+#[cold]
+pub fn leftover(function: &str, count: usize, names: &[&str]) -> Option<Misfit> {
+    let &(_, module, declarations) = SIGNATURES.iter().find(|s| s.0 == function)?;
+    declarations.iter().find_map(|declaration| {
+        let (params, rest) = params(declaration);
+        check(&params, rest, count, names, ("", "")).is_none().then(|| (unknown(&params, names), declaration))
+    })
+    .filter(|(names, _)| !names.is_empty())
+    .map(|(names, declaration)| Misfit { message: unknown_names(&names), declaration: Some((module, declaration)) })
 }
 
 /// How a mixin of `sass:meta` is declared, and why arguments do not fit it.
@@ -256,6 +265,11 @@ fn check(
     if count > params.len() {
         return with(too_many(params.len(), count, !names.is_empty()));
     }
-    let unknown: Vec<&str> = names.iter().copied().filter(|n| !params.iter().any(|p| p.name == *n)).collect();
+    let unknown = unknown(params, names);
     if unknown.is_empty() { None } else { with(unknown_names(&unknown)) }
+}
+
+/// Those of `names` that no parameter has.
+fn unknown<'n>(params: &[Param], names: &[&'n str]) -> Vec<&'n str> {
+    names.iter().copied().filter(|n| !params.iter().any(|p| p.name == *n)).collect()
 }

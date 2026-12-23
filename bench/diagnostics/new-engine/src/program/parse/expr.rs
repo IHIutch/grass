@@ -394,6 +394,7 @@ impl<'a> Parser<'_, 'a> {
         }
         (self.in_parens, self.in_expression) = (parens, expression);
         let e = self.list_of(items, Sep::Comma);
+        self.bare_list = e;
         self.is_at(e, start, self.at);
         Ok(e)
     }
@@ -487,6 +488,7 @@ impl<'a> Parser<'_, 'a> {
             Ok(first)
         } else {
             let e = self.list_of(items, Sep::Space);
+            self.bare_list = e;
             self.is_at(e, start, self.operand_end);
             Ok(e)
         }
@@ -762,26 +764,24 @@ impl<'a> Parser<'_, 'a> {
             self.at += 1;
             return Ok(self.list(&[], Sep::Undecided, true));
         }
-        let mark = self.ast.lists.len();
         let inner = self.expression()?;
         self.ws()?;
         self.expect(b']')?;
-        // An unparenthesised list becomes the bracketed list itself.
+        if std::mem::replace(&mut self.bare_list, NONE) != inner {
+            return Ok(self.list(&[inner], Sep::Undecided, true));
+        }
+        // The list becomes the bracketed one itself.
         match self.ast.exprs[inner as usize] {
-            Expr::List(l) if l as usize >= mark && !self.ast.lists[l as usize].brackets => {
+            Expr::List(l) => {
                 self.ast.lists[l as usize].brackets = true;
                 Ok(inner)
             }
-            Expr::Lit(l) => match self.ast.lits[l as usize].k() {
-                K::List(v) if self.s[..self.at - 1].last() != Some(&b')') && !self.v.list_at(v).brackets => {
-                    let list = self.v.list_at(v);
-                    let v = self.v.list(list.items(), list.sep, true);
-                    Ok(self.lit(v))
-                }
-                K::List(_) => self.todo("a list nested in a bracketed list"),
-                _ => Ok(self.list(&[inner], Sep::Undecided, true)),
-            },
-            _ => Ok(self.list(&[inner], Sep::Undecided, true)),
+            _ => {
+                let Some(K::List(l)) = self.literal(inner).map(V::k) else { unreachable!() };
+                let list = self.v.list_at(l);
+                let v = self.v.list(list.items(), list.sep, true);
+                Ok(self.lit(v))
+            }
         }
     }
 
@@ -1109,6 +1109,7 @@ impl<'a> Parser<'_, 'a> {
         // These divide wherever the parentheses are.
         self.paren_slashes = slashes;
         self.in_parens = was;
+        self.bare_list = NONE;
         Ok(e)
     }
 

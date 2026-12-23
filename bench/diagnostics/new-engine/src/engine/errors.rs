@@ -300,6 +300,13 @@ impl<'a> Engine<'a> {
         names.find(|name| name.replace('_', "-") == self.v.text(sym)).unwrap_or(self.v.text(sym))
     }
 
+    /// Whether a built-in function got a name that it has no use for.
+    #[cold]
+    pub(super) fn has_leftover(&self, b: &Builtin, count: usize, names: &[u32]) -> bool {
+        let names: Vec<&str> = names.iter().map(|&n| self.v.text(n)).collect();
+        signatures::leftover(b.name, count, &names).is_some()
+    }
+
     /// Places the error of a built-in function at its call. Arguments that do
     /// not fit matter more than what the function found, because Dart Sass
     /// checks them first.
@@ -309,7 +316,8 @@ impl<'a> Engine<'a> {
             return e;
         }
         let names: Vec<&str> = names.iter().map(|&n| self.v.text(n)).collect();
-        if let Some(misfit) = signatures::misfit(b.name, count, &names) {
+        let leftover = || signatures::leftover(b.name, count, &names).filter(|_| e.unsupported);
+        if let Some(misfit) = signatures::misfit(b.name, count, &names).or_else(leftover) {
             e.unsupported = false;
             e.message = misfit.message;
             e.marks = misfit.declaration.map(|(module, text)| {

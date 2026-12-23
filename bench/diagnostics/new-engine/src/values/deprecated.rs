@@ -144,6 +144,18 @@ impl Values<'_> {
         }
     }
 
+    /// `random()` got a number with this unit, which it leaves out.
+    pub fn say_random_unit(&mut self, limit: V, unit: u32) {
+        let (limit, unit) = (self.show(limit), self.unit_string(unit));
+        let scalar = format!("math.random(math.div($limit, 1{unit}))");
+        let text = format!(
+            "math.random() will no longer ignore $limit units ({limit}) in a future release.\n\nRecommendation: \
+             {scalar} * 1{unit}\n\nTo preserve current behavior: {scalar}\n\nMore info: \
+             https://sass-lang.com/d/function-units"
+        );
+        self.say(Deprecation::FunctionUnits, text);
+    }
+
     /// A selector passed as `$name` has combinators in wrong places.
     pub fn say_bogus_argument(&mut self, name: &str, selector: &str) {
         if !self.tell {

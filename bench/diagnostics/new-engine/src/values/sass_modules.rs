@@ -155,7 +155,7 @@ const MODULES: [(&str, &[(&str, &str)]); 7] = [
             ("index", "str-index"),
             ("slice", "str-slice"),
             ("unique-id", "unique-id"),
-            ("split", ""),
+            ("split", "string.split"),
         ],
     ),
 ];

@@ -2097,6 +2097,10 @@ impl<'a> Engine<'a> {
     fn run_builtin(&mut self, b: &Builtin, values: &[V], at: impl Fn(&Self) -> Span) -> R<V> {
         match b.does {
             Does::Compute(f) => f(&mut self.v, values),
+            Does::Vary(f) => {
+                self.vars.impure();
+                f(&mut self.v, values)
+            }
             Does::Ask(ask) => self.answer(ask, values, at(self)),
             Does::Nothing => unsupported(format!("{}()", b.name)),
         }
@@ -2205,6 +2209,11 @@ impl<'a> Engine<'a> {
         if !self.v.said.is_empty() {
             self.pass_on(at);
         }
+        // Dart Sass runs the function before it looks at names it has no use for.
+        let result = match result {
+            Ok(_) if b.rest && !names.is_empty() && self.has_leftover(b, count, &names) => misfit(b),
+            result => result,
+        };
         result.map_err(|e| self.builtin_failed(e, b, count, &names, at))
     }
 
