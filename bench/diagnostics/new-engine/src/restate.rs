@@ -70,6 +70,15 @@ pub fn expression(source: &str, plus: bool) -> String {
     tree(source, plus).show()
 }
 
+/// An interpolated string of these parts: text, and expressions if true.
+pub fn in_quotes(parts: Vec<(bool, &str)>) -> String {
+    let part = |(is_expression, text)| match is_expression {
+        true => Part::Expr(tree(text, false)),
+        false => Part::Text(str::to_owned(text)),
+    };
+    quoted(&parts.into_iter().map(part).collect::<Vec<_>>())
+}
+
 /// What to write instead of a division: as a function call and as a `calc()`.
 pub fn division(source: &str, plus: bool) -> (String, String) {
     let tree = tree(source, plus);

@@ -107,7 +107,7 @@ impl Engine<'_> {
     #[cold]
     pub(super) fn pass_on(&mut self, call: Span) {
         for (kind, text) in std::mem::take(&mut self.v.said) {
-            self.say(Some(kind), Marks::at(call), hash_bytes(text.as_bytes()), |_| text);
+            self.say(kind, Marks::at(call), hash_bytes(text.as_bytes()), |_| text);
         }
     }
 
@@ -149,6 +149,31 @@ impl Engine<'_> {
                         )
                     }
                     (What::If, _) => unreachable!(),
+                    (What::Prefixed(function, then, text), place) => {
+                        let parts = engine.ast.parts(text).iter().map(|&part| match part & EXPR {
+                            0 => (false, engine.v.text(part)),
+                            _ => (true, engine.files.sources.text(engine.ast.outer_span(part & !EXPR))),
+                        });
+                        let quoted = format!("#{{{}}}", restate::in_quotes(parts.collect()));
+                        let head = format!("Vendor-prefixed {function} functions will no longer");
+                        let info = "More info: https://sass-lang.com/d/function-name";
+                        if then.is_empty() {
+                            return format!(
+                                "{head} be supported in a future release of Dart Sass. To preserve current \
+                                 behavior:\n\n{quoted}\n\n{info}"
+                            );
+                        }
+                        let Place::Source(call) = place else { unreachable!() };
+                        // Dart Sass has lost the name of the first.
+                        let name = match function {
+                            "url()" => "null".to_owned(),
+                            _ => engine.files.sources.text(*call).split('(').next().unwrap().to_ascii_lowercase(),
+                        };
+                        format!(
+                            "{head} have special parsing in a future release of Dart Sass. Once that happens, this \
+                             argument will {then}. To preserve current behavior:\n\n{name}({quoted})\n\n{info}"
+                        )
+                    }
                     (What::Unary(left, plus, operator, right), _) => {
                         let (left, right) = (source(left, plus), source(right, false));
                         format!(

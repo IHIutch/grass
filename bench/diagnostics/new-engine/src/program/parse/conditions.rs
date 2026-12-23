@@ -2,7 +2,7 @@
 //! of a plain CSS `@import`. All of it becomes a template in the form that
 //! Sass prints.
 
-use super::expr::Raw;
+use super::expr::{Raw, Within};
 use super::Parser;
 use crate::program::ast::*;
 use crate::values::builtins::BUILTINS;
@@ -170,7 +170,7 @@ impl<'a> Parser<'_, 'a> {
 
     /// `name`, `name: value`, `name < value` or `value < name < value`.
     fn media_comparison(&mut self, parts: &mut Vec<u32>) -> R<()> {
-        let e = self.media_expression()?;
+        let e = self.space_list(Within::Media)?;
         parts.push(e | EXPR);
         self.ws()?;
         if self.peek() == b':' {
@@ -196,7 +196,7 @@ impl<'a> Parser<'_, 'a> {
             let op = format!(" {} ", &self.src[from..self.at]);
             parts.push(self.v.intern(&op));
             self.ws()?;
-            let e = self.media_expression()?;
+            let e = self.space_list(Within::Media)?;
             parts.push(e | EXPR);
             self.ws()?;
         }

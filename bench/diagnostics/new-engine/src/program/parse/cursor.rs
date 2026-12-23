@@ -238,10 +238,16 @@ impl<'a> Parser<'_, 'a> {
 
     /// Scans a word in any case.
     pub(super) fn scan_word(&mut self, word: &str) -> bool {
-        let next = |end: &usize| self.s.get(*end).copied().unwrap_or(0);
-        let end = self.word_end(self.at, word).filter(|end| !is_name(next(end)) && !matches!(next(end), b'#' | b'\\'));
-        self.at = end.unwrap_or(self.at);
-        end.is_some()
+        let len = self.word_len(word);
+        self.at += len.unwrap_or(0);
+        len.is_some()
+    }
+
+    /// How long that word in any case is here, if it is here.
+    pub(super) fn word_len(&self, word: &str) -> Option<usize> {
+        let end = self.word_end(self.at, word)?;
+        let next = self.s.get(end).copied().unwrap_or(0);
+        (!is_name(next) && !matches!(next, b'#' | b'\\')).then_some(end - self.at)
     }
 }
 

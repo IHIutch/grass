@@ -628,9 +628,10 @@ impl<'a> Parser<'_, 'a> {
             self.at += 1;
         }
         let custom = self.s[start..].starts_with(b"--");
+        let raw = custom || self.in_css_function && plain.is_some_and(|name| name.eq_ignore_ascii_case("result"));
         // In the indented syntax, `a:b` is always a selector.
         let selector = |p: &Self| p.peek_at(1) == b':' || p.indent.on && p.interp_ident_at(1);
-        if self.peek() != b':' || !self.in_declaration && !custom && selector(self) {
+        if self.peek() != b':' || !self.in_declaration && !raw && selector(self) {
             if self.peek() == b'/' && matches!(self.peek_at(1), b'/' | b'*') {
                 return self.todo("a comment after a property name or in a selector");
             }
@@ -638,8 +639,8 @@ impl<'a> Parser<'_, 'a> {
             return self.style_rule();
         }
         self.at += 1;
-        if custom {
-            if self.peek() == b'{' && !self.indent.on {
+        if raw {
+            if self.peek() == b'{' && !self.indent.on && custom {
                 return self.err("expected \";\".");
             }
             let from = self.at;
@@ -651,12 +652,9 @@ impl<'a> Parser<'_, 'a> {
             let value = self.push(Expr::Text(false, value));
             self.is_at(value, from, self.at);
             let span = self.span(self.at, self.at);
-            self.end_of("custom property")?;
+            self.end_of(if custom { "custom property" } else { "@function result" })?;
             self.ast.decls.push(Decl { name, value, span });
             return Ok(Stmt::CustomDecl(self.ast.decls.len() as u32 - 1));
-        }
-        if start_dashes(&self.s[start..]) && self.kind == In::Function {
-            return self.todo("CSS functions");
         }
         // `a:hover {` against `color:red;`: look for what ends the statement.
         let clear = is_space(self.peek()) && name_end == self.at - 1;
@@ -1054,14 +1052,15 @@ impl<'a> Parser<'_, 'a> {
                 }
                 stmt
             }
-            "mixin" | "function" => self.define(name == "mixin", rule)?,
+            "mixin" => self.define(true, rule)?,
+            "function" if !self.s[self.at..].starts_with(b"--") => self.define(false, rule)?,
             "content" => {
                 if self.kind != In::Mixin {
                     let end = start + name.len();
                     return self.err_at("@content is only allowed within mixin declarations.", rule, end);
                 }
                 self.has_content = true;
-                let args = if self.peek() == b'(' { self.arguments()? } else { NO_ARGS };
+                let args = if self.peek() == b'(' { self.arguments(Taker::Mixin)? } else { NO_ARGS };
                 let end = self.at;
                 self.end_of("@content rule")?;
                 let call = Call { span: self.span(rule, end), ..self.call_to(0, 0, 0, args) };
@@ -1133,17 +1132,12 @@ impl<'a> Parser<'_, 'a> {
                 return self.end_statement();
             }
             _ => {
-                let lower = name.to_ascii_lowercase();
-                let known = "if else elseif each for while warn error debug mixin function return content include media
-                    extend import use forward at-root supports charset";
-                if name != lower && known.split_whitespace().any(|k| k == lower) {
-                    return self.todo("at-rule names in capitals");
-                }
                 if name == "-moz-document" {
                     let text = self.v.intern("@-moz-document");
                     return self.document(rule, text);
                 }
                 let text = self.v.intern(&format!("@{name}"));
+                let css_function = self.in_css_function || name.eq_ignore_ascii_case("function");
                 let name = self.tpl(&[text]);
                 let value = if self.peek() == b'!' { NO_TPL } else { self.raw_at_rule()? };
                 let ends = |c| matches!(c, b'!' | b';' | b'{' | b'}');
@@ -1152,7 +1146,9 @@ impl<'a> Parser<'_, 'a> {
                 }
                 let (mut body, mut span) = (None, self.span(rule, self.at));
                 if self.at_block()? {
+                    let was = std::mem::replace(&mut self.in_css_function, css_function);
                     let (block, inside) = self.block_with_span(Some(false))?;
+                    self.in_css_function = was;
                     (body, span) = (Some(block), inside);
                 } else {
                     self.end_statement()?;
@@ -1264,7 +1260,7 @@ impl<'a> Parser<'_, 'a> {
             sym = self.v.symbol(member);
         }
         self.ws()?;
-        let args = if self.peek() == b'(' { self.arguments()? } else { NO_ARGS };
+        let args = if self.peek() == b'(' { self.arguments(Taker::Mixin)? } else { NO_ARGS };
         let mut end = self.at;
         self.ws()?;
         let mut params = None;
@@ -1426,7 +1422,7 @@ impl<'a> Parser<'_, 'a> {
         if self.scan_word("through") || self.scan_word("to") {
             return self.err("Expected expression.");
         }
-        let from = self.with_line(false, |p| p.expression_until(true))?;
+        let from = self.with_line(false, |p| p.expression_in(Within::For))?;
         self.ws_all()?;
         let inclusive = self.scan_word("through");
         if !inclusive && !self.scan_word("to") {
@@ -1547,9 +1543,21 @@ impl<'a> Parser<'_, 'a> {
         let name = self.ident()?;
         if mixin {
             self.not_dashed(name, at)?;
-        } else if is_special_function(name) || name.starts_with("--") {
-            return self.todo(&format!("a function named {name}"));
-        } else if is_calc_name(name) {
+        } else {
+            let lower = name.to_ascii_lowercase();
+            if lower == "type" {
+                return self.err_from("This name is reserved for the plain-CSS function.", at);
+            }
+            if matches!(name, "expression" | "url" | "and" | "or" | "not") || unvendor(name) == "element" {
+                return self.err_from("Invalid function name.", at);
+            }
+            if matches!(&*lower, "expression" | "url") || unvendor(&lower) == "element" {
+                let text = "Custom functions with this name are deprecated and will be removed in a future\nrelease. \
+                            Please choose a different name.\nMore info: https://sass-lang.com/d/function-name";
+                self.notice(Deprecation::FunctionName, at, self.at, What::Text(text));
+            }
+        }
+        if !mixin && is_calc_name(name) {
             if self.depth > 0 {
                 return self.todo("a function named like a calculation in a block");
             }

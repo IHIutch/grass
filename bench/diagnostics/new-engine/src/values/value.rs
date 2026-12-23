@@ -275,7 +275,7 @@ pub struct Values<'a> {
     /// Whether anyone wants to know about warnings.
     pub tell: bool,
     /// What the built-in function that runs had to say so far.
-    pub said: Vec<(Deprecation, String)>,
+    pub said: Vec<(Option<Deprecation>, String)>,
     /// It was called by its global name.
     pub global: bool,
 }

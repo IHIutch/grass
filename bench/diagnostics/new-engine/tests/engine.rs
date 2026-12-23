@@ -105,12 +105,8 @@ fn refuses_what_it_does_not_support() {
         // Statements.
         "a { *width: 1px }",
         "@#{media} print { a { b: c } }",
-        "@IF true { a { b: c } }",
         // Values.
-        "a { b: U+26 }",
         "a { b: CALC(1px + 2px) }",
-        "a { b: var(--x,) }",
-        "a { b: element(#c) }",
         // Built-in functions.
         "a { b: random() }",
         "a { b: unique-id() }",
@@ -118,7 +114,6 @@ fn refuses_what_it_does_not_support() {
         "a { b: call('x') }",
         "@use 'sass:meta'; a { b: call(get-function(calc-name, $module: meta), calc(1px + 1%)) }",
         "@use 'sass:meta' as *; a { b: calc-name(calc(1px + 1%)) }",
-        "@use 'sass:math'; a { b: math.div(a, b) }",
         "@use 'sass:meta'; a { b: meta.calc-name(calc(1px + 1%)) }",
     ];
     let wrong: Vec<_> = cases
@@ -186,6 +181,7 @@ fn follows_dart_sass_in_rare_cases() {
         ("a { b: inspect(1/3) inspect(rgba(1, 2, 3, 1/3)) }", "a {\n  b: 0.3333333333333333 rgba(1, 2, 3, 0.3333333333333333);\n}\n"),
         ("a { b: red(adjust-color(#cde, $lightness: 40%)) }", "a {\n  b: 357;\n}\n"),
         ("a { b: if(sass(true): 1/2) if(true, 1/2, 3) }", "a {\n  b: 1/2 0.5;\n}\n"),
+        ("a { b: 1 aNd 2; c: c(1/2=3 d); d: #abcde }", "a {\n  b: 2;\n  c: c(0.5=3 d);\n  d: #abcde;\n}\n"),
         ("$l: 1, 2; a { b: if(false, $l...) }", "a {\n  b: 2;\n}\n"),
         ("a { b: 1702531.44580078125 }", "a {\n  b: 1702531.4458007812;\n}\n"),
     ];

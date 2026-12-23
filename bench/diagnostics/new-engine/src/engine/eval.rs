@@ -50,6 +50,13 @@ pub(super) enum As {
     Name,
 }
 
+/// Whether the text of a string without quotes may be a part of a calculation:
+/// it is no `!important`, `#name`, `U+123` or `url()`.
+fn is_word(text: &str) -> bool {
+    let at = |i: usize| text.as_bytes().get(i).copied();
+    !matches!(at(0), Some(b'!' | b'#')) && at(1) != Some(b'+') && at(3) != Some(b'(')
+}
+
 /// A call or load that has not ended, for the trace of a message.
 #[derive(Clone, Copy)]
 pub(super) struct Frame {
@@ -2557,8 +2564,12 @@ impl<'a> Engine<'a> {
         match self.ast.exprs[e as usize] {
             Expr::Lit(l) => match self.ast.lits[l as usize].k() {
                 K::Num(..) => true,
-                K::Str(false, id) => !self.v.text(id).starts_with(['!', '#']),
+                K::Str(false, id) => is_word(self.v.text(id)),
                 _ => false,
+            },
+            Expr::Text(false, t) => match self.ast.parts(t) {
+                [first, ..] if first & EXPR == 0 => is_word(self.v.text(*first)),
+                _ => true,
             },
             Expr::Local(_)
             | Expr::Maybe(..)
@@ -2568,8 +2579,7 @@ impl<'a> Engine<'a> {
             | Expr::Call(_)
             | Expr::If(_)
             | Expr::UnevenIf(_)
-            | Expr::Branches(_)
-            | Expr::Text(false, _) => true,
+            | Expr::Branches(_) => true,
             Expr::Paren(a) => self.calc_safe(a),
             Expr::Bin(Op::Add | Op::Sub | Op::Mul | Op::Div, a, b) | Expr::Div(a, b) | Expr::Slash(a, b) => {
                 self.calc_safe(a) && self.calc_safe(b)
@@ -2615,7 +2625,7 @@ impl<'a> Engine<'a> {
                 return result.map_err(|error| located(error, self.ast.expr_spans[e as usize]));
             }
             Expr::Lit(l) => match self.ast.lits[l as usize].k() {
-                K::Str(false, id) => match self.v.text(id).to_ascii_lowercase().as_str() {
+                K::Str(false, id) if is_word(self.v.text(id)) => match self.v.text(id).to_ascii_lowercase().as_str() {
                     "pi" => V::Num(0, std::f64::consts::PI),
                     "e" => V::Num(0, std::f64::consts::E),
                     "infinity" => V::Num(0, f64::INFINITY),
@@ -2634,8 +2644,8 @@ impl<'a> Engine<'a> {
             | Expr::NsVar(_)
             | Expr::Call(_)
             | Expr::If(_)
-            | Expr::UnevenIf(_)
-            | Expr::Text(false, _) => self.expr(e)?,
+            | Expr::UnevenIf(_) => self.expr(e)?,
+            Expr::Text(false, _) if self.calc_safe(e) => self.expr(e)?,
             Expr::List(_) => return unsupported("a list in a calculation"),
             Expr::Bin(..) => {
                 // At the operator.

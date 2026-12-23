@@ -418,6 +418,9 @@ pub enum What {
     If,
     /// It shows the two ways to read an operation like `$a -$b`.
     Unary(Span, bool, &'static str, Span),
+    /// A function with a vendor prefix will lose its own syntax: what that is,
+    /// what will happen to its argument, and the text to put in quotes.
+    Prefixed(&'static str, &'static str, Tpl),
 }
 
 pub const WITH: u32 = 5;

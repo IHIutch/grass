@@ -404,7 +404,7 @@ pub static BUILTINS: &[Builtin] = &[
     ask("meta.accepts-content", &["mixin"], Ask::AcceptsContent),
     f("math.div", &["number1", "number2"], 2, |e, a| {
         if !matches!((a[0].k(), a[1].k()), (K::Num(..), K::Num(..))) {
-            return unsupported("math.div() with something other than numbers");
+            e.say_no_numbers();
         }
         e.binary(Op::Div, a[0], a[1])
     }),

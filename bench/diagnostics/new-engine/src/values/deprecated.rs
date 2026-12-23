@@ -24,6 +24,7 @@ pub enum Deprecation {
     MetaEscape,
     MisplacedRest,
     MozDocument,
+    FunctionName,
     NewGlobal,
     SlashDiv,
     StrictUnary,
@@ -49,6 +50,7 @@ impl Deprecation {
             Deprecation::MetaEscape => "meta-escape",
             Deprecation::MisplacedRest => "misplaced-rest",
             Deprecation::MozDocument => "moz-document",
+            Deprecation::FunctionName => "function-name",
             Deprecation::NewGlobal => "new-global",
             Deprecation::SlashDiv => "slash-div",
             Deprecation::StrictUnary => "strict-unary",
@@ -87,8 +89,8 @@ fn css_number(n: f64) -> String {
 }
 
 impl Values<'_> {
-    fn say(&mut self, kind: Deprecation, text: String) {
-        self.said.push((kind, text));
+    fn say(&mut self, kind: impl Into<Option<Deprecation>>, text: String) {
+        self.said.push((kind.into(), text));
     }
 
     /// A built-in function whose global form is deprecated for some arguments
@@ -96,6 +98,15 @@ impl Values<'_> {
     pub fn say_global(&mut self, module: &str, name: &str) {
         if self.tell && self.global {
             self.say(Deprecation::GlobalBuiltin, use_instead(module, name));
+        }
+    }
+
+    /// `math.div()` got something other than numbers.
+    pub fn say_no_numbers(&mut self) {
+        if self.tell {
+            let text = "math.div() will only support number arguments in a future release.\nUse list.slash() instead \
+                        for a slash separator.";
+            self.say(None, text.to_owned());
         }
     }
 

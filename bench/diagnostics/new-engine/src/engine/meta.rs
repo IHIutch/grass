@@ -94,7 +94,7 @@ impl<'a> Engine<'a> {
                         "Configuring private variables (such as ${name}) is deprecated.\nThis will be an error in \
                          Dart Sass 2.0.0."
                     );
-                    self.v.said.push((Deprecation::WithPrivate, text));
+                    self.v.said.push((Some(Deprecation::WithPrivate), text));
                     self.pass_on(at);
                 }
                 let value = self.v.unslash(entry.value);

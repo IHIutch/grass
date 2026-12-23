@@ -18,6 +18,8 @@ pub enum Op {
     Le,
     Gt,
     Ge,
+    /// `=` between arguments, as in `alpha(opacity=50)`.
+    Assign,
 }
 
 #[inline]
@@ -104,6 +106,7 @@ impl<'a> Values<'a> {
                 Op::Div => self.num_mul((u1, x), (u2, y), true),
                 Op::Eq => V::Bool(self.eq(a, b)),
                 Op::Ne => V::Bool(!self.eq(a, b)),
+                Op::Assign => return self.joined(a, "=", b),
                 _ => {
                     let (unit, y) = self.coerce((u1, x), (u2, y))?;
                     match op {
@@ -132,13 +135,9 @@ impl<'a> Values<'a> {
                 {
                     return self.undefined_op(symbol, a, b);
                 }
-                let mut out = Vec::new();
-                self.write(&mut out, if op == Op::Div { written } else { a }, Form::Css, true)?;
-                put(&mut out, symbol.as_bytes());
-                self.write(&mut out, b, Form::Css, true)?;
-                let text = String::from_utf8(out).unwrap();
-                Ok(self.str(false, &text))
+                self.joined(if op == Op::Div { written } else { a }, symbol, b)
             }
+            Op::Assign => self.joined(a, "=", b),
             Op::Mul => self.undefined_op("*", a, b),
             Op::Mod => self.undefined_op("%", a, b),
             Op::Lt => self.undefined_op("<", a, b),
@@ -146,6 +145,16 @@ impl<'a> Values<'a> {
             Op::Gt => self.undefined_op(">", a, b),
             Op::Ge => self.undefined_op(">=", a, b),
         }
+    }
+
+    /// Both values as CSS with a symbol between them.
+    fn joined(&mut self, a: V, symbol: &str, b: V) -> R<V> {
+        let mut out = Vec::new();
+        self.write(&mut out, a, Form::Css, true)?;
+        put(&mut out, symbol.as_bytes());
+        self.write(&mut out, b, Form::Css, true)?;
+        let text = String::from_utf8(out).unwrap();
+        Ok(self.str(false, &text))
     }
 
     pub fn add(&mut self, a: V, b: V) -> R<V> {

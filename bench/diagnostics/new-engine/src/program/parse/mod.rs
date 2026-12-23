@@ -189,6 +189,8 @@ pub struct Parser<'e, 'a> {
     seen_non_use: bool,
     /// Inside the braces of `font: { ... }`.
     in_declaration: bool,
+    /// Inside a `@function` of CSS, whose `result` is not an expression.
+    in_css_function: bool,
     /// Namespaces so far, with the name of the module if it is built in, and
     /// the rule each comes from.
     namespaces: Vec<(u32, Option<&'static str>, Span)>,
@@ -213,7 +215,7 @@ struct Part<'a> {
     kind: In,
     top: u32,
     depth: u32,
-    flags: [bool; 7],
+    flags: [bool; 8],
     deep_globals: Vec<(u32, Span)>,
     notices: Vec<Notice>,
     late: Vec<Notice>,
@@ -290,6 +292,7 @@ impl<'e, 'a> Parser<'e, 'a> {
             top: 0,
             seen_non_use: false,
             in_declaration: false,
+            in_css_function: false,
             namespaces: uses.into_iter().map(|(ns, module)| (ns, module, Span(0, 0))).collect(),
             star_builtins,
             stars,
@@ -417,6 +420,7 @@ impl<'e, 'a> Parser<'e, 'a> {
                 self.seen_non_use,
                 self.in_declaration,
                 self.in_content,
+                self.in_css_function,
             ],
             deep_globals: std::mem::take(&mut self.deep_globals),
             notices: std::mem::take(&mut self.notices),
@@ -444,7 +448,7 @@ impl<'e, 'a> Parser<'e, 'a> {
             forwarding: (self.frame.forwarding, self.frame.before_forwards),
         };
         (self.declares, self.extends, self.in_control, self.has_content) = (false, false, false, false);
-        (self.seen_non_use, self.in_declaration, self.in_content) = (false, false, false);
+        (self.seen_non_use, self.in_declaration, self.in_content, self.in_css_function) = (false, false, false, false);
         self.open.push(path);
         self.start_file();
         self.matched = (0, 0);
@@ -466,6 +470,7 @@ impl<'e, 'a> Parser<'e, 'a> {
             self.seen_non_use,
             self.in_declaration,
             self.in_content,
+            self.in_css_function,
         ] = part.flags;
         self.matched = (0, 0);
         self.deep_globals = part.deep_globals;
