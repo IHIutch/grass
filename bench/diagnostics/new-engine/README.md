@@ -1,66 +1,224 @@
 # A new engine, to see how fast a correct compile can be
 
-A Sass compiler of its own, written for plans 007 and 009 to 012. It will not ship as
-it is. It shares no code with Grass and compiles ten unmodified projects to the same
-bytes, warnings and source maps as **Dart Sass 1.109.0**. What Dart Sass does is what
-counts as correct. Grass is only here to show how fast the engine is: it follows Dart Sass
-1.101.0, so its CSS differs in places.
+A Sass compiler of its own, written for plans 007 and 009 to 013. It will not ship as
+it is. It shares no code with Grass. It passes **all 14,497 cases of sass-spec**, the shared
+test suite of Sass, and compiles fifteen real projects to the same bytes, warnings and
+source maps as **Dart Sass 1.109.0**. What Dart Sass does is what counts as correct. Grass is
+only here to show how fast the engine is: it follows Dart Sass 1.101.0, so its CSS differs
+in places.
 
-Plans 007 to 011 followed Dart Sass 1.101.0 as well. Their results below are as they
-were then. Plan 012 moved it to 1.109.0 and [taught it every color](#what-plan-012-adds).
+The sections about plans 007 to 012 are as they were then. Plans 007 to 011 followed Dart Sass
+1.101.0 as well.
 
 ## Recommendation
 
-**Finish this engine.** Seven projects that
-nobody had tuned it for did not break the design, and it is about three to five times as
-fast as Grass:
+**Go on with this engine.** It does what Dart Sass does, and is about three to four and a half
+times as fast as Grass:
 
 | Times as fast as Grass | CSS only | with warnings | with warnings and map |
 |---|---:|---:|---:|
-| Bootstrap | 4.41× | 4.12× | 3.96× |
-| Bulma | 4.54× | 4.52× | 4.73× |
-| Grafana | 3.55× | 3.37× | 3.07× |
-| Tabler | 3.78× | 3.70× | 3.54× |
-| Font Awesome | 3.22× | 3.19× | **2.96×** |
-| GOV.UK | 4.33× | 4.31× | 4.03× |
-| Mastodon | 3.57× | 3.51× | 3.19× |
-| USWDS | 3.17× | 3.14× | 3.29× |
-| Vuetify | 4.52× | 4.50× | 4.29× |
-| Quasar | 3.70× | 3.67× | 3.67× |
-| **median** | **3.74×** | **3.68×** | **3.60×** |
+| Bootstrap | 4.29× | 3.99× | 3.91× |
+| Bulma | 4.40× | 4.33× | 4.47× |
+| Grafana | 3.43× | 3.27× | 3.03× |
+| Tabler | 3.64× | 3.54× | 3.49× |
+| Font Awesome | 3.19× | 3.15× | **2.95×** |
+| GOV.UK | 4.08× | 4.08× | 3.95× |
+| Mastodon | 3.55× | 3.47× | 3.25× |
+| USWDS | 3.07× | 3.05× | 3.22× |
+| Vuetify | 4.46× | 4.43× | 4.22× |
+| Quasar | 3.62× | 3.51× | 3.61× |
+| AdminLTE | 4.26× | 4.02× | 3.94× |
+| Video.js | 3.24× | 3.01× | **2.93×** |
+| Reveal.js | 3.24× | 3.19× | **2.97×** |
+| Minimal Mistakes | 3.44× | 3.01× | 3.07× |
+| Just the Docs | 4.28× | 3.89× | 3.52× |
+| **median** | **3.62×** | **3.51×** | **3.49×** |
 | target for the median | | 3.5× | 3.5× |
 | target for each project | | 3× | 3× |
 
-Font Awesome with a source map is the only target missed, by [about 1%](#the-targets).
+Every target with warnings is met, for Video.js and Minimal Mistakes only just. With a source map, Font Awesome, Video.js and Reveal.js
+are 1 to 2% under 3×, and the median is 3.49×. [More about that](#the-targets).
 
-- **The lead held on projects it was not made for.** Before any tuning, four of the
-  seven were already 3.2 to 4.6 times as fast. Three were not: USWDS 1.6×,
-  Quasar 2.1× and Font Awesome 2.2×. Each had [one cause](#what-the-tuning-changed)
-  that had nothing to do with the design.
-- **No project needed a special case**, for its CSS or for its speed.
-- **The work it used to skip is cheap.** Positions, warnings and source maps
-  (plan 009) cost 6 to 8% more instructions for CSS only. The seven hardest parts of
-  the language (plan 010) cost 3 to 4%, and less after tuning.
-- **What is missing does not touch the core.** The engine passes 12,604 of the 14,497
-  cases of sass-spec, the shared test suite of Sass, and refuses the
-  other 1,893. It has to pass all of them before anyone can use it. The largest group,
-  [`sass:selector`](#what-is-left-for-sass-spec), builds on the `@extend` that is already
-  there. A rough estimate for all of it is 18 to 21 hours of an agent's work.
-- **It cannot be moved over in pieces.** The gain comes from how everything is
-  stored, and that is one design. Copying parts into Grass is not a cheaper way.
-
-What speaks against it:
-
-- **The next project can be slow again.** Three of seven had a slow spot that no
-  earlier project showed. Each took less than an hour to fix, but expect more.
-- **Font Awesome and Grafana with a source map have no room**: one is 1% under the target
-  for each project, the other 2% above it.
-- **New kinds of random stylesheets still find wrong CSS.** Two generators written
-  after the tuning found five old mistakes within a few thousand cases, three of them
-  wrong CSS. All are fixed.
+- **No case and no project needed a rule of its own**, for its CSS or for its speed.
+- **The missing 1,893 cases fit the design.** They took 2,293 more lines and 1 to 6% more
+  instructions, tuning included.
+- **sass-spec does not cover everything.** Checking the projects in more ways after the last
+  case passed still found mistakes: see [what the cases did not show](#what-the-cases-did-not-show).
 - **sass-spec is not the whole way.** The Node addon, WebAssembly, the command line
   and watching files would have to move to the new engine too. Nobody has estimated
   that.
+- **It cannot be moved over in pieces.** The gain comes from how everything is
+  stored, and that is one design. Copying parts into Grass is not a cheaper way.
+- **The next project can be slow again.** Three of the seven that plan 011 added had a slow
+  spot that no earlier one showed. None of the five that plan 013 added did.
+
+## What plan 013 adds
+
+The rest of the language. The engine passed 12,604 of 14,497 cases before, and refused the
+others. Percentages are instructions with warnings, compared with the commit before:
+
+| Group | | Commit | Score | Lines | Bootstrap | Tabler | GOV.UK | USWDS |
+|---|---|---|---:|---:|---:|---:|---:|---:|
+| A | `sass:selector` | `32942921` | 13,440 | +418 | +0.1% | +0.1% | +0.2% | +0.1% |
+| B | the conditions of `if()` that the browser decides | `9fe0de39` | 13,667 | +300 | +0.2% | +2.8% | +0.1% | +0.3% |
+| D | special CSS values | `9b7c2076` | 13,874 | +235 | +0.2% | +0.3% | +0.2% | +0.3% |
+|  | pointers into the arena stay valid | `20abbdbb` | 13,874 |  | 0.0% | 0.0% | 0.0% | 0.0% |
+| C | plain CSS files | `4223caa3` | 14,040 | +337 | +1.0% | +1.2% | +1.1% | +0.5% |
+| E, K | looking into modules, and the rest of the color tests | `59c55dc5` | 14,267 | +334 | +0.6% | +0.4% | +0.3% | +0.6% |
+| F | selectors | `00f08d34` | 14,296 | +107 | +0.4% | +0.5% | +0.4% | +0.3% |
+| G | statements and media queries | `ad1fdb57` | 14,363 | +57 | +0.3% | +0.4% | +0.8% | 0.0% |
+| H | nested bracketed lists and the last functions | `99a527df` | 14,418 | +120 | 0.0% | 0.0% | 0.0% | 0.0% |
+| I | calculations | `747c9acf` | 14,469 | +75 | 0.0% | +0.1% | +2.6% | +1.5% |
+| J | import-only files, `@forward` of built-in modules | `1264bd6f` | **14,497** | −74 | −0.4% | −0.3% | −0.1% | −0.4% |
+|  | fail where Dart Sass fails, warn about every selector | `68e999a1` | 14,497 | +111 | +0.6% | +0.4% | −0.1% | −0.1% |
+|  | URLs | `b00f1660` | 14,497 | +163 | +0.2% | +0.2% | +3.8% | +1.0% |
+|  | whole projects imported into a block | `221c227e` | 14,497 | +110 | 0.0% | +0.1% | +0.1% | 0.0% |
+|  | tuning | `cd364529` | 14,497 | +14 | +0.3% | +0.2% | −3.8% | −2.2% |
+
+The last four rows are from checks that sass-spec does not make.
+
+### What the cases did not show
+
+- **Every way to load a project.** Each of the fifteen was loaded in eleven ways, such as with
+  `@use`, with `@import` in a rule, twice, and with `meta.load-css()`, printed normally and
+  compressed. All 330 results are those of Dart Sass now. At first, some projects were refused
+  or gave other CSS in a block, and some places in errors about `@extend` and
+  `@media` differed.
+- **Empty lines and last digits.** sass-spec ignores empty lines. Byte for byte, 11,891 of the
+  11,923 cases that give CSS are the same. The other 32 differ in a number:
+  28 in the last digits of colors far outside of what a screen can show, and four with
+  `math.pow()` of 1 or −1 and infinity, where Dart Sass as an npm package gives `NaN` and
+  sass-spec expects 1. None differs in an empty line.
+- **Undefined behavior.** Miri, which checks `unsafe` code while it runs, found a pointer into the
+  arena that a later write made invalid. `20abbdbb` fixes it. All 37 tests run without a finding
+  under both of its rule sets, at the current commit too.
+
+### What it costs
+
+Millions of instructions with warnings, at `56e702aa`, `221c227e` and now:
+
+| | before | every case passes | tuned | |
+|---|---:|---:|---:|---:|
+| Bootstrap | 54.5 | 56.3 | 56.5 | +3.6% |
+| Bulma | 135.2 | 139.2 | 138.3 | +2.2% |
+| Grafana | 13.2 | 13.8 | 13.8 | +5.0% |
+| Tabler | 103.8 | 110.2 | 110.4 | +6.4% |
+| Font Awesome | 22.2 | 22.8 | 22.9 | +2.8% |
+| GOV.UK | 24.6 | 27.1 | 26.0 | +5.7% |
+| Mastodon | 37.1 | 38.7 | 38.8 | +4.5% |
+| USWDS | 302.7 | 315.2 | 308.4 | +1.9% |
+| Vuetify | 72.6 | 74.0 | 73.7 | +1.4% |
+| Quasar | 62.6 | 65.0 | 64.5 | +3.0% |
+| AdminLTE | 65.3 | 67.6 | 67.5 | +3.4% |
+| Video.js | 7.2 | 7.5 | 7.5 | +3.6% |
+| Reveal.js | 7.1 | 7.5 | 7.4 | +5.1% |
+
+Most of it is spread thinly: more kinds of statements, values and selectors to tell apart. Three
+steps stood out: `if()` for Tabler, and calculations and URLs for GOV.UK, 3 to 4% each. The
+tuning took back the URLs.
+
+`src/` has 29,359 lines, 2,307 more than before.
+
+### The targets
+
+"Untuned" is at `3c48690c`, the first commit that checks all fifteen projects, and "tuned" now.
+AdminLTE, Video.js, Reveal.js, Minimal Mistakes and Just the Docs are new here:
+
+| Times as fast as Grass | CSS only | | with warnings | | with warnings and map | |
+|---|---:|---:|---:|---:|---:|---:|
+| | untuned | tuned | untuned | tuned | untuned | tuned |
+| Bootstrap | 4.28× | 4.29× | 3.94× | 3.99× | 3.82× | 3.91× |
+| Bulma | 4.43× | 4.40× | 4.38× | 4.33× | 4.47× | 4.47× |
+| Grafana | 3.43× | 3.43× | 3.22× | 3.27× | **2.95×** | 3.03× |
+| Tabler | 3.66× | 3.64× | 3.53× | 3.54× | 3.44× | 3.49× |
+| Font Awesome | 3.18× | 3.19× | 3.11× | 3.15× | **2.94×** | **2.95×** |
+| GOV.UK | 3.90× | 4.08× | 3.92× | 4.08× | 3.72× | 3.95× |
+| Mastodon | 3.56× | 3.55× | 3.43× | 3.47× | 3.14× | 3.25× |
+| USWDS | 2.94× | 3.07× | **2.91×** | 3.05× | 3.09× | 3.22× |
+| Vuetify | 4.43× | 4.46× | 4.43× | 4.43× | 4.15× | 4.22× |
+| Quasar | 3.55× | 3.62× | 3.49× | 3.51× | 3.50× | 3.61× |
+| AdminLTE | 4.21× | 4.26× | 3.94× | 4.02× | 3.83× | 3.94× |
+| Video.js | 3.15× | 3.24× | **2.91×** | 3.01× | **2.87×** | **2.93×** |
+| Reveal.js | 3.21× | 3.24× | 3.12× | 3.19× | **2.87×** | **2.97×** |
+| Minimal Mistakes | 3.31× | 3.44× | **2.89×** | 3.01× | **2.92×** | 3.07× |
+| Just the Docs | 4.32× | 4.28× | 3.86× | 3.89× | 3.44× | 3.52× |
+| **median** | 3.56× | **3.62×** | 3.49× | **3.51×** | 3.44× | **3.49×** |
+
+One round of tuning, in `cd364529`:
+
+- **Finding names that `@use ... as *` supplies.** Each module that used another one this way made
+  all modules forget what they had found. Now only its own is forgotten. USWDS: 2% fewer
+  instructions, 4% less time.
+- **Finding files.** The path was put together twice, from lists of its parts. GOV.UK: 4%.
+- **`sass:meta`** wrote the text of a warning for each call, needed or not. Minimal Mistakes: 4%.
+- **Finding newlines for source maps.** The CPU had to guess for every few bytes whether there is a
+  newline, and was often wrong. Now it does the same work either way, which takes slightly more
+  instructions, but 3 to 4% less time.
+
+What is left is spread over the whole compile. Video.js and Reveal.js take 0.7 ms with a
+source map, and would need 0.02 ms less.
+
+In detail, tuned: the medians of 180 rounds of `gates/times.mjs`, without a
+profile-guided build on either side. "p95" is the time that 95% of the rounds stay under, and
+"memory" is how far one compile raises the peak above the loaded files. The line of Bootstrap with
+warnings is from a second run, because something else had slowed both engines down in the first.
+Two more runs of 60 rounds gave ratios within 3%.
+
+| | | Grass | New engine | Faster | p95 | M instructions | Memory (MiB) |
+|---|---|---:|---:|---:|---:|---:|---:|
+| CSS only | Bootstrap | 17.48 ms | 4.08 ms | 4.29× | 18.59 → 4.35 | 227.3 → 52.7 | 11.3 → 3.9 |
+| | Bulma | 42.73 ms | 9.71 ms | 4.40× | 43.95 → 10.29 | 558.3 → 136.8 | 17.9 → 9.0 |
+| | Grafana | 3.32 ms | 0.97 ms | 3.43× | 3.58 → 1.04 | 45.0 → 13.3 | 4.4 → 1.8 |
+| | Tabler | 30.79 ms | 8.47 ms | 3.64× | 32.00 → 9.04 | 381.4 → 107.1 | 22.8 → 8.2 |
+| | Font Awesome | 5.13 ms | 1.61 ms | 3.19× | 5.42 → 1.73 | 74.9 → 22.5 | 8.0 → 3.7 |
+| | GOV.UK | 9.46 ms | 2.32 ms | 4.08× | 10.11 → 2.46 | 126.9 → 25.8 | 7.7 → 2.3 |
+| | Mastodon | 10.76 ms | 3.04 ms | 3.55× | 11.33 → 3.27 | 134.7 → 38.0 | 11.6 → 4.1 |
+| | USWDS | 71.29 ms | 23.21 ms | 3.07× | 73.16 → 24.14 | 905.9 → 305.7 | 41.4 → 23.3 |
+| | Vuetify | 20.07 ms | 4.50 ms | 4.46× | 20.84 → 4.81 | 260.6 → 73.2 | 11.6 → 4.6 |
+| | Quasar | 15.81 ms | 4.37 ms | 3.62× | 16.41 → 4.63 | 215.9 → 62.8 | 10.9 → 4.2 |
+| | AdminLTE | 21.68 ms | 5.09 ms | 4.26× | 22.70 → 5.37 | 278.0 → 63.5 | 13.8 → 5.4 |
+| | Video.js | 1.98 ms | 0.61 ms | 3.24× | 2.12 → 0.70 | 25.8 → 6.9 | 1.8 → 1.1 |
+| | Reveal.js | 1.99 ms | 0.61 ms | 3.24× | 2.15 → 0.69 | 25.2 → 7.4 | 2.7 → 1.2 |
+| | Minimal Mistakes | 6.45 ms | 1.88 ms | 3.44× | 6.81 → 2.06 | 81.1 → 21.5 | 4.8 → 2.1 |
+| | Just the Docs | 3.60 ms | 0.84 ms | 4.28× | 3.89 → 0.91 | 48.5 → 11.1 | 5.5 → 1.7 |
+| | **median** | | | **3.62×** | | | |
+| with warnings | Bootstrap | 17.66 ms | 4.42 ms | 3.99× | 18.51 → 4.71 | 228.2 → 56.3 | 11.5 → 4.0 |
+| | Bulma | 42.29 ms | 9.77 ms | 4.33× | 43.73 → 10.18 | 558.3 → 138.1 | 17.9 → 9.1 |
+| | Grafana | 3.32 ms | 1.01 ms | 3.27× | 3.50 → 1.12 | 45.0 → 13.9 | 4.4 → 1.8 |
+| | Tabler | 30.66 ms | 8.66 ms | 3.54× | 31.50 → 9.10 | 382.1 → 110.3 | 22.9 → 8.3 |
+| | Font Awesome | 5.09 ms | 1.62 ms | 3.15× | 5.26 → 1.75 | 74.9 → 22.9 | 8.0 → 3.7 |
+| | GOV.UK | 9.43 ms | 2.31 ms | 4.08× | 10.02 → 2.51 | 126.9 → 26.0 | 7.7 → 2.3 |
+| | Mastodon | 10.71 ms | 3.08 ms | 3.47× | 11.03 → 3.30 | 134.7 → 38.8 | 11.6 → 4.1 |
+| | USWDS | 70.95 ms | 23.26 ms | 3.05× | 72.80 → 24.31 | 906.8 → 308.5 | 41.4 → 23.5 |
+| | Vuetify | 20.05 ms | 4.52 ms | 4.43× | 21.01 → 4.84 | 260.6 → 73.7 | 11.6 → 4.6 |
+| | Quasar | 15.81 ms | 4.50 ms | 3.51× | 16.47 → 4.76 | 216.0 → 64.4 | 11.1 → 4.3 |
+| | AdminLTE | 21.82 ms | 5.42 ms | 4.02× | 23.15 → 5.78 | 279.2 → 67.4 | 14.2 → 5.5 |
+| | Video.js | 1.99 ms | 0.66 ms | 3.01× | 2.15 → 0.76 | 25.9 → 7.4 | 1.8 → 1.1 |
+| | Reveal.js | 2.01 ms | 0.63 ms | 3.19× | 2.24 → 0.72 | 25.2 → 7.5 | 2.7 → 1.2 |
+| | Minimal Mistakes | 6.58 ms | 2.19 ms | 3.01× | 7.03 → 2.42 | 81.7 → 24.4 | 5.0 → 2.1 |
+| | Just the Docs | 3.61 ms | 0.93 ms | 3.89× | 3.97 → 1.05 | 48.7 → 12.1 | 5.5 → 1.7 |
+| | **median** | | | **3.51×** | | | |
+| with warnings and map | Bootstrap | 19.87 ms | 5.08 ms | 3.91× | 20.67 → 5.36 | 261.1 → 64.8 | 12.0 → 4.5 |
+| | Bulma | 50.23 ms | 11.25 ms | 4.47× | 51.67 → 11.77 | 671.8 → 156.5 | 18.3 → 10.0 |
+| | Grafana | 3.71 ms | 1.22 ms | 3.03× | 3.92 → 1.33 | 50.7 → 16.7 | 5.1 → 2.1 |
+| | Tabler | 35.01 ms | 10.03 ms | 3.49× | 36.65 → 10.65 | 442.2 → 127.6 | 23.2 → 8.7 |
+| | Font Awesome | 5.53 ms | 1.88 ms | 2.95× | 5.83 → 2.00 | 81.7 → 26.6 | 8.4 → 3.9 |
+| | GOV.UK | 10.92 ms | 2.76 ms | 3.95× | 11.48 → 3.01 | 146.1 → 31.4 | 8.1 → 2.7 |
+| | Mastodon | 12.18 ms | 3.74 ms | 3.25× | 12.74 → 3.97 | 155.1 → 48.0 | 12.2 → 4.6 |
+| | USWDS | 83.31 ms | 25.90 ms | 3.22× | 85.68 → 27.05 | 1086.3 → 338.4 | 41.7 → 24.4 |
+| | Vuetify | 22.96 ms | 5.44 ms | 4.22× | 24.00 → 5.75 | 307.7 → 85.8 | 11.8 → 5.1 |
+| | Quasar | 17.91 ms | 4.97 ms | 3.61× | 18.77 → 5.25 | 246.6 → 71.2 | 11.2 → 4.8 |
+| | AdminLTE | 24.72 ms | 6.27 ms | 3.94× | 25.79 → 6.72 | 321.1 → 78.5 | 14.8 → 6.1 |
+| | Video.js | 2.21 ms | 0.76 ms | 2.93× | 2.33 → 0.83 | 28.9 → 8.7 | 1.9 → 1.2 |
+| | Reveal.js | 2.17 ms | 0.73 ms | 2.97× | 2.38 → 0.81 | 27.9 → 9.0 | 2.7 → 1.4 |
+| | Minimal Mistakes | 7.39 ms | 2.41 ms | 3.07× | 8.05 → 2.59 | 93.6 → 27.7 | 5.1 → 2.4 |
+| | Just the Docs | 4.14 ms | 1.18 ms | 3.52× | 4.41 → 1.28 | 56.8 → 15.5 | 5.6 → 2.0 |
+| | **median** | | | **3.49×** | | | |
+
+**Where the stack starts can change a small project by 8%.** The length of the
+environment variables decides that. Just the Docs with a map took 1.17 or 1.27 ms with the same
+instructions, only because of that. `gates/times.mjs` now spreads its
+rounds over five places.
 
 ## Seven projects nobody tuned it for
 
@@ -161,27 +319,6 @@ One profile of each slow project showed one cause, and one round of fixes was en
   not. That is now a single comparison of two numbers.
 
 USWDS uses 2.7 MiB more memory than before for it, and still a third less than Grass.
-
-### What is left for sass-spec
-
-Every refused case, by the feature it stops at. The engine stops at the first thing it
-does not know, so some cases need a second group too. The hours are an estimate for one
-agent, from the commit times of the last plans: plan 009 took 5.5 hours, plan 010 took
-4.7 and plan 011 about 5.
-
-| Cases | What they need | Hours |
-|---:|---|---:|
-| 778 | **`sass:selector`**: `is-superselector()`, `extend()`, `unify()` and `replace()`. `@extend` already does all three things inside | 2–3 |
-| 231 | **`if()` with CSS conditions** such as `if(media(print): 1)`. Only `sass()` conditions work now | 2–3 |
-| 226 | **`sass:meta` and `call()`**: `get-module()`, `load()`, lists of a module's members, `calc-args()`, `feature-exists()`, `content-exists()`, `call()` with a string | 2 |
-| 187 | **Special CSS values**: `element()`, `progid:`, odd forms of `url()`, unicode ranges, `%` alone, `=`, and functions named like these. 39 of them are in the tests of color functions | 2 |
-| 173 | **Plain CSS files**, which allow nesting but nothing else of Sass | 2–3 |
-| 91 | **Selectors** with a namespace, and `&` at the top level | 2 |
-| 63 | **Other functions**: `string.split()`, `random()`, `unique-id()`, a few named arguments, lists nested in brackets | 1 |
-| 61 | **At-rules and comments**: nested media conditions, some `@supports` conditions, interpolation in the name of an at-rule | 2 |
-| 57 | **Calculations** in capitals or with a vendor prefix, and lists in them | 1 |
-| 26 | **Modules**: import-only files, `@forward` of a built-in module | 2 |
-| **1,893** | | **18–21** |
 
 ## What plan 012 adds
 
@@ -764,7 +901,7 @@ files inside each layer:
 
 Plan 009 added `report`, which draws the source a message is about, and `restate`,
 which prints an expression as warnings quote it. Only `engine` and the parser use
-them. The source maps are in `sheet`.
+them. The source maps are in `sheet`. Plan 013 added `url`, which `files`, the parser and `engine` use.
 
 | | One `Engine` | Layers | |
 |---|---:|---:|---:|
@@ -826,49 +963,39 @@ of 33. With one agent for each version, small differences here mean nothing.
 
 ## Other projects
 
-Tried without tuning. The engine stops at the first thing it does not support.
-
-| Project | First stop in plan 007 | First stop after plan 009 |
-|---|---|---|
-| Bulma | modules | same CSS as Grass |
-| Grafana | modules | same CSS as Grass |
-| Tabler | `if(sass(...): ...; else: ...)` | a selector that ends with a combinator |
-| Font Awesome | modules | a line break inside `:is(...)` |
-| govuk-frontend | modules | an escape in an identifier |
-| Mastodon | modules | a custom property over several lines |
-| reveal.js | not tried | `meta.load-css()` |
-| Vuetify, Quasar | not tried | the indented syntax |
-
-[Plan 011](#seven-projects-nobody-tuned-it-for) made all of these work but reveal.js, and
-USWDS. AdminLTE, video.js, Minimal Mistakes and Just the Docs need files that the corpus
-cache did not have, and fail in both engines.
+Plan 007 tried other projects without tuning, and all but Bootstrap stopped at something that the
+engine did not know. All of them work now, and so do AdminLTE, Video.js, Minimal Mistakes and
+Just the Docs. The last two are Jekyll themes, whose entries are not plain Sass, so
+`gates/entries` has one for each.
 
 ## What it leaves out
 
 Nothing is skipped silently. The engine refuses these with an "unsupported" error,
-so that it does not guess:
+so that it does not guess. No case of sass-spec and none of the fifteen projects needs one:
 
-- files: plain CSS, import-only files, `file:` URLs without an importer, URLs that would
-  have to be normalized, UTF-16, `@forward` of a `sass:` module
-- modules: `meta.module-variables()` and its relatives, `meta.get-module()` and `meta.load()`
-- `%` alone and `=` as in `alpha(opacity=50)`
-- in `sass:selector`: `is-superselector()`, `extend()`, `unify()` and `replace()`
-- `random()`, `unique-id()`, `string.split()`, and `call()` with a string
-- calculations in capitals, with a vendor prefix, or with a list
-- the CSS conditions of `if()`, and some `@supports` and `@media` forms
-- selectors with namespaces, `&` at the top level, and an escape in the argument of
-  `:nth-child()`
-- a few warnings about combinators in wrong places: where an `@extend` changes the
-  selector, or where its parent ends with a combinator
-- an `@extend` that Dart Sass itself crashes at, or that needs over 100,000 steps
-- where Dart Sass's result depends on what it ran or looked up before, if modules
-  and `@import` in a block come together: a variable of the block that a file also
-  forwards, a mixin or function that is defined again by such an import, and a hidden
-  rule after an at-rule next to such a file
-- a file that forwards by importing, above one that replaces what it forwards
-- hosts: a default value in a function's signature that uses a variable or a call
+- **Too much for the stack**: blocks or parentheses nested over 800 deep, and calls nested over
+  400 deep. Dart Sass as an npm package overflows its own stack at about 300 calls.
+- **An `@extend` that Dart Sass fails at**, by a crash or by never finishing, or that needs over
+  100,000 steps. (Bulma needs 584.)
+- **An empty `url()` in a compressed `@import`**: Dart Sass crashes.
+- **`@import` in a block, of files that use or forward modules**, where the result depends on what Dart
+  Sass looked up before:
+  - a mixin or function of a block, used by a file that a mixin loads, or defined again because the block
+    runs again
+  - a file that forwards a variable, mixin or function that the block around its `@import` also has, and
+    `!global` with such a variable
+  - a hidden rule after an at-rule next to such a file
+  - a file that forwards by importing, above one that replaces what it forwards
+- **Hosts**: a default value in a function's signature that uses a variable.
 
-`tests/engine.rs` has a case for each group, not for every form.
+`vars/mod.rs`, `engine/hosted.rs`, `engine/call.rs` and `sheet/extend.rs` also have a few that a user
+never sees: the engine starts over with more bookkeeping, or they guard against a mistake in the
+engine itself.
+
+Three small differences in messages are known. If a variable in a parent's selector changes inside of the
+rule, or if the target of an `@extend` across `@media` is inside of `:not()`, an error can underline a
+different part of the selector. And a `)` that comes from interpolation in an unquoted, compressed
+`@import url(...)` is not escaped the same way.
 
 ## Checks
 
@@ -877,22 +1004,17 @@ Every check compares with Dart Sass 1.109.0.
 - **Bootstrap** (276,927 bytes) and **Bulma** (763,799 bytes) are identical.
 - **Changed settings**, one at a time: 48 of 48 for Bootstrap, 30 of 30 for Bulma and ten
   for each of the seven projects of plan 011 are identical.
-- **CSS, messages and source maps** of all ten projects are those of Dart Sass.
-- **Compressed CSS** of the ten projects, with its source map, is that of Dart
-  Sass.
-- **sass-spec** of Dart Sass 1.109.0: 12,604 of 14,497 cases pass, 10,417 with the expected
-  CSS and 2,187 with the expected error text. 1,893 are
-  refused, which counts as a failure. None gives wrong CSS, accepts invalid input or
-  rejects valid input.
-  `gates/spec-passing.txt` names those that pass, and losing one fails the check.
+- **CSS, messages and source maps** of all fifteen projects are those of Dart Sass, printed
+  normally and compressed.
+- **sass-spec** of Dart Sass 1.109.0: all 14,497 cases pass, 11,923 with the expected CSS and 2,574 with
+  the expected error. Their warnings count too. `gates/spec-passing.txt` names them, and losing one fails the check.
 - **Random stylesheets**: CSS, every message and every mapping. This check is not part
   of `gates/all.sh`. The last full run, against Dart Sass 1.101.0, made 60,000 cases, 2,000 for each of 30 areas, from a new seed;
   59,590 are distinct. No CSS or mapping is wrong. Dart Sass compiles 47,084 of the
   cases, the engine refuses 2,546, and in 1,349 Dart Sass ran out of time, most of them
   with `@extend`. Nine differ: six in the text of an error, one in a warning, and two
-  took longer than the quarter of a second that the check allows. One of these two does so
-  every time, with the right result in 0.09 seconds. Runs before it found the bugs named
-  above, so there may be more that are as rare.
+  took longer than the quarter of a second that the check allows. Random stylesheets are
+  not part of the goal any more, and were not run for plan 013.
 - **Settings of every timing**: same process, one thread, files in memory,
   mimalloc for both, a fresh compile per run including cleanup, 60 rounds or more
   that alternate the engines after 6 warm-ups. The table of plan 007 is the first
@@ -928,10 +1050,11 @@ checks while something is being timed.
 ```sh
 cd bench/diagnostics/new-engine
 corpus=/path/to/bench/real-world/.cache
-gates/all.sh $corpus target/sass-spec/spec     # builds, fetches sass-spec, then every check (1 min)
+gates/all.sh $corpus target/sass-spec/spec     # builds, fetches sass-spec, then every check (3 min)
 gates/fuzz.sh 7 1000                           # random stylesheets from seed 7 (1 min)
 ./check.sh                                     # builds what the timings use (1 min)
-node gates/times.mjs $corpus                   # the ten projects in three modes (70 s)
+gates/corpus.sh $corpus /tmp/projects          # links to the projects, with the entries that two need
+node gates/times.mjs /tmp/projects             # the fifteen projects in three modes (2 min)
 gates/time.sh $corpus                          # the table of plan 007 (20 s)
 ./target/release/compare time --mode map --root $corpus/bulma --entry bulma.scss
 gates/shares.sh $corpus                        # what each rule is worth (6 min)
@@ -944,6 +1067,7 @@ entry is `public/sass/grafana.dark.scss`, with `--load-path public/sass`.
 |---|---|
 | [src/values](src/values) | Values, operators, calculations and built-in functions |
 | [src/files.rs](src/files.rs) | Finds the files that `@use` and `@import` name |
+| [src/url.rs](src/url.rs) | Reads URLs as Dart does |
 | [src/vars](src/vars) | The names of each module, `@use` and `@forward`, and remembered results |
 | [src/program/parse](src/program/parse) | Parses a file and turns variables into slots |
 | [src/sheet](src/sheet) | Selectors, `@extend`, the output buffer, the order of rules and source maps |
