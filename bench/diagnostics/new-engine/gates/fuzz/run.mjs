@@ -15,6 +15,7 @@ import {compressed} from './compressed.mjs';
 import {calculations, combinators, raw} from './css.mjs';
 import {extendModules, extendOneFile, extendPlaces} from './extend.mjs';
 import {escapes, features, syntax} from './features.mjs';
+import {functions} from './functions.mjs';
 import {hosted} from './hosted.mjs';
 import {imports, importsCss} from './imports.mjs';
 import {placed} from './load.mjs';
@@ -26,7 +27,7 @@ import {colors, numbers} from './values.mjs';
 import {warnings} from './warnings.mjs';
 
 const areas = {extendOneFile, extendModules, extendPlaces, nest, colors, numbers, loops, globals, scopes, placed, imports, importsCss, callables, hosted, compressed, features, syntax, escapes, warnings, maps, mistakes,
-  raw, calculations, combinators};
+  raw, calculations, combinators, functions};
 const [binary, seed, count = '1000', only, number] = process.argv.slice(2);
 if (!seed) throw new Error('usage: run.mjs ENGINE SEED [cases per area] [area] [case number]');
 const sass = process.env.SASS

@@ -210,6 +210,15 @@ pub static BUILTINS: &[Builtin] = &[
         }
         merge_at(e, first, &a[1..a.len() - 1], last)
     }),
+    f("map.deep-merge", &["map1", "map2"], 2, |e, a| {
+        let first = the_map(e, a[0], "map1")?;
+        let last = the_map(e, a[1], "map2")?;
+        Ok(deep_merge(e, first, last))
+    }),
+    rest("map.deep-remove", &["map", "key"], 2, |e, a| {
+        let map = the_map(e, a[0], "map")?;
+        Ok(deep_remove(e, map, &a[1..]))
+    }),
     rest("map-remove", &["map"], 1, |e, a| {
         let map = the_map(e, a[0], "map")?;
         let kept: Vec<MapEntry> =
@@ -465,6 +474,51 @@ pub static BUILTINS: &[Builtin] = &[
             return unsupported("math.div() with something other than numbers");
         }
         e.binary(Op::Div, a[0], a[1])
+    }),
+    f("math.sin", NUMBER, 1, |e, a| of_angle(e, a, CalcKind::Sin)),
+    f("math.cos", NUMBER, 1, |e, a| of_angle(e, a, CalcKind::Cos)),
+    f("math.tan", NUMBER, 1, |e, a| of_angle(e, a, CalcKind::Tan)),
+    f("math.asin", NUMBER, 1, |e, a| of_plain(e, a, CalcKind::Asin, NUMBER)),
+    f("math.acos", NUMBER, 1, |e, a| of_plain(e, a, CalcKind::Acos, NUMBER)),
+    f("math.atan", NUMBER, 1, |e, a| of_plain(e, a, CalcKind::Atan, NUMBER)),
+    f("math.sqrt", NUMBER, 1, |e, a| of_plain(e, a, CalcKind::Sqrt, NUMBER)),
+    f("math.pow", &["base", "exponent"], 2, |e, a| of_plain(e, a, CalcKind::Pow, &["base", "exponent"])),
+    f("math.log", &["number", "base"], 1, |e, a| {
+        let given = if matches!(a[1].k(), K::Undef | K::Null) { 1 } else { 2 };
+        of_plain(e, &a[..given], CalcKind::Log, &["number", "base"])
+    }),
+    f("math.atan2", &["y", "x"], 2, |e, a| {
+        let (_, y) = number_named(e, a[0], "y")?;
+        number_named(e, a[1], "x")?;
+        let x = converted(e, a[1], "x", a[0], "y")?;
+        Ok(e.degrees(y.atan2(x)))
+    }),
+    rest("math.hypot", &[], 1, |e, a| {
+        let mut sum = 0.0;
+        for &v in a {
+            e.number(v, "")?;
+        }
+        for (i, &v) in a.iter().enumerate() {
+            let n = converted(e, v, &format!("numbers[{}]", i + 1), a[0], "numbers[1]")?;
+            sum += n * n;
+        }
+        Ok(V::Num(e.number(a[0], "")?.0, sum.sqrt()))
+    }),
+    f("math.clamp", &["min", "number", "max"], 3, |e, a| {
+        for (&v, name) in a.iter().zip(["min", "number", "max"]) {
+            number_named(e, v, name)?;
+        }
+        converted(e, a[1], "number", a[0], "min")?;
+        converted(e, a[2], "max", a[0], "min")?;
+        let reaches = |a: V, b: V| -> R<bool> { Ok(!fuzzy_lt(e.number(a, "")?.1, converted(e, b, "", a, "")?)) };
+        let [min, number, max] = [a[0], a[1], a[2]];
+        Ok(if reaches(min, max)? || reaches(min, number)? {
+            min
+        } else if reaches(number, max)? {
+            max
+        } else {
+            number
+        })
     }),
     f("math.round", NUMBER, 1, |e, a| rounding(e, a, f64::round)),
     f("math.abs", NUMBER, 1, |e, a| rounding(e, a, f64::abs)),
@@ -722,6 +776,78 @@ fn merge_at(e: &mut Values, map: Map, keys: &[V], other: Map) -> R<V> {
     };
     let entry = e.entry(keys[0], merged);
     Ok(e.map_merge(map, &[entry]))
+}
+
+/// Merges `other` into `map`, and the maps under the same key in turn.
+fn deep_merge(e: &mut Values, map: Map, other: Map) -> V {
+    if map.entries().is_empty() || other.entries().is_empty() {
+        return e.map(if map.entries().is_empty() { other.entries() } else { map.entries() });
+    }
+    let mut merged = other.entries().to_vec();
+    for entry in &mut merged {
+        let Some(at) = e.map_find(map, entry.key) else { continue };
+        let own = map.entries()[at].value;
+        let (Some(first), Some(last)) = (e.as_map(own), e.as_map(entry.value)) else { continue };
+        let keep = last.entries().is_empty() && (matches!(own.k(), K::Map(_)) || matches!(entry.value.k(), K::List(_)));
+        entry.value = if keep { own } else { deep_merge(e, first, last) };
+    }
+    e.map_merge(map, &merged)
+}
+
+/// Removes what `keys` lead to. As in Dart Sass, a map that lacks the last key
+/// but one gets it, with null.
+fn deep_remove(e: &mut Values, map: Map, keys: &[V]) -> V {
+    let mut entries = map.entries().to_vec();
+    let at = e.map_find(map, keys[0]);
+    if let (Some(at), 1) = (at, keys.len()) {
+        entries.remove(at);
+    }
+    if keys.len() > 1 {
+        let own = at.map_or(V::Null, |at| entries[at].value);
+        let changed = match e.as_map(own) {
+            Some(inner) if keys.len() > 2 || e.map_find(inner, keys[1]).is_some() => deep_remove(e, inner, &keys[1..]),
+            _ => own,
+        };
+        match at {
+            Some(at) => entries[at].value = changed,
+            None if keys.len() == 2 => entries.push(e.entry(keys[0], changed)),
+            None => {}
+        }
+    }
+    e.map(&entries)
+}
+
+/// The number `v` in the unit of the number `other`. Both are arguments.
+fn converted(e: &Values, v: V, name: &str, other: V, other_name: &str) -> R<f64> {
+    let ((u, n), (wanted, _)) = (e.number(v, "")?, e.number(other, "")?);
+    if u == wanted {
+        return Ok(n);
+    }
+    let one = u == 0 || wanted == 0;
+    match e.unit_factor(u, wanted).filter(|_| !one) {
+        Some(factor) => Ok(n * factor),
+        None => {
+            let why = if one { " (one has units and the other doesn't)" } else { "" };
+            let (v, other) = (e.show(v), e.show(other));
+            error(format!("${name}: {v} and ${other_name}: {other} have incompatible units{why}."))
+        }
+    }
+}
+
+fn of_angle(e: &mut Values, a: &[V], kind: CalcKind) -> R<V> {
+    number_named(e, a[0], "number")?;
+    e.calculate(kind, 0, a)
+}
+
+/// A function of numbers without units.
+fn of_plain(e: &mut Values, a: &[V], kind: CalcKind, names: &[&str]) -> R<V> {
+    let numbers = a.iter().zip(names).map(|(&v, name)| Ok((number_named(e, v, name)?.0, v, name)));
+    for (unit, v, name) in numbers.collect::<R<Vec<_>>>()? {
+        if unit != 0 {
+            return error(format!("${name}: Expected {} to have no units.", e.show(v)));
+        }
+    }
+    e.calculate(kind, 0, a)
 }
 
 fn extreme(e: &mut Values, a: &[V], min: bool) -> R<V> {

@@ -256,7 +256,7 @@ impl<'a> Values<'a> {
             CalcKind::Sqrt | CalcKind::Exp => {
                 let K::Num(..) = values[0].k() else { return whole(self, values) };
                 let n = self.without_unit(values[0])?;
-                Ok(V::Num(0, if kind == CalcKind::Sqrt { n.sqrt() } else { power(std::f64::consts::E, n) }))
+                Ok(V::Num(0, if kind == CalcKind::Sqrt { n.sqrt() } else { std::f64::consts::E.powf(n) }))
             }
             CalcKind::Sign => match values[0].k() {
                 K::Num(_, n) if n.is_nan() || n == 0.0 => Ok(values[0]),
@@ -284,7 +284,7 @@ impl<'a> Values<'a> {
                     return Ok(self.new_calc(plain, values));
                 }
                 let (base, exponent) = (self.without_unit(simple[0])?, self.without_unit(simple[1])?);
-                Ok(V::Num(0, power(base, exponent)))
+                Ok(V::Num(0, base.powf(exponent)))
             }
             CalcKind::Log => {
                 if !values.iter().all(|v| matches!(v.k(), K::Num(..))) {
@@ -366,7 +366,7 @@ impl<'a> Values<'a> {
         }
     }
 
-    fn degrees(&mut self, radians: f64) -> V {
+    pub(super) fn degrees(&mut self, radians: f64) -> V {
         V::Num(self.intern("deg"), radians * (180.0 / std::f64::consts::PI))
     }
 }
@@ -382,11 +382,6 @@ fn enough(values: &[V], wanted: usize) -> R<()> {
     }
     let were = if values.len() == 1 { "was" } else { "were" };
     error(format!("{wanted} arguments required, but only {} {were} passed.", values.len()))
-}
-
-/// A power as JavaScript has it.
-fn power(base: f64, exponent: f64) -> f64 {
-    if exponent.is_nan() || exponent.is_infinite() && base.abs() == 1.0 { f64::NAN } else { base.powf(exponent) }
 }
 
 /// Rounds `n` to a multiple of `step`, which is `own` in its own unit.

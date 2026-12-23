@@ -74,6 +74,20 @@ const SIGNATURES: &[(&str, &str, &[&str])] = &[
     ("change-color", "sass:color", &["change($color, $kwargs...)"]),
     ("ie-hex-str", "sass:color", &["ie-hex-str($color)"]),
     ("math.div", "sass:math", &["div($number1, $number2)"]),
+    ("math.sin", "sass:math", &["sin($number)"]),
+    ("math.cos", "sass:math", &["cos($number)"]),
+    ("math.tan", "sass:math", &["tan($number)"]),
+    ("math.asin", "sass:math", &["asin($number)"]),
+    ("math.acos", "sass:math", &["acos($number)"]),
+    ("math.atan", "sass:math", &["atan($number)"]),
+    ("math.sqrt", "sass:math", &["sqrt($number)"]),
+    ("math.pow", "sass:math", &["pow($base, $exponent)"]),
+    ("math.log", "sass:math", &["log($number, $base: null)"]),
+    ("math.atan2", "sass:math", &["atan2($y, $x)"]),
+    ("math.clamp", "sass:math", &["clamp($min, $number, $max)"]),
+    ("math.hypot", "sass:math", &["hypot($numbers...)"]),
+    ("map.deep-merge", "sass:map", &["deep-merge($map1, $map2)"]),
+    ("map.deep-remove", "sass:map", &["deep-remove($map, $key, $keys...)"]),
     ("math.round", "sass:math", &["round($number)"]),
     ("math.abs", "sass:math", &["abs($number)"]),
     ("color.channel", "sass:color", &["channel($color, $channel, $space: null)"]),
@@ -166,7 +180,7 @@ pub fn misfit(function: &str, count: usize, names: &[&str]) -> Option<Misfit> {
             let declaration = Some(("sass:list", "slash($elements...)"));
             return Some(Misfit { message: unknown_names(names), declaration });
         }
-        ("math.min" | "math.max", 0) => return without("At least one argument must be passed."),
+        ("math.min" | "math.max" | "math.hypot", 0) => return without("At least one argument must be passed."),
         _ => {}
     }
     let &(_, module, declarations) = SIGNATURES.iter().find(|s| s.0 == function)?;
