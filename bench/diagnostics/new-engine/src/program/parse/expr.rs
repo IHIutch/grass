@@ -405,7 +405,8 @@ impl<'a> Parser<'_, 'a> {
     }
 
     fn list(&mut self, items: &[u32], sep: Sep, brackets: bool) -> u32 {
-        if let Some(values) = self.literals(items) {
+        // A calculation looks at the parts of a list.
+        if let Some(values) = self.literals(items).filter(|_| !self.in_calc) {
             let v = self.v.list(&values, sep, brackets);
             return self.lit(v);
         }
@@ -1103,7 +1104,7 @@ impl<'a> Parser<'_, 'a> {
             first
         };
         self.expect(b')')?;
-        if map || self.in_calc && e != first {
+        if map || matches!(self.ast.exprs[e as usize], Expr::Paren(inner) if inner == first) {
             self.is_at(e, start, self.at);
         }
         // These divide wherever the parentheses are.

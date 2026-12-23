@@ -177,6 +177,11 @@ impl Vars {
         self.results.impure();
     }
 
+    /// Drops the results of functions, which would not be the same now.
+    pub fn forget_results(&mut self) {
+        self.results.forget();
+    }
+
     /// The result of a call if it is known. Otherwise the call runs until
     /// `leave_function`.
     #[inline]

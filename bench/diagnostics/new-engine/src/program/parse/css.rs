@@ -65,7 +65,7 @@ impl<'a> Parser<'_, 'a> {
             Some(b) => {
                 let sym = self.v.intern_static(b.name);
                 let slot = self.no_function();
-                let call = self.push_call(Call { dynamic_name: name, ..self.call_to(sym, sym, slot, args) });
+                let call = self.push_call(Call { dynamic_name: name, ..self.call_to(id, sym, slot, args) });
                 self.push(Expr::Call(call))
             }
             None => self.css_call(name, args),

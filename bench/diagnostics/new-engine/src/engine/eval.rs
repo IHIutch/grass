@@ -12,7 +12,7 @@ use crate::program::*;
 use crate::report::Style;
 use crate::sheet::{Map, Sheet};
 use crate::values::builtins::{self, Builtin, Does, BUILTINS};
-use crate::values::calc::CalcKind;
+use crate::values::calc::{calc_symbol, CalcKind};
 use crate::values::signatures::{too_many, unknown_names};
 use crate::values::sass_modules::{behaves_as, builtin_mixin_name, builtin_module};
 use crate::values::*;
@@ -93,6 +93,8 @@ pub(super) struct Run {
     pub kept: Vec<usize>,
     /// The open style rules, if messages are wanted.
     pub rules: Vec<OpenRule>,
+    /// Whether calculations stay as they are written, as in `@supports`.
+    pub keep_calculations: bool,
 }
 
 /// A style rule for warnings about its selector.
@@ -181,6 +183,7 @@ impl<'a> Engine<'a> {
                 notices: Vec::new(),
                 kept: Vec::new(),
                 rules: Vec::new(),
+                keep_calculations: false,
             },
             style: &options.style,
             said: Said::new(options.messages),
@@ -2014,11 +2017,7 @@ impl<'a> Engine<'a> {
         let builtin = call.sym.wrapping_sub(FIRST_NAME);
         if let Some(b) = BUILTINS.get(builtin as usize) {
             if let Some(kind) = b.calc {
-                let v = self.calculation(kind, call.name, &call.args);
-                if !self.v.said.is_empty() {
-                    self.pass_on(self.ast.expr_spans[e as usize]);
-                }
-                if let Some(v) = v? {
+                if let Some(v) = self.calculation(kind, &call, e)? {
                     return Ok(v);
                 }
                 if call.dynamic_name.len > 0 {
@@ -2037,9 +2036,10 @@ impl<'a> Engine<'a> {
         let name = self.v.text(call.name);
         if name.bytes().any(|b| b.is_ascii_uppercase()) {
             let lower = name.to_ascii_lowercase();
-            let known = BUILTINS.iter().any(|b| b.calc.is_some() && b.name == lower);
-            if known {
-                return unsupported("calculations written in capitals");
+            if let Some(kind) = BUILTINS.iter().find(|b| b.name == lower).and_then(|b| b.calc) {
+                if let Some(v) = self.calculation(kind, &call, e)? {
+                    return Ok(v);
+                }
             }
         }
         self.plain_call(call.name, &call.args, e)
@@ -2316,11 +2316,19 @@ impl<'a> Engine<'a> {
 
     // ---- calculations ---------------------------------------------------
 
-    /// Evaluates a calculation, or returns `None` if the Sass function of
-    /// the same name applies instead.
-    fn calculation(&mut self, kind: CalcKind, name: u32, args: &Args) -> R<Option<V>> {
+    /// Evaluates the call `e` of a calculation, or returns `None` if the Sass
+    /// function of the same name applies instead.
+    fn calculation(&mut self, kind: CalcKind, call: &Call, e: u32) -> R<Option<V>> {
+        let v = self.calculate(kind, call.name, &call.args);
+        if !self.v.said.is_empty() {
+            self.pass_on(self.ast.expr_spans[e as usize]);
+        }
+        v
+    }
+
+    fn calculate(&mut self, kind: CalcKind, name: u32, args: &Args) -> R<Option<V>> {
         let simple = args.named_len == 0 && args.rest == NONE;
-        if kind == CalcKind::Abs && simple && args.len == 1 {
+        if kind == CalcKind::Abs && simple && args.len == 1 && !self.run.keep_calculations {
             // A number in a variable, by far the commonest argument.
             if let Expr::Local(slot) = self.ast.exprs[self.ast.extra[args.start as usize] as usize] {
                 if let K::Num(u, n) = self.local(slot).k() {
@@ -2340,14 +2348,16 @@ impl<'a> Engine<'a> {
             let what = if args.named_len > 0 { "Keyword" } else { "Rest" };
             return error(format!("{what} arguments can't be used with calculations."));
         }
-        if args.len == 0 {
-            return error("Missing argument.");
-        }
+        kind.check_count(args.len as usize)?;
         let legacy = if kind.legacy() { name } else { NONE };
         let mut values = Vec::with_capacity(args.len as usize);
         for i in 0..args.len {
             let v = self.calc_operand(self.ast.extra[(args.start + i) as usize], legacy)?;
-            values.push(if kind == CalcKind::Pow { v } else { self.v.calc_simplify(v)? });
+            let whole = kind == CalcKind::Pow || self.run.keep_calculations;
+            values.push(if whole { v } else { self.v.calc_simplify(v)? });
+        }
+        if self.run.keep_calculations {
+            return Ok(Some(self.v.new_calc(name, &values)));
         }
         self.v.calculate(kind, name, &values).map(Some).map_err(|e| self.calculation_failed(e, args, &values))
     }
@@ -2406,6 +2416,9 @@ impl<'a> Engine<'a> {
                 }
                 let a = self.calc_operand(a, legacy)?;
                 let b = self.calc_operand(b, legacy)?;
+                if self.run.keep_calculations {
+                    return Ok(self.v.calc_operation(calc_symbol(op), a, b));
+                }
                 let result = self.v.calc_operate(op, a, b, legacy);
                 if !self.v.said.is_empty() {
                     self.pass_on(self.ast.expr_spans[e as usize]);
@@ -2415,6 +2428,9 @@ impl<'a> Engine<'a> {
             Expr::Div(a, b) | Expr::Slash(a, b) => {
                 let a = self.calc_operand(a, legacy)?;
                 let b = self.calc_operand(b, legacy)?;
+                if self.run.keep_calculations {
+                    return Ok(self.v.calc_operation(b'/', a, b));
+                }
                 let result = self.v.calc_operate(Op::Div, a, b, legacy);
                 return result.map_err(|error| located(error, self.ast.expr_spans[e as usize]));
             }
@@ -2427,7 +2443,6 @@ impl<'a> Engine<'a> {
                     "nan" => V::Num(0, f64::NAN),
                     _ => V::Str(false, id),
                 },
-                K::List(_) => return unsupported("a list in a calculation"),
                 K::Num(..) => return Ok(self.ast.lits[l as usize]),
                 _ => return error_at("This expression can't be used in a calculation.", Marks::at(self.ast.expr_spans[e as usize])),
             },
@@ -2440,7 +2455,9 @@ impl<'a> Engine<'a> {
             | Expr::If(_)
             | Expr::UnevenIf(_) => self.expr(e)?,
             Expr::Text(false, _) if self.calc_safe(e) => self.expr(e)?,
-            Expr::List(_) => return unsupported("a list in a calculation"),
+            Expr::List(l) if matches!(self.ast.lists[l as usize], ListExpr { sep: Sep::Space, brackets: false, .. }) => {
+                return self.calc_list(l, legacy);
+            }
             Expr::Bin(..) => {
                 // At the operator.
                 return error_at("This operation can't be used in a calculation.", Marks::at(self.operator_of(e)));
@@ -2458,6 +2475,32 @@ impl<'a> Engine<'a> {
                 error_at(format!("Value {} can't be used in a calculation.", self.v.show(v)), Marks::at(at))
             }
         }
+    }
+
+    /// Values next to each other, which must be text or be next to text.
+    #[cold]
+    fn calc_list(&mut self, l: u32, legacy: u32) -> R<V> {
+        let l = self.ast.lists[l as usize];
+        let items = self.ast.extra[l.start as usize..][..l.len as usize].to_vec();
+        let values = items.iter().map(|&e| self.calc_operand(e, legacy)).collect::<R<Vec<V>>>()?;
+        let is_text = |v: V| matches!(v.k(), K::Str(..));
+        if let Some(i) = (1..values.len()).find(|&i| !is_text(values[i - 1]) && !is_text(values[i])) {
+            let at = self.ast.outer_span(items[i]);
+            if matches!(self.ast.exprs[items[i] as usize], Expr::Lit(l) if matches!(self.ast.lits[l as usize].k(), K::Num(_, n) if n < 0.0)) {
+                let message = "\"+\" and \"-\" must be surrounded by whitespace in calculations.";
+                return error_at(message, Marks::at(Span(at.0, at.0 + 1)));
+            }
+            return error_at("Missing math operator.", Marks::at(Span(self.ast.outer_span(items[i - 1]).0, at.1)));
+        }
+        let mut text = Vec::new();
+        for (i, (&v, &e)) in values.iter().zip(&items).enumerate() {
+            if i > 0 {
+                text.push(b' ');
+            }
+            let parens = matches!(v.k(), K::CalcOp(_)) && matches!(self.ast.exprs[e as usize], Expr::Paren(_));
+            self.v.write_parens(&mut text, v, parens, Form::Inspect)?;
+        }
+        Ok(self.v.str(false, &String::from_utf8(text).unwrap()))
     }
 
     #[cold]
@@ -2547,7 +2590,12 @@ impl<'a> Engine<'a> {
                 if truthy(v) { Ok(v) } else { self.operand(b) }
             }
             Expr::Not(a) => Ok(V::Bool(!truthy(self.operand(a)?))),
-            Expr::Text(quoted, t) => Ok(V::Str(quoted, self.template(t, As::Raw)?)),
+            Expr::Text(quoted, t) => {
+                let keep = std::mem::replace(&mut self.run.keep_calculations, false);
+                let text = self.template(t, As::Raw);
+                self.run.keep_calculations = keep;
+                Ok(V::Str(quoted, text?))
+            }
             Expr::List(l) => {
                 let l = self.ast.lists[l as usize];
                 let mut items = [V::Null; 8];
@@ -2622,7 +2670,7 @@ impl<'a> Engine<'a> {
                 Ok(self.sheet.parent_selector(&mut self.v))
             }
             Expr::Css(a) => {
-                let v = self.operand(a)?;
+                let v = self.supports_value(a)?;
                 let mark = self.v.draft();
                 self.v.draft_value(v, Form::Css, true)?;
                 Ok(V::Str(false, self.v.intern_draft(mark)))
@@ -2633,6 +2681,19 @@ impl<'a> Engine<'a> {
                 Ok(self.vars.read(slot))
             }
         }
+    }
+
+    /// A part of the condition of `@supports`.
+    fn supports_value(&mut self, e: u32) -> R<V> {
+        if let Expr::Lit(l) = self.ast.exprs[e as usize] {
+            return Ok(self.ast.lits[l as usize]);
+        }
+        self.run.keep_calculations = true;
+        self.vars.forget_results();
+        let v = self.expr(e);
+        self.vars.forget_results();
+        self.run.keep_calculations = false;
+        v
     }
 
     /// A value that is stored or passed on, which ends any slash that still

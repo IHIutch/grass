@@ -10142,6 +10142,16 @@ css/supports/syntax/anything.hrx::interpolated_ident/partial
 css/supports/syntax/anything.hrx::no_space
 css/supports/syntax/anything.hrx::only_space
 css/supports/syntax/anything.hrx::symbols
+css/supports/syntax/calculations.hrx::calc/contains_interpolation
+css/supports/syntax/calculations.hrx::calc/in_property_name
+css/supports/syntax/calculations.hrx::calc/interpolated
+css/supports/syntax/calculations.hrx::calc/nested
+css/supports/syntax/calculations.hrx::calc/simple
+css/supports/syntax/calculations.hrx::calc/with_operation
+css/supports/syntax/calculations.hrx::calc/with_variable
+css/supports/syntax/calculations.hrx::clamp
+css/supports/syntax/calculations.hrx::max
+css/supports/syntax/calculations.hrx::min
 css/supports/syntax/declaration.hrx::custom_prop/comma
 css/supports/syntax/declaration.hrx::custom_prop/value
 css/supports/syntax/declaration.hrx::custom_prop/whitespace
@@ -13183,6 +13193,7 @@ parser/selector.hrx::multiline
 parser/selector.hrx::newline/after_comma
 parser/selector.hrx::newline/after_comma_indented
 parser/selector.hrx::newline/no_comma
+values/calculation/abs.hrx::case_insensitive
 values/calculation/abs.hrx::error/sass_script_and_variable
 values/calculation/abs.hrx::error/syntax/invalid_arg
 values/calculation/abs.hrx::error/too_few_args
@@ -13198,6 +13209,7 @@ values/calculation/abs.hrx::preserves_units
 values/calculation/abs.hrx::sass_script
 values/calculation/abs.hrx::simplification
 values/calculation/abs.hrx::zero
+values/calculation/acos.hrx::case_insensitive
 values/calculation/acos.hrx::error/sass_script
 values/calculation/acos.hrx::error/syntax/invalid_arg
 values/calculation/acos.hrx::error/too_few_args
@@ -13213,6 +13225,7 @@ values/calculation/acos.hrx::one
 values/calculation/acos.hrx::overridden
 values/calculation/acos.hrx::simplification
 values/calculation/acos.hrx::zero
+values/calculation/asin.hrx::case_insensitive
 values/calculation/asin.hrx::error/sass_script
 values/calculation/asin.hrx::error/syntax/invalid_arg
 values/calculation/asin.hrx::error/too_few_args
@@ -13228,6 +13241,7 @@ values/calculation/asin.hrx::one
 values/calculation/asin.hrx::overridden
 values/calculation/asin.hrx::simplification
 values/calculation/asin.hrx::zero
+values/calculation/atan.hrx::case_insensitive
 values/calculation/atan.hrx::error/sass_script
 values/calculation/atan.hrx::error/too_few_args
 values/calculation/atan.hrx::error/too_many_args
@@ -13241,6 +13255,7 @@ values/calculation/atan.hrx::one
 values/calculation/atan.hrx::overridden
 values/calculation/atan.hrx::simplification
 values/calculation/atan.hrx::zero
+values/calculation/atan2.hrx::case_insensitive
 values/calculation/atan2.hrx::error/sass_script
 values/calculation/atan2.hrx::error/syntax/invalid_arg
 values/calculation/atan2.hrx::error/too_few_args
@@ -13259,6 +13274,7 @@ values/calculation/atan2.hrx::units/real_and_fake
 values/calculation/atan2.hrx::units/real_and_unknown
 values/calculation/atan2.hrx::units/same_fake
 values/calculation/atan2.hrx::units/unknown
+values/calculation/calc-size.hrx::case_insensitive
 values/calculation/calc-size.hrx::error/sass_script
 values/calculation/calc-size.hrx::error/syntax/invalid_arg
 values/calculation/calc-size.hrx::error/too_few_args
@@ -13555,6 +13571,14 @@ values/calculation/calc/error/operator.hrx::times/lhs
 values/calculation/calc/error/operator.hrx::times/rhs
 values/calculation/calc/error/operator.hrx::unary_minus
 values/calculation/calc/error/operator.hrx::unary_plus
+values/calculation/calc/error/space.hrx::number_calc
+values/calculation/calc/error/space.hrx::number_number
+values/calculation/calc/error/space.hrx::number_number_string
+values/calculation/calc/error/space.hrx::number_operation
+values/calculation/calc/error/space.hrx::number_paren
+values/calculation/calc/error/space.hrx::operation_operation
+values/calculation/calc/error/space.hrx::string_number_number
+values/calculation/calc/error/space.hrx::through_variable
 values/calculation/calc/error/syntax.hrx::dollar
 values/calculation/calc/error/syntax.hrx::double_operator
 values/calculation/calc/error/syntax.hrx::empty
@@ -13563,6 +13587,7 @@ values/calculation/calc/error/syntax.hrx::interpolation/in_function_arg
 values/calculation/calc/error/syntax.hrx::interpolation/line_noise
 values/calculation/calc/error/syntax.hrx::leading_operator
 values/calculation/calc/error/syntax.hrx::multiple_args
+values/calculation/calc/error/syntax.hrx::no_whitespace/minus/after
 values/calculation/calc/error/syntax.hrx::no_whitespace/minus/before
 values/calculation/calc/error/syntax.hrx::no_whitespace/minus/both
 values/calculation/calc/error/syntax.hrx::no_whitespace/plus/after
@@ -13592,6 +13617,7 @@ values/calculation/calc/no_operator.hrx::calculation/max/preserved
 values/calculation/calc/no_operator.hrx::calculation/max/simplified
 values/calculation/calc/no_operator.hrx::calculation/min/preserved
 values/calculation/calc/no_operator.hrx::calculation/min/simplified
+values/calculation/calc/no_operator.hrx::case_insensitive
 values/calculation/calc/no_operator.hrx::extra_whitespace
 values/calculation/calc/no_operator.hrx::function/css
 values/calculation/calc/no_operator.hrx::function/if
@@ -13695,6 +13721,16 @@ values/calculation/calc/simplify.hrx::plus/left
 values/calculation/calc/simplify.hrx::plus/right
 values/calculation/calc/simplify.hrx::times/left
 values/calculation/calc/simplify.hrx::times/right
+values/calculation/calc/space.hrx::interpolation/after
+values/calculation/calc/space.hrx::interpolation/before
+values/calculation/calc/space.hrx::interpolation/between
+values/calculation/calc/space.hrx::var/after
+values/calculation/calc/space.hrx::var/before
+values/calculation/calc/space.hrx::var/between
+values/calculation/calc/space.hrx::variable/after
+values/calculation/calc/space.hrx::variable/before
+values/calculation/calc/space.hrx::variable/between
+values/calculation/clamp.hrx::case_insensitive
 values/calculation/clamp.hrx::error/complex_unit
 values/calculation/clamp.hrx::error/known_incompatible/first
 values/calculation/clamp.hrx::error/known_incompatible/second
@@ -13720,6 +13756,7 @@ values/calculation/clamp.hrx::simplified/lower_bound/far_below
 values/calculation/clamp.hrx::simplified/lower_bound/fuzzy_equal
 values/calculation/clamp.hrx::simplified/upper_bound/far_above
 values/calculation/clamp.hrx::simplified/upper_bound/fuzzy_equal
+values/calculation/cos.hrx::case_insensitive
 values/calculation/cos.hrx::deg
 values/calculation/cos.hrx::error/sass_script
 values/calculation/cos.hrx::error/syntax/invalid_arg
@@ -13737,6 +13774,7 @@ values/calculation/cos.hrx::rad
 values/calculation/cos.hrx::simplification
 values/calculation/cos.hrx::turn
 values/calculation/cos.hrx::zero
+values/calculation/exp.hrx::case_insensitive
 values/calculation/exp.hrx::error/sass_script
 values/calculation/exp.hrx::error/syntax/invalid_arg
 values/calculation/exp.hrx::error/too_few_args
@@ -13750,6 +13788,7 @@ values/calculation/exp.hrx::positive
 values/calculation/exp.hrx::result_is_infinity
 values/calculation/exp.hrx::simplification
 values/calculation/exp.hrx::zero
+values/calculation/hypot.hrx::case_insensitive
 values/calculation/hypot.hrx::error/first_type
 values/calculation/hypot.hrx::error/sass_script
 values/calculation/hypot.hrx::error/second_type
@@ -13776,6 +13815,7 @@ values/calculation/log.hrx::base/negative
 values/calculation/log.hrx::base/one
 values/calculation/log.hrx::base/positive
 values/calculation/log.hrx::base/zero
+values/calculation/log.hrx::case_insensitive
 values/calculation/log.hrx::error/base_type
 values/calculation/log.hrx::error/number_type
 values/calculation/log.hrx::error/sass_script
@@ -13793,6 +13833,7 @@ values/calculation/log.hrx::overridden
 values/calculation/log.hrx::positive
 values/calculation/log.hrx::simplification
 values/calculation/log.hrx::zero
+values/calculation/max.hrx::case_insensitive
 values/calculation/max.hrx::error/complex_unit
 values/calculation/max.hrx::error/known_incompatible/first
 values/calculation/max.hrx::error/known_incompatible/second
@@ -13823,6 +13864,7 @@ values/calculation/max.hrx::simplified/second
 values/calculation/max.hrx::simplified/third
 values/calculation/max.hrx::simplified/unitless_and_real
 values/calculation/max.hrx::simplified/unitless_between_potentially_incompatible
+values/calculation/min.hrx::case_insensitive
 values/calculation/min.hrx::error/complex_unit
 values/calculation/min.hrx::error/known_incompatible/first
 values/calculation/min.hrx::error/known_incompatible/second
@@ -13853,6 +13895,7 @@ values/calculation/min.hrx::simplified/second
 values/calculation/min.hrx::simplified/third
 values/calculation/min.hrx::simplified/unitless_and_real
 values/calculation/min.hrx::simplified/unitless_between_potentially_incompatible
+values/calculation/mod.hrx::case_insensitive
 values/calculation/mod.hrx::equals
 values/calculation/mod.hrx::error/dividend_type
 values/calculation/mod.hrx::error/modulus_type
@@ -13888,6 +13931,7 @@ values/calculation/mod.hrx::y_infinity/positive
 values/calculation/mod.hrx::y_zero
 values/calculation/mod.hrx::zeros
 values/calculation/pow.hrx::base/negative
+values/calculation/pow.hrx::case_insensitive
 values/calculation/pow.hrx::error/base_type
 values/calculation/pow.hrx::error/exponent_type
 values/calculation/pow.hrx::error/sass_script
@@ -13904,6 +13948,7 @@ values/calculation/pow.hrx::simplification
 values/calculation/pow.hrx::x_infinity/positive
 values/calculation/pow.hrx::y_infinity/positive
 values/calculation/pow.hrx::zeros
+values/calculation/rem.hrx::case_insensitive
 values/calculation/rem.hrx::equals
 values/calculation/rem.hrx::error/dividend_type
 values/calculation/rem.hrx::error/modulus_type
@@ -13955,6 +14000,7 @@ values/calculation/round/error.hrx::two_argument/units/real_and_unitless
 values/calculation/round/error.hrx::two_argument/x_type
 values/calculation/round/error.hrx::two_argument/y_type
 values/calculation/round/one_argument.hrx::calc_unsafe_in_binary_operator
+values/calculation/round/one_argument.hrx::case_insensitive
 values/calculation/round/one_argument.hrx::math/slash_as_division
 values/calculation/round/one_argument.hrx::negative
 values/calculation/round/one_argument.hrx::overridden
@@ -14040,6 +14086,7 @@ values/calculation/round/three_arguments.hrx::strategy/interpolation
 values/calculation/round/three_arguments.hrx::strategy/unknown_variable
 values/calculation/round/three_arguments.hrx::units/real_and_unknown
 values/calculation/round/three_arguments.hrx::units/unknown
+values/calculation/round/two_arguments.hrx::case_insensitive
 values/calculation/round/two_arguments.hrx::equals
 values/calculation/round/two_arguments.hrx::lower_multiple/number_is_bigger
 values/calculation/round/two_arguments.hrx::lower_multiple/number_is_negative
@@ -14071,6 +14118,7 @@ values/calculation/round/two_arguments.hrx::upper_multiple/number_is_bigger
 values/calculation/round/two_arguments.hrx::upper_multiple/number_is_half
 values/calculation/round/two_arguments.hrx::upper_multiple/number_is_negative
 values/calculation/round/two_arguments.hrx::upper_multiple/number_is_smaller
+values/calculation/sign.hrx::case_insensitive
 values/calculation/sign.hrx::error/sass_script
 values/calculation/sign.hrx::error/syntax/invalid_arg
 values/calculation/sign.hrx::error/too_few_args
@@ -14085,6 +14133,7 @@ values/calculation/sign.hrx::preserves_units
 values/calculation/sign.hrx::simplification
 values/calculation/sign.hrx::zero
 values/calculation/sign.hrx::zero_fuzzy
+values/calculation/sin.hrx::case_insensitive
 values/calculation/sin.hrx::deg
 values/calculation/sin.hrx::error/sass_script
 values/calculation/sin.hrx::error/syntax/invalid_arg
@@ -14103,6 +14152,7 @@ values/calculation/sin.hrx::rad
 values/calculation/sin.hrx::simplification
 values/calculation/sin.hrx::turn
 values/calculation/sin.hrx::zero
+values/calculation/sqrt.hrx::case_insensitive
 values/calculation/sqrt.hrx::error/sass_script
 values/calculation/sqrt.hrx::error/syntax/invalid_arg
 values/calculation/sqrt.hrx::error/syntax/too_few_args
@@ -14115,6 +14165,7 @@ values/calculation/sqrt.hrx::overridden
 values/calculation/sqrt.hrx::simplification
 values/calculation/sqrt.hrx::units/unitless
 values/calculation/sqrt.hrx::zero
+values/calculation/tan.hrx::case_insensitive
 values/calculation/tan.hrx::deg
 values/calculation/tan.hrx::error/sass_script
 values/calculation/tan.hrx::error/syntax/invalid_arg

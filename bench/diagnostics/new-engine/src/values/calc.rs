@@ -38,6 +38,21 @@ impl CalcKind {
     pub fn legacy(self) -> bool {
         matches!(self, CalcKind::Min | CalcKind::Max | CalcKind::Round | CalcKind::Abs)
     }
+
+    /// Fails if it does not take this many arguments.
+    pub fn check_count(self, count: usize) -> R<()> {
+        let most = match self {
+            CalcKind::Min | CalcKind::Max | CalcKind::Hypot => usize::MAX,
+            CalcKind::Clamp | CalcKind::Round => 3,
+            CalcKind::Atan2 | CalcKind::Mod | CalcKind::Rem | CalcKind::Pow | CalcKind::Log | CalcKind::CalcSize => 2,
+            _ => 1,
+        };
+        match count {
+            0 => error("Missing argument."),
+            n if n > most => error(super::signatures::too_many(most, n, false)),
+            _ => Ok(()),
+        }
+    }
 }
 
 impl<'a> Values<'a> {
@@ -65,12 +80,7 @@ impl<'a> Values<'a> {
     /// calculation, or `NONE`.
     pub fn calc_operate(&mut self, op: Op, a: V, b: V, legacy: u32) -> R<V> {
         let (a, mut b) = (self.calc_simplify(a)?, self.calc_simplify(b)?);
-        let mut symbol = match op {
-            Op::Add => b'+',
-            Op::Sub => b'-',
-            Op::Mul => b'*',
-            _ => b'/',
-        };
+        let mut symbol = calc_symbol(op);
         if let (K::Num(u1, _), K::Num(u2, _)) = (a.k(), b.k()) {
             let compute = match op {
                 Op::Mul | Op::Div => true,
@@ -96,8 +106,13 @@ impl<'a> Values<'a> {
                 }
             }
         }
-        self.calc_ops.push(CalcOp { op: symbol, left: a, right: b });
-        Ok(V::CalcOp(self.calc_ops.len() as u32 - 1))
+        Ok(self.calc_operation(symbol, a, b))
+    }
+
+    /// An operation that stays one.
+    pub fn calc_operation(&mut self, op: u8, left: V, right: V) -> V {
+        self.calc_ops.push(CalcOp { op, left, right });
+        V::CalcOp(self.calc_ops.len() as u32 - 1)
     }
 
     /// Rejects numbers whose units can never combine, such as `1px + 1s`.
@@ -152,15 +167,6 @@ impl<'a> Values<'a> {
     /// The value of a calculation with these simplified arguments, of which
     /// there is at least one. `name` is how the source spells it.
     pub fn calculate(&mut self, kind: CalcKind, name: u32, values: &[V]) -> R<V> {
-        let max_args = match kind {
-            CalcKind::Min | CalcKind::Max | CalcKind::Hypot => usize::MAX,
-            CalcKind::Clamp | CalcKind::Round => 3,
-            CalcKind::Atan2 | CalcKind::Mod | CalcKind::Rem | CalcKind::Pow | CalcKind::Log | CalcKind::CalcSize => 2,
-            _ => 1,
-        };
-        if values.len() > max_args {
-            return error(super::signatures::too_many(max_args, values.len(), false));
-        }
         let plain = self.intern(&self.text(name).to_ascii_lowercase());
         let whole = |e: &mut Self, values: &[V]| {
             e.calc_verify(values)?;
@@ -368,6 +374,15 @@ impl<'a> Values<'a> {
 
     pub(super) fn degrees(&mut self, radians: f64) -> V {
         V::Num(self.intern("deg"), radians * (180.0 / std::f64::consts::PI))
+    }
+}
+
+pub fn calc_symbol(op: Op) -> u8 {
+    match op {
+        Op::Add => b'+',
+        Op::Sub => b'-',
+        Op::Mul => b'*',
+        _ => b'/',
     }
 }
 

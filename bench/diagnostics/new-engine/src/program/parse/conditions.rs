@@ -5,7 +5,6 @@
 use super::expr::{Raw, Within};
 use super::Parser;
 use crate::program::ast::*;
-use crate::values::builtins::BUILTINS;
 use crate::values::*;
 
 /// What the outermost part of a `@supports` condition is.
@@ -320,7 +319,6 @@ impl<'a> Parser<'_, 'a> {
     /// text without a meaning, or a condition that starts with interpolation.
     fn supports_declaration(&mut self, mut parts: Vec<u32>, general: bool) -> R<(Supports, Vec<u32>)> {
         let from = self.at;
-        let calls = self.ast.calls.len();
         let name = self.expression().and_then(|name| {
             self.ws()?;
             self.expect(b':')?;
@@ -349,12 +347,6 @@ impl<'a> Parser<'_, 'a> {
             self.ws()?;
             self.word(&mut parts, ": ");
             let e = self.expression()?;
-            // Calculations must keep their form.
-            if self.ast.calls[calls..].iter().any(|c| {
-                BUILTINS.get(c.sym.wrapping_sub(FIRST_NAME) as usize).is_some_and(|b| b.calc.is_some())
-            }) {
-                return self.todo("this @supports condition");
-            }
             parts.push(self.css(e));
             self.ws()?;
         }

@@ -214,6 +214,7 @@ impl<'a> Engine<'a> {
                     return unsupported("a calculation of the host without arguments");
                 }
                 let arguments = arguments.iter().map(|&v| self.v.calc_simplify(v)).collect::<R<Vec<_>>>()?;
+                kind.check_count(arguments.len())?;
                 let name = self.v.intern(name);
                 self.v.calculate(kind, name, &arguments)?
             }

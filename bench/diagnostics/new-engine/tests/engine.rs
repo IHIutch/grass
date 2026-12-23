@@ -102,8 +102,6 @@ fn refuses_what_it_does_not_support() {
         "@import 'x\\y.css';",
         "@use 'file:///x';",
         "@forward 'sass:math';",
-        // Values.
-        "a { b: CALC(1px + 2px) }",
     ];
     let wrong: Vec<_> = cases
         .iter()
@@ -174,6 +172,11 @@ fn follows_dart_sass_in_rare_cases() {
     let cases = [
         // The result of a function that is not the same each time is not kept.
         ("@function f() { @return unique-id() } a { b: f() == f() }", "a {\n  b: false;\n}\n"),
+        // It keeps the calculations of a function too, but only there.
+        (
+            "@function f() { @return calc(1px + 2px) } a { b: f() } @supports (b: f()) { a { b: f() } }",
+            "a {\n  b: 3px;\n}\n\n@supports (b: calc(1px + 2px)) {\n  a {\n    b: 3px;\n  }\n}\n",
+        ),
         // Something that prints nothing still splits the rule.
         ("a { b: c; d { } f: g }", "a {\n  b: c;\n}\na {\n  f: g;\n}\n"),
         ("@media print { @media (x) { a { b: c } } @foo; }", "@media print and (x) {\n  a {\n    b: c;\n  }\n}\n@media print {\n  @foo;\n}\n"),
