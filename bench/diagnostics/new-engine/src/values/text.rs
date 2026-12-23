@@ -57,9 +57,6 @@ impl<'a> Values<'a> {
             }
             K::Color(c) => {
                 let color = &self.colors[c as usize];
-                if color.ch.iter().chain([&color.alpha]).any(|n| !n.is_finite()) {
-                    return unsupported("a color with an infinite channel");
-                }
                 if color.format < FORMAT_FN && form != Form::Short {
                     put(out, self.text(color.format).as_bytes());
                 } else {
@@ -223,7 +220,7 @@ impl<'a> Values<'a> {
         if finite {
             write_number(out, n, form);
         } else {
-            put(out, if n.is_nan() { b"NaN" } else if n < 0.0 { b"-infinity" } else { b"infinity" });
+            put(out, infinite(n));
         }
         if finite && unit < UNIT_COMPLEX {
             return self.write_unit(out, unit);

@@ -1,7 +1,8 @@
-//! Legacy colors: RGB, HSL and HWB.
+//! Colors of every space.
 
 use super::base::NONE;
 use super::number::*;
+pub use super::space::*;
 
 pub static NAMES: [(&str, u32); 148] = [
     ("aliceblue", 0xf0f8ff), ("antiquewhite", 0xfaebd7), ("aqua", 0x00ffff), ("aquamarine", 0x7fffd4),
@@ -67,17 +68,12 @@ fn name_of(rgb: u32) -> Option<&'static str> {
     NAMES.iter().find(|n| n.1 == rgb).map(|n| n.0)
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-#[repr(u8)]
-pub enum Space {
-    Rgb,
-    Hsl,
-    Hwb,
-}
-
 #[derive(Clone, Copy, Debug)]
 pub struct Color {
     pub space: Space,
+    /// Which channels are missing, as bits of `MISSING` and `MISSING_ALPHA`.
+    pub missing: u8,
+    /// A missing one is 0.
     pub ch: [f64; 3],
     pub alpha: f64,
     /// How to print it: NONE to infer, FORMAT_FN for the color function
@@ -91,175 +87,268 @@ pub fn named(name: &str) -> Option<u32> {
     NAMES.iter().find(|n| n.0 == name).map(|n| n.1)
 }
 
+/// `n` from `min` to `max`, and never NaN.
+pub fn clamp(n: f64, min: f64, max: f64) -> f64 {
+    if n > min { n.min(max) } else { min }
+}
+
+/// How to get from one hue to another.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum HuePath {
+    Shorter,
+    Longer,
+    Increasing,
+    Decreasing,
+}
+
+impl HuePath {
+    pub fn named(name: &str) -> Option<HuePath> {
+        Some(match name.to_ascii_lowercase().as_str() {
+            "shorter" => HuePath::Shorter,
+            "longer" => HuePath::Longer,
+            "increasing" => HuePath::Increasing,
+            "decreasing" => HuePath::Decreasing,
+            _ => return None,
+        })
+    }
+}
+
 impl Color {
     pub fn from_rgb(r: f64, g: f64, b: f64, alpha: f64) -> Color {
-        Color { space: Space::Rgb, ch: [r, g, b], alpha, format: NONE }
-    }
-
-    /// An HSL color. A negative saturation means the opposite hue.
-    pub fn from_hsl([hue, s, l]: [f64; 3], alpha: f64, format: u32) -> Color {
-        let hue = if s < 0.0 && !fuzzy_eq(s, 0.0) { hue.rem_euclid(360.0) + 180.0 } else { hue };
-        Color { space: Space::Hsl, ch: [normal_hue(hue), s.abs(), l + 0.0], alpha, format }
+        Color { space: Space::Rgb, missing: 0, ch: [r, g, b], alpha, format: NONE }
     }
 
     pub fn from_hex(rgb: u32, alpha: f64) -> Color {
         Color::from_rgb(f64::from(rgb >> 16 & 255), f64::from(rgb >> 8 & 255), f64::from(rgb & 255), alpha)
     }
 
-    /// RGB channels from 0 to 255, not rounded or clamped.
-    pub fn rgb(&self) -> [f64; 3] {
-        match self.space {
-            Space::Rgb => self.ch,
-            Space::Hsl => hsl_to_rgb(self.ch),
-            Space::Hwb => {
-                let [h, w, b] = self.ch;
-                let (w, b) = (w / 100.0, b / 100.0);
-                let (w, b) = if w + b > 1.0 { (w / (w + b), b / (w + b)) } else { (w, b) };
-                let factor = 1.0 - w - b;
-                let hue = h / 360.0;
-                let f = |h| (hue_channel(0.0, 1.0, h) * factor + w) * 255.0;
-                [f(hue + 1.0 / 3.0), f(hue), f(hue - 1.0 / 3.0)]
+    /// A color with these channels as they are.
+    pub fn exact(space: Space, mut ch: [f64; 3], missing: u8, alpha: f64) -> Color {
+        if missing != 0 {
+            for (c, bit) in ch.iter_mut().zip(MISSING) {
+                *c = if missing & bit != 0 { 0.0 } else { *c };
             }
         }
+        let alpha = if missing & MISSING_ALPHA != 0 { 0.0 } else { clamp(alpha, 0.0, 1.0) };
+        Color { space, missing, ch, alpha, format: NONE }
     }
 
-    /// Hue in degrees, saturation and lightness in percent.
-    pub fn hsl(&self) -> [f64; 3] {
-        if self.space == Space::Hsl {
-            return self.ch;
+    /// A color with a hue from 0 to 360, and no channel that is NaN or -0. A
+    /// negative saturation or chroma means the opposite hue.
+    pub fn new(space: Space, mut ch: [f64; 3], missing: u8, alpha: f64) -> Color {
+        if let Some(hue) = space.hue() {
+            let mut turn = 0.0;
+            if space != Space::Hwb {
+                turn = if fuzzy_lt(ch[1], 0.0) { 180.0 } else { 0.0 };
+                ch[1] = ch[1].abs();
+            }
+            let h = ch[hue];
+            // The detour costs some digits, which `inspect()` shows.
+            let turned = within(h, 360.0) + 360.0 + turn;
+            ch[hue] = if h == 0.0 || !h.is_finite() { 0.0 } else { turned - if turned < 720.0 { 360.0 } else { 720.0 } };
         }
-        let [r, g, b] = self.rgb().map(|c| c / 255.0);
-        let (max, min) = (r.max(g).max(b), r.min(g).min(b));
-        let delta = max - min;
-        let mut hue = if max == min {
-            0.0
-        } else if max == r {
-            60.0 * (g - b) / delta + 360.0
-        } else if max == g {
-            60.0 * (b - r) / delta + 120.0
-        } else {
-            60.0 * (r - g) / delta + 240.0
-        };
-        let lightness = (min + max) / 2.0;
-        let saturation = if lightness == 0.0 || lightness == 1.0 {
-            0.0
-        } else {
-            100.0 * (max - lightness) / lightness.min(1.0 - lightness)
-        };
-        if saturation < 0.0 {
-            hue += 180.0;
-        }
-        let hue = if fuzzy_eq(saturation, 0.0) { 0.0 } else { normal_hue(hue) };
-        [hue, saturation.abs(), lightness * 100.0]
+        Color::exact(space, ch.map(|c| if c == 0.0 || c.is_nan() { 0.0 } else { c }), missing, alpha)
     }
 
-    pub fn hwb(&self) -> [f64; 3] {
-        if self.space == Space::Hwb {
-            return self.ch;
-        }
-        let rgb = self.rgb();
-        let max = rgb[0].max(rgb[1]).max(rgb[2]);
-        let min = rgb[0].min(rgb[1]).min(rgb[2]);
-        [self.hsl()[0], min / 255.0 * 100.0, 100.0 - max / 255.0 * 100.0]
+    pub fn is_missing(&self, channel: usize) -> bool {
+        self.missing & MISSING[channel] != 0
     }
 
-    /// The same color stored in another space, printed by inference.
+    pub fn alpha_missing(&self) -> bool {
+        self.missing & MISSING_ALPHA != 0
+    }
+
+    /// The same color in another space.
     pub fn to(&self, space: Space) -> Color {
-        let ch = match space {
-            Space::Rgb => self.rgb(),
-            Space::Hsl => self.hsl(),
-            Space::Hwb => self.hwb(),
-        };
-        Color { space, ch, alpha: self.alpha, format: NONE }
+        if space == self.space {
+            return *self;
+        }
+        let (ch, missing) = convert(self.space, self.ch, self.missing, space);
+        match space {
+            Space::Rgb | Space::Lab | Space::Oklab => Color::exact(space, ch, missing, self.alpha),
+            _ => Color::new(space, ch, missing, self.alpha),
+        }
+    }
+
+    /// The same, but a legacy color that had to be converted lacks no channel:
+    /// who asks for one wants every browser to know it.
+    pub fn complete_in(&self, space: Space) -> Color {
+        let c = self.to(space);
+        if c.missing != 0 && space.is_legacy() && space != self.space { Color::new(space, c.ch, 0, c.alpha) } else { c }
+    }
+
+    /// Whether a hue makes no difference.
+    pub fn is_powerless(&self, channel: usize) -> bool {
+        let [_, b, c] = self.ch;
+        self.space.hue() == Some(channel)
+            && if self.space == Space::Hwb { fuzzy_le(100.0, b + c) } else { fuzzy_eq(b, 0.0) }
+    }
+
+    pub fn in_gamut(&self) -> bool {
+        let within = |(&v, c): (&f64, &Channel)| c.is_hue() || fuzzy_le(c.min, v) && fuzzy_le(v, c.max);
+        !self.space.is_bounded() || self.ch.iter().zip(self.space.channels()).all(within)
+    }
+
+    /// The color in the gamut that is nearest in every channel.
+    pub fn clipped(&self) -> Color {
+        if self.in_gamut() {
+            return *self;
+        }
+        let mut ch = self.ch;
+        for (v, c) in ch.iter_mut().zip(self.space.channels()).filter(|(_, c)| !c.is_hue()) {
+            *v = clamp(*v, c.min, c.max);
+        }
+        Color::new(self.space, ch, self.missing, self.alpha)
+    }
+
+    /// The color in the gamut that looks most like this one: with less chroma,
+    /// and clipped as soon as nobody sees the difference.
+    pub fn mapped(&self) -> Color {
+        const VISIBLE: f64 = 0.02;
+        const EPSILON: f64 = 0.0001;
+        if self.in_gamut() {
+            return *self;
+        }
+        let origin = self.to(Space::Oklch);
+        let [lightness, mut max, hue] = origin.ch;
+        let alpha = self.missing & MISSING_ALPHA;
+        if fuzzy_le(1.0, lightness) {
+            return if self.space.is_legacy() {
+                Color::exact(Space::Rgb, [255.0; 3], alpha, self.alpha).to(self.space)
+            } else {
+                Color::new(self.space, [1.0; 3], alpha, self.alpha)
+            };
+        } else if fuzzy_le(lightness, 0.0) {
+            return Color::exact(Space::Rgb, [0.0; 3], alpha, self.alpha).to(self.space);
+        }
+        let mut clipped = self.clipped();
+        if clipped.distance(self) < VISIBLE {
+            return clipped;
+        }
+        let (mut min, mut min_in_gamut) = (0.0, true);
+        while max - min > EPSILON {
+            let chroma = (min + max) / 2.0;
+            let current =
+                Color::new(Space::Oklch, [lightness, chroma, hue], origin.missing & !MISSING[1], origin.alpha).to(self.space);
+            if min_in_gamut && current.in_gamut() {
+                min = chroma;
+                continue;
+            }
+            clipped = current.clipped();
+            let distance = clipped.distance(&current);
+            if distance >= VISIBLE {
+                max = chroma;
+                continue;
+            }
+            if VISIBLE - distance < EPSILON {
+                break;
+            }
+            min_in_gamut = false;
+            min = chroma;
+        }
+        clipped
+    }
+
+    /// How different two colors look.
+    fn distance(&self, other: &Color) -> f64 {
+        let (a, b) = (self.to(Space::Oklab).ch, other.to(Space::Oklab).ch);
+        (0..3).map(|i| (a[i] - b[i]) * (a[i] - b[i])).sum::<f64>().sqrt()
+    }
+
+    /// `weight` of this color, up to 1, and the rest of `other`, computed in
+    /// `space`. What one of them lacks comes from the other.
+    pub fn mix(&self, other: &Color, space: Space, path: HuePath, weight: f64) -> Color {
+        if fuzzy_eq(weight, 0.0) {
+            return *other;
+        } else if fuzzy_eq(weight, 1.0) {
+            return *self;
+        }
+        let (a, b) = (self.to(space), other.to(space));
+        let rest = 1.0 - weight;
+        let share = |c: &Color, weight: f64| if c.alpha_missing() { weight } else { c.alpha * weight };
+        let (of_a, of_b) = (share(self, weight), share(other, rest));
+        let missing_alpha = self.missing & other.missing & MISSING_ALPHA;
+        let alpha_of = |c: &Color, other: &Color| if c.alpha_missing() { other.alpha } else { c.alpha };
+        let alpha = alpha_of(self, other) * weight + alpha_of(other, self) * rest;
+        let mut ch = [0.0; 3];
+        for (i, c) in ch.iter_mut().enumerate() {
+            let x = if a.is_missing(i) { b.ch[i] } else { a.ch[i] };
+            let y = if b.is_missing(i) { a.ch[i] } else { b.ch[i] };
+            *c = if space.hue() == Some(i) {
+                let (x, y) = turned(x, y, path);
+                x * weight + y * rest
+            } else {
+                (x * of_a + y * of_b) / if missing_alpha != 0 { 1.0 } else { alpha }
+            };
+        }
+        Color::new(space, ch, a.missing & b.missing & !MISSING_ALPHA | missing_alpha, alpha).complete_in(self.space)
+    }
+
+    /// Whether Sass takes them for the same value.
+    pub fn equals(&self, other: &Color) -> bool {
+        if self.space != other.space {
+            let alike = |c: &Color| (c.space.is_legacy(), c.missing & MISSING_ALPHA);
+            return self.space.is_legacy() && alike(self) == alike(other) && self.to(Space::Rgb).equals(&other.to(Space::Rgb));
+        }
+        self.missing == other.missing
+            && fuzzy_eq(self.alpha, other.alpha)
+            && (0..3).all(|i| fuzzy_eq(self.ch[i], other.ch[i]))
     }
 }
 
-/// From 0 to 360. The detour costs some digits, which `inspect()` shows.
-fn normal_hue(hue: f64) -> f64 {
-    (hue.rem_euclid(360.0) + 360.0) % 360.0
-}
-
-fn hue_channel(m1: f64, m2: f64, mut hue: f64) -> f64 {
-    if hue < 0.0 {
-        hue += 1.0;
+/// Two hues with full turns added so that the way between them is `path`.
+fn turned(mut a: f64, mut b: f64, path: HuePath) -> (f64, f64) {
+    let way = b - a;
+    match path {
+        HuePath::Shorter if way > 180.0 => a += 360.0,
+        HuePath::Shorter if way < -180.0 => b += 360.0,
+        HuePath::Longer if way > 0.0 && way < 180.0 => b += 360.0,
+        HuePath::Longer if way > -180.0 && way <= 0.0 => a += 360.0,
+        HuePath::Increasing if way < 0.0 => b += 360.0,
+        HuePath::Decreasing if way > 0.0 => a += 360.0,
+        _ => {}
     }
-    if hue > 1.0 {
-        hue -= 1.0;
-    }
-    if hue < 1.0 / 6.0 {
-        m1 + (m2 - m1) * hue * 6.0
-    } else if hue < 0.5 {
-        m2
-    } else if hue < 2.0 / 3.0 {
-        m1 + (m2 - m1) * (2.0 / 3.0 - hue) * 6.0
-    } else {
-        m1
-    }
-}
-
-fn hsl_to_rgb([h, s, l]: [f64; 3]) -> [f64; 3] {
-    let hue = (h / 360.0).rem_euclid(1.0);
-    let (s, l) = (s / 100.0, l / 100.0);
-    let m2 = if l <= 0.5 { l * (s + 1.0) } else { l + s - l * s };
-    let m1 = l * 2.0 - m2;
-    [hue + 1.0 / 3.0, hue, hue - 1.0 / 3.0].map(|h| hue_channel(m1, m2, h) * 255.0)
+    (a, b)
 }
 
 impl Color {
     /// The name of an equal color, if one has a name.
     pub fn name(&self) -> Option<&'static str> {
+        if !self.space.is_legacy() || self.missing != 0 {
+            return None;
+        }
+        let ch = self.to(Space::Rgb).ch;
         if fuzzy_eq(self.alpha, 0.0) {
-            return self.rgb().iter().all(|&v| fuzzy_eq(v, 0.0)).then_some("transparent");
+            return ch.iter().all(|&v| fuzzy_eq(v, 0.0)).then_some("transparent");
         }
         let mut rgb = 0;
-        for v in self.rgb() {
+        for v in ch {
             let v = fuzzy_int(v).filter(|v| (0..256).contains(v))?;
             rgb = rgb << 8 | v as u32;
         }
         name_of(rgb).filter(|_| fuzzy_eq(self.alpha, 1.0))
     }
 
-    /// Like `inspect()` for a color just converted, whose hue is missing if it
-    /// has no effect.
-    pub fn write_converted(&self, out: &mut Vec<u8>) {
-        let [_, b, c] = self.ch;
-        let name = match self.space {
-            Space::Hsl if fuzzy_eq(b, 0.0) => "hsl",
-            Space::Hwb if fuzzy_le(100.0, b + c) => "hwb",
-            _ => return self.write(out, Form::Inspect),
-        };
-        out.extend_from_slice(name.as_bytes());
-        out.extend_from_slice(b"(none");
-        for v in [b, c] {
-            out.push(b' ');
-            write_exact(out, v);
-            out.push(b'%');
-        }
-        if !fuzzy_eq(self.alpha, 1.0) {
-            out.extend_from_slice(b" / ");
-            write_exact(out, self.alpha);
-        }
-        out.push(b')');
-    }
-
     /// Writes a color that has no source text of its own.
     pub fn write(&self, out: &mut Vec<u8>, form: Form) {
-        let max = if self.space == Space::Rgb { 255.0 } else { 100.0 };
-        let bounded = &self.ch[usize::from(self.space != Space::Rgb)..];
-        let visible = bounded.iter().all(|&v| fuzzy_le(0.0, v) && fuzzy_le(v, max));
+        if self.missing != 0 || !self.space.is_legacy() {
+            return self.write_modern(out, form);
+        }
         // Only HSL can express others, because browsers clamp the rest.
-        if form != Form::Inspect && !visible {
+        if form != Form::Inspect && !self.in_gamut() {
             return self.write_hsl(out, form);
         }
         if form != Form::Short {
             match self.space {
                 Space::Hsl => return self.write_hsl(out, form),
-                Space::Hwb if form == Form::Inspect => return self.write_hwb(out),
+                Space::Hwb if form == Form::Inspect => {
+                    return self.write_parts(out, b"hwb(", ["", "%", "%"], form);
+                }
                 Space::Rgb if self.format == FORMAT_FN => return write_rgb(out, self.ch, self.alpha, form),
                 _ => {}
             }
         }
-        let rgb = self.rgb();
+        let rgb = self.to(Space::Rgb).ch;
         if fuzzy_eq(self.alpha, 1.0) && write_hex(out, rgb, form == Form::Short) {
             return;
         }
@@ -279,32 +368,94 @@ impl Color {
     }
 
     fn write_hsl(&self, out: &mut Vec<u8>, form: Form) {
-        let opaque = fuzzy_eq(self.alpha, 1.0);
-        let [h, s, l] = self.hsl();
-        out.extend_from_slice(if opaque { b"hsl(" } else { b"hsla(" });
-        write_number(out, h, form);
+        let [h, s, l] = self.to(Space::Hsl).ch;
+        out.extend_from_slice(if fuzzy_eq(self.alpha, 1.0) { b"hsl(" } else { b"hsla(" });
+        write_channel(out, h, "", form);
         for v in [s, l] {
             out.extend_from_slice(comma(form));
-            write_number(out, v, form);
-            out.push(b'%');
+            write_channel(out, v, "%", form);
         }
         write_alpha(out, self.alpha, form);
     }
 
-    fn write_hwb(&self, out: &mut Vec<u8>) {
-        out.extend_from_slice(b"hwb(");
-        write_exact(out, self.ch[0]);
-        for v in &self.ch[1..] {
-            out.push(b' ');
-            write_exact(out, *v);
-            out.push(b'%');
+    /// Writes a color that old browsers do not know anyway.
+    fn write_modern(&self, out: &mut Vec<u8>, form: Form) {
+        let name = self.space.name();
+        let deg = if form == Form::Short { "" } else { "deg" };
+        let hue = if self.space.hue().is_some() { deg } else { "" };
+        let [_, b, c] = MISSING;
+        match self.space {
+            Space::Rgb => self.write_parts(out, b"rgb(", ["", "", ""], form),
+            Space::Hsl | Space::Hwb => self.write_parts(out, format!("{name}(").as_bytes(), [deg, "%", "%"], form),
+            Space::Lab | Space::Lch | Space::Oklab | Space::Oklch => {
+                let l = self.ch[0];
+                let max = self.space.channels()[0].max;
+                let within = |max: f64| form == Form::Inspect || fuzzy_le(0.0, l) && fuzzy_le(l, max);
+                // Browsers clamp the lightness, except in a calculation.
+                let base = if form == Form::Short { "red" } else { "black" };
+                if !within(max) && self.missing & (b | c) == 0 {
+                    let comma = comma(form);
+                    out.extend_from_slice(b"color-mix(in ");
+                    out.extend_from_slice(name.as_bytes());
+                    out.extend_from_slice(comma);
+                    self.to(Space::XyzD65).write_modern(out, form);
+                    out.extend_from_slice(if form == Form::Short { b"100%" } else { b" 100%" });
+                    out.extend_from_slice(comma);
+                    out.extend_from_slice(base.as_bytes());
+                    out.push(b')');
+                    return;
+                }
+                let from = if within(100.0) { String::new() } else { format!("from {base} ") };
+                let start = format!("{name}({from}");
+                if form == Form::Short {
+                    return self.write_parts(out, start.as_bytes(), ["", "", ""], form);
+                }
+                let shown = Color { ch: [l * 100.0 / max, self.ch[1], self.ch[2]], ..*self };
+                shown.write_parts(out, start.as_bytes(), ["%", "", hue], form);
+            }
+            _ => self.write_parts(out, format!("color({name} ").as_bytes(), ["", "", ""], form),
+        }
+    }
+
+    /// Writes the channels with these units after `start`.
+    fn write_parts(&self, out: &mut Vec<u8>, start: &[u8], units: [&str; 3], form: Form) {
+        out.extend_from_slice(start);
+        for (i, unit) in units.into_iter().enumerate() {
+            if i > 0 {
+                out.push(b' ');
+            }
+            if self.is_missing(i) {
+                out.extend_from_slice(b"none");
+            } else {
+                write_channel(out, self.ch[i], unit, form);
+            }
         }
         if !fuzzy_eq(self.alpha, 1.0) {
-            out.extend_from_slice(b" / ");
-            write_exact(out, self.alpha);
+            out.extend_from_slice(if form == Form::Short { b"/" } else { b" / " });
+            if self.alpha_missing() {
+                out.extend_from_slice(b"none");
+            } else {
+                write_number(out, self.alpha, form);
+            }
         }
         out.push(b')');
     }
+}
+
+/// Writes a channel, which only a calculation can do if it is not finite.
+fn write_channel(out: &mut Vec<u8>, n: f64, unit: &str, form: Form) {
+    if n.is_finite() {
+        write_number(out, n, form);
+        out.extend_from_slice(unit.as_bytes());
+        return;
+    }
+    out.extend_from_slice(b"calc(");
+    out.extend_from_slice(infinite(n));
+    if !unit.is_empty() {
+        out.extend_from_slice(if form == Form::Short { b"*1" } else { b" * 1" });
+        out.extend_from_slice(unit.as_bytes());
+    }
+    out.push(b')');
 }
 
 fn comma(form: Form) -> &'static [u8] {
@@ -334,7 +485,8 @@ fn write_hex(out: &mut Vec<u8>, rgb: [f64; 3], short: bool) -> bool {
 /// browsers don't round.
 fn write_rgb(out: &mut Vec<u8>, rgb: [f64; 3], alpha: f64, form: Form) {
     out.extend_from_slice(if fuzzy_eq(alpha, 1.0) { b"rgb(" } else { b"rgba(" });
-    let integer = |&v: &f64| if form == Form::Inspect { fuzzy_eq(v, v.round()) } else { v == v.round() };
+    let integer =
+        |&v: &f64| v.is_finite() && if form == Form::Inspect { fuzzy_eq(v, v.round()) } else { v == v.round() };
     let integers = rgb.iter().all(integer);
     for (i, v) in rgb.into_iter().enumerate() {
         if i > 0 {
@@ -344,8 +496,7 @@ fn write_rgb(out: &mut Vec<u8>, rgb: [f64; 3], alpha: f64, form: Form) {
             // Never -0.
             write_f64(out, v.round() + 0.0);
         } else {
-            write_number(out, v * 100.0 / 255.0, form);
-            out.push(b'%');
+            write_channel(out, v * 100.0 / 255.0, "%", form);
         }
     }
     write_alpha(out, alpha, form);

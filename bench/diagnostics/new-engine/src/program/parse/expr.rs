@@ -1150,10 +1150,7 @@ impl<'a> Parser<'_, 'a> {
         let was_calc = std::mem::replace(&mut self.in_calc, false);
         let args = self.arguments()?;
         self.in_calc = was_calc;
-        if let Some(module) = builtin {
-            let Some(function) = builtin_function(module, self.v.text(sym)) else {
-                return self.todo(&format!("{module}.{name}()"));
-            };
+        if let Some(function) = builtin.and_then(|module| builtin_function(module, self.v.text(sym))) {
             let target = behaves_as(function)?;
             let sym = self.v.intern_static(target);
             // No stylesheet can replace it, so its slot is one that stays empty.
@@ -1308,7 +1305,7 @@ impl<'a> Parser<'_, 'a> {
         let sym = self.v.symbol(text);
         let module = self.module;
         let slot = self.vars.slot(module, Member::Function, sym);
-        let mut target = (text, sym);
+        let (mut target, mut global) = ((text, sym), true);
         let star = |m: &&'static str| builtin_function(m, self.v.text(sym));
         if let Some(function) = self.star_builtins.iter().find_map(star) {
             if self.stars {
@@ -1316,9 +1313,10 @@ impl<'a> Parser<'_, 'a> {
             }
             let name = behaves_as(function)?;
             target = (name, self.v.intern_static(name));
+            global = false;
         }
         let mut call = Call { quick: quick_for(target.0, &args), ..self.call_to(name, target.1, slot, args) };
-        call.global = target.0 == text;
+        call.global = global;
         if self.v.tell && call.global && successor(text).is_some() {
             call.fresh = true;
             call.then = std::mem::replace(&mut call.quick, Quick::No);

@@ -718,7 +718,7 @@ impl<'a> Values<'a> {
         match (a.k(), b.k()) {
             (K::Slash(s), _) => self.eq(self.unslash_id(s), b),
             (_, K::Slash(s)) => self.eq(a, self.unslash_id(s)),
-            (K::Color(a), K::Color(b)) => a == b || self.color_eq(a, b),
+            (K::Color(a), K::Color(b)) => a == b || self.colors[a as usize].equals(&self.colors[b as usize]),
             (K::List(a), K::List(b)) => {
                 let (x, y) = (self.lists[a as usize], self.lists[b as usize]);
                 a == b
@@ -755,12 +755,6 @@ impl<'a> Values<'a> {
         }
     }
 
-    fn color_eq(&self, a: u32, b: u32) -> bool {
-        let (a, b) = (&self.colors[a as usize], &self.colors[b as usize]);
-        let (x, y) = if a.space == b.space { (a.ch, b.ch) } else { (a.rgb(), b.rgb()) };
-        fuzzy_eq(a.alpha, b.alpha) && (0..3).all(|i| fuzzy_eq(x[i], y[i]))
-    }
-
     /// Equal values have equal hashes.
     #[inline]
     pub fn hash(&self, v: V) -> u64 {
@@ -788,9 +782,12 @@ impl<'a> Values<'a> {
             },
             K::Slash(s) => self.hash(self.unslash_id(s)),
             K::Color(c) => {
+                let c = &self.colors[c as usize];
+                if !c.space.is_legacy() {
+                    return c.ch.iter().fold(21, |h, c| mix(h, (c * 1e11).round().to_bits()));
+                }
                 // Rounded coarsely: conversions between spaces are not exact.
-                let rgb = self.colors[c as usize].rgb();
-                rgb.iter().fold(20, |h, c| mix(h, c.round() as i64 as u64))
+                c.to(color::Space::Rgb).ch.iter().fold(20, |h, c| mix(h, c.round() as i64 as u64))
             }
             K::List(l) => {
                 let l = self.lists[l as usize];
@@ -831,7 +828,7 @@ impl<'a> Values<'a> {
         }
         let bits = |c: &Color| {
             let [x, y, z] = c.ch.map(f64::to_bits);
-            [x, y, z, c.alpha.to_bits(), (c.space as u64) << 32 | u64::from(c.format)]
+            [x, y, z, c.alpha.to_bits(), (c.space as u64) << 40 | u64::from(c.missing) << 32 | u64::from(c.format)]
         };
         let new = bits(&c);
         let hash = new.iter().fold(0, |h, &b| mix(h ^ b, 13));
@@ -954,5 +951,20 @@ impl Places {
 
     fn start(&self, hash: u64) -> usize {
         mix(hash, 0) as usize & (self.table.len() - 1)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use color::{Space, MISSING};
+
+    #[test]
+    fn equal_colors_share_an_id() {
+        let bump = Bump::new();
+        let mut values = Values::new(&bump, std::iter::empty());
+        let mut id = |missing| values.color(Color::new(Space::Oklab, [0.5, 0.0, 0.0], missing, 1.0));
+        let (zero, again, none, other) = (id(0), id(0), id(MISSING[1]), id(MISSING[2]));
+        assert!(zero == again && zero != none && none != other);
     }
 }

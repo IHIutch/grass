@@ -97,27 +97,44 @@ pub enum Separator {
     Undecided,
 }
 
-/// The channels are in the order and the units of the space: from 0 to 255 for
-/// `rgb`, otherwise degrees and then percentages.
+/// The channels are in the order and the range that CSS gives those of the
+/// space: from 0 to 255 for `rgb`, from 0 to 1 for spaces such as `display-p3`,
+/// from 0 to 100 for a lightness or another percentage, but from 0 to 1 for the
+/// lightness of `oklab` and `oklch`, and degrees for a hue. One that is missing,
+/// which CSS writes as `none`, is None.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Color {
     pub space: ColorSpace,
-    pub channels: [f64; 3],
-    pub alpha: f64,
+    pub channels: [Option<f64>; 3],
+    pub alpha: Option<f64>,
     /// How the stylesheet wrote it, if it matters.
     pub(crate) format: Option<String>,
     pub(crate) as_function: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
 pub enum ColorSpace {
     Rgb,
     Hsl,
     Hwb,
+    Srgb,
+    SrgbLinear,
+    DisplayP3,
+    DisplayP3Linear,
+    A98Rgb,
+    ProphotoRgb,
+    Rec2020,
+    XyzD65,
+    XyzD50,
+    Lab,
+    Lch,
+    Oklab,
+    Oklch,
 }
 
 impl Color {
-    pub fn new(space: ColorSpace, channels: [f64; 3], alpha: f64) -> Color {
+    pub fn new(space: ColorSpace, channels: [Option<f64>; 3], alpha: Option<f64>) -> Color {
         Color { space, channels, alpha, format: None, as_function: false }
     }
 }

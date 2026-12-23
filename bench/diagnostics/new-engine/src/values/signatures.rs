@@ -95,12 +95,27 @@ const SIGNATURES: &[(&str, &str, &[&str])] = &[
     ("math.round", "sass:math", &["round($number)"]),
     ("math.abs", "sass:math", &["abs($number)"]),
     ("color.channel", "sass:color", &["channel($color, $channel, $space: null)"]),
-    ("color.grayscale", "sass:color", &["grayscale($color)"]),
-    ("color.invert", "sass:color", &["invert($color, $weight: 100%, $space: null)"]),
+    ("color.saturate", "sass:color", &["saturate($color, $amount)"]),
+    ("color.adjust-hue", "sass:color", &["adjust-hue($color, $amount)"]),
+    ("color.space", "sass:color", &["space($color)"]),
+    ("color.to-space", "sass:color", &["to-space($color, $space)"]),
+    ("color.is-legacy", "sass:color", &["is-legacy($color)"]),
+    ("color.is-missing", "sass:color", &["is-missing($color, $channel)"]),
+    ("color.is-in-gamut", "sass:color", &["is-in-gamut($color, $space: null)"]),
+    ("color.to-gamut", "sass:color", &["to-gamut($color, $space: null, $method: null)"]),
+    ("color.same", "sass:color", &["same($color1, $color2)"]),
+    ("color.is-powerless", "sass:color", &["is-powerless($color, $channel, $space: null)"]),
+    ("hwb", "sass:color", &["hwb($channels)"]),
+    ("lab", "sass:color", &["lab($channels)"]),
+    ("lch", "sass:color", &["lch($channels)"]),
+    ("oklab", "sass:color", &["oklab($channels)"]),
+    ("oklch", "sass:color", &["oklch($channels)"]),
+    ("color", "sass:color", &["color($description)"]),
     ("map-merge", "", &["merge($map1, $map2)", "merge($map1, $args...)"]),
     ("map-remove", "", &["remove($map)", "remove($map, $key, $keys...)"]),
     ("map.set", "", &["set($map, $key, $value)", "set($map, $args...)"]),
     ("saturate", "", &["saturate($amount)", "saturate($color, $amount)"]),
+    ("color.hwb", "", &["hwb($hue, $whiteness, $blackness, $alpha: 1)", "hwb($channels)"]),
     ("rgb", "", &["rgb($red, $green, $blue, $alpha)", "rgb($red, $green, $blue)", "rgb($color, $alpha)", "rgb($channels)"]),
     ("rgba", "", &["rgba($red, $green, $blue, $alpha)", "rgba($red, $green, $blue)", "rgba($color, $alpha)", "rgba($channels)"]),
     ("hsl", "", &["hsl($hue, $saturation, $lightness, $alpha)", "hsl($hue, $saturation, $lightness)", "hsl($hue, $saturation)", "hsl($channels)"]),
@@ -133,6 +148,17 @@ fn params(declaration: &'static str) -> (Vec<Param>, bool) {
     (params, false)
 }
 
+/// The parameters of the form of a built-in function that takes `count`
+/// arguments and others called `names`, if it has several forms.
+pub fn form(function: &str, count: usize, names: &[&str]) -> Option<Vec<&'static str>> {
+    let &(_, _, declarations) = SIGNATURES.iter().find(|s| s.0 == function).filter(|s| s.2.len() > 1)?;
+    declarations.iter().find_map(|declaration| {
+        let (params, rest) = params(declaration);
+        let fits = !rest && check(&params, rest, count, names, ("", "")).is_none();
+        fits.then(|| params.iter().map(|p| p.name).collect())
+    })
+}
+
 /// The message about `count` arguments where `most` are allowed.
 pub fn too_many(most: usize, count: usize, by_name: bool) -> String {
     let positional = if by_name { "positional " } else { "" };
@@ -146,24 +172,6 @@ pub fn unknown_names(names: &[&str]) -> String {
     let others = others.iter().map(|n| format!("${n}")).collect::<Vec<_>>().join(", ");
     let or = if others.is_empty() { "" } else { " or " };
     format!("No {} named {others}{or}${last}.", plural("parameter", names.len()))
-}
-
-/// Why `color.adjust()`, `color.scale()` or `color.change()` cannot set the
-/// channels called `names`, in this order. None if it can.
-#[cold]
-pub fn foreign_channel(names: &[&str], scale: bool) -> Option<String> {
-    let spaces = [
-        ("rgb", ["red", "green", "blue"]),
-        ("hsl", ["hue", "saturation", "lightness"]),
-        ("hwb", ["hue", "whiteness", "blackness"]),
-    ];
-    let of = |name: &&&str| spaces.iter().find(|s| **name != "hue" && s.1.contains(name));
-    let (space, channels) = names.iter().find_map(|name| of(&name)).unwrap_or(&spaces[1]);
-    let own = |name: &str| channels.contains(&name) || matches!(name, "alpha" | "space");
-    if let Some(name) = names.iter().find(|name| !own(name)) {
-        return Some(format!("${name}: Color space {space} doesn't have a channel with this name."));
-    }
-    (scale && names.contains(&"hue")).then(|| "$hue: Channel isn't scalable.".to_owned())
 }
 
 /// Why `count` arguments and others called `names` do not fit the built-in

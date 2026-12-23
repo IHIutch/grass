@@ -4,7 +4,7 @@
 use super::call::ArgList;
 use super::eval::*;
 use crate::files::File;
-use crate::host::{ Arguments, Color as HostColor, ColorSpace, Host, Number, Reference, Separator, Value};
+use crate::host::{ Arguments, Color as HostColor, Host, Number, Reference, Separator, Value};
 use crate::program::*;
 use crate::values::calc::CalcKind;
 use crate::values::*;
@@ -100,13 +100,9 @@ impl<'a> Engine<'a> {
             K::Color(c) => {
                 let c = self.v.color_at(c);
                 Value::Color(HostColor {
-                    space: match c.space {
-                        color::Space::Rgb => ColorSpace::Rgb,
-                        color::Space::Hsl => ColorSpace::Hsl,
-                        color::Space::Hwb => ColorSpace::Hwb,
-                    },
-                    channels: c.ch,
-                    alpha: c.alpha,
+                    space: c.space,
+                    channels: [0, 1, 2].map(|i| (!c.is_missing(i)).then_some(c.ch[i])),
+                    alpha: (!c.alpha_missing()).then_some(c.alpha),
                     format: (c.format < color::FORMAT_FN).then(|| self.v.text(c.format).to_owned()),
                     as_function: c.format == color::FORMAT_FN,
                 })
@@ -165,12 +161,10 @@ impl<'a> Engine<'a> {
                     None if c.as_function => color::FORMAT_FN,
                     None => NONE,
                 };
-                let space = match c.space {
-                    ColorSpace::Rgb => color::Space::Rgb,
-                    ColorSpace::Hsl => color::Space::Hsl,
-                    ColorSpace::Hwb => color::Space::Hwb,
-                };
-                self.v.color(color::Color { space, ch: c.channels, alpha: c.alpha, format })
+                let [x, y, z, alpha] = [c.channels[0], c.channels[1], c.channels[2], c.alpha];
+                let missing = (0..4).filter(|&i| [x, y, z, alpha][i].is_none()).map(|i| 1 << i).sum();
+                let [x, y, z, alpha] = [x, y, z, alpha].map(Option::unwrap_or_default);
+                self.v.color(Color { format, ..Color::new(c.space, [x, y, z], missing, alpha) })
             }
             Value::List { items, separator, brackets } => {
                 let items = self.sass_values(items)?;

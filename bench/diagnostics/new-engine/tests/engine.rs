@@ -1,7 +1,7 @@
 //! What the engine must refuse, and small checks of what it does itself.
 //! Whole projects and sass-spec are compared by the scripts in `gates/`.
 
-use new_engine::host::{Context, Importer, Loaded, Number, Value};
+use new_engine::host::{ColorSpace, Context, Importer, Loaded, Number, Value};
 use new_engine::{Options, compile, FileTree, Messages, Style};
 use std::cell::Cell;
 
@@ -120,14 +120,7 @@ fn refuses_what_it_does_not_support() {
         // Built-in functions.
         "a { b: random() }",
         "a { b: unique-id() }",
-        "a { b: lab(50% 0 0) }",
-        "a { b: oklch(50% 0 0) }",
-        "a { b: color(srgb 1 0 0) }",
-        "a { b: hwb(0 0% 0%) }",
-        "a { b: rgb(none 0 0) }",
-        "@use 'sass:list'; a { b: rgb(list.slash(1 2 3, none)) }",
         "a { b: round($number: 1.5) }",
-        "a { b: mix(red, blue, $method: oklch) }",
         "a { b: selector-extend('a', 'a', 'b') }",
         "a { b: is-superselector('a', 'b') }",
         "a { b: call('x') }",
@@ -135,8 +128,6 @@ fn refuses_what_it_does_not_support() {
         "@use 'sass:meta' as *; a { b: calc-name(calc(1px + 1%)) }",
         "@use 'sass:math'; a { b: math.div(a, b) }",
         "@use 'sass:meta'; a { b: meta.calc-name(calc(1px + 1%)) }",
-        "@use 'sass:color'; a { b: color.to-space(red, hsl) }",
-        "@use 'sass:color'; a { b: color.channel(red, 'hue', $space: oklch) }",
     ];
     let wrong: Vec<_> = cases
         .iter()
@@ -345,6 +336,29 @@ fn loads_css_in_a_block() {
 #[test]
 fn equal_colors_keep_their_spelling() {
     assert_eq!(css("a { b: red; c: #f00; d: #ff0000; e: red == #f00 }"), "a {\n  b: red;\n  c: #f00;\n  d: #ff0000;\n  e: true;\n}\n");
+}
+
+/// A missing channel is not the same as one that is 0.
+#[test]
+fn compares_and_prints_colors_of_every_space() {
+    gives(&[
+        ("a { b: rgb(0 0 0) == rgb(none 0 0); c: lab(0% 0 0) == lab(0% 0 0); d: lab(0% 0 0) == lab(0% none 0) }",
+         "a {\n  b: false;\n  c: true;\n  d: false;\n}\n"),
+        ("$m: (oklch(50% 0 0): 1, oklch(50% 0 none): 2); a { b: map-get($m, oklch(0.5 0 0deg)) map-get($m, oklch(0.5 0 none)) }",
+         "a {\n  b: 1 2;\n}\n"),
+        // Only the legacy spaces are alike.
+        ("a { b: hsl(0, 100%, 50%) == red; c: color(srgb 1 0 0) == red }", "a {\n  b: true;\n  c: false;\n}\n"),
+        ("@use 'sass:color'; a { b: color.to-space(gray, lch) color.to-space(gray, hsl); c: color.hwb(0, 60%, 40%) }",
+         "a {\n  b: lch(53.5850134522% 0 none) hsl(0, 0%, 50.1960784314%);\n  c: #999999;\n}\n"),
+        ("@use 'sass:color'; a { b: color.adjust(lch(50% 20 30deg), $chroma: 5, $hue: -40deg); c: color.scale(oklab(0.5 0.1 0), $a: 50%) }",
+         "a {\n  b: lch(50% 25 350deg);\n  c: oklab(50% 0.25 0);\n}\n"),
+    ]);
+    rejects(&[
+        "@use 'sass:color'; a { b: color.adjust(lab(50% none 0), $a: 1) }",
+        "@use 'sass:color'; a { b: color.adjust(red, $chroma: 1) }",
+        "@use 'sass:color'; a { b: color.lighten(red, 10%) }",
+        "a { b: lighten(lab(50% 0 0), 10%) }",
+    ]);
 }
 
 #[test]
@@ -661,6 +675,46 @@ fn asks_the_host_once() {
     assert_eq!(calls, 2.0);
     let (error, _) = run("@use \"host:other\";");
     assert!(error.unwrap_err().starts_with("Error: Can't find stylesheet to import."));
+}
+
+#[test]
+fn passes_any_color_to_the_host_and_back() {
+    let seen = std::cell::RefCell::new(Vec::new());
+    let same = |a: &[Value]| {
+        seen.borrow_mut().push(a[0].clone());
+        Ok(a[0].clone())
+    };
+    let spaces = [
+        ("rgb(1 2 3)", ColorSpace::Rgb, "rgb(1, 2, 3)"),
+        ("hsl(1 2% 3%)", ColorSpace::Hsl, "hsl(1, 2%, 3%)"),
+        ("hwb(1 2% 3%)", ColorSpace::Hwb, "hsl(1, 95.9595959596%, 49.5%)"),
+        ("color(srgb 1 2 3)", ColorSpace::Srgb, "color(srgb 1 2 3)"),
+        ("color(srgb-linear 1 2 3)", ColorSpace::SrgbLinear, "color(srgb-linear 1 2 3)"),
+        ("color(display-p3 1 2 3)", ColorSpace::DisplayP3, "color(display-p3 1 2 3)"),
+        ("color(display-p3-linear 1 2 3)", ColorSpace::DisplayP3Linear, "color(display-p3-linear 1 2 3)"),
+        ("color(a98-rgb 1 2 3)", ColorSpace::A98Rgb, "color(a98-rgb 1 2 3)"),
+        ("color(prophoto-rgb 1 2 3)", ColorSpace::ProphotoRgb, "color(prophoto-rgb 1 2 3)"),
+        ("color(rec2020 1 2 3)", ColorSpace::Rec2020, "color(rec2020 1 2 3)"),
+        ("color(xyz 1 2 3)", ColorSpace::XyzD65, "color(xyz 1 2 3)"),
+        ("color(xyz-d50 1 2 3)", ColorSpace::XyzD50, "color(xyz-d50 1 2 3)"),
+        ("lab(1% 2 3)", ColorSpace::Lab, "lab(1% 2 3)"),
+        ("lch(1% 2 3deg)", ColorSpace::Lch, "lch(1% 2 3deg)"),
+        ("oklab(1 0.2 0.3)", ColorSpace::Oklab, "oklab(100% 0.2 0.3)"),
+        ("oklch(1 0.2 3deg)", ColorSpace::Oklch, "oklch(100% 0.2 3deg)"),
+    ];
+    let missing = ("oklch(none 0.2 3deg / none)", ColorSpace::Oklch, "oklch(none 0.2 3deg / none)");
+    for (i, (source, space, expected)) in spaces.into_iter().chain([missing]).enumerate() {
+        let mut tree = FileTree::default();
+        tree.insert("/a.scss".to_owned(), format!("a {{ b: same({source}) }}").into_bytes());
+        let options = Options { functions: &[("same($color)", &same)], ..Options::default() };
+        let css = compile(&tree, "/a.scss", &options).map(|output| output.css).map_err(|e| e.text);
+        assert_eq!(css, Ok(format!("a {{\n  b: {expected};\n}}\n")));
+        let Value::Color(color) = &seen.borrow()[i] else { panic!("{source} is not a color") };
+        assert_eq!(color.space, space);
+        let lacks = source.contains("none");
+        assert_eq!((color.channels[0].is_none(), color.alpha.is_none()), (lacks, lacks), "{source}");
+        assert!(color.channels[1].is_some() && color.channels[2].is_some(), "{source}");
+    }
 }
 
 #[test]

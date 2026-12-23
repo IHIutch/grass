@@ -47,6 +47,11 @@ pub fn write_number(out: &mut Vec<u8>, n: f64, form: Form) {
     }
 }
 
+/// How a calculation names a number that is not finite.
+pub fn infinite(n: f64) -> &'static [u8] {
+    if n.is_nan() { b"NaN" } else if n < 0.0 { b"-infinity" } else { b"infinity" }
+}
+
 /// Writes a number as `inspect()` does: with every digit it needs.
 pub fn write_exact(out: &mut Vec<u8>, n: f64) {
     if !n.is_finite() || n == 0.0 {

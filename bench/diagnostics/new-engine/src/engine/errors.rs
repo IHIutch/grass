@@ -3,8 +3,8 @@
 
 use super::eval::*;
 use crate::program::*;
-use crate::values::builtins::{self, Builtin};
-use crate::values::signatures::{self, foreign_channel};
+use crate::values::builtins::Builtin;
+use crate::values::signatures;
 use crate::values::*;
 
 impl<'a> Engine<'a> {
@@ -256,10 +256,6 @@ impl<'a> Engine<'a> {
                 };
                 Marks::with(at, "invocation", vec![(place, "declaration".to_owned())])
             });
-        } else if !e.unsupported && b.params.len() == builtins::UPDATE.len() {
-            if let Some(message) = foreign_channel(&names, b.name == "scale-color") {
-                e.message = message;
-            }
         }
         located(e, at)
     }

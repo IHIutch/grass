@@ -60,9 +60,9 @@ impl<'a> TestHost<'a> {
                 _ => Err("no text".to_owned()),
             })),
             ("host-color($channel)", Box::new(|a: &[Value]| match &a[0] {
-                Value::Number(n) => Ok(Value::Color(Color::new(ColorSpace::Rgb, [n.value, 20.0, 30.0], 1.0))),
-                Value::Color(c) => Ok(Value::Color(Color::new(c.space, c.channels, 0.5))),
-                _ => Ok(Value::Color(Color::new(ColorSpace::Hsl, [120.0, 50.0, 40.0], 1.0))),
+                Value::Number(n) => Ok(Value::Color(Color::new(ColorSpace::Rgb, [n.value, 20.0, 30.0].map(Some), Some(1.0)))),
+                Value::Color(c) => Ok(Value::Color(Color::new(c.space, c.channels, Some(0.5)))),
+                _ => Ok(Value::Color(Color::new(ColorSpace::Hsl, [120.0, 50.0, 40.0].map(Some), Some(1.0)))),
             })),
             ("host-min($a, $b)", Box::new(|a: &[Value]| {
                 if a.iter().any(|v| !matches!(v, Value::Number(_) | Value::Calculation { .. })) {

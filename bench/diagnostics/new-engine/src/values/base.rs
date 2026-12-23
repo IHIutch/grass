@@ -379,6 +379,7 @@ fn same_bytes(a: &[u8], b: &[u8]) -> bool {
 pub struct Strs<'a> {
     bump: &'a Bump,
     items: Vec<&'a str>,
+    /// Half of the hash of each text, which says where it stands, and its id.
     table: Vec<(u32, u32)>,
     mask: usize,
 }
@@ -413,9 +414,8 @@ impl<'a> Strs<'a> {
 
     #[inline]
     fn intern_with(&mut self, s: &[u8], make: impl FnOnce(&[u8]) -> &'a str) -> u32 {
-        let hash = hash_bytes(s);
-        let tag = (hash >> 32) as u32;
-        let mut at = hash as usize & self.mask;
+        let tag = (hash_bytes(s) >> 32) as u32;
+        let mut at = tag as usize & self.mask;
         loop {
             let (t, id) = self.table[at];
             if id == NONE {
@@ -439,14 +439,14 @@ impl<'a> Strs<'a> {
     fn rehash(&mut self) {
         let size = self.table.len() * 2;
         self.mask = size - 1;
-        self.table = vec![(0, NONE); size];
-        for (id, s) in self.items.iter().enumerate() {
-            let hash = hash_bytes(s.as_bytes());
-            let mut at = hash as usize & self.mask;
-            while self.table[at].1 != NONE {
-                at = (at + 1) & self.mask;
+        for (tag, id) in std::mem::replace(&mut self.table, vec![(0, NONE); size]) {
+            if id != NONE {
+                let mut at = tag as usize & self.mask;
+                while self.table[at].1 != NONE {
+                    at = (at + 1) & self.mask;
+                }
+                self.table[at] = (tag, id);
             }
-            self.table[at] = ((hash >> 32) as u32, id as u32);
         }
     }
 }

@@ -784,12 +784,11 @@ impl Modules {
 
     /// The slot that `ns.name` stands for.
     pub fn named(&self, slots: &Slots, v: &Values, r: NsRef, member: Member) -> R<u32> {
-        let Used::Module(module) = self.used_as(v, r.env, r.ns)? else {
-            // The parser knows those.
-            return unsupported("a member of a built-in module here");
-        };
-        if let Some(slot) = self.exported(slots, v, module, member, r.sym) {
-            return Ok(slot);
+        // The parser knows the members of built-in modules.
+        if let Used::Module(module) = self.used_as(v, r.env, r.ns)? {
+            if let Some(slot) = self.exported(slots, v, module, member, r.sym) {
+                return Ok(slot);
+            }
         }
         error(match member {
             Member::Var => "Undefined variable.",

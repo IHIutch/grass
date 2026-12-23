@@ -1,7 +1,7 @@
 //! Runs statements and expressions. Local variables live in slots of one
 //! stack.
 
-use super::call::{check_positional, misfit, place, simple_places, ArgList};
+use super::call::{misfit, place, simple_places, ArgList};
 use super::hosted::Hosted;
 use super::loops::Loops;
 use super::messages::Said;
@@ -2124,7 +2124,7 @@ impl<'a> Engine<'a> {
         let count = args.len as usize;
         let names = (0..args.named_len as usize).map(|i| self.v.text(self.ast.extra[named + i * 2]));
         let Some(places) = simple_places(b, count, names) else { return Ok(None) };
-        let mut values = [V::Undef; 12];
+        let mut values = [V::Undef; 10];
         for i in 0..count {
             let e = self.ast.extra[args.start as usize + i];
             let v = self.operand(e)?;
@@ -2134,15 +2134,18 @@ impl<'a> Engine<'a> {
             let e = self.ast.extra[named + i * 2 + 1];
             let v = self.operand(e)?;
             values[places[i]] = self.plain(v, e);
+            if places[i] > b.params.len() {
+                values[places[i] - 1] = V::Str(false, self.ast.extra[named + i * 2]);
+            }
         }
-        check_positional(b, count)?;
         self.run.caller = id;
         self.v.global = call.global;
         if call.fresh {
             let names: Vec<u32> = (0..args.named_len as usize).map(|i| self.ast.extra[named + i * 2]).collect();
             self.first_call(id, b, count, &names, at);
         }
-        let result = self.run_builtin(b, &values[..b.params.len()]);
+        let given = b.params.len() + if b.keywords { 2 * args.named_len as usize } else { 0 };
+        let result = self.run_builtin(b, &values[..given]);
         if !self.v.said.is_empty() {
             self.pass_on(at);
         }

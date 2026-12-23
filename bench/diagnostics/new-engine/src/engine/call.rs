@@ -1,7 +1,8 @@
 //! Arguments of a call: collected into a list, and put where the parameters of
 //! a built-in function are.
 
-use crate::values::builtins::{Builtin, Does, UPDATE};
+use crate::values::builtins::{Builtin, Does};
+use crate::values::signatures::form;
 use crate::values::*;
 
 /// Arguments collected the slow way: positional values and (name, value,
@@ -65,6 +66,9 @@ impl ArgList {
 /// caller knows enough to say why.
 #[cold]
 pub fn misfit<T>(b: &Builtin) -> R<T> {
+    if b.keywords {
+        return error("Only one positional argument is allowed. All other arguments must be passed by name.");
+    }
     unsupported(format!("these arguments of {}()", b.name))
 }
 
@@ -72,11 +76,15 @@ pub fn misfit<T>(b: &Builtin) -> R<T> {
 /// of the color functions. None if the call is not this simple.
 pub fn simple_places<'n>(b: &Builtin, count: usize, names: impl ExactSizeIterator<Item = &'n str>) -> Option<[usize; 4]> {
     let mut places = [0; 4];
-    let special = matches!(b.name, "rgb" | "rgba" | "hsl" | "hsla" | "saturate");
-    if names.len() > 4 || count > b.params.len() || b.rest || b.params.len() > 12 || special || matches!(b.does, Does::Nothing) {
+    let special = matches!(b.name, "rgb" | "rgba" | "hsl" | "hsla" | "saturate" | "color.hwb");
+    if names.len() > 4 || count > b.params.len() || b.rest || special || matches!(b.does, Does::Nothing) {
         return None;
     }
     for (i, name) in names.enumerate() {
+        if b.keywords && !b.params.contains(&name) {
+            places[i] = b.params.len() + 2 * i + 1;
+            continue;
+        }
         let at = b.params.iter().position(|p| *p == name)?;
         if at < count || places[..i].contains(&at) {
             return None;
@@ -86,54 +94,39 @@ pub fn simple_places<'n>(b: &Builtin, count: usize, names: impl ExactSizeIterato
     Some(places)
 }
 
-/// Fails if the function takes `count` arguments only by name.
-pub fn check_positional(b: &Builtin, count: usize) -> R<()> {
-    if count > 1 && b.params.len() == UPDATE.len() {
-        return error("Only one positional argument is allowed. All other arguments must be passed by name.");
-    }
-    Ok(())
-}
-
 /// A value for each parameter, undefined where none is given.
-pub fn place(v: &Values, b: &Builtin, mut list: ArgList) -> R<Vec<V>> {
+pub fn place(v: &Values, b: &Builtin, list: ArgList) -> R<Vec<V>> {
     if matches!(b.does, Does::Nothing) {
         return unsupported(format!("{}()", b.name));
     }
     let mut values = list.pos;
-    let mut given = values.len();
-    if given == 1 && list.named.len() == 1 && matches!(b.name, "rgb" | "rgba") && v.text(list.named[0].0) == "alpha" {
-        // The form that takes a color.
-        values.push(list.named.pop().unwrap().1);
-        given = 2;
-    }
-    if given > b.params.len() && !b.rest {
+    let given = values.len();
+    let names: Vec<&str> = list.named.iter().map(|n| v.text(n.0)).collect();
+    let form = if names.is_empty() { None } else { form(b.name, given, &names) };
+    let params = form.as_deref().unwrap_or(b.params);
+    if given > params.len() && !b.rest {
         return misfit(b);
     }
+    if values.len() < params.len() {
+        values.resize(params.len(), V::Undef);
+    }
+    for (name, &(sym, value, _)) in names.iter().zip(&list.named) {
+        match params.iter().position(|p| p == name) {
+            Some(at) if at >= given => values[at] = value,
+            None if b.keywords => values.extend([V::Str(false, sym), value]),
+            None if b.name == "map-merge" || b.calc.is_some() || b.rest && !b.params.is_empty() => {
+                return unsupported(format!("{}() with an argument named ${name}", b.name));
+            }
+            _ => return misfit(b),
+        }
+    }
+    let enough = if form.is_some() { 0 } else { b.min };
+    if values.len() < enough || params.iter().zip(&values).take(enough).any(|(_, v)| v.is_undef()) {
+        return misfit(b);
+    }
+    // Functions look at every parameter they have.
     if values.len() < b.params.len() {
         values.resize(b.params.len(), V::Undef);
     }
-    for (sym, value, _) in list.named {
-        let name = v.text(sym);
-        let Some(at) = b.params.iter().position(|p| *p == name) else {
-            let color = b.params.first().is_some_and(|p| *p == "color") || matches!(b.name, "rgb" | "rgba" | "hsl" | "hsla");
-            if color || b.name == "map-merge" || b.calc.is_some() || b.rest && !b.params.is_empty() {
-                return unsupported(format!("{}() with an argument named ${name}", b.name));
-            }
-            return misfit(b);
-        };
-        if at < given {
-            return misfit(b);
-        }
-        values[at] = value;
-    }
-    if b.params[..b.min.min(b.params.len())].iter().zip(&values).any(|(_, v)| v.is_undef())
-        || values.len() < b.min
-    {
-        if b.name == "saturate" {
-            return unsupported("saturate() with a named argument");
-        }
-        return misfit(b);
-    }
-    check_positional(b, given)?;
     Ok(values)
 }

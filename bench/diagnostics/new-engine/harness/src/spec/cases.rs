@@ -63,7 +63,8 @@ impl Cases {
         let mut at = 0;
         for line in text.split_inclusive('\n') {
             if let Some(name) = line.strip_prefix("<===>") {
-                parts.push((name.trim().to_owned(), at, at + line.len()));
+                // A name with a space at its end is another one.
+                parts.push((name.trim_end_matches('\n').trim_start().to_owned(), at, at + line.len()));
             }
             at += line.len();
         }
