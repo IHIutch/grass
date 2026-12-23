@@ -3,7 +3,7 @@
 //! implement. See README.md.
 //!
 //! Each layer uses only the ones before it:
-//! `host`, `values`, `files`, `report`, `restate`, `vars`, `program`, `sheet`, `engine`.
+//! `host`, `values`, `url`, `files`, `report`, `restate`, `vars`, `program`, `sheet`, `engine`.
 
 #![allow(clippy::needless_range_loop)]
 
@@ -14,6 +14,7 @@ mod program;
 mod report;
 mod restate;
 mod sheet;
+mod url;
 mod values;
 mod vars;
 

@@ -211,7 +211,7 @@ impl<'a> Engine<'a> {
                 };
                 let arguments = self.sass_values(arguments)?;
                 if arguments.is_empty() {
-                    return unsupported("a calculation of the host without arguments");
+                    return error(format!("{name}() must have at least one argument."));
                 }
                 let arguments = arguments.iter().map(|&v| self.v.calc_simplify(v)).collect::<R<Vec<_>>>()?;
                 kind.check_count(arguments.len())?;
@@ -224,12 +224,14 @@ impl<'a> Engine<'a> {
                     '-' => Op::Sub,
                     '*' => Op::Mul,
                     '/' => Op::Div,
-                    _ => return unsupported("this operator from the host"),
+                    _ => return error(format!("\"{op}\" is not an operator of calculations.")),
                 };
                 let (left, right) = (self.sass_value(left)?, self.sass_value(right)?);
                 self.v.calc_operate(op, left, right, NONE)?
             }
-            Value::Reference(r) if r.run != self.hosted.run => return unsupported("a callable that the host kept"),
+            Value::Reference(r) if r.run != self.hosted.run => {
+                return error("A function or mixin that the host kept does not belong to current compilation.");
+            }
             Value::Reference(r) => match r.of {
                 Referent::Function => V::Func(r.id),
                 Referent::Mixin => V::Mixin(r.id),

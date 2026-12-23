@@ -2,7 +2,8 @@
 //! `@use` and `@import` find them, and where in them a piece of code is.
 
 use crate::host::Host;
-use crate::values::{error, error_at, hash_bytes, mix, unsupported, Marks, Span, Values, R};
+use crate::url;
+use crate::values::{error, error_at, hash_bytes, mix, Marks, Span, Values, R};
 use std::cell::OnceCell;
 use std::collections::HashMap;
 use std::hash::{BuildHasherDefault, Hasher};
@@ -171,23 +172,22 @@ impl<'a> Files<'a> {
     /// file `from`.
     pub fn find(&mut self, v: &mut Values<'a>, from: u32, url: u32, import: bool) -> R<u32> {
         let text = v.text(url);
-        let scheme = scheme(text);
-        if scheme.is_some() || !self.host.importers.is_empty() {
-            let normal = |c: char| c.is_ascii_alphanumeric() || "-._~:/?#[]@!$&'()*+,;=".contains(c);
-            if !text.chars().all(normal) || scheme.is_some_and(|s| s != s.to_ascii_lowercase() || text.contains("/.")) {
-                return unsupported("a URL that has to be normalized");
-            }
-        }
+        let scheme = url::scheme(text);
+        let path = url::path(text);
         let file = v.text(from);
         if let (None, Some(importer)) = (scheme, self.importer_of(from)) {
-            let resolved = resolve_url(&url_of(file), text);
+            let resolved = url::resolve(&url::of_path(file), text);
             if let Some(found) = self.ask(v, importer, &resolved, import, file)? {
                 return Ok(found);
             }
         } else if scheme.is_none() {
             let dir = file.rfind('/').map_or("", |i| if i == 0 { "/" } else { &file[..i] });
             // An empty URL is that of the file itself.
-            let found = if text.is_empty() { self.tree.resolve_partial(file, import) } else { self.tree.resolve_in(dir, text, import) };
+            let found = if path.is_empty() {
+                self.tree.resolve_partial(file, import)
+            } else {
+                self.tree.resolve_in(dir, &path, import)
+            };
             if let Some(found) = found? {
                 return Ok(v.intern(&found));
             }
@@ -197,11 +197,8 @@ impl<'a> Files<'a> {
                 return Ok(found);
             }
         }
-        if scheme == Some("file") {
-            return unsupported("a file: URL");
-        }
-        for dir in self.load_paths.iter().filter(|_| scheme.is_none()) {
-            if let Some(found) = self.tree.resolve_in(dir, text, import)? {
+        for dir in self.load_paths.iter().filter(|_| matches!(scheme, None | Some("file"))) {
+            if let Some(found) = self.tree.resolve_in(dir, &path, import)? {
                 return Ok(v.intern(&found));
             }
         }
@@ -215,22 +212,26 @@ impl<'a> Files<'a> {
     /// Asks an importer of the host for the module that `url` names in `file`,
     /// and loads it.
     fn ask(&mut self, v: &mut Values<'a>, importer: usize, url: &str, import: bool, file: &str) -> R<Option<u32>> {
-        let secret = |scheme: Option<&str>| scheme.is_some_and(|s| self.host.importers[importer].is_non_canonical(s));
-        let containing = (scheme(url).is_none() || secret(scheme(url))).then(|| url_of(file));
+        let importers = &self.host.importers;
+        let secret = |scheme: Option<&str>| scheme.is_some_and(|s| importers[importer].is_non_canonical(s));
+        let containing = (url::scheme(url).is_none() || secret(url::scheme(url))).then(|| url::of_path(file));
         let answer = self.host.canonicalize(importer, url, import, containing.as_deref());
-        let Some(found) = answer.or_else(error)? else { return Ok(None) };
-        if scheme(&found).is_none() || secret(scheme(&found)) || found.starts_with("file:") && !found.starts_with("file:///") {
-            return unsupported(format!("the canonical URL {found}"));
-        }
-        let path = found.strip_prefix("file://").unwrap_or(&found);
-        if path.starts_with('/') && path.contains('%') {
-            return unsupported(format!("the canonical URL {found}"));
-        }
-        let path = v.intern(path);
-        if self.importer_of(path).is_none() {
-            if self.sources.all.iter().any(|s| s.path == path) {
-                return unsupported("a file that an importer loads again");
+        let Some(answer) = answer.or_else(error)? else { return Ok(None) };
+        let found = match url::normal(&answer) {
+            Ok(found) if url::scheme(&found).is_none() => {
+                return error(format!("An importer canonicalized {url} to {found}, which is not absolute."));
             }
+            Ok(found) if secret(url::scheme(&found)) => {
+                return error(format!(
+                    "An importer canonicalized {url} to {found}, which uses a scheme declared as non-canonical."
+                ));
+            }
+            found => found.or_else(|wrong| error(format!("Invalid URL: {wrong}")))?,
+        };
+        let path = if found.starts_with("file:///") { url::path(&found) } else { found.clone() };
+        let path = v.intern(&path);
+        // One that was loaded from the disk is known too.
+        if self.importer_of(path).is_none() && !self.sources.all.iter().any(|s| s.path == path) {
             let Some(loaded) = self.host.load(importer, &found).or_else(error)? else {
                 return error("Can't find stylesheet to import.");
             };
@@ -243,7 +244,7 @@ impl<'a> Files<'a> {
     /// What the source map calls a file.
     pub fn source_map_url(&self, v: &Values, path: u32) -> String {
         match self.hosted.iter().find(|h| h.path == path) {
-            Some(hosted) => hosted.source_map_url.clone().unwrap_or_else(|| data_url(hosted.text)),
+            Some(hosted) => hosted.source_map_url.clone().unwrap_or_else(|| url::of_text(hosted.text)),
             None => v.text(path).to_owned(),
         }
     }
@@ -284,84 +285,6 @@ impl<'a> Files<'a> {
             }
         }
     }
-}
-
-/// The scheme of a URL, if it is not relative.
-fn scheme(url: &str) -> Option<&str> {
-    let end = url.find([':', '/', '?', '#'])?;
-    url[end..].starts_with(':').then(|| &url[..end])
-}
-
-/// The URL of a file with this path. The path of one that is no file on disk
-/// is a URL already.
-fn url_of(path: &str) -> String {
-    if path.starts_with('/') { format!("file://{path}") } else { path.to_owned() }
-}
-
-/// A relative URL seen from another URL, exactly as Dart does it.
-fn resolve_url(from: &str, url: &str) -> String {
-    if url.is_empty() {
-        return from.split('#').next().unwrap().to_owned();
-    }
-    let start = scheme(from).map_or(0, |s| s.len() + 1);
-    let root = match from[start..].strip_prefix("//") {
-        Some(rest) => start + 2 + rest.find('/').unwrap_or(rest.len()),
-        None => start,
-    };
-    if url.starts_with("//") {
-        return format!("{}{url}", &from[..start]);
-    }
-    let (root, path) = from.split_at(root);
-    let path = path.split(['?', '#']).next().unwrap();
-    let (mut rest, mut end) = (url, path.rfind('/'));
-    if url.starts_with('/') {
-        end = None;
-    }
-    // Each `../` takes one directory away, but not the last one.
-    while let (Some(at), Some(shorter)) = (end.filter(|&at| at > 0), rest.strip_prefix("../")) {
-        let Some(before) = path[..at].rfind('/') else { break };
-        (rest, end) = (shorter, Some(before));
-    }
-    let merged = format!("{}{rest}", end.map_or("", |at| &path[..=at]));
-    let (merged, query) = merged.split_at(merged.find(['?', '#']).unwrap_or(merged.len()));
-    if !merged.split('/').any(|part| matches!(part, "." | "..")) {
-        return format!("{root}{merged}{query}");
-    }
-    let mut parts: Vec<&str> = Vec::new();
-    let mut slash = false;
-    for part in merged.split('/') {
-        slash = matches!(part, "." | "..");
-        match part {
-            "." => {}
-            ".." if root.is_empty() && parts.last().is_none_or(|p| *p == "..") => {
-                parts.push(part);
-                slash = false;
-            }
-            ".." => {
-                if parts.pop().is_some() && parts.is_empty() && !root.is_empty() {
-                    parts.push("");
-                }
-            }
-            _ => parts.push(part),
-        }
-    }
-    if slash {
-        parts.push("");
-    }
-    format!("{root}{}{query}", parts.join("/"))
-}
-
-/// A URL that holds a whole text.
-fn data_url(text: &str) -> String {
-    let mut url = "data:;charset=utf-8,".to_owned();
-    for b in text.bytes() {
-        match b {
-            b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' => url.push(b as char),
-            _ if b"-_.!~*'();/?:@&=+$,".contains(&b) => url.push(b as char),
-            _ => url.push_str(&format!("%{b:02X}")),
-        }
-    }
-    url
 }
 
 /// The files that were loaded, one after the other. A position anywhere in the

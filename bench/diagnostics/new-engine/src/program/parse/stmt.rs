@@ -4,6 +4,7 @@ use super::cursor::*;
 use super::expr::*;
 use super::{In, Local, LocalCallable, Name, OpenLoop, Parser, Waiting, ANY};
 use crate::program::ast::*;
+use crate::url;
 use crate::values::sass_modules::{builtin_module, builtin_variable};
 use crate::values::deprecated::Deprecation;
 use crate::values::*;
@@ -1724,6 +1725,7 @@ impl<'a> Parser<'_, 'a> {
         let text = self.tpl_of(parts);
         match file {
             Some(url) if !modified => {
+                let url = self.normal_url(url, self.span(start, end))?;
                 let text = "Sass @import rules are deprecated and will be removed in Dart Sass 3.0.0.\n\nMore info \
                             and automated migrator: https://sass-lang.com/d/import";
                 self.notice(Deprecation::Import, start, end, What::Text(text));
@@ -1852,35 +1854,27 @@ impl<'a> Parser<'_, 'a> {
         Ok(self.v.intern(&(decoded + last)))
     }
 
-    /// The URL of a module. Returns its path too.
-    fn module_url(&mut self) -> R<(u32, &'a str)> {
+    /// Reads the URL of a module.
+    fn module_url(&mut self) -> R<u32> {
         let start = self.at;
         let url = self.static_string()?;
-        let text = self.v.text(url);
-        let scheme = text.find([':', '/', '?', '#']).filter(|&i| text.as_bytes()[i] == b':').map(|i| &text[..i]);
-        let wrong = scheme.and_then(|scheme| {
-            let known = |c: char| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.');
-            match scheme.chars().next() {
-                None => Some("Invalid empty scheme"),
-                Some(c) if !c.is_ascii_alphabetic() => Some("Scheme not starting with alphabetic character"),
-                Some(_) => (!scheme.chars().all(known)).then_some("Illegal scheme character"),
-            }
-        });
-        if let Some(wrong) = wrong {
-            return self.err_from(&format!("Invalid URL: {wrong}"), start);
+        self.normal_url(url, self.span(start, self.at))
+    }
+
+    /// The usual form of the URL that is there.
+    fn normal_url(&mut self, url: u32, at: Span) -> R<u32> {
+        match url::normal(self.v.text(url)) {
+            Ok(url) => Ok(self.v.intern(&url)),
+            Err(wrong) => error_at(format!("Invalid URL: {wrong}"), Marks::at(at)),
         }
-        let mut path = &text[scheme.map_or(0, |s| s.len() + 1)..];
-        if let Some(rest) = path.strip_prefix("//") {
-            path = rest.find('/').map_or("", |i| &rest[i..]);
-        }
-        Ok((url, path.split(['?', '#']).next().unwrap()))
     }
 
     fn use_rule(&mut self, rule: usize) -> R<Stmt> {
-        let (url, path) = self.module_url()?;
+        let url = self.module_url()?;
         let text = self.v.text(url);
-        let default = default_namespace(path);
-        let mut name = self.v.intern_static(default.unwrap_or_default());
+        let last = url::last_part(text);
+        let default = default_namespace(&last);
+        let mut name = self.v.intern(default.unwrap_or_default());
         let mut named = false;
         self.ws()?;
         if self.scan_word("as") {
@@ -1987,7 +1981,7 @@ impl<'a> Parser<'_, 'a> {
     }
 
     fn forward_rule(&mut self, rule: usize) -> R<Stmt> {
-        let (url, _) = self.module_url()?;
+        let url = self.module_url()?;
         self.ws()?;
         let mut prefix = NONE;
         if self.scan_word("as") {

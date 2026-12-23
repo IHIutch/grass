@@ -434,11 +434,10 @@ pub fn identifier(text: &str) -> Option<String> {
     String::from_utf8(out).ok()
 }
 
-/// The namespace that `@use` gives the file at `path`, or the text that would
-/// be it if it were a name.
-pub fn default_namespace(path: &str) -> Result<&str, &str> {
-    let base = path.rsplit('/').next().unwrap();
-    let base = base.strip_prefix('_').unwrap_or(base).split('.').next().unwrap();
+/// The namespace that `@use` gives a URL with this last part, or the text that
+/// would be it if it were a name.
+pub fn default_namespace(last: &str) -> Result<&str, &str> {
+    let base = last.strip_prefix('_').unwrap_or(last).split('.').next().unwrap();
     let letter = base.bytes().find(|&c| c != b'-').unwrap_or(0);
     let starts = base.starts_with("--") || is_name(letter) && !letter.is_ascii_digit();
     if starts && base.bytes().all(is_name) { Ok(base) } else { Err(base) }

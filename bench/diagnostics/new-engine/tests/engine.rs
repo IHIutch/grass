@@ -94,19 +94,51 @@ fn maps_values_to_where_they_were_written() {
     assert!(compile(&tree, "/a.scss", &Options::default()).ok().unwrap().map.is_none());
 }
 
-/// Everything the README lists as unsupported must say so.
+/// What the README lists as unsupported must say so.
 #[test]
 fn refuses_what_it_does_not_support() {
-    let cases = [
-        // Loading files.
-        "@use 'file:///x';",
+    let deep = || run(&[("a.scss", "@function f($n) { @return if($n > 0, f($n - 1), 0) } a { b: f(500) }")]).unwrap_err();
+    // Without optimization, this needs more than the 2 MB of a test.
+    let error = std::thread::Builder::new().stack_size(64 << 20).spawn(deep).unwrap().join().unwrap();
+    assert!(error.starts_with("unsupported"), "{error}");
+}
+
+/// The expectations are from Dart Sass 1.109.0.
+#[test]
+fn finds_files_by_url() {
+    let loads = |url: &str, file: &str| run(&[("a.scss", &format!("@use \"{url}\" as x;")), (file, "a { b: c }")]);
+    let urls = [
+        ("b%20c", "b c.scss"),
+        ("%62", "_b.scss"),
+        ("é", "é.scss"),
+        ("%c3%a9", "é.scss"),
+        ("b#c?d", "b.scss"),
+        ("b?c#d", "b.scss"),
+        ("b%23c", "b#c.scss"),
+        ("b%", "b%.scss"),
+        ("d%2Fb", "d/b.scss"),
+        ("d\\\\b", "d/b.scss"),
+        ("./d/../b", "b.scss"),
     ];
-    let wrong: Vec<_> = cases
-        .iter()
-        .map(|source| (source, run(&[("a.scss", source)])))
-        .filter(|(_, result)| !result.as_ref().is_err_and(|e| e.starts_with("unsupported")))
-        .collect();
-    assert!(wrong.is_empty(), "{wrong:#?}");
+    for (url, file) in urls {
+        assert!(loads(url, file).is_ok(), "{url}");
+    }
+    for (url, error) in [("b:c", "Can't find stylesheet to import."), (":b", "Invalid URL: Invalid empty scheme")] {
+        assert_eq!(loads(url, "b.scss").unwrap_err().lines().next().unwrap(), format!("Error: {error}"));
+    }
+}
+
+/// Dart Sass takes the place of what an `@extend` adds from the extender, and
+/// that of `&` from the parent.
+#[test]
+fn warns_about_combinators_after_extend() {
+    let places = |source: &str| -> Vec<String> {
+        let said = says_in_full(source, Messages::All);
+        said.iter().map(|m| m.lines().find(|l| l.contains('^')).unwrap().replace(" invalid selector", "")).collect()
+    };
+    assert_eq!(places(".c { @extend .a } .a > { b: c }"), ["  |                   ^^", "  | ^^"]);
+    assert_eq!(places(".c { &.a + & > { b: c } }"), ["  |      ^^^^^"]);
+    assert_eq!(places("@mixin m($s) { #{$s} { @content } } @include m(a) { & > { b: c } }"), ["  |                ^^^^^"]);
 }
 
 #[test]

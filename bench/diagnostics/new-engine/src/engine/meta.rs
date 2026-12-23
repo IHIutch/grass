@@ -9,6 +9,7 @@ use crate::values::builtins::{calc_only, string, the_map, Ask, Builtin, BUILTINS
 use crate::values::deprecated::Deprecation;
 use crate::values::sass_modules::*;
 use crate::values::signatures;
+use crate::url;
 use crate::values::*;
 use crate::vars::{Config, Given, Member as Kind, Used};
 
@@ -124,7 +125,7 @@ impl<'a> Engine<'a> {
     }
 
     fn reference_to(&mut self, module: u32) -> V {
-        let name = default_namespace(self.v.text(self.vars.path_of(module)));
+        let name = default_namespace(self.v.text(self.vars.path_of(module)).rsplit('/').next().unwrap());
         V::Module(name.map_or(NONE, |name| self.v.intern(name)), module)
     }
 
@@ -338,6 +339,10 @@ impl<'a> Engine<'a> {
     /// Loads the module that `caller`, a function or mixin of `sass:meta`, wants.
     fn load_named(&mut self, url: V, with: V, caller: &'static str, at: Span) -> R<u32> {
         let (_, url) = string(&self.v, url, "url")?;
+        let url = match url::normal(self.v.text(url)) {
+            Ok(url) => self.v.intern(&url),
+            Err(wrong) => return error(wrong),
+        };
         let configured = !with.is_unset();
         let mut values: Vec<Given> = Vec::new();
         if configured {
