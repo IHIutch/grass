@@ -152,6 +152,9 @@ struct Env {
     forwarded: Vec<(Member, u32, u32)>,
     forwarded_by: Vec<u32>,
     rules: Vec<Span>,
+    /// Where two modules forward the same member with values of their own, the
+    /// last one counts, but the first one if this is a file that is imported.
+    first: Vec<(Member, u32, u32)>,
     /// Per own slot and kind of member: the slot that others supply.
     found: [Vec<u32>; 3],
 }
@@ -465,6 +468,9 @@ impl Modules {
         let (forwarded, forwarded_by, rules) = self.envs[from as usize].take_forwarded();
         let first = self.envs[to].rules.len() as u32;
         self.envs[to].rules.extend(rules);
+        let firsts = std::mem::take(&mut self.envs[from as usize].first);
+        self.envs[to].first.retain(|f| !forwarded.iter().any(|m| (m.0, m.1) == (f.0, f.1)));
+        self.envs[to].first.extend(&firsts);
         for (&(member, sym, slot), by) in forwarded.iter().zip(forwarded_by) {
             // It hides the one that was there.
             let env = &mut self.envs[to];
@@ -479,6 +485,7 @@ impl Modules {
                 }
             }
             slots.alias(FORWARDED | env.space, member, sym, slot);
+            let slot = firsts.iter().find(|f| (f.0, f.1) == (member, sym)).map_or(slot, |f| f.2);
             slots.alias(IMPORTED | module, member, sym, slot);
             let imported = &mut self.all[module as usize].imported;
             match imported.iter_mut().find(|i| (i.0, i.1) == (member, sym)) {
@@ -663,6 +670,9 @@ impl Modules {
                 Some(old) => {
                     let before = env.forwarded.iter().position(|f| (f.0, f.1) == (member, sym)).expect("it is forwarded");
                     if same(old, slot) {
+                        if !env.first.iter().any(|f| (f.0, f.1) == (member, sym)) {
+                            env.first.push((member, sym, old));
+                        }
                         env.forwarded[before].2 = slot;
                         slots.alias(FORWARDED | env.space, member, sym, slot);
                     } else {

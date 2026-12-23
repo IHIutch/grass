@@ -1480,6 +1480,10 @@ impl<'a> Parser<'_, 'a> {
         if !self.frame.loops.is_empty() {
             return self.todo("@import of a file with @forward in a loop");
         }
+        if self.shares_forwards == Some(scope) {
+            // What it forwards may outlive the file that imports it.
+            return self.todo("@import of a file with @forward in one that uses modules and is in a block");
+        }
         self.frame.forwarding = true;
         if self.frame.before_forwards.is_none() {
             self.frame.next = self.frame.max;

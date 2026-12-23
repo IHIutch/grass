@@ -56,6 +56,9 @@ pub struct Sheet {
     outside: Vec<Place>,
     /// Fail at this step.
     pub stop: Option<Step>,
+    /// Whether it was unclear what an `@extend` had done by then. That is no
+    /// longer supported, unless there is an error to report.
+    unsure: bool,
 }
 
 impl Sheet {
@@ -69,6 +72,7 @@ impl Sheet {
             at: Place::at(ROOT),
             outside: Vec::with_capacity(16),
             stop: None,
+            unsure: false,
         }
     }
 
@@ -95,6 +99,14 @@ impl Sheet {
 
     /// The finished CSS, and its map if there is one.
     pub fn finish(&mut self, v: &mut Values, sources: &Sources) -> R<(String, Option<Map>)> {
+        let done = self.finish_all(v, sources)?;
+        if self.unsure {
+            return unsupported("a hidden rule after an at-rule, in or next to an imported file that uses modules");
+        }
+        Ok(done)
+    }
+
+    fn finish_all(&mut self, v: &mut Values, sources: &Sources) -> R<(String, Option<Map>)> {
         self.modules.end(&mut self.out);
         let mut all = self.modules.combined(&self.out, 0);
         if !self.extends.is_empty() {
@@ -288,9 +300,22 @@ impl Sheet {
         if self.extends.is_empty() || !self.shows_after(node, &|_| true) {
             return Ok(false);
         }
+        if self.modules.in_part() {
+            // Those outside of the imported file do not count yet.
+            self.unsure = true;
+            return Ok(false);
+        }
         // An `@extend` may have revealed a rule by now.
-        let graph = self.modules.graph(vec![self.modules.now() as usize]);
-        let changed = self.extends.run(v, &mut self.sels, &self.out, &graph)?;
+        let mut graph = self.modules.graph(vec![self.modules.now() as usize]);
+        graph.so_far = true;
+        let changed = match self.extends.run(v, &mut self.sels, &self.out, &graph) {
+            Ok(changed) => changed,
+            Err(e) if e.unsupported => return Err(e),
+            Err(_) => {
+                self.unsure = true;
+                return Ok(false);
+            }
+        };
         Ok(self.shows_after(node, &|n| !self.sels.sel_invisible(self.out.selector(n, &changed))))
     }
 

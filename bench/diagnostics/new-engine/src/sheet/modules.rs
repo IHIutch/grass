@@ -16,6 +16,8 @@ pub struct ModuleGraph<'m> {
     pub upstream: Vec<&'m [u32]>,
     /// Those that take part, each before the ones it uses.
     pub users_first: Vec<usize>,
+    /// Whether more may follow, so that an `@extend` need not have a target.
+    pub so_far: bool,
 }
 
 struct Module {
@@ -142,6 +144,10 @@ impl Modules {
         self.waiting.push((self.now, std::mem::replace(&mut self.top, top)));
     }
 
+    pub fn in_part(&self) -> bool {
+        self.top.used.is_some()
+    }
+
     pub fn end_part(&mut self, out: &mut Out) -> Part {
         self.end_top(out);
         let nodes = out.children(self.top.root).collect();
@@ -236,7 +242,7 @@ impl Modules {
     }
 
     pub fn graph(&self, users_first: Vec<usize>) -> ModuleGraph<'_> {
-        ModuleGraph { marks: &self.marks, upstream: self.all.iter().map(|m| &m.upstream[..]).collect(), users_first }
+        ModuleGraph { marks: &self.marks, upstream: self.all.iter().map(|m| &m.upstream[..]).collect(), users_first, so_far: false }
     }
 }
 

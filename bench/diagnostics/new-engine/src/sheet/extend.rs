@@ -1077,11 +1077,8 @@ impl<'a> Extender<'_, 'a> {
                 }
             }),
             (Some(a), Some(b)) => {
-                let same = if self.has_argument_list(one[a]) {
-                    self.pseudo_super(one[a], &two[b..=b], parents)
-                } else {
-                    self.same(one[a], two[b])
-                };
+                let same = self.same(one[a], two[b])
+                    || self.has_argument_list(one[a]) && self.pseudo_super(one[a], &two[b..=b], parents);
                 same && self.part_super(&one[..a], &two[..b], parents)
                     && self.part_super(&one[a + 1..], &two[b + 1..], parents)
             }
@@ -1855,7 +1852,7 @@ impl<'a> Extender<'_, 'a> {
             self.add_extension(extend, &extenders)?;
         }
         self.step = None;
-        self.cross_modules(&modules.users_first)?;
+        self.cross_modules(&modules.users_first, modules.so_far)?;
         self.switch(0);
         let mut changed = Changed::default();
         std::mem::swap(&mut self.store, &mut self.stores[0]);
@@ -1929,8 +1926,9 @@ impl<'a> Extender<'_, 'a> {
     }
 
     /// Carries every extension to the modules it reaches. `order` lists the
-    /// modules, each before the ones it uses. Fails if one matches nothing.
-    fn cross_modules(&mut self, order: &[usize]) -> R<()> {
+    /// modules, each before the ones it uses. Fails if one matches nothing, but
+    /// not `so_far`.
+    fn cross_modules(&mut self, order: &[usize], so_far: bool) -> R<()> {
         let mut users: Vec<Vec<usize>> = vec![Vec::new(); self.stores.len()];
         let mut unmatched: Vec<(u32, u32)> = Vec::new();
         for &module in order {
@@ -1953,7 +1951,7 @@ impl<'a> Extender<'_, 'a> {
                 }
             }
         }
-        if let Some(&(target, origin)) = unmatched.first() {
+        if let Some(&(target, origin)) = unmatched.first().filter(|_| !so_far) {
             let target = self.sels.simple_text(self.v, target);
             let message =
                 format!("The target selector was not found.\nUse \"@extend {target} !optional\" to avoid this error.");

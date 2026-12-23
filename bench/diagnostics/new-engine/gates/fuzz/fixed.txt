@@ -428,3 +428,35 @@ y::before  /* c */.a { @extend x }
 
    c) { a { b: c } }
 @supports (--a: \e001) { a { b: c } }
+=== where the variable of a block around a function came from
+a { $v: x; @import "p0" }
+--- p0.scss
+@function f() { $v: $v; @return $v } b { c: d(f()) }
+=== an assignment to a variable of two modules, imported twice
+a { @import "p0"; @import "p0" }
+--- m0.scss
+$x: m0;
+--- m1.scss
+$x: m1;
+--- p0.scss
+@use "m0" as *; @use "m1" as *; $x: 7 !default !global;
+=== an @extend whose target comes after an at-rule in the same block
+%p { @media (b) { @extend .b; .t { @media (b) { c: d } .b { e: f } } } }
+=== a name that two modules forward, in an imported file
+@import "p0"; .c { d: $p-x }
+--- m0.scss
+$x: 1; .b { $p-x: 4 !global }
+--- m1.scss
+@forward "m0";
+--- p0.scss
+@forward "m0"; @forward "m1" as p-*;
+=== a file that shares what others forward in a block
+.a { @import "p1"; @import "p1"; @import "p0" }
+--- m1.scss
+$x: 5;
+--- p0.scss
+@forward "m1"; &:c { d: global-variable-exists(x) }
+--- p1.scss
+@use "sass:map"; @import "p0";
+=== the same ::slotted() twice, with a combinator in its argument
+:has(> .b) .z, .a:hover > .x ::slotted(.a) { @extend .a; c: d }

@@ -124,7 +124,7 @@ impl Engine<'_> {
         if self.ast.is_in_parens(e) {
             return e;
         }
-        let at = self.run.base + local as usize;
+        let at = if local == NONE { 0 } else { self.place_of(local) };
         let found = if local != NONE && !self.run.stack[at].is_undef() {
             if !self.origins.on {
                 self.origins.missed = true;

@@ -558,14 +558,14 @@ impl<'a> Engine<'a> {
             Stmt::SetSight(id) => self.set_sight(id)?,
             stmt @ (Stmt::Remember(..) | Stmt::RememberDefault(..) | Stmt::Forget(..)) => self.keep_up(stmt)?,
             Stmt::NewGlobal(slot, sight, top) => {
-                let set = sight != NONE && !self.peek(sight)?.is_unset()
+                let mut at = self.ast.stmt_spans[i as usize + 1];
+                if at == Span(0, 0) {
+                    at = self.ast.stmt_spans[i as usize + 2];
+                }
+                let set = sight != NONE && !self.peek(sight).map_err(|e| located(e, at))?.is_unset()
                     || matches!(self.ast.stmts[i as usize + 1], Stmt::DefaultGlobal(_, _, true) | Stmt::RememberDefault(..))
                         && self.vars.is_configured(slot);
                 if !set && matches!(self.vars.variable(&self.v, slot), Ok(v) if v.is_undef()) {
-                    let mut at = self.ast.stmt_spans[i as usize + 1];
-                    if at == Span(0, 0) {
-                        at = self.ast.stmt_spans[i as usize + 2];
-                    }
                     let source = self.files.sources.text(at);
                     let name = &source[..1 + source[1..].bytes().position(|c| !is_name(c)).unwrap_or(0)];
                     self.say_new_global(name, top, at);
@@ -764,7 +764,7 @@ impl<'a> Engine<'a> {
     }
 
     /// Where a slot is on the stack that may be marked `OUTER`.
-    fn place_of(&self, slot: u32) -> usize {
+    pub(super) fn place_of(&self, slot: u32) -> usize {
         let base = if slot & OUTER == 0 { self.run.base } else { self.run.outer as usize };
         base + (slot & !OUTER) as usize
     }

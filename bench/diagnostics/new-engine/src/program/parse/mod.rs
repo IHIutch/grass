@@ -152,6 +152,9 @@ pub struct Parser<'e, 'a> {
     extends: bool,
     /// Only `@if` and loops enclose this point.
     flow_only: bool,
+    /// The scope that this file is imported into, if it uses modules and that
+    /// is a block.
+    shares_forwards: Option<u32>,
     /// One of them does.
     in_control: bool,
     /// `/` divides here.
@@ -217,6 +220,7 @@ struct Part<'a> {
     star_builtins: Vec<&'static str>,
     stars: bool,
     flow_only: bool,
+    shares_forwards: Option<u32>,
     /// How much there was of what only grows here.
     tmp: usize,
     locals: usize,
@@ -261,6 +265,7 @@ impl<'e, 'a> Parser<'e, 'a> {
             declares: false,
             extends: false,
             flow_only: true,
+            shares_forwards: None,
             in_control: false,
             in_parens: false,
             paren_slashes: 0,
@@ -348,6 +353,7 @@ impl<'e, 'a> Parser<'e, 'a> {
         (self.namespaces, self.star_builtins, self.stars) = Default::default();
         // Its environment does not know that a block is around it.
         self.flow_only = true;
+        self.shares_forwards = (self.open.len() > 1).then_some(self.frame.scope);
         self.frame.outside = self.frame.locals.len();
         self.known_states();
     }
@@ -415,6 +421,7 @@ impl<'e, 'a> Parser<'e, 'a> {
             star_builtins: self.star_builtins.clone(),
             stars: self.stars,
             flow_only: self.flow_only,
+            shares_forwards: self.shares_forwards,
             tmp: self.tmp.len(),
             locals: self.frame.locals.len(),
             next: self.frame.next,
@@ -458,7 +465,7 @@ impl<'e, 'a> Parser<'e, 'a> {
         (self.late, self.after) = (part.late, part.after);
         (self.imported, self.env) = (part.imported, part.env);
         (self.namespaces, self.star_builtins, self.stars) = (part.namespaces, part.star_builtins, part.stars);
-        self.flow_only = part.flow_only;
+        (self.flow_only, self.shares_forwards) = (part.flow_only, part.shares_forwards);
         self.frame.outside = part.opened[2];
         let own = std::mem::replace(&mut self.own, part.own);
         if own.is_some() {
