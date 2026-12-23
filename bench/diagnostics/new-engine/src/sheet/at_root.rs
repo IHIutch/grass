@@ -18,25 +18,20 @@ impl Query {
         let mut p = P::new(text, Allow { parents: false, plain: false });
         // The parser put the first bracket there.
         p.at = 1;
-        p.space();
         let with = p.scan_word("with");
         if !with && !p.scan_word("without") {
             // Dart Sass leaves out the period after a word that goes on.
             let goes_on = text[p.at..].get(..7).is_some_and(|word| word.eq_ignore_ascii_case("without"));
             return p.err(&format!("Expected \"with\" or \"without\"{}", if goes_on { "" } else { "." }));
         }
-        p.space();
         p.expect(b':')?;
         p.space();
         let mut names = Vec::new();
-        while names.is_empty() || p.starts_ident() {
+        while p.starts_ident() {
             names.push(p.ident_text()?.to_ascii_lowercase());
             p.space();
         }
         p.expect(b')')?;
-        if p.at < text.len() {
-            return p.err("expected no more input.");
-        }
         Ok(Query { with, names })
     }
 
@@ -56,7 +51,7 @@ impl Query {
                 self.leaves_out(&name.to_ascii_lowercase())
             }
             // Only `all` means the steps of an animation.
-            _ => self.names.iter().any(|n| n == "all") && !self.with,
+            _ => !self.with && self.names.iter().any(|n| n == "all"),
         }
     }
 }

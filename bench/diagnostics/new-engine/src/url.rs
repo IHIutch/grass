@@ -13,9 +13,6 @@ struct Parts<'t> {
 }
 
 fn parts(url: &str) -> Parts<'_> {
-    if url.bytes().all(is_plain) && !url.starts_with('/') {
-        return Parts { scheme: None, authority: None, path: url, query: "", fragment: "" };
-    }
     let (rest, fragment) = url.split_at(url.find('#').unwrap_or(url.len()));
     let (rest, query) = rest.split_at(rest.find('?').unwrap_or(rest.len()));
     let (scheme, rest) = match rest.find([':', '/', '\\']) {
@@ -30,11 +27,6 @@ fn parts(url: &str) -> Parts<'_> {
         None => (None, rest),
     };
     Parts { scheme, authority, path, query, fragment }
-}
-
-/// Whether this means only itself anywhere in a URL.
-fn is_plain(c: u8) -> bool {
-    c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_' | b'/' | b'.')
 }
 
 /// The scheme of a URL in its usual form, if it is not relative.
@@ -76,10 +68,6 @@ pub fn of_text(text: &str) -> String {
 
 /// The usual form of a URL, or what is wrong with it.
 pub fn normal(url: &str) -> Result<Cow<'_, str>, &'static str> {
-    let clean = url.trim_start_matches("../");
-    if clean.bytes().all(is_plain) && !clean.starts_with(['.', '/']) && !clean.contains("/.") && !clean.is_empty() {
-        return Ok(Cow::Borrowed(url));
-    }
     let Parts { scheme, authority, path, query, fragment } = parts(url);
     let mut out = String::with_capacity(url.len() + 8);
     if let Some(scheme) = scheme {

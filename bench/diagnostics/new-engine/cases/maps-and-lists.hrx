@@ -504,3 +504,24 @@ More info and automated migrator: https://sass-lang.com/d/import
   '
     input.scss 8:146  root stylesheet
 
+<===> deep-remove-of-missing-keys/input.scss
+@use "sass:map";
+@use "sass:meta";
+$m: (a: (b: c));
+a {
+  b: meta.inspect(map.deep-remove($m, x, y, z));
+  c: meta.inspect(map.deep-remove($m, x, y));
+  d: meta.inspect(map.deep-remove($m, a, y));
+  e: meta.inspect(map.deep-remove($m, a, b, c));
+  f: meta.inspect(map.deep-merge($m, (a: ())));
+  g: meta.inspect(map.deep-merge((), $m));
+}
+<===> deep-remove-of-missing-keys/output.css
+a {
+  b: (a: (b: c));
+  c: (a: (b: c), x: null);
+  d: (a: (b: c));
+  e: (a: (b: c));
+  f: (a: (b: c));
+  g: (a: (b: c));
+}

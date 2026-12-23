@@ -30,8 +30,6 @@ pub struct Simple {
     pub same: u32,
     /// Matches only what a placeholder matches, so it is never printed.
     hidden: bool,
-    /// The same if combinators in wrong places were allowed.
-    hidden_anyway: bool,
     /// Has an argument with a combinator in a wrong place.
     pub bogus: bool,
 }
@@ -74,7 +72,6 @@ pub struct Complex {
     pub line_break: bool,
     /// Contains something that is never printed, such as a placeholder.
     pub hidden: bool,
-    hidden_anyway: bool,
     pub bogus: Bogus,
 }
 
@@ -85,7 +82,6 @@ struct Sel {
     has_parent: bool,
     /// Every complex selector is hidden.
     hidden: bool,
-    hidden_anyway: bool,
     /// The worst that is wrong with one of them.
     bogus: Bogus,
     /// Its text is not what is printed, because a part is hidden or because the
@@ -99,14 +95,10 @@ pub struct Sels {
     tokens: Vec<u32>,
     complexes: Vec<Complex>,
     lists: Vec<Sel>,
-    /// Empty vectors to use again.
-    pool: Vec<Vec<u32>>,
     /// Text id to parsed selector.
     parsed: Col<u32>,
     /// Where the parts of the list being parsed are, if someone asks.
     places: Option<Vec<Spots>>,
-    /// The text `&`, once that was parsed.
-    bare: u32,
     /// Compound selectors that were read without white space between them: how
     /// to write them, and where they are in the text. Someone has to say so.
     pub adjacent: Vec<(String, (usize, usize))>,
@@ -164,10 +156,8 @@ impl Sels {
             tokens: Vec::with_capacity(8192),
             complexes: Vec::with_capacity(4096),
             lists: Vec::with_capacity(4096),
-            pool: Vec::new(),
             parsed: Col::new(NONE),
             places: None,
-            bare: NONE,
             adjacent: Vec::new(),
         }
     }
@@ -192,21 +182,18 @@ impl Sels {
 
     /// Ends a complex selector whose tokens were pushed from `start`.
     fn close_complex(&mut self, start: usize, line_break: bool) -> Complex {
-        let (mut hidden, mut hidden_anyway, mut bogus) = (false, false, Bogus::No);
+        let (mut hidden, mut bogus) = (false, Bogus::No);
         let tokens = &self.tokens[start..];
-        let mut lead = 0;
         for (i, &t) in tokens.iter().enumerate() {
             if t < COMB {
                 let s = &self.simples[t as usize];
                 hidden |= s.hidden;
-                hidden_anyway |= s.hidden_anyway;
                 if s.bogus {
                     bogus = Bogus::Useless;
                 }
-            } else if t != DESC {
-                if i == lead {
-                    lead += 1;
-                    bogus = bogus.max(if lead > 1 { Bogus::Useless } else { Bogus::Leading });
+            } else {
+                if i == 0 {
+                    bogus = Bogus::Leading;
                 } else if tokens[i - 1] >= COMB {
                     bogus = Bogus::Useless;
                 }
@@ -217,14 +204,11 @@ impl Sels {
         }
         hidden |= bogus >= Bogus::Inside;
         let len = tokens.len() as u32;
-        Complex { start: start as u32, len, line_break, hidden, hidden_anyway, bogus }
+        Complex { start: start as u32, len, line_break, hidden, bogus }
     }
 
-    /// Whether selectors that differ only in combinators in wrong places are
-    /// all hidden, and what is wrong with this one.
-    pub fn bogus(&self, sel: u32) -> (bool, Bogus) {
-        let s = &self.lists[sel as usize];
-        (s.hidden_anyway, s.bogus)
+    pub fn bogus(&self, sel: u32) -> Bogus {
+        self.lists[sel as usize].bogus
     }
 
     fn close_list(&mut self, start: usize) -> u32 {
@@ -233,13 +217,11 @@ impl Sels {
             len: (self.complexes.len() - start) as u32,
             has_parent: false,
             hidden: true,
-            hidden_anyway: true,
             bogus: Bogus::No,
             rewritten: false,
         };
         for c in &self.complexes[start..] {
             sel.hidden &= c.hidden;
-            sel.hidden_anyway &= c.hidden_anyway;
             sel.bogus = sel.bogus.max(c.bogus);
             sel.rewritten |= c.hidden || c.line_break;
             for &t in self.tokens_of(*c).iter().filter(|&&t| t < COMB) {
@@ -296,6 +278,9 @@ impl<'s> P<'s> {
     pub fn err<T>(&self, message: &str) -> R<T> {
         error_in(self.text, self.at, self.at, message)
     }
+    pub fn end(&self) -> R<()> {
+        if self.at < self.s.len() { self.err("expected no more input.") } else { Ok(()) }
+    }
     pub fn expect(&mut self, c: u8) -> R<()> {
         if self.peek() != c {
             return self.err(&format!("expected \"{}\".", c as char));
@@ -315,10 +300,6 @@ impl<'s> P<'s> {
                 b' ' | b'\t' | b'\r' | 0x0c => {}
                 b'/' if self.s.get(self.at + 1) == Some(&b'*') => {
                     self.comment();
-                    continue;
-                }
-                b'/' if self.s.get(self.at + 1) == Some(&b'/') => {
-                    self.at += self.s[self.at..].iter().take_while(|&&c| !is_newline(c)).count();
                     continue;
                 }
                 _ => return newline,
@@ -386,9 +367,6 @@ impl<'s> P<'s> {
         if self.peek() == b'*' {
             self.at += 1;
             out.push('*');
-            if self.peek() != b'|' {
-                return self.err("expected \"|\".");
-            }
         } else if self.peek() != b'|' {
             out.push_str(&self.ident_text()?);
             if self.peek() != b'|' || self.s.get(self.at + 1) == Some(&b'=') {
@@ -424,7 +402,7 @@ impl<'s> P<'s> {
                 return error_in(self.text, start, start, format!("Expected \"{word}\"."));
             }
         }
-        if is_name(self.peek()) || self.peek() == b'\\' {
+        if is_name(self.peek()) {
             return error_in(self.text, start, start, format!("Expected \"{word}\""));
         }
         Ok(())
@@ -432,7 +410,7 @@ impl<'s> P<'s> {
     /// Reads the word if it is next.
     pub fn scan_word(&mut self, word: &str) -> bool {
         let start = self.at;
-        let found = self.starts_ident() && self.word(word).is_ok();
+        let found = self.word(word).is_ok();
         if !found {
             self.at = start;
         }
@@ -444,31 +422,6 @@ impl<'s> P<'s> {
         }
         self.space();
         Ok(())
-    }
-    /// Reads `url(...)` without quotes. White space at its ends goes.
-    fn url(&mut self) -> Option<String> {
-        let start = self.at;
-        if !self.s[start..].get(..4)?.eq_ignore_ascii_case(b"url(") {
-            return None;
-        }
-        self.at += 4;
-        self.space();
-        let from = self.at;
-        loop {
-            match self.peek() {
-                b'\\' => self.at = escaped(self.text, self.at)?.1,
-                b'%' | b'&' | b'#' | b'*'..=b'~' | 0x80.. => self.at += 1,
-                _ => break,
-            }
-        }
-        let url = format!("url({})", &self.text[from..self.at]);
-        self.space();
-        if self.peek() != b')' {
-            self.at = start;
-            return None;
-        }
-        self.at += 1;
-        Some(url)
     }
     fn digits(&mut self, out: &mut String) -> bool {
         let from = self.at;
@@ -488,7 +441,6 @@ impl<'s> P<'s> {
         }
         self.sign(out);
         if self.digits(out) {
-            self.space();
             if !self.letter(b'n')? {
                 return Ok(());
             }
@@ -531,15 +483,12 @@ impl<'s> P<'s> {
                     continue;
                 }
                 c if is_newline(c) => {
-                    if start == 0 || !is_newline(self.s[start - 1]) {
-                        out.push('\n');
-                    }
+                    out.push('\n');
                     self.at += 1;
                     newline = true;
                     continue;
                 }
                 b'"' | b'\'' => _ = self.string()?,
-                b'/' if next == b'*' => self.comment(),
                 c @ (b'(' | b'[' | b'{') => {
                     open.push(if c == b'(' { b')' } else { c + 2 });
                     self.at += 1;
@@ -548,15 +497,6 @@ impl<'s> P<'s> {
                     None => return Ok(()),
                     Some(close) if close != c => return self.err(&format!("expected \"{}\".", close as char)),
                     _ => self.at += 1,
-                },
-                b';' if open.is_empty() => return Ok(()),
-                b'u' | b'U' => match self.url() {
-                    Some(url) => {
-                        out.push_str(&url);
-                        newline = false;
-                        continue;
-                    }
-                    None => _ = self.name("")?,
                 },
                 _ if self.starts_ident() => _ = self.name("")?,
                 _ => self.at += 1,
@@ -600,13 +540,7 @@ pub fn find_name(text: &str, name: &str) -> usize {
 /// The namespace of a type or universal selector, if it names one, and the
 /// name: `*` for the latter.
 pub fn namespace_and_name(text: &str) -> (Option<&str>, &str) {
-    let mut escaped = false;
-    let bar = text.bytes().position(|c| {
-        let bar = c == b'|' && !escaped;
-        escaped = c == b'\\' && !escaped;
-        bar
-    });
-    bar.map_or((None, text), |at| (Some(&text[..at]), &text[at + 1..]))
+    text.split_once('|').map_or((None, text), |(namespace, name)| (Some(namespace), name))
 }
 
 /// Pseudo-classes whose argument is a selector list.
@@ -632,10 +566,11 @@ impl Sels {
     pub fn simple<'a>(&mut self, v: &mut Values<'a>, text: &str, kind: SimpleKind, inner: u32) -> u32 {
         let id = v.intern(text);
         let id = self.simple_id(id, kind, inner);
-        if inner != NONE && self.simples[id as usize].same == id {
-            self.compare_argument(v, id, text);
-        } else if kind == SimpleKind::PseudoElement {
-            self.compare_element(v, id, text);
+        if inner != NONE {
+            let list = self.lists[inner as usize];
+            let simple = &mut self.simples[id as usize];
+            simple.bogus = list.bogus > if text.starts_with(":has(") { Bogus::Leading } else { Bogus::No };
+            simple.hidden = if text.starts_with(":not(") { simple.bogus } else { list.hidden };
         }
         id
     }
@@ -646,7 +581,10 @@ impl Sels {
         let id = v.intern_static(text);
         let id = self.simple_id(id, kind, NONE);
         if kind == SimpleKind::PseudoElement {
-            self.compare_element(v, id, text);
+            // `:before` equals `::before`.
+            if !text.starts_with("::") {
+                self.simples[id as usize].same = self.simple(v, &format!(":{text}"), kind, NONE);
+            }
         }
         id
     }
@@ -669,41 +607,6 @@ impl Sels {
         }
     }
 
-    /// Notes what a pseudo-element with one colon is equal to.
-    fn compare_element(&mut self, v: &mut Values, id: u32, text: &str) {
-        if !text.starts_with("::") && self.simples[id as usize].same == id {
-            let inner = self.simples[id as usize].inner;
-            self.simples[id as usize].same = self.simple(v, &format!(":{text}"), SimpleKind::PseudoElement, inner);
-        }
-    }
-
-    /// Notes what a selector with an argument is equal to, and whether it is
-    /// printed.
-    fn compare_argument(&mut self, v: &mut Values, id: u32, text: &str) {
-        let inner = self.simples[id as usize].inner;
-        let list = self.lists[inner as usize];
-        let simple = &mut self.simples[id as usize];
-        simple.bogus = list.bogus > if text.starts_with(":has(") { Bogus::Leading } else { Bogus::No };
-        (simple.hidden, simple.hidden_anyway) =
-            if text.starts_with(":not(") { (simple.bogus, false) } else { (list.hidden, list.hidden_anyway) };
-        let plain = |&t: &u32| t >= COMB || self.simples[t as usize].same == t;
-        let complexes = self.complexes_of(inner);
-        // The first one never starts a line.
-        let breaks = complexes.iter().skip(1).any(|c| c.line_break);
-        if !breaks && complexes.iter().all(|&c| self.tokens_of(c).iter().all(plain)) {
-            return;
-        }
-        let complexes: Vec<(Vec<u32>, bool)> = complexes
-            .iter()
-            .map(|&c| {
-                let same = |&t: &u32| if t < COMB { self.simples[t as usize].same } else { t };
-                (self.tokens_of(c).iter().map(same).collect(), false)
-            })
-            .collect();
-        let inner = self.build(&complexes);
-        self.simples[id as usize].same = self.simple_with(v, id, inner);
-    }
-
     /// The simple selector `s` with another argument.
     pub fn simple_with(&mut self, v: &mut Values, s: u32, inner: u32) -> u32 {
         let simple = self.simples[s as usize];
@@ -721,7 +624,7 @@ impl Sels {
         }
         let id = self.simples.len() as u32;
         let hidden = kind == SimpleKind::Placeholder;
-        self.simples.push(Simple { text, kind, inner, same: id, hidden, hidden_anyway: hidden, bogus: false });
+        self.simples.push(Simple { text, kind, inner, same: id, hidden, bogus: false });
         self.by_text.set(text, id);
         id
     }
@@ -734,29 +637,18 @@ impl Sels {
     /// plain CSS.
     pub fn parse_with(&mut self, v: &mut Values, text: u32, allow: Allow) -> R<u32> {
         let known = self.parsed.get(text);
-        if known != NONE && !allow.plain && (allow.parents || !self.lists[known as usize].has_parent) {
+        if known != NONE && (allow.parents || !self.lists[known as usize].has_parent) {
             return Ok(known);
         }
         let s = v.text(text);
         let b = s.as_bytes();
-        let said = self.adjacent.len();
         // One plain class, the commonest interpolated selector.
         let sel = if b.len() > 1 && b[0] == b'.' && is_name_start(b[1]) && b[2..].iter().all(|&c| is_name(c)) {
             let id = self.simple_id(text, SimpleKind::Class, NONE);
-            let start = self.tokens.len() as u32;
             self.tokens.push(id);
-            let (hidden, hidden_anyway, bogus) = (false, false, Bogus::No);
-            self.complexes.push(Complex { start, len: 1, line_break: false, hidden, hidden_anyway, bogus });
-            self.lists.push(Sel {
-                start: self.complexes.len() as u32 - 1,
-                len: 1,
-                has_parent: false,
-                hidden,
-                hidden_anyway,
-                bogus,
-                rewritten: false,
-            });
-            self.lists.len() as u32 - 1
+            let class = self.close_complex(self.tokens.len() - 1, false);
+            self.complexes.push(class);
+            self.close_list(self.complexes.len() - 1)
         } else {
             let mut p = P::new(s, allow);
             let sel = self.selector_list(v, &mut p)?;
@@ -765,9 +657,7 @@ impl Sels {
             }
             sel
         };
-        if !allow.plain && self.adjacent.len() == said {
-            self.parsed.set(text, sel);
-        }
+        self.parsed.set(text, sel);
         Ok(sel)
     }
 
@@ -799,7 +689,6 @@ impl Sels {
             if start < spots.whole.1 {
                 self.compound_selector(v, &mut p, &mut Vec::new())?;
             }
-            spots.compound.0 = start;
             spots.first_alone = (start, p.at);
             spots.first = (start, p.combinators());
         }
@@ -808,7 +697,6 @@ impl Sels {
 
     fn selector_list<'a>(&mut self, v: &mut Values<'a>, p: &mut P<'a>) -> R<u32> {
         let mut line = p.at;
-        p.space();
         // Lists in arguments do not count.
         let mut places = self.places.take();
         let mut place = |p: &P, start: usize| {
@@ -826,12 +714,6 @@ impl Sels {
         let start = p.at;
         let first = self.complex_selector(v, p, false)?;
         place(p, start);
-        if p.peek() != b',' {
-            self.places = places;
-            let start = self.complexes.len();
-            self.complexes.push(first);
-            return Ok(self.close_list(start));
-        }
         let mut done = vec![first];
         while p.peek() == b',' {
             p.at += 1;
@@ -844,9 +726,7 @@ impl Sels {
             }
             // On another line than the selector before it.
             let line_break = p.s[line..p.at].contains(&b'\n');
-            if line_break {
-                line = p.at;
-            }
+            line = p.at;
             let start = p.at;
             let c = self.complex_selector(v, p, line_break)?;
             place(p, start);
@@ -862,7 +742,7 @@ impl Sels {
     fn complex_selector<'a>(&mut self, v: &mut Values<'a>, p: &mut P<'a>, line_break: bool) -> R<Complex> {
         // Nested selectors in pseudo arguments push tokens too, so collect
         // here and store at the end.
-        let mut tokens = self.pool.pop().unwrap_or_default();
+        let mut tokens = Vec::new();
         loop {
             let (end, last) = (p.at, p.last.0);
             p.space();
@@ -882,7 +762,7 @@ impl Sels {
             }
             let start = p.at;
             self.compound_selector(v, p, &mut tokens)?;
-            if follows && start == end && v.tell {
+            if follows && start == end {
                 self.touches(v, &tokens, (last, p.at));
             }
         }
@@ -890,9 +770,7 @@ impl Sels {
             return p.err("expected selector.");
         }
         let start = self.tokens.len();
-        put_ids(&mut self.tokens, &tokens);
-        tokens.clear();
-        self.pool.push(tokens);
+        self.tokens.extend_from_slice(&tokens);
         Ok(self.close_complex(start, line_break))
     }
 
@@ -938,9 +816,6 @@ impl Sels {
                     if !p.allow.parents {
                         return error_in(p.text, start, p.at, "Parent selectors aren't allowed here.");
                     }
-                    if p.at == start + 1 {
-                        self.bare = v.intern_static("&");
-                    }
                     self.simple_named(v, p, start, 1, suffix, SimpleKind::Parent)
                 }
                 b'[' => self.attribute_selector(v, p)?,
@@ -985,11 +860,8 @@ impl Sels {
                 out.push(p.peek());
                 p.at += 1;
             }
-            if p.peek() != b'=' {
-                return p.err("expected \"=\".");
-            }
             out.push(b'=');
-            p.at += 1;
+            p.expect(b'=')?;
             p.space();
             let quote = p.peek();
             let value = if quote == b'"' || quote == b'\'' {
@@ -1009,7 +881,6 @@ impl Sels {
                 out.push(b' ');
                 out.push(p.peek());
                 p.at += 1;
-                p.space();
             }
         }
         p.expect(b']')?;
@@ -1048,9 +919,8 @@ impl Sels {
         } else if matches!(unvendor(name), "nth-child" | "nth-last-child") {
             p.an_plus_b(&mut text)?;
             p.space();
-            if is_space(p.s[p.at - 1]) && p.peek() != b')' {
+            if p.peek() != b')' {
                 p.word("of")?;
-                p.space();
                 text.push_str(OF);
                 inner = self.selector_list(v, p)?;
                 let mut buf = Vec::new();
@@ -1063,7 +933,6 @@ impl Sels {
                 text.truncate(text.trim_end().len());
             }
         }
-        p.space();
         p.expect(b')')?;
         text.push(')');
         Ok(self.simple(v, &text, kind, inner))
@@ -1073,16 +942,9 @@ impl Sels {
 
     /// Replaces `&` with `parent`, or nests below it if there is no `&`.
     /// A selector with `&` takes only its parent's line breaks.
-    pub fn resolve_selector<'a>(&mut self, v: &mut Values<'a>, sel: u32, parent: u32, implicit: bool) -> R<u32> {
-        self.resolve(v, sel, parent, implicit)
-    }
-
-    fn resolve<'a>(&mut self, v: &mut Values<'a>, sel: u32, parent: u32, implicit: bool) -> R<u32> {
+    pub fn resolve<'a>(&mut self, v: &mut Values<'a>, sel: u32, parent: u32, implicit: bool) -> R<u32> {
         let info = self.lists[sel as usize];
         if parent == NONE {
-            return Ok(sel);
-        }
-        if !info.has_parent && !implicit {
             return Ok(sel);
         }
         let parents = self.lists[parent as usize];
@@ -1092,7 +954,7 @@ impl Sels {
         for i in info.start..info.start + info.len {
             let c = self.complexes[i as usize];
             let (from, to) = (c.start as usize, (c.start + c.len) as usize);
-            let has_parent = info.has_parent && self.tokens[from..to].iter().any(|&t| self.has_parent(t));
+            let has_parent = self.tokens[from..to].iter().any(|&t| self.has_parent(t));
             if !has_parent {
                 if !implicit {
                     done.push(c);
@@ -1102,46 +964,12 @@ impl Sels {
                 for j in parents.start..parents.start + parents.len {
                     let p = self.complexes[j as usize];
                     let start = self.tokens.len();
-                    put_own(&mut self.tokens, p.start as usize..(p.start + p.len) as usize);
+                    self.tokens.extend_from_within(p.start as usize..(p.start + p.len) as usize);
                     if self.tokens[from] < COMB && self.tokens[self.tokens.len() - 1] < COMB {
                         self.tokens.push(DESC);
                     }
-                    put_own(&mut self.tokens, from..to);
-                    if c.bogus.max(p.bogus) != Bogus::No {
-                        done.push(self.close_complex(start, c.line_break || p.line_break));
-                        continue;
-                    }
-                    done.push(Complex {
-                        start: start as u32,
-                        len: (self.tokens.len() - start) as u32,
-                        line_break: c.line_break || p.line_break,
-                        hidden: c.hidden || p.hidden,
-                        hidden_anyway: c.hidden || p.hidden,
-                        bogus: Bogus::No,
-                    });
-                }
-                counts.push(done.len());
-                continue;
-            }
-            let first = self.tokens[from];
-            if first < COMB
-                && self.simples[first as usize].kind == SimpleKind::Parent
-                && !self.tokens[from + 1..to].iter().any(|&t| self.has_parent(t))
-            {
-                // `&` once, at the start: the common `&:hover` and `&-suffix`.
-                for j in parents.start..parents.start + parents.len {
-                    let p = self.complexes[j as usize];
-                    let this = ((j - parents.start) as usize, p);
-                    let start = self.tokens.len();
-                    put_own(&mut self.tokens, p.start as usize..(p.start + p.len) as usize);
-                    self.apply_suffix(v, first, this)?;
-                    let mut rest = from + 1..to;
-                    let next = self.tokens.get(from + 1).copied().filter(|_| to > from + 1);
-                    if self.after_combinator(v, next, first, this)? {
-                        rest.start += 1;
-                    }
-                    put_own(&mut self.tokens, rest);
-                    done.push(self.close_complex(start, p.line_break));
+                    self.tokens.extend_from_within(from..to);
+                    done.push(self.close_complex(start, c.line_break || p.line_break));
                 }
                 counts.push(done.len());
                 continue;
@@ -1164,10 +992,7 @@ impl Sels {
                             let this = ((j - parents.start) as usize, p);
                             let start = self.tokens.len();
                             self.tokens.extend_from_slice(tokens);
-                            if self.tokens[p.start as usize] >= COMB && tokens.last() == Some(&DESC) {
-                                self.tokens.pop();
-                            }
-                            put_own(&mut self.tokens, p.start as usize..(p.start + p.len) as usize);
+                            self.tokens.extend_from_within(p.start as usize..(p.start + p.len) as usize);
                             self.apply_suffix(v, t, this)?;
                             self.after_combinator(v, next_token, t, this)?;
                             next.push((self.tokens.split_off(start), *line_break || p.line_break));
@@ -1189,21 +1014,17 @@ impl Sels {
             counts.push(done.len());
         }
         let start = self.complexes.len();
-        if counts.len() == 1 {
-            self.complexes.extend(done);
-        } else {
-            // The first result of each, then the second of each, and so on.
-            let mut round = 0;
-            while self.complexes.len() - start < done.len() {
-                let mut from = 0;
-                for &to in &counts {
-                    if from + round < to {
-                        self.complexes.push(done[from + round]);
-                    }
-                    from = to;
+        // The first result of each, then the second of each, and so on.
+        let mut round = 0;
+        while self.complexes.len() - start < done.len() {
+            let mut from = 0;
+            for &to in &counts {
+                if from + round < to {
+                    self.complexes.push(done[from + round]);
                 }
-                round += 1;
+                from = to;
             }
+            round += 1;
         }
         Ok(self.close_list(start))
     }
@@ -1237,7 +1058,9 @@ impl Sels {
             } else {
                 1
             };
-            let bare = compounds.next_back().is_some_and(|c| c.len() == 1 && self.is_bare(c[0]));
+            let bare = compounds
+                .next_back()
+                .is_some_and(|c| c.len() == 1 && self.simples[c[0] as usize].kind == SimpleKind::Parent);
             all.push((0..results).map(|r| if bare { Written::Parent(r % parents) } else { Written::Own(i) }).collect());
         }
         let most = all.iter().map(Vec::len).max().unwrap_or(0);
@@ -1246,14 +1069,8 @@ impl Sels {
 
     /// The simple selector `&`.
     pub fn bare(&mut self, v: &mut Values) -> u32 {
-        self.bare = v.intern_static("&");
-        self.simple_id(self.bare, SimpleKind::Parent, NONE)
-    }
-
-    /// `&` without a suffix.
-    fn is_bare(&self, simple: u32) -> bool {
-        let s = &self.simples[simple as usize];
-        s.kind == SimpleKind::Parent && self.bare == s.text
+        let text = v.intern_static("&");
+        self.simple_id(text, SimpleKind::Parent, NONE)
     }
 
     /// Whether a list has `&` anywhere.

@@ -47,7 +47,7 @@ pub fn alpha(e: &mut Values, a: &[V]) -> R<V> {
         let K::Str(false, id) = v.k() else { return false };
         let text = e.text(id);
         let after = text.trim_start_matches(|c: char| c.is_ascii_alphabetic());
-        after.len() < text.len() && after.trim_start().starts_with('=')
+        after.trim_start().starts_with('=')
     };
     let a = &a[..given];
     if !a.is_empty() && a.iter().all(|&v| microsoft(e, v)) {
@@ -98,7 +98,6 @@ pub fn shift(e: &mut Values, a: &[V], i: usize, sign: f64, function: &str) -> R<
         return removed(e, a, function, channel, sign);
     }
     let c = color(e, a[0], "color")?;
-    number_named(e, a[1], "amount")?;
     check_legacy(&c, function, &format!("adjust{WITH_SPACE}"))?;
     let amount = bounded(e, a[1], "amount", 0.0, 100.0, None)?;
     let mut ch = c.to(Space::Hsl).ch;
@@ -136,7 +135,6 @@ pub fn fade(e: &mut Values, a: &[V], sign: f64, function: &str) -> R<V> {
         return removed(e, a, function, "alpha", sign);
     }
     let c = color(e, a[0], "color")?;
-    number_named(e, a[1], "amount")?;
     check_legacy(&c, function, &format!("adjust{WITH_SPACE}"))?;
     let amount = bounded(e, a[1], "amount", 0.0, 1.0, Some(""))?;
     e.say_adjusts(function, "alpha", c.alpha, amount * sign, 1.0);

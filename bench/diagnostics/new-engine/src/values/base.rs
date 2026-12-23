@@ -1,6 +1,8 @@
 //! The per-compile arena, the string table and errors.
 
 use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
+use std::hash::{BuildHasherDefault, Hasher};
 
 /// "No id" for every 32-bit id in the engine.
 pub const NONE: u32 = u32::MAX;
@@ -42,7 +44,7 @@ impl Marks {
     }
 }
 
-#[derive(Clone)]
+#[derive(Clone, Default)]
 pub struct Error {
     pub message: String,
     /// The engine does not implement something the input needs. This is not a
@@ -107,31 +109,15 @@ pub enum Against {
 pub type R<T> = Result<T, Box<Error>>;
 
 #[cold]
-#[inline(never)]
 pub fn error<T>(message: impl Into<String>) -> R<T> {
-    Err(Box::new(Error {
-        message: message.into(),
-        unsupported: false,
-        marks: None,
-        thrown: false,
-        in_trace: false,
-        others: None,
-        clash: None,
-        misfit: None,
-    }))
+    Err(Box::new(Error { message: message.into(), ..Error::default() }))
 }
 
 /// An error in a text that the program put together. `Engine` finds out which
 /// source that text comes from.
 #[cold]
-#[inline(never)]
 pub fn error_in<T>(text: &str, start: usize, end: usize, message: impl Into<String>) -> R<T> {
-    let message = message.into();
-    let (mut start, mut end) = (start.min(text.len()), end.min(text.len()));
-    if start == end && expects(&message) {
-        start = before_newlines(text.as_bytes(), start);
-        end = start;
-    }
+    let (start, end) = (start.min(text.len()), end.min(text.len()));
     let place = Place::Text { name: None, text: text.to_owned(), start, end };
     error_at(message, Marks { place, label: None, others: Vec::new() })
 }
@@ -139,12 +125,8 @@ pub fn error_in<T>(text: &str, start: usize, end: usize, message: impl Into<Stri
 /// An error that waits for its place, which gets a label then. If it has one
 /// already, the other one is added to it.
 #[cold]
-#[inline(never)]
 pub fn error_with<T>(message: impl Into<String>, label: &'static str, others: Vec<(Place, String)>) -> R<T> {
-    error(message).map_err(|mut e: Box<Error>| {
-        e.others = Some((label, others));
-        e
-    })
+    Err(Box::new(Error { message: message.into(), others: Some((label, others)), ..Error::default() }))
 }
 
 /// Whether a message is about something that is missing.
@@ -168,21 +150,13 @@ pub fn before_newlines(s: &[u8], at: usize) -> usize {
 
 /// An error that knows where it happened.
 #[cold]
-#[inline(never)]
 pub fn error_at<T>(message: impl Into<String>, marks: Marks) -> R<T> {
-    error(message).map_err(|mut e: Box<Error>| {
-        e.marks = Some(marks);
-        e
-    })
+    Err(Box::new(Error { message: message.into(), marks: Some(marks), ..Error::default() }))
 }
 
 #[cold]
-#[inline(never)]
 pub fn unsupported<T>(what: impl Into<String>) -> R<T> {
-    error(what).map_err(|mut e: Box<Error>| {
-        e.unsupported = true;
-        e
-    })
+    Err(Box::new(Error { message: what.into(), unsupported: true, ..Error::default() }))
 }
 
 /// `noun` for `count` of them.
@@ -192,7 +166,6 @@ pub fn plural(noun: &str, count: usize) -> String {
 
 /// Adds a place to an error that has none yet.
 #[cold]
-#[inline(never)]
 pub fn located(mut e: Box<Error>, span: Span) -> Box<Error> {
     if e.misfit.is_some() {
         return e;
@@ -218,19 +191,12 @@ const CHUNK: usize = 256 * 1024;
 
 impl Default for Bump {
     fn default() -> Self {
-        Self::new()
+        let none = std::ptr::null_mut();
+        Bump { chunks: RefCell::default(), ptr: Cell::new(none), end: Cell::new(none) }
     }
 }
 
 impl Bump {
-    pub fn new() -> Self {
-        Bump {
-            chunks: RefCell::new(Vec::new()),
-            ptr: Cell::new(std::ptr::null_mut()),
-            end: Cell::new(std::ptr::null_mut()),
-        }
-    }
-
     #[inline]
     pub fn alloc(&self, size: usize, align: usize) -> *mut u8 {
         let ptr = self.ptr.get();
@@ -248,7 +214,6 @@ impl Bump {
     }
 
     #[cold]
-    #[inline(never)]
     fn grow(&self, size: usize, align: usize) -> *mut u8 {
         let mut chunk: Vec<std::mem::MaybeUninit<u8>> = Vec::with_capacity(CHUNK.max(size + align));
         let ptr = chunk.as_mut_ptr().cast::<u8>();
@@ -279,28 +244,33 @@ pub fn mix(a: u64, b: u64) -> u64 {
 
 #[inline]
 pub fn hash_bytes(s: &[u8]) -> u64 {
-    let mut h = s.len() as u64;
-    let mut rest = s;
-    while rest.len() > 16 {
-        let a = u64::from_le_bytes(rest[..8].try_into().unwrap());
-        let b = u64::from_le_bytes(rest[8..16].try_into().unwrap());
-        h = mix(h ^ a, b);
-        rest = &rest[16..];
+    let (mut h, mut rest) = (s.len() as u64, s);
+    while let Some((word, more)) = rest.split_first_chunk::<8>() {
+        h = mix(h, u64::from_le_bytes(*word));
+        rest = more;
     }
-    let n = rest.len();
-    let (a, b) = if n >= 8 {
-        (u64::from_le_bytes(rest[..8].try_into().unwrap()), u64::from_le_bytes(rest[n - 8..].try_into().unwrap()))
-    } else if n >= 4 {
-        (
-            u64::from(u32::from_le_bytes(rest[..4].try_into().unwrap())),
-            u64::from(u32::from_le_bytes(rest[n - 4..].try_into().unwrap())),
-        )
-    } else if n > 0 {
-        (u64::from(rest[0]) | u64::from(rest[n / 2]) << 8 | u64::from(rest[n - 1]) << 16, 0)
-    } else {
-        (0, 0)
-    };
-    mix(h ^ a, b)
+    mix(h, rest.iter().fold(0, |word, &b| word << 8 | u64::from(b)))
+}
+
+/// Hash tables whose keys nobody picks to make them slow.
+pub type Table<K, T> = HashMap<K, T, BuildHasherDefault<Mixer>>;
+#[derive(Default)]
+pub struct Mixer(u64);
+impl Hasher for Mixer {
+    fn write(&mut self, bytes: &[u8]) {
+        self.0 = mix(self.0, hash_bytes(bytes));
+    }
+    /// Only follows a text, which counts already.
+    fn write_u8(&mut self, _: u8) {}
+    fn write_u32(&mut self, n: u32) {
+        self.0 = mix(self.0, u64::from(n));
+    }
+    fn write_u64(&mut self, n: u64) {
+        self.0 = mix(self.0, n);
+    }
+    fn finish(&self) -> u64 {
+        self.0
+    }
 }
 
 /// Appends bytes without a call if there are few, as there nearly always are.
@@ -335,83 +305,22 @@ pub fn put(out: &mut Vec<u8>, s: &[u8]) {
     }
 }
 
-const SPACES: [u8; 64] = [b' '; 64];
-
+/// The white space before a line at this depth.
 #[inline]
 pub fn indent(out: &mut Vec<u8>, depth: usize) {
-    if depth > 8 {
-        return indent_far(out, depth);
-    }
-    out.reserve(16);
-    // SAFETY: 16 bytes are reserved and written.
-    unsafe {
-        out.as_mut_ptr().add(out.len()).cast::<[u8; 16]>().write([b' '; 16]);
-        out.set_len(out.len() + depth * 2);
-    }
-}
-
-#[cold]
-fn indent_far(out: &mut Vec<u8>, depth: usize) {
-    let mut n = depth * 2;
-    while n > 64 {
-        out.extend_from_slice(&SPACES);
-        n -= 64;
-    }
-    out.extend_from_slice(&SPACES[..n]);
-}
-
-/// Appends a few ids.
-#[inline(always)]
-pub fn put_ids(out: &mut Vec<u32>, ids: &[u32]) {
-    out.reserve(ids.len());
-    for &id in ids {
-        out.push(id);
-    }
-}
-
-/// Appends a few ids that the vector already holds.
-#[inline(always)]
-pub fn put_own(ids: &mut Vec<u32>, range: std::ops::Range<usize>) {
-    ids.reserve(range.len());
-    for i in range {
-        ids.push(ids[i]);
-    }
-}
-
-/// Equality without a call, for strings that are nearly always short.
-#[inline]
-fn same_bytes(a: &[u8], b: &[u8]) -> bool {
-    let n = a.len();
-    if n != b.len() {
-        return false;
-    }
-    if n < 8 {
-        return a.iter().zip(b).all(|(x, y)| x == y);
-    }
-    let word = |s: &[u8], i: usize| u64::from_le_bytes(s[i..i + 8].try_into().unwrap());
-    let mut i = 0;
-    while i + 8 < n {
-        if word(a, i) != word(b, i) {
-            return false;
-        }
-        i += 8;
-    }
-    word(a, n - 8) == word(b, n - 8)
+    out.resize(out.len() + depth * 2, b' ');
 }
 
 /// Interned strings: equal text has an equal id.
 pub struct Strs<'a> {
     bump: &'a Bump,
     items: Vec<&'a str>,
-    /// Half of the hash of each text, which says where it stands, and its id.
-    table: Vec<(u32, u32)>,
-    mask: usize,
+    ids: Table<&'a str, u32>,
 }
 
 impl<'a> Strs<'a> {
     pub fn new(bump: &'a Bump) -> Self {
-        const SIZE: usize = 1 << 14;
-        Strs { bump, items: Vec::with_capacity(8192), table: vec![(0, NONE); SIZE], mask: SIZE - 1 }
+        Strs { bump, items: Vec::new(), ids: Table::default() }
     }
 
     /// Room that lives as long as the texts.
@@ -427,50 +336,17 @@ impl<'a> Strs<'a> {
     /// Interns text that already lives as long as the compile.
     #[inline]
     pub fn intern_static(&mut self, s: &'a str) -> u32 {
-        self.intern_with(s.as_bytes(), |_| s)
+        *self.ids.entry(s).or_insert_with(|| {
+            self.items.push(s);
+            self.items.len() as u32 - 1
+        })
     }
 
     #[inline]
     pub fn intern(&mut self, s: &str) -> u32 {
-        let bump = self.bump;
-        self.intern_with(s.as_bytes(), |_| bump.str(s.as_bytes()))
-    }
-
-    #[inline]
-    fn intern_with(&mut self, s: &[u8], make: impl FnOnce(&[u8]) -> &'a str) -> u32 {
-        let tag = (hash_bytes(s) >> 32) as u32;
-        let mut at = tag as usize & self.mask;
-        loop {
-            let (t, id) = self.table[at];
-            if id == NONE {
-                break;
-            }
-            if t == tag && same_bytes(self.items[id as usize].as_bytes(), s) {
-                return id;
-            }
-            at = (at + 1) & self.mask;
-        }
-        let id = self.items.len() as u32;
-        self.items.push(make(s));
-        self.table[at] = (tag, id);
-        if self.items.len() * 2 > self.table.len() {
-            self.rehash();
-        }
-        id
-    }
-
-    #[cold]
-    fn rehash(&mut self) {
-        let size = self.table.len() * 2;
-        self.mask = size - 1;
-        for (tag, id) in std::mem::replace(&mut self.table, vec![(0, NONE); size]) {
-            if id != NONE {
-                let mut at = tag as usize & self.mask;
-                while self.table[at].1 != NONE {
-                    at = (at + 1) & self.mask;
-                }
-                self.table[at] = (tag, id);
-            }
+        match self.ids.get(s) {
+            Some(&id) => id,
+            None => self.intern_static(self.bump.str(s.as_bytes())),
         }
     }
 }
@@ -520,11 +396,6 @@ pub fn is_newline(c: u8) -> bool {
     matches!(c, b'\n' | b'\r' | 0x0c)
 }
 
-/// Whether a binary operator can start with this.
-#[inline]
-pub fn is_operator(c: u8) -> bool {
-    CLASS[c as usize] & 8 != 0
-}
 /// Whether this always ends a value.
 #[inline]
 pub fn ends_value(c: u8) -> bool {
@@ -540,7 +411,6 @@ static CLASS: [u8; 256] = {
         t[i] = start as u8
             | ((start || c.is_ascii_digit() || c == b'-') as u8) << 1
             | (matches!(c, b' ' | b'\t' | b'\n' | b'\r' | 0x0c) as u8) << 2
-            | (matches!(c, b'=' | b'!' | b'<' | b'>' | b'+' | b'-' | b'*' | b'/' | b'%' | b'a' | b'o') as u8) << 3
             | (matches!(c, b';' | b'}' | b')' | b']' | b'{' | b':' | b',') as u8) << 4
             | (matches!(c, b'{' | b'}' | b';' | b'(' | b')' | b'[' | b']' | b'#' | b'/' | b'"' | b'\'' | b'\\' | b'!')
                 as u8)
@@ -552,11 +422,10 @@ static CLASS: [u8; 256] = {
 
 /// A name without its vendor prefix.
 pub fn unvendor(name: &str) -> &str {
-    let b = name.as_bytes();
-    if b.len() < 2 || b[0] != b'-' || b[1] == b'-' {
-        return name;
+    match name.as_bytes() {
+        [b'-', c, ..] if *c != b'-' => name[1..].find('-').map_or(name, |i| &name[i + 2..]),
+        _ => name,
     }
-    name[1..].find('-').map_or(name, |i| &name[i + 2..])
 }
 
 /// How much white space and comments `s` starts with.

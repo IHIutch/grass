@@ -181,7 +181,7 @@ impl Space {
 }
 
 fn to_linear(space: Light, c: f64) -> f64 {
-    let (abs, sign) = (c.abs(), if c == 0.0 { 0.0 } else { c.signum() });
+    let (abs, sign) = (c.abs(), c.signum());
     match space {
         Light::Srgb | Light::DisplayP3 if abs <= 0.04045 => c / 12.92,
         Light::Srgb | Light::DisplayP3 => sign * ((abs + 0.055) / 1.055).powf(2.4),
@@ -194,7 +194,7 @@ fn to_linear(space: Light, c: f64) -> f64 {
 }
 
 fn from_linear(space: Light, c: f64) -> f64 {
-    let (abs, sign) = (c.abs(), if c == 0.0 { 0.0 } else { c.signum() });
+    let (abs, sign) = (c.abs(), c.signum());
     match space {
         Light::Srgb | Light::DisplayP3 if abs <= 0.0031308 => c * 12.92,
         Light::Srgb | Light::DisplayP3 => sign * (1.055 * abs.powf(1.0 / 2.4) - 0.055),
@@ -210,11 +210,9 @@ fn times(m: &Matrix, [a, b, c]: [f64; 3]) -> [f64; 3] {
     [0, 3, 6].map(|i| m[i] * a + m[i + 1] * b + m[i + 2] * c)
 }
 
-/// `n` less the full turns of `turn`. Most hues have none, and the remainder
-/// is slow to compute.
-#[inline]
+/// `n` less the full turns of `turn`.
 pub fn within(n: f64, turn: f64) -> f64 {
-    if n >= 0.0 && n < turn { n } else { n.rem_euclid(turn) }
+    n.rem_euclid(turn)
 }
 
 fn cube(n: f64) -> f64 {
@@ -292,7 +290,7 @@ pub fn convert(from: Space, ch: [f64; 3], missing: u8, to: Space) -> ([f64; 3], 
             (lost, ab) = without_color(lost, ab);
             match (from, to) {
                 (Space::Lch, Space::Lab) => {
-                    let ab = if none(0) || fuzzy_eq(x, 0.0) { NO_A | NO_B } else { ab };
+                    let ab = if fuzzy_eq(x, 0.0) { NO_A | NO_B } else { ab };
                     return ([x, a, b], when(none(0), MISSING[0]) | ab << 1);
                 }
                 (Space::Lab, Space::Lch) | (Space::Oklab, Space::Oklch) => return polar_channels([x, a, b], lost),
@@ -346,7 +344,7 @@ pub fn convert(from: Space, ch: [f64; 3], missing: u8, to: Space) -> ([f64; 3], 
         }
         Space::Lab | Space::Lch | Space::Oklab | Space::Oklch => {
             let lab = if wanted == Light::Lms {
-                let root = |c: f64| c.abs().powf(1.0 / 3.0) * if c == 0.0 { 0.0 } else { c.signum() };
+                let root = |c: f64| c.abs().powf(1.0 / 3.0) * c.signum();
                 times(&LMS_TO_OKLAB, v.map(root))
             } else {
                 let f = |c: f64| if c > LAB_EPSILON { c.powf(1.0 / 3.0) } else { (LAB_KAPPA * c + 16.0) / 116.0 };
@@ -378,7 +376,7 @@ fn polar_channels([l, a, b]: [f64; 3], lost: u8) -> ([f64; 3], u8) {
     let gray = lost & NO_HUE != 0 || fuzzy_eq(chroma, 0.0);
     let missing =
         when(lost & NO_LIGHTNESS != 0, MISSING[0]) | when(lost & NO_CHROMA != 0, MISSING[1]) | when(gray, MISSING[2]);
-    ([l, chroma, if hue < 0.0 { hue + 360.0 } else { hue }], missing)
+    ([l, chroma, hue], missing)
 }
 
 /// The hue in degrees, the lowest and the highest channel.
@@ -386,7 +384,7 @@ fn hue_and_range([r, g, b]: [f64; 3]) -> (f64, f64, f64) {
     let (max, min) = (r.max(g).max(b), r.min(g).min(b));
     let delta = max - min;
     // Unlike here, NaN wins in Dart.
-    if r.is_nan() || g.is_nan() || b.is_nan() {
+    if (r + g + b).is_nan() {
         return (0.0, f64::NAN, f64::NAN);
     }
     let hue = if max == min {

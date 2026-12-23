@@ -148,9 +148,6 @@ impl Style {
             let mut last = end;
             if end > start && text.as_bytes()[end - 1] == b'\n' {
                 last -= 1;
-                if last > start && text.as_bytes()[last - 1] == b'\r' {
-                    last -= 1;
-                }
             }
             crlf.push(text[start..end].contains("\r\n"));
             highlights.push(Highlight { file, start: all.at(start), end: all.at(last), label, primary });
@@ -169,10 +166,6 @@ impl Style {
                     let mut text = all.line(number);
                     if crlf[h] {
                         text = text.strip_suffix('\r').unwrap_or(text);
-                    }
-                    if start == end && start.column == 0 && number + 1 == all.len() && number > 0 {
-                        // Dart Sass takes this for the end of the file.
-                        text = "";
                     }
                     lines.push(Line { file, number, text: text.to_owned(), highlights: Vec::new() });
                 }

@@ -69,29 +69,29 @@ fn level(operator: &str) -> u8 {
 }
 
 /// The expression as Dart Sass prints it.
-pub fn expression(source: &str, plus: bool) -> String {
-    tree(source, plus).show()
+pub fn expression(source: &str) -> String {
+    tree(source).show()
 }
 
 /// An interpolated string of these parts: text, and expressions if true.
 pub fn in_quotes(parts: Vec<(bool, &str)>) -> String {
     let part = |(is_expression, text)| match is_expression {
-        true => Part::Expr(tree(text, false)),
+        true => Part::Expr(tree(text)),
         false => Part::Text(str::to_owned(text)),
     };
     quoted(&parts.into_iter().map(part).collect::<Vec<_>>())
 }
 
 /// What to write instead of a division: as a function call and as a `calc()`.
-pub fn division(source: &str, plus: bool) -> (String, String) {
-    let tree = tree(source, plus);
+pub fn division(source: &str) -> (String, String) {
+    let tree = tree(source);
     let calc = Call("calc".to_owned(), false, Args { positional: vec![tree.clone().for_calc()], ..Args::default() });
     (tree.divided(), calc.show())
 }
 
 /// The modern form of a call of `if()`, if Dart Sass has one to suggest.
 pub fn modern_if(source: &str) -> Option<String> {
-    let Call(_, _, Args { positional, named, rest }) = tree(source, false) else { return None };
+    let Call(_, _, Args { positional, named, rest }) = tree(source) else { return None };
     let ([condition, yes, no], true, true) = (&positional[..], named.is_empty(), rest.is_empty()) else { return None };
     let (condition, yes_text, no_text) = (condition.show(), yes.show(), no.show());
     Some(match (yes, no) {
@@ -104,12 +104,11 @@ pub fn modern_if(source: &str) -> Option<String> {
 /// An expression that makes a string of a color, whatever it is.
 pub fn as_string(source: &str) -> String {
     let empty = Text { quoted: true, parts: Vec::new() };
-    Binary("+", Box::new(empty), Box::new(tree(source, false))).show()
+    Binary("+", Box::new(empty), Box::new(tree(source))).show()
 }
 
-/// `plus` if a `+` at the start is an operator even before a number.
-fn tree(source: &str, plus: bool) -> Tree {
-    let mut reader = Reader { source, at: 0, lone_plus: plus };
+fn tree(source: &str) -> Tree {
+    let mut reader = Reader { source, at: 0 };
     reader.space();
     reader.commas()
 }
@@ -200,21 +199,11 @@ impl Tree {
             Binary(operator, left, right) => Binary(operator, boxed(left), boxed(right)),
             Unary("+", of) => *of,
             Unary("-", of) => Binary("*", Box::new(Atom("-1".to_owned())), of),
-            Unary(operator, of) => Unary(operator, boxed(of)),
             Call(name, false, args) => {
                 let named = args.named.into_iter().map(|(name, arg)| (name, arg.for_calc())).collect();
                 Call(name, false, Args { positional: all(args.positional), named, rest: all(args.rest) })
             }
-            List(items, between, brackets) => List(all(items), between, brackets),
-            Map(pairs) => Map(pairs.into_iter().map(|(key, value)| (key.for_calc(), value.for_calc())).collect()),
             Parens(inner) => Parens(boxed(inner)),
-            Text { quoted, parts } => {
-                let part = |part| match part {
-                    Part::Expr(tree) => Part::Expr(tree.for_calc()),
-                    text => text,
-                };
-                Text { quoted, parts: parts.into_iter().map(part).collect() }
-            }
             _ => self,
         }
     }
@@ -262,8 +251,6 @@ fn quoted(parts: &[Part]) -> String {
 struct Reader<'s> {
     source: &'s str,
     at: usize,
-    /// Whether a `+` comes next that belongs to no number.
-    lone_plus: bool,
 }
 
 impl<'s> Reader<'s> {
@@ -323,7 +310,6 @@ impl<'s> Reader<'s> {
             if self.ends() {
                 break;
             }
-            self.lone_plus = self.peek(0) == b'+';
             items.push(self.spaces());
         }
         List(items, Between::Commas, false)
@@ -408,7 +394,7 @@ impl<'s> Reader<'s> {
                 Atom("!important".to_owned())
             }
             b'#' if self.peek(1) != b'{' => self.hash(),
-            _ if !std::mem::take(&mut self.lone_plus) && self.starts_number() => self.number(),
+            _ if self.starts_number() => self.number(),
             _ if self.starts_word() => self.word(),
             c @ (b'+' | b'-' | b'/') => {
                 self.at += 1;

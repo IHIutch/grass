@@ -108,14 +108,10 @@ impl Modules {
     /// Ends the module. The next output node is `at`.
     pub fn leave(&mut self, out: &mut Out, at: u32) {
         self.end_top(out);
-        let any = |has: fn(&Module) -> bool| {
-            self.all[self.now as usize].upstream.iter().any(|&up| has(&self.all[up as usize]))
-        };
         let m = &self.all[self.now as usize];
-        let prints = out.nodes[m.root as usize].first != NONE || !m.comments.is_empty() || any(|m| m.prints);
-        let extends = m.extends || any(|m| m.extends);
-        let m = &mut self.all[self.now as usize];
-        (m.prints, m.extends) = (prints, extends);
+        let prints =
+            out.nodes[m.root as usize].first != NONE || m.upstream.iter().any(|&m| self.all[m as usize].prints);
+        self.all[self.now as usize].prints = prints;
         let (now, top) = self.waiting.pop().expect("a module waits");
         (self.now, self.top) = (now, top);
         self.mark(at, now);
@@ -151,7 +147,7 @@ impl Modules {
     /// The comments so far stand before `module`, which just ran.
     pub fn comments_before(&mut self, out: &mut Out, module: u32) {
         let root = self.top.root;
-        if out.nodes[root as usize].first == NONE || !self.all[module as usize].prints {
+        if !self.all[module as usize].prints {
             return;
         }
         self.all[self.now as usize].comments.push((module, out.take_children(root)));
@@ -196,10 +192,7 @@ impl Modules {
     // ---- putting them together ------------------------------------------
 
     fn mark(&mut self, at: u32, module: u32) {
-        match self.marks.last_mut() {
-            Some(last) if last.0 == at => last.1 = module,
-            _ => self.marks.push((at, module)),
-        }
+        self.marks.push((at, module));
     }
 
     /// Ends the module of the entry file.

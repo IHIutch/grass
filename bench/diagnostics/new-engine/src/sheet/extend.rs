@@ -2213,9 +2213,9 @@ impl Extends {
         self.all.len() as u32
     }
 
-    pub fn place(&self, i: u32) -> (Span, Option<(Span, u32)>) {
-        let Extend { span, media, at, .. } = self.all[i as usize];
-        (span, media.map(|m| (m.1, at)))
+    pub fn place(&self, i: u32) -> (Span, Option<Span>) {
+        let Extend { span, media, .. } = self.all[i as usize];
+        (span, media.map(|m| m.1))
     }
 
     pub fn target<'a>(&self, v: &Values<'a>, sels: &Sels, i: u32) -> &'a str {
@@ -2257,7 +2257,7 @@ impl Extends {
         let Site { node, media, module, span } = site;
         let n = &out.nodes[node as usize];
         let rule = if n.b == NONE { node } else { n.b };
-        self.bogus |= sels.bogus(out.nodes[rule as usize].a).1 != Bogus::No;
+        self.bogus |= sels.bogus(out.nodes[rule as usize].a) != Bogus::No;
         let list = sels.parse_with(v, text, Allow { parents: true, plain: false })?;
         for (n, &c) in sels.complexes_of(list).iter().enumerate() {
             let parent =

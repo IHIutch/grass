@@ -4,7 +4,7 @@ use super::base::NONE;
 use super::number::*;
 pub use super::space::*;
 
-pub static NAMES: [(&str, u32); 148] = [
+pub static NAMES: [(&str, u32); 149] = [
     ("aliceblue", 0xf0f8ff),
     ("antiquewhite", 0xfaebd7),
     ("aqua", 0x00ffff),
@@ -153,29 +153,14 @@ pub static NAMES: [(&str, u32); 148] = [
     ("whitesmoke", 0xf5f5f5),
     ("yellow", 0xffff00),
     ("yellowgreen", 0x9acd32),
+    // With an alpha of 0.
+    ("transparent", 0x000000),
 ];
 
 /// The name Sass prints for a color. `aqua`, `fuchsia` and the `gray`
 /// spellings win over their synonyms, and all of those sort first.
 fn name_of(rgb: u32) -> Option<&'static str> {
     // One bit per hash of a named color; most colors have no name.
-    const FILTER: [u64; 16] = {
-        let mut f = [0u64; 16];
-        let mut i = 0;
-        while i < NAMES.len() {
-            let h = slot(NAMES[i].1);
-            f[h / 64] |= 1 << (h % 64);
-            i += 1;
-        }
-        f
-    };
-    const fn slot(rgb: u32) -> usize {
-        (rgb.wrapping_mul(0x9e37_79b1) >> 22) as usize
-    }
-    let h = slot(rgb);
-    if FILTER[h / 64] & 1 << (h % 64) == 0 {
-        return None;
-    }
     NAMES.iter().find(|n| n.1 == rgb).map(|n| n.0)
 }
 
@@ -235,12 +220,10 @@ impl Color {
 
     /// A color with these channels as they are.
     pub fn exact(space: Space, mut ch: [f64; 3], missing: u8, alpha: f64) -> Color {
-        if missing != 0 {
-            for (c, bit) in ch.iter_mut().zip(MISSING) {
-                *c = if missing & bit != 0 { 0.0 } else { *c };
-            }
+        for (c, bit) in ch.iter_mut().zip(MISSING) {
+            *c = if missing & bit != 0 { 0.0 } else { *c };
         }
-        let alpha = if missing & MISSING_ALPHA != 0 { 0.0 } else { clamp(alpha, 0.0, 1.0) };
+        let alpha = clamp(alpha, 0.0, 1.0);
         Color { space, missing, ch, alpha, format: NONE }
     }
 
@@ -276,17 +259,14 @@ impl Color {
             return *self;
         }
         let (ch, missing) = convert(self.space, self.ch, self.missing, space);
-        match space {
-            Space::Rgb | Space::Lab | Space::Oklab => Color::exact(space, ch, missing, self.alpha),
-            _ => Color::new(space, ch, missing, self.alpha),
-        }
+        Color::new(space, ch, missing, self.alpha)
     }
 
     /// The same, but a legacy color that had to be converted lacks no channel:
     /// who asks for one wants every browser to know it.
     pub fn complete_in(&self, space: Space) -> Color {
         let c = self.to(space);
-        if c.missing != 0 && space.is_legacy() && space != self.space { Color::new(space, c.ch, 0, c.alpha) } else { c }
+        if space.is_legacy() && space != self.space { Color::new(space, c.ch, 0, c.alpha) } else { c }
     }
 
     /// Whether a hue makes no difference.
@@ -297,15 +277,12 @@ impl Color {
     }
 
     pub fn in_gamut(&self) -> bool {
-        let within = |(&v, c): (&f64, &Channel)| c.is_hue() || fuzzy_le(c.min, v) && fuzzy_le(v, c.max);
+        let within = |(&v, c): (&f64, &Channel)| fuzzy_le(c.min, v) && fuzzy_le(v, c.max);
         !self.space.is_bounded() || self.ch.iter().zip(self.space.channels()).all(within)
     }
 
     /// The color in the gamut that is nearest in every channel.
     pub fn clipped(&self) -> Color {
-        if self.in_gamut() {
-            return *self;
-        }
         let mut ch = self.ch;
         for (v, c) in ch.iter_mut().zip(self.space.channels()).filter(|(_, c)| !c.is_hue()) {
             *v = clamp(*v, c.min, c.max);
@@ -325,11 +302,7 @@ impl Color {
         let [lightness, mut max, hue] = origin.ch;
         let alpha = self.missing & MISSING_ALPHA;
         if fuzzy_le(1.0, lightness) {
-            return if self.space.is_legacy() {
-                Color::exact(Space::Rgb, [255.0; 3], alpha, self.alpha).to(self.space)
-            } else {
-                Color::new(self.space, [1.0; 3], alpha, self.alpha)
-            };
+            return Color::exact(Space::Rgb, [255.0; 3], alpha, self.alpha).to(self.space);
         } else if fuzzy_le(lightness, 0.0) {
             return Color::exact(Space::Rgb, [0.0; 3], alpha, self.alpha).to(self.space);
         }
@@ -337,16 +310,12 @@ impl Color {
         if clipped.distance(self) < VISIBLE {
             return clipped;
         }
-        let (mut min, mut min_in_gamut) = (0.0, true);
+        let mut min = 0.0;
         while max - min > EPSILON {
             let chroma = (min + max) / 2.0;
             let current =
                 Color::new(Space::Oklch, [lightness, chroma, hue], origin.missing & !MISSING[1], origin.alpha)
                     .to(self.space);
-            if min_in_gamut && current.in_gamut() {
-                min = chroma;
-                continue;
-            }
             clipped = current.clipped();
             let distance = clipped.distance(&current);
             if distance >= VISIBLE {
@@ -356,7 +325,6 @@ impl Color {
             if VISIBLE - distance < EPSILON {
                 break;
             }
-            min_in_gamut = false;
             min = chroma;
         }
         clipped
@@ -373,8 +341,6 @@ impl Color {
     pub fn mix(&self, other: &Color, space: Space, path: HuePath, weight: f64) -> Color {
         if fuzzy_eq(weight, 0.0) {
             return *other;
-        } else if fuzzy_eq(weight, 1.0) {
-            return *self;
         }
         let (a, b) = (self.to(space), other.to(space));
         let rest = 1.0 - weight;
@@ -429,13 +395,7 @@ fn turned(mut a: f64, mut b: f64, path: HuePath) -> (f64, f64) {
 impl Color {
     /// The name of an equal color, if one has a name.
     pub fn name(&self) -> Option<&'static str> {
-        if !self.space.is_legacy() || self.missing != 0 {
-            return None;
-        }
         let ch = self.to(Space::Rgb).ch;
-        if fuzzy_eq(self.alpha, 0.0) {
-            return ch.iter().all(|&v| fuzzy_eq(v, 0.0)).then_some("transparent");
-        }
         let mut rgb = 0;
         for v in ch {
             let v = fuzzy_int(v).filter(|v| (0..256).contains(v))?;
@@ -502,17 +462,14 @@ impl Color {
         let name = self.space.name();
         let deg = if form == Form::Short { "" } else { "deg" };
         let hue = if self.space.hue().is_some() { deg } else { "" };
-        let [_, b, c] = MISSING;
         match self.space {
             Space::Rgb => self.write_parts(out, b"rgb(", ["", "", ""], form),
             Space::Hsl | Space::Hwb => self.write_parts(out, format!("{name}(").as_bytes(), [deg, "%", "%"], form),
             Space::Lab | Space::Lch | Space::Oklab | Space::Oklch => {
                 let l = self.ch[0];
                 let max = self.space.channels()[0].max;
-                let within = |max: f64| form == Form::Inspect || fuzzy_le(0.0, l) && fuzzy_le(l, max);
                 // Browsers clamp the lightness, except in a calculation.
-                let base = if form == Form::Short { "red" } else { "black" };
-                if !within(max) && self.missing & (b | c) == 0 {
+                if !(fuzzy_le(0.0, l) && fuzzy_le(l, max)) {
                     let comma = comma(form);
                     out.extend_from_slice(b"color-mix(in ");
                     out.extend_from_slice(name.as_bytes());
@@ -520,12 +477,11 @@ impl Color {
                     self.to(Space::XyzD65).write_modern(out, form);
                     out.extend_from_slice(if form == Form::Short { b"100%" } else { b" 100%" });
                     out.extend_from_slice(comma);
-                    out.extend_from_slice(base.as_bytes());
+                    out.extend_from_slice(if form == Form::Short { b"red" } else { b"black" });
                     out.push(b')');
                     return;
                 }
-                let from = if within(100.0) { String::new() } else { format!("from {base} ") };
-                let start = format!("{name}({from}");
+                let start = format!("{name}(");
                 if form == Form::Short {
                     return self.write_parts(out, start.as_bytes(), ["", "", ""], form);
                 }
@@ -610,9 +566,7 @@ fn write_hex(out: &mut Vec<u8>, rgb: [f64; 3], short: bool) -> bool {
 /// browsers don't round.
 fn write_rgb(out: &mut Vec<u8>, rgb: [f64; 3], alpha: f64, form: Form) {
     out.extend_from_slice(if fuzzy_eq(alpha, 1.0) { b"rgb(" } else { b"rgba(" });
-    let integer =
-        |&v: &f64| v.is_finite() && if form == Form::Inspect { fuzzy_eq(v, v.round()) } else { v == v.round() };
-    let integers = rgb.iter().all(integer);
+    let integers = rgb.iter().all(|v| *v == v.round());
     for (i, v) in rgb.into_iter().enumerate() {
         if i > 0 {
             out.extend_from_slice(comma(form));

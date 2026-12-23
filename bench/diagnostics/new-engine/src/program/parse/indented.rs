@@ -5,7 +5,6 @@
 //! ahead for how deep the next line is.
 
 use super::Parser;
-use super::expr::Text;
 use crate::program::ast::*;
 use crate::values::*;
 
@@ -24,9 +23,6 @@ pub(super) struct Indent {
     spaces: Option<bool>,
     /// Whether the last block that ended had nothing in it.
     pub empty: bool,
-    /// How much of the last selector was comments, after what was
-    /// interpolated last.
-    pub skipped: usize,
 }
 
 impl Indent {
@@ -80,8 +76,7 @@ impl<'a> Parser<'_, 'a> {
             return Ok(());
         }
         let at = self.indent.next.unwrap().1;
-        let place = if what.is_empty() { "here".to_owned() } else { format!("beneath a {what}") };
-        self.err_at(&format!("Nothing may be indented {place}."), at, at)
+        self.err_at(&format!("Nothing may be indented beneath a {what}."), at, at)
     }
 
     // ---- how deep lines are ----------------------------------------------
@@ -136,7 +131,7 @@ impl<'a> Parser<'_, 'a> {
         let blank = |c: &&u8| matches!(c, b' ' | b'\t') || is_newline(**c);
         let first = self.at + self.s[self.at..].iter().take_while(blank).count();
         let line = self.s[..first].iter().rposition(|&c| is_newline(c)).map_or(self.at, |i| i + 1);
-        if first > line && first < self.s.len() {
+        if first > line {
             return self.err_at("Indenting at the beginning of the document is illegal.", line, first);
         }
         self.at = first;
@@ -166,30 +161,27 @@ impl<'a> Parser<'_, 'a> {
 
     fn line_statement(&mut self) -> R<()> {
         let start = self.at;
-        let anything = !self.in_function() && !self.in_declaration;
         match self.peek() {
-            c if is_newline(c) => {}
             b'/' if self.peek_at(1) == b'/' => self.silent_lines()?,
             b'/' if self.peek_at(1) == b'*' => {
                 let s = self.loud_lines()?;
                 self.add(s, start);
             }
-            b'+' if anything && self.starts_ident_at(1) => {
+            b'+' if self.starts_ident_at(1) => {
                 self.seen_non_use = true;
                 self.at += 1;
                 let s = self.include(start)?;
                 self.add(s, start);
             }
-            b'=' if anything => {
+            b'=' => {
                 self.seen_non_use = true;
                 self.at += 1;
                 self.ws_all()?;
                 let s = self.define(true, start)?;
                 self.add(s, start);
             }
-            b'}' if anything => return self.err_at("unmatched \"}\".", start, start + 1),
             // This tells a rule from an old way to write declarations.
-            b'\\' if anything => {
+            b'\\' => {
                 self.at += 1;
                 let s = self.style_rule()?;
                 self.add(s, start + 1);
@@ -199,15 +191,6 @@ impl<'a> Parser<'_, 'a> {
         Ok(())
     }
 
-    /// Whether a property with one more character before its name may come here,
-    /// such as `*width: 1px`.
-    pub(super) fn hacked_property(&self) -> bool {
-        let blank = |at: usize| at + self.s[at..].iter().take_while(|&&c| is_space(c)).count();
-        let name = blank(self.at + 1);
-        let end = blank(self.name_end(name));
-        matches!(self.s.get(end), Some(b':' | b'/')) && self.s.get(end + 1) != Some(&b':')
-    }
-
     /// Goes to an `@else` that belongs to the `@if` at this depth.
     pub(super) fn else_at(&mut self, depth: usize) -> R<bool> {
         if self.peek_indentation()? != depth {
@@ -215,11 +198,8 @@ impl<'a> Parser<'_, 'a> {
         }
         let back = (self.at, self.indent);
         self.read_indentation()?;
-        if self.peek() == b'@' {
-            self.at += 1;
-            if self.scan_word("else") {
-                return Ok(true);
-            }
+        if self.expect(b'@').is_ok() && self.scan_word("else") {
+            return Ok(true);
         }
         (self.at, self.indent) = back;
         Ok(false)
@@ -240,24 +220,13 @@ impl<'a> Parser<'_, 'a> {
     /// A silent comment goes on in the lines that are deeper than it.
     fn silent_lines(&mut self) -> R<()> {
         let parent = self.indent.current;
-        while self.s[self.at..].starts_with(b"//") {
-            loop {
-                self.skip_line();
-                let depth = self.peek_indentation()?;
-                if depth < parent {
-                    return Ok(());
-                }
-                if depth == parent {
-                    // The next line may be a comment too.
-                    if self.peek_at(1 + parent) == b'/' && self.peek_at(2 + parent) == b'/' {
-                        self.read_indentation()?;
-                    }
-                    break;
-                }
-                self.read_indentation()?;
+        loop {
+            self.skip_line();
+            if self.peek_indentation()? <= parent {
+                return Ok(());
             }
+            self.read_indentation()?;
         }
-        Ok(())
     }
 
     /// So does a loud one, whether or not `*/` ends it.
@@ -296,8 +265,8 @@ impl<'a> Parser<'_, 'a> {
                 self.word(&mut parts, " */");
                 break self.at;
             }
-            while self.at_double_newline() {
-                self.pass_newline();
+            while is_newline(self.peek_at(self.newline_len())) {
+                self.at += self.newline_len();
                 self.word(&mut parts, "\n *");
             }
             self.read_indentation()?;
@@ -333,17 +302,12 @@ impl<'a> Parser<'_, 'a> {
         let end = self.at;
         self.ws()?;
         while is_newline(self.peek()) && self.peek_indentation()? > parent {
-            while self.at_double_newline() {
-                self.pass_newline();
-            }
             self.read_indentation()?;
-            self.ws()?;
         }
         if self.at_line_end() {
             return Ok(());
         }
         let extra = self.at;
-        self.skip_line();
         let comment = (Place::Source(self.span(start, end)), "comment".to_owned());
         error_at(
             "Unexpected text after end of comment",
@@ -351,13 +315,8 @@ impl<'a> Parser<'_, 'a> {
         )
     }
 
-    fn pass_newline(&mut self) {
-        self.at += if self.s[self.at..].starts_with(b"\r\n") { 2 } else { 1 };
-    }
-
-    fn at_double_newline(&self) -> bool {
-        let one = if self.s[self.at..].starts_with(b"\r\n") { 2 } else { 1 };
-        is_newline(self.peek()) && is_newline(self.peek_at(one))
+    fn newline_len(&self) -> usize {
+        1 + usize::from(self.s[self.at..].starts_with(b"\r\n"))
     }
 
     // ---- selectors and URLs -----------------------------------------------
@@ -372,7 +331,7 @@ impl<'a> Parser<'_, 'a> {
             }
             last = self.v.text(p).trim_end();
         }
-        last.ends_with(',') && !last.ends_with("\\,")
+        last.ends_with(',')
     }
 
     /// The URL of an `@import` without quotes. None if it has quotes or is
@@ -387,10 +346,5 @@ impl<'a> Parser<'_, 'a> {
             self.at += 1;
         }
         Some(&self.src[start..self.at])
-    }
-
-    /// What `@extend` extends.
-    pub(super) fn raw_target(&mut self) -> R<Tpl> {
-        self.raw_text(Text::Target)
     }
 }

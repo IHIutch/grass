@@ -105,44 +105,39 @@ fn css_number(n: f64) -> String {
 
 impl Values<'_> {
     fn say(&mut self, kind: impl Into<Option<Deprecation>>, text: String) {
-        self.said.push((kind.into(), text));
+        if self.tell {
+            self.said.push((kind.into(), text));
+        }
     }
 
     /// A built-in function whose global form is deprecated for some arguments
     /// got such arguments.
     pub fn say_global(&mut self, module: &str, name: &str) {
-        if self.tell && self.global {
+        if self.global {
             self.say(Deprecation::GlobalBuiltin, use_instead(module, name));
         }
     }
 
     pub fn say_feature_exists(&mut self) {
-        if self.tell {
-            let text =
-                "The feature-exists() function is deprecated.\n\nMore info: https://sass-lang.com/d/feature-exists";
-            self.say(Deprecation::FeatureExists, text.to_owned());
-        }
+        let text = "The feature-exists() function is deprecated.\n\nMore info: https://sass-lang.com/d/feature-exists";
+        self.say(Deprecation::FeatureExists, text.to_owned());
     }
 
     /// `call()` got the name `v`.
     pub fn say_call_string(&mut self, v: V) {
-        if self.tell {
-            let text = format!(
-                "Passing a string to call() is deprecated and will be illegal in Dart Sass 2.0.0.\n\nRecommendation: \
-                 call(get-function({}))",
-                self.show(v)
-            );
-            self.say(Deprecation::CallString, text);
-        }
+        let text = format!(
+            "Passing a string to call() is deprecated and will be illegal in Dart Sass 2.0.0.\n\nRecommendation: \
+             call(get-function({}))",
+            self.show(v)
+        );
+        self.say(Deprecation::CallString, text);
     }
 
     /// `math.div()` got something other than numbers.
     pub fn say_no_numbers(&mut self) {
-        if self.tell {
-            let text = "math.div() will only support number arguments in a future release.\nUse list.slash() instead \
-                        for a slash separator.";
-            self.say(None, text.to_owned());
-        }
+        let text = "math.div() will only support number arguments in a future release.\nUse list.slash() instead \
+                    for a slash separator.";
+        self.say(None, text.to_owned());
     }
 
     /// `random()` got a number with this unit, which it leaves out.
@@ -159,9 +154,6 @@ impl Values<'_> {
 
     /// A selector passed as `$name` has combinators in wrong places.
     pub fn say_bogus_argument(&mut self, name: &str, selector: &str) {
-        if !self.tell {
-            return;
-        }
         let text = format!(
             "${name}: {selector} is not valid CSS.\nThis will be an error in Dart Sass 2.0.0.\n\nMore info: \
              https://sass-lang.com/d/bogus-combinators"
@@ -171,9 +163,8 @@ impl Values<'_> {
 
     /// What to write to keep how a number was understood, whatever its unit.
     fn unit_suggestion(&self, unit: u32, name: &str, becomes: &str) -> String {
-        let ComplexUnit { num: over, den: under } = self.unit_parts(unit);
+        let over = self.unit_parts(unit).num;
         let mut out = format!("${name}");
-        under.iter().for_each(|u| out.push_str(&format!(" * 1{}", self.text(*u))));
         over.iter().for_each(|u| out.push_str(&format!(" / 1{}", self.text(*u))));
         out.push_str(becomes);
         if over.is_empty() { out } else { format!("calc({out})") }
@@ -202,7 +193,7 @@ impl Values<'_> {
     pub fn meta_name(&mut self, v: V, function: &str, call: impl Fn(&str) -> String) -> Option<u32> {
         let K::Str(quoted, id) = v.k() else { return None };
         let text = self.text(id);
-        if text.bytes().next().is_some_and(is_name_start) && text.bytes().all(|c| is_name(c) && c.is_ascii()) {
+        if text.bytes().all(is_name) {
             return Some(self.symbol_of(id));
         }
         let name = resolved(text);
@@ -210,7 +201,7 @@ impl Values<'_> {
         let same = usual.as_deref() == Some(text);
         let shown = self.show(v);
         let more = "More info: https://sass-lang.com/d/meta-escape";
-        let warning = if quoted && name.is_some() && !text.contains('\\') || !quoted && same {
+        let warning = if name.is_some() && !text.contains('\\') || !quoted && same {
             None
         } else if quoted {
             Some(match identifier(text) {
@@ -272,7 +263,7 @@ impl Values<'_> {
 
     /// A number that should have no unit.
     pub fn say_unitless(&mut self, v: V, name: &str) {
-        if let (true, K::Num(unit @ 1.., _)) = (self.tell, self.unslash(v).k()) {
+        if let K::Num(unit @ 1.., _) = self.unslash(v).k() {
             let unit = self.unit_string(unit);
             self.say_units(v, name, format!("a number with unit {unit}"), "", "More info:");
         }
@@ -280,92 +271,75 @@ impl Values<'_> {
 
     /// A number that should be a percentage.
     pub fn say_percent(&mut self, v: V, name: &str) {
-        if self.tell && !matches!(self.unslash(v).k(), K::Num(PERCENT, _)) {
+        if !matches!(self.unslash(v).k(), K::Num(PERCENT, _)) {
             self.say_units(v, name, format!("a number without unit % ({})", self.show(v)), " * 1%", "More info:");
         }
     }
 
     /// A number whose unit should be `wanted`.
     pub fn say_unit(&mut self, v: V, name: &str, wanted: &str) {
-        if self.tell {
-            self.say_units(v, name, format!("a unit other than {wanted} ({})", self.show(v)), "", "See");
-        }
+        self.say_units(v, name, format!("a unit other than {wanted} ({})", self.show(v)), "", "See");
     }
 
     /// `abs()` of a percentage.
     pub fn say_abs_percent(&mut self, v: V) {
-        if self.tell {
-            let v = self.show(v);
-            let text = format!(
-                "Passing percentage units to the global abs() function is deprecated.\nIn the future, this will emit a \
-                 CSS abs() function to be resolved by the browser.\nTo preserve current behavior: math.abs({v})\nTo \
-                 emit a CSS abs() now: abs(#{{{v}}})\nMore info: https://sass-lang.com/d/abs-percent"
-            );
-            self.say(Deprecation::AbsPercent, text);
-        }
+        let v = self.show(v);
+        let text = format!(
+            "Passing percentage units to the global abs() function is deprecated.\nIn the future, this will emit a \
+             CSS abs() function to be resolved by the browser.\nTo preserve current behavior: math.abs({v})\nTo \
+             emit a CSS abs() now: abs(#{{{v}}})\nMore info: https://sass-lang.com/d/abs-percent"
+        );
+        self.say(Deprecation::AbsPercent, text);
     }
 
     /// A function that CSS has too will be the one of CSS.
     pub fn say_becomes_css(&mut self, name: &str, article: &str, problem: &str) {
-        if self.tell {
-            let text = format!(
-                "In future versions of Sass, {name}() will be interpreted as {article} CSS {name}() calculation. This \
-                 {problem}. If you want to use the Sass function, call math.{name}() instead.\n\nSee \
-                 https://sass-lang.com/d/import"
-            );
-            self.say(Deprecation::GlobalBuiltin, text);
-        }
+        let text = format!(
+            "In future versions of Sass, {name}() will be interpreted as {article} CSS {name}() calculation. This \
+             {problem}. If you want to use the Sass function, call math.{name}() instead.\n\nSee \
+             https://sass-lang.com/d/import"
+        );
+        self.say(Deprecation::GlobalBuiltin, text);
     }
 
     /// A function that returns a channel of a color.
     pub fn say_channel(&mut self, name: &str, space: &str) {
-        if self.tell {
-            let module = if self.global { "" } else { "color." };
-            let text = format!(
-                "{module}{name}() is deprecated. Suggestion:\n\ncolor.channel($color, \"{name}\", $space: \
-                 {space})\n\nMore info: https://sass-lang.com/d/color-functions"
-            );
-            self.say(Deprecation::ColorFunctions, text);
-        }
+        let module = if self.global { "" } else { "color." };
+        let text = format!(
+            "{module}{name}() is deprecated. Suggestion:\n\ncolor.channel($color, \"{name}\", $space: \
+             {space})\n\nMore info: https://sass-lang.com/d/color-functions"
+        );
+        self.say(Deprecation::ColorFunctions, text);
     }
 
     /// `alpha()` or `opacity()`, called as `function`.
     pub fn say_opacity(&mut self, function: &str) {
-        if self.tell {
-            let text = format!(
-                "{function}() is deprecated. Suggestion:\n\ncolor.channel($color, \"alpha\")\n\nMore info: \
-                 https://sass-lang.com/d/color-opacity"
-            );
-            self.say(Deprecation::ColorOpacity, text);
-        }
+        let text = format!(
+            "{function}() is deprecated. Suggestion:\n\ncolor.channel($color, \"alpha\")\n\nMore info: \
+             https://sass-lang.com/d/color-opacity"
+        );
+        self.say(Deprecation::ColorOpacity, text);
     }
 
     /// A function of `sass:color` whose result is a filter of CSS.
     pub fn say_filter(&mut self, passing: &str, result: V) {
-        if self.tell {
-            let text = format!("{passing} is deprecated.\n\nRecommendation: {}", self.show(result));
-            self.say(Deprecation::ColorModuleCompat, text);
-        }
+        let text = format!("{passing} is deprecated.\n\nRecommendation: {}", self.show(result));
+        self.say(Deprecation::ColorModuleCompat, text);
     }
 
     /// `adjust-hue()`.
     pub fn say_adjust_hue(&mut self, degrees: f64) {
-        if self.tell {
-            let text = format!(
-                "adjust-hue() is deprecated. Suggestion:\n\ncolor.adjust($color, $hue: {}deg)\n\nMore info: \
-                 https://sass-lang.com/d/color-functions",
-                css_number(degrees)
-            );
-            self.say(Deprecation::ColorFunctions, text);
-        }
+        let text = format!(
+            "adjust-hue() is deprecated. Suggestion:\n\ncolor.adjust($color, $hue: {}deg)\n\nMore info: \
+             https://sass-lang.com/d/color-functions",
+            css_number(degrees)
+        );
+        self.say(Deprecation::ColorFunctions, text);
     }
 
     /// A function that adds `change` to a channel that was `old` and can be at
     /// most `max`.
     pub fn say_adjusts(&mut self, function: &str, channel: &str, old: f64, change: f64, max: f64) {
-        if !self.tell {
-            return;
-        }
         let new = old + change;
         let scale = if change == 0.0 {
             ":\n\n".to_owned()

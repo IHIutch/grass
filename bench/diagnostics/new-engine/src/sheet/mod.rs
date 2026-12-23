@@ -89,17 +89,12 @@ impl Sheet {
     }
 
     /// Where a step is, and the block of the `@media` around it. A rule starts
-    /// at its `{` here. With that comes the number of the rule.
-    pub fn place_of(&self, step: Step) -> (Span, Option<(Span, u32)>) {
+    /// at its `{` here.
+    pub fn place_of(&self, step: Step) -> (Span, Option<Span>) {
         match step {
             Step::Extend(i) => self.extends.place(i),
-            Step::Rule(node) => (self.out.nodes[node as usize].span, self.out.media(node).map(|n| (n.span, node))),
+            Step::Rule(node) => (self.out.nodes[node as usize].span, self.out.media(node).map(|n| n.span)),
         }
-    }
-
-    /// How many nodes there are.
-    pub fn len(&self) -> u32 {
-        self.out.nodes.len() as u32
     }
 
     /// What an `@extend` extends.
@@ -137,9 +132,7 @@ impl Sheet {
             let changed = self.extends.run(v, &mut self.sels, &self.out, &graph)?;
             self.out.change(&changed);
         }
-        if self.modules.count() > 1 {
-            self.out.arrange(&all.nodes);
-        }
+        self.out.arrange(&all.nodes);
         print::print(v, &self.sels, &self.media, &self.out, sources)
     }
 
@@ -163,7 +156,7 @@ impl Sheet {
                 );
             }
         }
-        if self.at.outer_rule == NONE && !plain && self.sels.list_has_parent(parsed) {
+        if self.at.outer_rule == NONE && !plain {
             self.sels.stands_alone(v, parsed, v.text(text), None)?;
         }
         self.open_selector(v, parsed, span, plain)
@@ -191,8 +184,8 @@ impl Sheet {
             self.at.nested = nested;
             node
         } else {
-            let implicit = self.at.rule != NONE || self.at.outer_rule == NONE;
-            rule = self.sels.resolve_selector(v, parsed, self.at.outer_rule, implicit)?;
+            let implicit = self.at.rule != NONE;
+            rule = self.sels.resolve(v, parsed, self.at.outer_rule, implicit)?;
             let node = self.add_block(v, Kind::Rule, rule, NONE, None, span)?;
             if self.at.outer_rule != NONE {
                 self.extends.nested(node, parsed, self.at.outer_node, implicit);
@@ -211,16 +204,16 @@ impl Sheet {
     #[inline(always)]
     pub fn bogus_rule(&self) -> Option<u32> {
         let rule = self.at.rule;
-        (rule != NONE && self.sels.bogus(rule).1 != Bogus::No).then_some(self.at.rule_node)
+        (rule != NONE && self.sels.bogus(rule) != Bogus::No).then_some(self.at.rule_node)
+    }
+
+    fn is_extended(&self, rule: u32) -> bool {
+        self.extends.change(&self.sels, self.out.nodes[rule as usize].a, self.modules.now())
     }
 
     /// Whether an `@extend` may have put such combinators into a rule.
     pub fn bogus_extender(&self, rule: u32) -> bool {
         self.extends.bogus && self.is_extended(rule)
-    }
-
-    fn is_extended(&self, rule: u32) -> bool {
-        self.extends.change(&self.sels, self.out.nodes[rule as usize].a, self.modules.now())
     }
 
     /// The parts of its selector that have combinators in wrong places, after
@@ -233,9 +226,6 @@ impl Sheet {
             let changed;
             (changed, born) = self.extends.run_for(v, &mut self.sels, &self.out, &graph, rule)?;
             sel = self.out.selector(rule, &changed);
-        }
-        if self.sels.bogus(sel).0 {
-            return Ok(Vec::new());
         }
         if born.is_empty() {
             born = self.extends.born(v, &mut self.sels, &self.out, rule)?;
@@ -332,7 +322,7 @@ impl Sheet {
         for part in whole.split(',') {
             let part = part.trim();
             let lower = part.to_ascii_lowercase();
-            let word = part.trim_start_matches('-').bytes().next().is_some_and(|c| is_name_start(c) || c == b'\\');
+            let word = part.trim_start_matches('-').bytes().next().is_some_and(is_name_start);
             let wrong = match &lower[..] {
                 "from" | "to" => None,
                 _ if word => Some((0, "Expected \"to\" or \"from\".")),
@@ -358,9 +348,7 @@ impl Sheet {
         let text = self.media.text(media.list);
         let node = self.add_block(v, Kind::Media, text, media.list, Some(media), media.block)?;
         self.enter_below_rule(node);
-        if !self.at.nested {
-            self.at.media = Some(media);
-        }
+        self.at.media = Some(media);
         Ok(true)
     }
 
@@ -374,7 +362,7 @@ impl Sheet {
     /// before the block.
     pub fn open_at_rule(&mut self, v: &mut Values, name: &str, text: u32, span: Span) -> R<()> {
         let keyframes = unvendor(name) == "keyframes";
-        let bare = keyframes || self.at.in_keyframes || name == "font-face";
+        let bare = keyframes || name == "font-face";
         let node = self.add_block(v, Kind::At, text, 0, None, span)?;
         if bare {
             self.enter(Place { parent: node, ..self.at });
@@ -542,7 +530,7 @@ impl Sheet {
 
     pub fn extend(&mut self, v: &mut Values, text: u32, optional: bool, span: Span) -> R<()> {
         let node = self.at.rule_node;
-        if node == NONE || self.at.rule == NONE {
+        if self.at.rule == NONE {
             return error("@extend may only be used within style rules.");
         }
         let media = self.at.media.map(|m| (self.media.text(m.list), m.block));
@@ -577,7 +565,7 @@ impl Sheet {
     #[cold]
     pub fn clash(&mut self, v: &mut Values) -> Option<Box<Error>> {
         let mut found: Option<Box<Error>> = None;
-        for module in 0..if self.extends.is_empty() { 0 } else { self.modules.count() } {
+        for module in 0..self.modules.count() {
             let graph = self.modules.graph(vec![module]);
             let Err(e) = self.extends.run(v, &mut self.sels, &self.out, &graph) else {
                 continue;
@@ -667,7 +655,6 @@ fn wrong_percentage(s: &[u8]) -> Option<(usize, &'static str)> {
     }
     match &s[at..] {
         b"%" => None,
-        [b'%', ..] => Some((at + 1, "expected no more input.")),
         _ => Some((at, "expected \"%\".")),
     }
 }

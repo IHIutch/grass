@@ -63,7 +63,7 @@ impl<'a> Values<'a> {
 
     /// Converts `b` to the unit of `a`. Returns the result's unit and `b`.
     pub fn coerce(&self, (u1, a): (u32, f64), (u2, b): (u32, f64)) -> R<(u32, f64)> {
-        if u1 == u2 || u2 == 0 {
+        if u2 == 0 {
             return Ok((u1, b));
         }
         if u1 == 0 {
@@ -135,14 +135,13 @@ impl<'a> Values<'a> {
                 let calc = |v: V| matches!(v.k(), K::Calc(_));
                 let module = |v: V| matches!(v.k(), K::Module(..));
                 // Colors and numbers only join with other kinds of value.
-                if strict(a) && strict(b) && (op != Op::Div || matches!(a.k(), K::Color(_)))
+                if strict(a) && strict(b) && (op == Op::Sub || matches!(a.k(), K::Color(_)))
                     || op == Op::Sub && (calc(a) || calc(b))
-                    || module(a)
                     || module(b)
                 {
                     return self.undefined_op(symbol, a, b);
                 }
-                self.joined(if op == Op::Div { written } else { a }, symbol, b)
+                self.joined(written, symbol, b)
             }
             Op::Assign => self.joined(a, "=", b),
             Op::Mul => self.undefined_op("*", a, b),
@@ -166,10 +165,7 @@ impl<'a> Values<'a> {
 
     pub fn add(&mut self, a: V, b: V) -> R<V> {
         let strict = |v: V| matches!(v.k(), K::Num(..) | K::Color(_) | K::Calc(_));
-        let calc = |v: V| matches!(v.k(), K::Calc(_));
-        let text = |v: V| matches!(v.k(), K::Str(..));
-        let module = |v: V| matches!(v.k(), K::Module(..));
-        if strict(a) && strict(b) || calc(a) && !text(b) || (calc(b) || module(b)) && !text(a) || module(a) {
+        if strict(a) && strict(b) || matches!(a.k(), K::Module(..)) {
             return self.undefined_op("+", a, b);
         }
         let quoted = match (a.k(), b.k()) {

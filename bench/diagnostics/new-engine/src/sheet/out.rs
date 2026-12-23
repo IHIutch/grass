@@ -4,7 +4,7 @@
 //! Selectors stay as ids until the end, when every `@extend` is known.
 
 use super::extend::Changed;
-use super::map::{Mark, mark_lines};
+use super::map::{GOES_ON, Mark};
 use crate::values::*;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -183,7 +183,7 @@ impl Out {
     /// An empty copy of `node`, placed last in `parent`.
     pub fn copy_into(&mut self, parent: u32, node: u32) -> u32 {
         let n = self.nodes[node as usize];
-        let origin = if n.kind == Kind::Rule && n.b == NONE { node } else { n.b };
+        let origin = if n.b == NONE { node } else { n.b };
         self.add_like(parent, node, n.kind, n.a, origin)
     }
 
@@ -210,9 +210,6 @@ impl Out {
 
     /// Gives rules new selectors.
     pub fn change(&mut self, changed: &Changed) {
-        if changed.is_empty() {
-            return;
-        }
         for i in 0..self.nodes.len() {
             if self.nodes[i].kind == Kind::Rule {
                 self.nodes[i].a = self.selector(i as u32, changed);
@@ -305,12 +302,11 @@ impl Out {
             if i > 0 {
                 self.text.push(b'\n');
             }
-            let (spaces, own) = line.split_at_checked(n.depth as usize * 2).unzip();
-            let own = own.filter(|_| !line.is_empty() && spaces.unwrap().iter().all(|&b| b == b' '));
-            if own.is_some() {
+            let mut own = line;
+            if let Some(rest) = line.get(n.depth as usize * 2..).filter(|_| !line.is_empty()) {
                 indent(&mut self.text, depth as usize);
+                own = rest;
             }
-            let own = own.unwrap_or(line);
             let from = at + (line.len() - own.len()) as u32;
             moved.push((at, self.text.len() as u32 - from));
             self.text.extend_from_slice(own);
@@ -378,25 +374,19 @@ impl Out {
             map.marks.push(Mark { at: out.len() as u32, source: value });
             map.nodes[node as usize][1] += 2;
         }
-        if colon.len() == 1 && !self.short && value.contains(&b'\n') {
-            // A custom property. Its lines come without the indentation.
-            let from = out.len();
-            for (i, line) in value.split(|&b| b == b'\n').enumerate() {
-                if i > 0 {
-                    out.push(b'\n');
-                }
-                if i > 0 && !line.is_empty() {
-                    indent(out, n.depth as usize);
-                }
-                out.extend_from_slice(line);
+        for (i, line) in value.split(|&b| b == b'\n').enumerate() {
+            if i > 0 {
+                out.push(b'\n');
             }
-            if let Some(map) = &mut self.map {
-                let before = map.marks.len();
-                mark_lines(&mut map.marks, out, from);
-                map.nodes[node as usize][1] += (map.marks.len() - before) as u32;
+            // In a custom property, whose lines come without the indentation.
+            if i > 0 && !line.is_empty() {
+                if let Some(map) = &mut self.map {
+                    map.marks.push(Mark { at: out.len() as u32, source: GOES_ON });
+                    map.nodes[node as usize][1] += 1;
+                }
+                indent(out, n.depth as usize);
             }
-        } else {
-            put(out, value);
+            out.extend_from_slice(line);
         }
         if !self.short {
             out.push(b';');
@@ -419,14 +409,12 @@ impl Out {
         let spaces = |l: &&str| l.bytes().take_while(|b| matches!(b, b' ' | b'\t')).count();
         let min = rest.iter().filter(|l| !blank(l)).map(spaces).min();
         let min = min.unwrap_or(0).min(column);
-        for (i, line) in rest.iter().enumerate() {
-            if blank(line) {
-                out.push(if i + 1 == rest.len() { b' ' } else { b'\n' });
-                continue;
-            }
+        for line in rest {
             out.push(b'\n');
-            indent(out, depth);
-            out.extend_from_slice(&line.as_bytes()[min..]);
+            if !blank(line) {
+                indent(out, depth);
+                out.extend_from_slice(&line.as_bytes()[min..]);
+            }
         }
         n.b = out.len() as u32;
         node

@@ -1099,3 +1099,64 @@ Error: This at-rule is not allowed here.
   |   ^^^^^^^^^^^^^^^^
   '
   input.sass 2:3  root stylesheet
+<===> silent-comment-before-less-depth/input.sass
+a
+  b: c
+  // d
+    e
+f
+  g: h
+<===> silent-comment-before-less-depth/output.css
+a {
+  b: c;
+}
+
+f {
+  g: h;
+}
+<===> hash-in-loud-comment/input.sass
+/* #a {
+  b */
+c
+  d: e
+<===> hash-in-loud-comment/output.css
+/* #a {
+ * b */
+c {
+  d: e;
+}
+<===> tabs-then-spaces/input.sass
+a
+	b: c
+d
+  e: f
+<===> tabs-then-spaces/error
+Error: Expected tabs, was spaces.
+  ,
+4 |   e: f
+  | ^^
+  '
+  input.sass 4:1  root stylesheet
+<===> custom-property-without-space/input.sass
+a
+  --b:c
+  --d:hover
+<===> custom-property-without-space/output.css
+a {
+  --b:c;
+  --d:hover;
+}
+<===> rule-named-else/input.sass
+@if true
+  a
+    b: c
+.else
+  d: e
+<===> rule-named-else/output.css
+a {
+  b: c;
+}
+
+.else {
+  d: e;
+}

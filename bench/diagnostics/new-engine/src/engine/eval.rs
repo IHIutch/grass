@@ -52,13 +52,6 @@ pub(super) enum As {
     Name,
 }
 
-/// Whether the text of a string without quotes may be a part of a calculation:
-/// it is no `!important`, `#name`, `U+123` or `url()`.
-fn is_word(text: &str) -> bool {
-    let at = |i: usize| text.as_bytes().get(i).copied();
-    !matches!(at(0), Some(b'!' | b'#')) && at(1) != Some(b'+') && at(3) != Some(b'(')
-}
-
 /// A call or load that has not ended, for the trace of a message.
 #[derive(Clone, Copy)]
 pub(super) struct Frame {
@@ -168,7 +161,7 @@ impl<'a> Engine<'a> {
     ) -> Self {
         let mut v = Values::new(bump, BUILTINS.iter().map(|b| b.name));
         v.tell = options.messages != Messages::None;
-        let mut vars = Vars::new();
+        let mut vars = Vars::default();
         vars.remembered = remembered.iter().map(|(module, name)| (*module, v.intern(name))).collect();
         Engine {
             files: Files::new(tree, options.load_paths, host),
@@ -253,7 +246,7 @@ impl<'a> Engine<'a> {
     }
 
     fn run_file(&mut self, id: u32, imported: bool) -> R<()> {
-        let env = self.vars.env();
+        let env = self.vars.current.env;
         let known = self.run.parsed.iter().find(|p| p.path == id && p.env == env).copied();
         let parsed = match known {
             Some(parsed) => parsed,
@@ -261,22 +254,15 @@ impl<'a> Engine<'a> {
                 let file = self.files.open(&mut self.v, id)?;
                 let parser =
                     Parser::new(&mut self.v, &mut self.ast, &mut self.vars, &mut self.files, file, env, imported);
-                let (block, slots, notices, own) = parser.file().map_err(|mut e| {
-                    if e.unsupported {
-                        e.message = format!("{}: {}", self.v.text(id), e.message);
-                    }
-                    e
-                })?;
+                let (block, slots, notices, own) = parser.file()?;
                 let parsed = Parsed { path: id, env, block, slots, own };
                 self.run.parsed.push(parsed);
                 self.run.notices = notices;
                 parsed
             }
         };
-        if !self.run.notices.is_empty() {
-            let notices = std::mem::take(&mut self.run.notices);
-            self.say_notices(notices);
-        }
+        let notices = std::mem::take(&mut self.run.notices);
+        self.say_notices(notices);
         let file = self.switch_file(id);
         let base = self.run.base;
         let new_base = self.run.stack.len();
@@ -359,7 +345,7 @@ impl<'a> Engine<'a> {
                 self.set_local(slot, V::Undef);
                 let outside = self.ast.parts(visible).chunks(2).find(|n| n[0] == sym).map(|n| n[1]);
                 let outside = outside.is_some_and(|sight| self.found_in_sight(sight).0 != NONE);
-                let global = self.vars.slot(self.vars.module(), Kind::Var, sym);
+                let global = self.vars.slot(self.vars.now, Kind::Var, sym);
                 if again || outside || !self.vars.read(global).is_undef() {
                     // Which one Dart Sass finds depends on what it looked at last.
                     return unsupported("@import of a file that forwards a variable of the block and one around it");
@@ -478,7 +464,7 @@ impl<'a> Engine<'a> {
         }
         self.vars.enter_module(path, Config::default());
         self.sheet.enter_module();
-        let module = self.vars.module();
+        let module = self.vars.now;
         self.vars.fill_built_in(&mut self.v, name);
         self.ast.own_calculation = true;
         self.sheet.leave_module();
@@ -491,7 +477,7 @@ impl<'a> Engine<'a> {
         let [sym, e, _, start, end] = self.ast.extra[at as usize..][..WITH as usize] else { unreachable!() };
         let v = self.expr(e)?;
         let value = self.plain(v, e);
-        let origin = if self.origins.on { self.origin_of(e) } else { NONE };
+        let origin = self.origin_if_on(e);
         Ok(Given { sym, value, at: Span(start, end), origin })
     }
 
@@ -519,7 +505,7 @@ impl<'a> Engine<'a> {
         }
         self.vars.enter_module(id, config);
         self.sheet.enter_module();
-        let module = self.vars.module();
+        let module = self.vars.now;
         self.run_file(id, false)?;
         self.sheet.leave_module();
         self.run.loading.pop();
@@ -711,15 +697,12 @@ impl<'a> Engine<'a> {
             Stmt::Comment(id) => self.comment(id)?,
             Stmt::Extend(text, optional) => {
                 let span = self.ast.stmt_spans[i as usize];
-                if self.v.tell {
-                    self.extender(span)?;
-                }
+                self.extender(span)?;
                 let target = self.name_of(text)?;
                 if !self.run.prefix.is_empty() {
                     return error("@extend may only be used within style rules.");
                 }
                 let done = self.sheet.extend(&mut self.v, target, optional, span);
-                self.say_adjacent(target, text, i);
                 done.map_err(|e| self.in_template(e, text, i))?;
             }
             Stmt::Warn(e) | Stmt::Debug(e) => {
@@ -993,19 +976,8 @@ impl<'a> Engine<'a> {
         let each = self.ast.eaches[id as usize];
         let v = self.expr(each.list)?;
         // The body can change the variable that holds the list.
-        let origin = if self.origins.on { self.origin_of(each.list) } else { NONE };
+        let origin = self.origin_if_on(each.list);
         let slot = |e: &Self, i: u32| e.ast.extra[(each.vars + i) as usize];
-        if let (K::Map(m), 2) = (v.k(), each.vars_len) {
-            for entry in self.v.map_at(m).entries() {
-                let (a, b) = (slot(self, 0), slot(self, 1));
-                self.set_item(a, entry.key, each.list, origin);
-                self.set_item(b, entry.value, each.list, origin);
-                if self.exec(each.body)? {
-                    return Ok(true);
-                }
-            }
-            return Ok(false);
-        }
         let list = self.v.as_list(v);
         for &item in list.items() {
             if each.vars_len == 1 {
@@ -1031,7 +1003,7 @@ impl<'a> Engine<'a> {
     #[inline(always)]
     fn set_item(&mut self, slot: u32, mut v: V, e: u32, origin: u32) {
         if let K::Slash(_) = v.k() {
-            let at = if origin == NONE { self.written_at(e) } else { self.origin_place(origin) };
+            let at = self.written_at(e);
             v = self.say_slash(v, at);
         }
         if self.origins.on {
@@ -1054,7 +1026,7 @@ impl<'a> Engine<'a> {
             }
         };
         let from = integer(self, first, from, f.from)?;
-        if to_unit != unit && unit != 0 && to_unit != 0 {
+        if unit != 0 && to_unit != 0 {
             let Some(factor) = self.v.unit_factor(to_unit, unit) else {
                 let failed = self.v.not_convertible(last, unit);
                 return failed.map_err(|e| located(e, self.ast.outer_span(f.to)));
@@ -1065,7 +1037,7 @@ impl<'a> Engine<'a> {
         let step = if from > to { -1 } else { 1 };
         let mut count = (to - from).abs() + i64::from(f.inclusive);
         let mut i = from;
-        let origin = if self.origins.on { self.origin_of(f.from) } else { NONE };
+        let origin = self.origin_if_on(f.from);
         while count > 0 {
             if self.origins.on {
                 self.origins.note(self.run.base + f.slot as usize, origin);
@@ -1097,14 +1069,6 @@ impl<'a> Engine<'a> {
         if t.len == 0 {
             return Ok(0);
         }
-        let first = self.ast.extra[t.start as usize];
-        if t.len == 1 && first & EXPR == 0 {
-            return Ok(first);
-        }
-        self.template(t, what)
-    }
-
-    fn template(&mut self, t: Tpl, what: As) -> R<u32> {
         let mark = self.v.draft();
         self.append_template(t, what)?;
         Ok(self.v.intern_draft(mark))
@@ -1119,7 +1083,7 @@ impl<'a> Engine<'a> {
                 let v = self.operand(part & !EXPR)?;
                 match v.k() {
                     K::Str(_, id) if what == As::Raw => self.v.draft_text(id),
-                    K::Color(_) if what == As::Name && self.v.tell => {
+                    K::Color(_) if what == As::Name => {
                         self.say_color(v, part & !EXPR);
                         self.print(v, false, part & !EXPR)?;
                     }
@@ -1155,9 +1119,6 @@ impl<'a> Engine<'a> {
     /// Reports whether it is blank, or None if the expression is another kind
     /// and was not evaluated.
     fn append_direct(&mut self, e: u32, form: Form) -> R<Option<bool>> {
-        if cfg!(feature = "no-direct-printing") {
-            return Ok(None);
-        }
         let mark = self.v.draft();
         match self.ast.exprs[e as usize] {
             Expr::Text(false, t) => {
@@ -1193,23 +1154,6 @@ impl<'a> Engine<'a> {
                     blank &= empty;
                 }
                 Ok(Some(blank))
-            }
-            Expr::Call(c) => {
-                let call = self.ast.calls[c as usize];
-                let plain = call.whose == Whose::Global
-                    && call.slot != NONE
-                    && self
-                        .callee(Kind::Function, &call)
-                        .map_err(|error| located(error, self.ast.expr_spans[e as usize]))?
-                        == NONE
-                    && call.sym.wrapping_sub(FIRST_NAME) as usize >= BUILTINS.len()
-                    && self.hosted.find(call.sym).is_none()
-                    && !self.v.text(call.name).bytes().any(|b| b.is_ascii_uppercase());
-                if !plain {
-                    return Ok(None);
-                }
-                self.append_plain_call(call.name, &call.args, e)?;
-                Ok(Some(false))
             }
             _ => Ok(None),
         }
@@ -1269,11 +1213,7 @@ impl<'a> Engine<'a> {
     /// is printed without a value. Only custom properties are.
     #[cold]
     fn prints_blank(&self, mark: usize) -> bool {
-        if self.run.prefix.is_empty() {
-            self.v.drafted(mark..).starts_with(b"--")
-        } else {
-            self.run.prefix.starts_with("--")
-        }
+        self.v.drafted(mark..).starts_with(b"--")
     }
 
     /// Says where the declaration `i` and its value `e` come from.
@@ -1336,7 +1276,7 @@ impl<'a> Engine<'a> {
         self.not_in_declaration("Style rules")?;
         let text = self.name_of(sel)?;
         self.says_from(i, |_, _| 0);
-        if self.sheet.maps() && matches!(self.ast.stmts[i as usize], Stmt::AtRoot(..)) {
+        if matches!(self.ast.stmts[i as usize], Stmt::AtRoot(..)) {
             // The rule starts after that.
             let start = self.after_name(self.ast.stmt_spans[i as usize].0);
             self.sheet.comes_from(start, start);
@@ -1352,12 +1292,10 @@ impl<'a> Engine<'a> {
         if self.clash.is_some() {
             self.note_compounds(text, sel, i);
         }
-        if self.v.tell {
-            self.say_adjacent(text, sel, i);
-        }
+        self.say_adjacent(text, sel, i);
         opened.map_err(|e| self.in_selector(e, text, sel, i))?;
         let (node, base) = (self.sheet.rule_node(), self.run.base);
-        let done = if self.v.tell { self.watched_rule(sel, text, body, i) } else { self.exec(body).map(|_| ()) };
+        let done = self.watched_rule(sel, text, body, i);
         if let Err(e) = done {
             self.run.base = base;
             return Err(self.in_parent(e, node, text, sel, i));
@@ -1492,7 +1430,7 @@ impl<'a> Engine<'a> {
             let e = self.ast.extra[at + 1];
             let v = self.expr(e)?;
             let v = self.plain(v, e);
-            let origin = if self.origins.on { self.origin_of(e) } else { NONE };
+            let origin = self.origin_if_on(e);
             list.named.push((self.ast.extra[at], v, origin));
         }
         self.spread_rest(&mut list, args)?;
@@ -1503,20 +1441,16 @@ impl<'a> Engine<'a> {
     fn spread_rest(&mut self, list: &mut ArgList, args: &Args) -> R<()> {
         if args.rest != NONE {
             let rest = self.expr(args.rest)?;
-            if self.v.tell {
-                self.say_slashes(rest, args.rest);
-            }
-            let origin = if self.origins.on { self.origin_of(args.rest) } else { NONE };
+            self.say_slashes(rest, args.rest);
+            let origin = self.origin_if_on(args.rest);
             let span = self.ast.outer_span(args.rest);
             list.spread(&mut self.v, rest, origin).map_err(|e| located(e, span))?;
             self.pass_on(span);
             if args.keyword_rest != NONE {
                 let map = self.expr(args.keyword_rest)?;
                 let span = self.ast.outer_span(args.keyword_rest);
-                if self.v.tell {
-                    self.say_slashes(map, args.keyword_rest);
-                }
-                let origin = if self.origins.on { self.origin_of(args.keyword_rest) } else { NONE };
+                self.say_slashes(map, args.keyword_rest);
+                let origin = self.origin_if_on(args.keyword_rest);
                 match self.v.as_map(map) {
                     Some(m) => list.spread_map(&mut self.v, m, map, origin).map_err(|e| located(e, span))?,
                     None => {
@@ -1610,7 +1544,7 @@ impl<'a> Engine<'a> {
     /// A boolean if it depends on nothing in the browser. Otherwise text.
     fn condition(&mut self, kind: Condition, of: Tpl) -> R<V> {
         if kind == Condition::Text {
-            return Ok(V::Str(false, self.template(of, As::Css)?));
+            return Ok(V::Str(false, self.text_as(of, As::Css)?));
         }
         let mut texts = Vec::new();
         for i in of.start as usize..(of.start + of.len) as usize {
@@ -1646,7 +1580,6 @@ impl<'a> Engine<'a> {
     pub(super) fn bind_list(&mut self, id: u32, base: usize, mut list: ArgList, at: Span) -> R<(usize, usize)> {
         let decl = self.ast.callables[id as usize];
         let params = decl.params_len as usize;
-        debug_assert_eq!(base, self.run.stack.len());
         self.run.stack.resize(base + params, V::Undef);
         let direct = list.pos.len().min(params);
         self.run.stack[base..base + direct].copy_from_slice(&list.pos[..direct]);
@@ -1751,12 +1684,11 @@ impl<'a> Engine<'a> {
     fn include(&mut self, call: u32) -> R<()> {
         let at = call as usize;
         let mut call = self.ast.calls[at];
-        self.vars.price_of_a_name(call.sym);
         if call.whose == Whose::Namespace {
             // Only looked up once: a defined member stays where it is.
             let NsRef { env, ns, .. } = self.ast.ns_refs[call.slot as usize];
-            if let Used::BuiltIn(module) = self.vars.used_as(&self.v, env, ns)? {
-                return self.include_built_in(&call, builtin_mixin(module, self.v.text(call.sym)));
+            if let Used::BuiltIn(_) = self.vars.used_as(&self.v, env, ns)? {
+                return self.include_built_in(&call, builtin_mixin(self.v.text(call.sym)));
             }
             call.slot = self.named(call.slot, Kind::Mixin)?;
             self.ast.calls[at].slot = call.slot;
@@ -1787,7 +1719,7 @@ impl<'a> Engine<'a> {
             return NONE;
         }
         let Run { base, content, outer, .. } = self.run;
-        self.run.contents.push(Content { block, base, outer: content, sees: self.vars.current(), around: outer });
+        self.run.contents.push(Content { block, base, outer: content, sees: self.vars.current, around: outer });
         self.run.contents.len() as u32 - 1
     }
 
@@ -1806,7 +1738,7 @@ impl<'a> Engine<'a> {
         }
         self.check_keywords(keywords, at, id)?;
         self.run.content = old_content;
-        self.vars.back_to(sees);
+        self.vars.current = sees;
         self.run.outer = old_outer;
         self.run.base = old_base;
         self.run.stack.truncate(base);
@@ -1816,12 +1748,7 @@ impl<'a> Engine<'a> {
 
     /// Runs the mixin of a reference with collected arguments.
     pub(super) fn apply(&mut self, mixin: u32, mut list: ArgList, content: u32, at: Span) -> R<()> {
-        if self.origins.on {
-            // Dart Sass passes them on as one list.
-            let origin = self.origins.of_place(at);
-            list.origins.fill(origin);
-            list.named.iter_mut().for_each(|n| n.2 = origin);
-        }
+        list.come_from(self.origins.of_place(at));
         if mixin & MEMBER != 0 {
             return self.run_built_in_mixin(builtin_mixin_name(mixin & !MEMBER), list, content, at);
         }
@@ -1853,8 +1780,8 @@ impl<'a> Engine<'a> {
         let keywords = self.keywords(c.block, base);
         self.run.stack.truncate(base);
         let old_base = std::mem::replace(&mut self.run.base, c.base);
-        let sees = self.vars.current();
-        self.vars.back_to(c.sees);
+        let sees = self.vars.current;
+        self.vars.current = c.sees;
         let around = std::mem::replace(&mut self.run.outer, c.around);
         for i in 0..decl.states {
             self.set_local(decl.slots - 1 - i, V::Undef);
@@ -1876,7 +1803,7 @@ impl<'a> Engine<'a> {
         let old_content = std::mem::replace(&mut self.run.content, c.outer);
         self.exec(decl.body)?;
         self.check_keywords(keywords, span, c.block)?;
-        self.vars.back_to(sees);
+        self.vars.current = sees;
         self.run.outer = around;
         self.run.content = old_content;
         self.run.base = old_base;
@@ -1914,7 +1841,7 @@ impl<'a> Engine<'a> {
             return error_at("Function finished without @return.", Marks::at(whole));
         }
         self.check_keywords(keywords, at, id)?;
-        self.vars.back_to(sees);
+        self.vars.current = sees;
         self.run.outer = old_outer;
         self.run.base = old_base;
         self.run.stack.truncate(base);
@@ -1926,7 +1853,6 @@ impl<'a> Engine<'a> {
     /// Evaluates the expression `e`, which is the call `id`.
     fn call(&mut self, id: u32, e: u32) -> R<V> {
         let call = &self.ast.calls[id as usize];
-        self.vars.price_of_a_name(call.sym);
         let quick = call.quick;
         if quick != Quick::No && self.vars.callable(&self.v, Kind::Function, call.sym, call.slot)? == NONE {
             let at = call.args.start as usize;
@@ -1937,31 +1863,12 @@ impl<'a> Engine<'a> {
                 return Ok(V::Str(false, self.v.type_name(v)));
             }
             let key = self.ast.extra[at + 1];
-            if let (K::Map(m), Expr::Lit(key)) = (v.k(), self.ast.exprs[key as usize]) {
-                let map = self.v.map_at(m);
-                let call = &self.ast.calls[id as usize];
-                let mut at = call.last_at;
-                if call.last_map != m {
-                    let found = self.v.map_find(map, self.ast.lits[key as usize]);
-                    at = found.map_or(NONE, |i| i as u32);
-                    let call = &mut self.ast.calls[id as usize];
-                    (call.last_map, call.last_at) = (m, at);
-                }
-                return Ok(match quick {
-                    Quick::MapHasKey => V::Bool(at != NONE),
-                    _ if at == NONE => V::Null,
-                    _ => self.returned(map.entries()[at as usize].value, e),
-                });
-            }
             let e_key = key;
             let key = self.operand(e_key)?;
             let key = self.plain(key, e_key);
             let map = builtins::the_map(&self.v, v, "map")?;
             let found = self.v.map_find(map, key);
-            return Ok(match quick {
-                Quick::MapHasKey => V::Bool(found.is_some()),
-                _ => found.map_or(V::Null, |i| self.returned(map.entries()[i].value, e)),
-            });
+            return Ok(found.map_or(V::Null, |i| self.returned(map.entries()[i].value, e)));
         }
         let mut call = self.ast.calls[id as usize];
         if call.whose == Whose::Namespace {
@@ -2070,7 +1977,7 @@ impl<'a> Engine<'a> {
             if slot & FOREIGN != 0 && (found.any(|f| f.1 != slot) || self.vars.defined(member, global)) {
                 let name = self.v.text(self.ast.callables[id as usize].name);
                 let name = self.v.intern(&callable_name(member, name));
-                return self.vars.must_remember(self.vars.module(), name);
+                return self.vars.must_remember(self.vars.now, name);
             }
         }
         Ok(first.map(|f| f.0))
@@ -2125,10 +2032,6 @@ impl<'a> Engine<'a> {
         {
             let list = self.arg_list_of(args)?;
             self.run.caller = id;
-            if call.fresh {
-                // Checks the arguments before it warns.
-                self.ast.calls[id as usize].fresh = false;
-            }
             return self.call_builtin_list(index, list, at(self), call.global, call.fresh);
         }
         let mut values = [V::Undef; 8];
@@ -2146,9 +2049,7 @@ impl<'a> Engine<'a> {
             self.first_call(id, b, count, &[], at(self));
         }
         let result = self.run_builtin(b, &values[..b.params.len().max(count)], at);
-        if !self.v.said.is_empty() {
-            self.pass_on(at(self));
-        }
+        self.pass_on(at(self));
         result.map_err(|error| self.builtin_failed(error, b, count, &[], at(self)))
     }
 
@@ -2170,9 +2071,6 @@ impl<'a> Engine<'a> {
             let e = self.ast.extra[named + i * 2 + 1];
             let v = self.operand(e)?;
             values[places[i]] = self.plain(v, e);
-            if places[i] > b.params.len() {
-                values[places[i] - 1] = V::Str(false, self.ast.extra[named + i * 2]);
-            }
         }
         self.run.caller = id;
         self.v.global = call.global;
@@ -2180,11 +2078,8 @@ impl<'a> Engine<'a> {
             let names: Vec<u32> = (0..args.named_len as usize).map(|i| self.ast.extra[named + i * 2]).collect();
             self.first_call(id, b, count, &names, at);
         }
-        let given = b.params.len() + if b.keywords { 2 * args.named_len as usize } else { 0 };
-        let result = self.run_builtin(b, &values[..given], |_| at);
-        if !self.v.said.is_empty() {
-            self.pass_on(at);
-        }
+        let result = self.run_builtin(b, &values[..b.params.len()], |_| at);
+        self.pass_on(at);
         result.map(Some)
     }
 
@@ -2204,12 +2099,10 @@ impl<'a> Engine<'a> {
             }
             self.run_builtin(b, &values, |_| at)
         });
-        if !self.v.said.is_empty() {
-            self.pass_on(at);
-        }
+        self.pass_on(at);
         // Dart Sass runs the function before it looks at names it has no use for.
         let result = match result {
-            Ok(_) if b.rest && !names.is_empty() && self.has_leftover(b, count, &names) => misfit(b),
+            Ok(_) if b.rest && self.has_leftover(b, count, &names) => misfit(b),
             result => result,
         };
         result.map_err(|e| self.builtin_failed(e, b, count, &names, at))
@@ -2264,7 +2157,7 @@ impl<'a> Engine<'a> {
     pub(super) fn call_value(&mut self, f: u32, list: ArgList, at: Span) -> R<V> {
         if f & BUILTIN != 0 || f & (PLAIN | MEMBER) == MEMBER {
             let (index, global) = (self.index_of(f), f & BUILTIN != 0);
-            let v = self.call_builtin_list(index, list, at, global, global && self.v.tell)?;
+            let v = self.call_builtin_list(index, list, at, global, global)?;
             return Ok(self.plain_at(v, at));
         }
         if f & PLAIN != 0 {
@@ -2295,7 +2188,6 @@ impl<'a> Engine<'a> {
     /// The value of a global, which `as *` may supply. Undef if none does.
     #[inline]
     fn variable(&mut self, slot: u32) -> R<V> {
-        self.vars.price_of_a_name(slot);
         self.vars.variable(&self.v, slot)
     }
 
@@ -2305,24 +2197,12 @@ impl<'a> Engine<'a> {
     /// function of the same name applies instead.
     fn calculation(&mut self, kind: CalcKind, call: &Call, e: u32) -> R<Option<V>> {
         let v = self.calculate(kind, call.name, &call.args);
-        if !self.v.said.is_empty() {
-            self.pass_on(self.ast.expr_spans[e as usize]);
-        }
+        self.pass_on(self.ast.expr_spans[e as usize]);
         v
     }
 
     fn calculate(&mut self, kind: CalcKind, name: u32, args: &Args) -> R<Option<V>> {
         let simple = args.named_len == 0 && args.rest == NONE;
-        if kind == CalcKind::Abs && simple && args.len == 1 && !self.run.keep_calculations {
-            // A number in a variable, by far the commonest argument.
-            if let Expr::Local(slot) = self.ast.exprs[self.ast.extra[args.start as usize] as usize] {
-                if let K::Num(u, n) = self.local(slot).k() {
-                    if u != PERCENT {
-                        return Ok(Some(V::Num(u, n.abs())));
-                    }
-                }
-            }
-        }
         if kind.legacy() {
             let safe =
                 simple && (args.start..args.start + args.len).all(|i| self.calc_safe(self.ast.extra[i as usize]));
@@ -2352,13 +2232,10 @@ impl<'a> Engine<'a> {
         match self.ast.exprs[e as usize] {
             Expr::Lit(l) => match self.ast.lits[l as usize].k() {
                 K::Num(..) => true,
-                K::Str(false, id) => is_word(self.v.text(id)),
+                K::Str(quoted, _) => !quoted,
                 _ => false,
             },
-            Expr::Text(false, t) => match self.ast.parts(t) {
-                [first, ..] if first & EXPR == 0 => is_word(self.v.text(*first)),
-                _ => true,
-            },
+            Expr::Text(quoted, _) => !quoted,
             Expr::Local(_)
             | Expr::Maybe(..)
             | Expr::Sight(_)
@@ -2395,7 +2272,7 @@ impl<'a> Engine<'a> {
                 }
             }
             Expr::Bin(op @ (Op::Add | Op::Sub | Op::Mul | Op::Div), a, b) => {
-                if !self.ast.tight.is_empty() && self.ast.tight.contains(&e) {
+                if self.ast.tight.contains(&e) {
                     let message = "\"+\" and \"-\" must be surrounded by whitespace in calculations.";
                     return error_at(message, Marks::at(self.operator_of(e)));
                 }
@@ -2405,9 +2282,7 @@ impl<'a> Engine<'a> {
                     return Ok(self.v.calc_operation(calc_symbol(op), a, b));
                 }
                 let result = self.v.calc_operate(op, a, b, legacy);
-                if !self.v.said.is_empty() {
-                    self.pass_on(self.ast.expr_spans[e as usize]);
-                }
+                self.pass_on(self.ast.expr_spans[e as usize]);
                 return result.map_err(|error| located(error, self.ast.expr_spans[e as usize]));
             }
             Expr::Div(a, b) | Expr::Slash(a, b) => {
@@ -2420,7 +2295,7 @@ impl<'a> Engine<'a> {
                 return result.map_err(|error| located(error, self.ast.expr_spans[e as usize]));
             }
             Expr::Lit(l) => match self.ast.lits[l as usize].k() {
-                K::Str(false, id) if is_word(self.v.text(id)) => match self.v.text(id).to_ascii_lowercase().as_str() {
+                K::Str(false, id) => match self.v.text(id).to_ascii_lowercase().as_str() {
                     "pi" => V::Num(0, std::f64::consts::PI),
                     "e" => V::Num(0, std::f64::consts::E),
                     "infinity" => V::Num(0, f64::INFINITY),
@@ -2444,7 +2319,7 @@ impl<'a> Engine<'a> {
             | Expr::Call(_)
             | Expr::If(_)
             | Expr::UnevenIf(_) => self.expr(e)?,
-            Expr::Text(false, _) if self.calc_safe(e) => self.expr(e)?,
+            Expr::Text(false, _) => self.expr(e)?,
             Expr::List(l)
                 if matches!(self.ast.lists[l as usize], ListExpr { sep: Sep::Space, brackets: false, .. }) =>
             {
@@ -2521,10 +2396,7 @@ impl<'a> Engine<'a> {
     fn operand(&mut self, e: u32) -> R<V> {
         match self.ast.exprs[e as usize] {
             Expr::Lit(l) => Ok(self.ast.lits[l as usize]),
-            Expr::Local(slot) if !self.local(slot).is_undef() => {
-                self.vars.price_of_a_name(slot);
-                Ok(self.local(slot))
-            }
+            Expr::Local(slot) if !self.local(slot).is_undef() => Ok(self.local(slot)),
             _ => self.expr(e),
         }
     }
@@ -2537,10 +2409,7 @@ impl<'a> Engine<'a> {
     fn evaluate(&mut self, e: u32) -> R<V> {
         match self.ast.exprs[e as usize] {
             Expr::Lit(l) => Ok(self.ast.lits[l as usize]),
-            Expr::Local(slot) => {
-                self.vars.price_of_a_name(slot);
-                defined(self.local(slot))
-            }
+            Expr::Local(slot) => defined(self.local(slot)),
             Expr::Global(slot) => {
                 let v = self.variable(slot)?;
                 defined(v)
@@ -2549,8 +2418,6 @@ impl<'a> Engine<'a> {
                 let mut v = self.local(slot);
                 if v.is_undef() {
                     v = self.variable(global)?;
-                } else {
-                    self.vars.price_of_a_name(slot);
                 }
                 defined(v)
             }
@@ -2585,19 +2452,12 @@ impl<'a> Engine<'a> {
             Expr::Not(a) => Ok(V::Bool(!truthy(self.operand(a)?))),
             Expr::Text(quoted, t) => {
                 let keep = std::mem::replace(&mut self.run.keep_calculations, false);
-                let text = self.template(t, As::Raw);
+                let text = self.text_as(t, As::Raw);
                 self.run.keep_calculations = keep;
                 Ok(V::Str(quoted, text?))
             }
             Expr::List(l) => {
                 let l = self.ast.lists[l as usize];
-                let mut items = [V::Null; 8];
-                if l.len <= 8 {
-                    for i in 0..l.len {
-                        items[i as usize] = self.operand(self.ast.extra[(l.start + i) as usize])?;
-                    }
-                    return Ok(self.v.list(&items[..l.len as usize], l.sep, l.brackets));
-                }
                 let mut items = Vec::with_capacity(l.len as usize);
                 for i in 0..l.len {
                     items.push(self.operand(self.ast.extra[(l.start + i) as usize])?);
@@ -2625,9 +2485,7 @@ impl<'a> Engine<'a> {
                 let right = self.operand(b)?;
                 let v = self.v.binary(Op::Div, left, right)?;
                 if self.ast.own_calculation && (self.is_own_call(a)? || self.is_own_call(b)?) {
-                    if self.v.tell
-                        && matches!((self.v.unslash(left).k(), self.v.unslash(right).k()), (K::Num(..), K::Num(..)))
-                    {
+                    if matches!((self.v.unslash(left).k(), self.v.unslash(right).k()), (K::Num(..), K::Num(..))) {
                         self.ast.exprs[e as usize] = Expr::Div(a, b);
                         self.say_division(e);
                     }

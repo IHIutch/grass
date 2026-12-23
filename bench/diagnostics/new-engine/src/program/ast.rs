@@ -131,10 +131,6 @@ pub struct Call {
     /// it takes the shortcut `then`.
     pub fresh: bool,
     pub then: Quick,
-    /// The last map a quick call searched for its literal key, and where the
-    /// key was (NONE: not there).
-    pub last_map: u32,
-    pub last_at: u32,
 }
 
 /// Whose function or mixin a call names.
@@ -174,7 +170,6 @@ pub const FOREIGN: u32 = 1 << 30;
 pub enum Quick {
     No,
     MapGet,
-    MapHasKey,
     TypeOf,
 }
 
@@ -442,7 +437,7 @@ pub enum What {
     /// It suggests the modern form of a call of `if()`.
     If,
     /// It shows the two ways to read an operation like `$a -$b`.
-    Unary(Span, bool, &'static str, Span),
+    Unary(Span, &'static str, Span),
     /// A function with a vendor prefix will lose its own syntax: what that is,
     /// what will happen to its argument, and the text to put in quotes.
     Prefixed(&'static str, &'static str, Tpl),
@@ -554,17 +549,6 @@ impl Ast {
         match self.in_parens[..after].last() {
             Some(&(of, span)) if of == e => span,
             _ => self.expr_spans[e as usize],
-        }
-    }
-
-    /// Whether an expression starts with a `+` that belongs to no number.
-    pub fn starts_with_plus(&self, mut e: u32) -> bool {
-        loop {
-            match self.exprs[e as usize] {
-                Expr::Bin(_, a, _) | Expr::Div(a, _) | Expr::Slash(a, _) => e = a,
-                Expr::Pos(_) => return true,
-                _ => return false,
-            }
         }
     }
 

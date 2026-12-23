@@ -6496,3 +6496,315 @@ More info and automated migrator: https://sass-lang.com/d/slash-div
    '
     input.scss 60:10  root stylesheet
 
+<===> bogus-rule-with-two-declarations/input.scss
+a > { b: c; d: e }
+<===> bogus-rule-with-two-declarations/output.css
+<===> bogus-rule-with-two-declarations/warning
+DEPRECATION WARNING [bogus-combinators]: The selector "a >" is only valid for nesting and shouldn't
+have children other than style rules. It will be omitted from the generated CSS.
+This will be an error in Dart Sass 2.0.0.
+
+More info: https://sass-lang.com/d/bogus-combinators
+
+  ,
+1 | a > { b: c; d: e }
+  | ^^^ invalid selector
+  |       ==== this is not a style rule
+  '
+    input.scss 1:1  root stylesheet
+
+<===> bogus-rule-with-a-comment/input.scss
+a > { /* b */ }
+<===> bogus-rule-with-a-comment/output.css
+<===> bogus-rule-with-a-comment/warning
+DEPRECATION WARNING [bogus-combinators]: The selector "a >" is only valid for nesting and shouldn't
+have children other than style rules. It will be omitted from the generated CSS.
+This will be an error in Dart Sass 2.0.0.
+
+More info: https://sass-lang.com/d/bogus-combinators
+
+  ,
+1 | a > { /* b */ }
+  | ^^^ invalid selector
+  |       ======= this is not a style rule
+  |               (try converting to a //-style comment)
+  '
+    input.scss 1:1  root stylesheet
+
+<===> bogus-rule-from-extend/input.scss
+.a { x: y }
+.b > { @extend .a; }
+.a c { d: e }
+<===> bogus-rule-from-extend/output.css
+.a {
+  x: y;
+}
+
+.a c, .b > c {
+  d: e;
+}
+<===> bogus-rule-from-extend/warning
+DEPRECATION WARNING [bogus-combinators]: The selector ".b >" is invalid CSS and shouldn't be an extender.
+This will be an error in Dart Sass 2.0.0.
+
+More info: https://sass-lang.com/d/bogus-combinators
+
+  ,
+2 | .b > { @extend .a; }
+  | ^^^^ invalid selector
+  |        ========== @extend rule
+  '
+    input.scss 2:1  root stylesheet
+
+<===> bogus-rule-with-interpolation/input.scss
+@mixin m($s) { #{$s} > { @extend .a; b: c } }
+.a { x: y }
+@include m(".z");
+@include m(".w");
+<===> bogus-rule-with-interpolation/output.css
+.a {
+  x: y;
+}
+<===> bogus-rule-with-interpolation/warning
+DEPRECATION WARNING [bogus-combinators]: The selector ".z >" is invalid CSS and shouldn't be an extender.
+This will be an error in Dart Sass 2.0.0.
+
+More info: https://sass-lang.com/d/bogus-combinators
+
+  ,
+1 | @mixin m($s) { #{$s} > { @extend .a; b: c } }
+  |                ^^^^^^^ invalid selector
+  |                          ========== @extend rule
+  '
+    input.scss 1:16  m()
+    input.scss 3:1   root stylesheet
+
+DEPRECATION WARNING [bogus-combinators]: The selector ".z >" is only valid for nesting and shouldn't
+have children other than style rules. It will be omitted from the generated CSS.
+This will be an error in Dart Sass 2.0.0.
+
+More info: https://sass-lang.com/d/bogus-combinators
+
+  ,
+1 | @mixin m($s) { #{$s} > { @extend .a; b: c } }
+  |                ^^^^^^^ invalid selector
+  |                                      ===== this is not a style rule
+  '
+    input.scss 1:16  m()
+    input.scss 3:1   root stylesheet
+
+DEPRECATION WARNING [bogus-combinators]: The selector ".w >" is invalid CSS and shouldn't be an extender.
+This will be an error in Dart Sass 2.0.0.
+
+More info: https://sass-lang.com/d/bogus-combinators
+
+  ,
+1 | @mixin m($s) { #{$s} > { @extend .a; b: c } }
+  |                ^^^^^^^ invalid selector
+  |                          ========== @extend rule
+  '
+    input.scss 1:16  m()
+    input.scss 4:1   root stylesheet
+
+DEPRECATION WARNING [bogus-combinators]: The selector ".w >" is only valid for nesting and shouldn't
+have children other than style rules. It will be omitted from the generated CSS.
+This will be an error in Dart Sass 2.0.0.
+
+More info: https://sass-lang.com/d/bogus-combinators
+
+  ,
+1 | @mixin m($s) { #{$s} > { @extend .a; b: c } }
+  |                ^^^^^^^ invalid selector
+  |                                      ===== this is not a style rule
+  '
+    input.scss 1:16  m()
+    input.scss 4:1   root stylesheet
+
+<===> bogus-statements/input.scss
+a > { @if true { b: c } }
+a > { b: { c: d } }
+a > { --b: c }
+<===> bogus-statements/output.css
+<===> bogus-statements/warning
+DEPRECATION WARNING [bogus-combinators]: The selector "a >" is only valid for nesting and shouldn't
+have children other than style rules. It will be omitted from the generated CSS.
+This will be an error in Dart Sass 2.0.0.
+
+More info: https://sass-lang.com/d/bogus-combinators
+
+  ,
+1 | a > { @if true { b: c } }
+  | ^^^ invalid selector
+  |                  ===== this is not a style rule
+  '
+    input.scss 1:1  root stylesheet
+
+DEPRECATION WARNING [bogus-combinators]: The selector "a >" is only valid for nesting and shouldn't
+have children other than style rules. It will be omitted from the generated CSS.
+This will be an error in Dart Sass 2.0.0.
+
+More info: https://sass-lang.com/d/bogus-combinators
+
+  ,
+2 | a > { b: { c: d } }
+  | ^^^ invalid selector
+  |            ===== this is not a style rule
+  '
+    input.scss 2:1  root stylesheet
+
+DEPRECATION WARNING [bogus-combinators]: The selector "a >" is only valid for nesting and shouldn't
+have children other than style rules. It will be omitted from the generated CSS.
+This will be an error in Dart Sass 2.0.0.
+
+More info: https://sass-lang.com/d/bogus-combinators
+
+  ,
+3 | a > { --b: c }
+  | ^^^ invalid selector
+  |       ======= this is not a style rule
+  '
+    input.scss 3:1  root stylesheet
+
+<===> slash-in-a-map-of-arguments/input.scss
+@function f($a) { @return $a }
+$m: (a: 1/2);
+a { b: f($m...); c: f((1/2)...) }
+<===> slash-in-a-map-of-arguments/output.css
+a {
+  b: 0.5;
+  c: 0.5;
+}
+<===> slash-in-a-map-of-arguments/warning
+DEPRECATION WARNING [slash-div]: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.
+
+Recommendation: math.div(1, 2) or calc(1 / 2)
+
+More info and automated migrator: https://sass-lang.com/d/slash-div
+
+  ,
+2 | $m: (a: 1/2);
+  |         ^^^
+  '
+    input.scss 2:9  root stylesheet
+
+DEPRECATION WARNING [slash-div]: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.
+
+Recommendation: math.div(1, 2) or calc(1 / 2)
+
+More info and automated migrator: https://sass-lang.com/d/slash-div
+
+  ,
+3 | a { b: f($m...); c: f((1/2)...) }
+  |                        ^^^
+  '
+    input.scss 3:24  root stylesheet
+
+<===> configure-private-twice/input.scss
+@use "sass:meta";
+@include meta.load-css("b", $with: (-c: 1, -d: 2, e: 3));
+<===> configure-private-twice/output.css
+a {
+  b: 1 2 3;
+}
+<===> configure-private-twice/warning
+DEPRECATION WARNING [with-private]: Configuring private variables (such as $-c) is deprecated.
+This will be an error in Dart Sass 2.0.0.
+
+  ,
+2 | @include meta.load-css("b", $with: (-c: 1, -d: 2, e: 3));
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 2:1  root stylesheet
+
+<===> configure-private-twice/_b.scss
+$-c: 0 !default;
+$-d: 0 !default;
+$e: 0 !default;
+a { b: $-c $-d $e }
+<===> new-global-in-a-block/input.scss
+@mixin m { $a: 1 !global; @if true { $b: 2 !default !global; } }
+@include m;
+a { b: $a $b }
+<===> new-global-in-a-block/output.css
+a {
+  b: 1 2;
+}
+<===> new-global-in-a-block/warning
+DEPRECATION WARNING [new-global]: As of Dart Sass 2.0.0, !global assignments won't be able to declare new variables.
+
+Recommendation: add `$a: null` at the stylesheet root.
+
+  ,
+1 | @mixin m { $a: 1 !global; @if true { $b: 2 !default !global; } }
+  |            ^^^^^^^^^^^^^
+  '
+    input.scss 1:12  m()
+    input.scss 2:1   root stylesheet
+
+DEPRECATION WARNING [new-global]: As of Dart Sass 2.0.0, !global assignments won't be able to declare new variables.
+
+Recommendation: add `$b: null` at the stylesheet root.
+
+  ,
+1 | @mixin m { $a: 1 !global; @if true { $b: 2 !default !global; } }
+  |                                      ^^^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 1:38  m()
+    input.scss 2:1   root stylesheet
+
+<===> division-in-a-loop/input.scss
+@each $i in 1, 2 { a { b: ($i/2) (1px*$i/2) } }
+@for $i from 1 to 3 { a { c: $i/2 + 1 } }
+<===> division-in-a-loop/output.css
+a {
+  b: 0.5 0.5px;
+}
+
+a {
+  b: 1 1px;
+}
+
+a {
+  c: 1.5;
+}
+
+a {
+  c: 2;
+}
+<===> division-in-a-loop/warning
+DEPRECATION WARNING [slash-div]: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.
+
+Recommendation: math.div($i, 2) or calc($i / 2)
+
+More info and automated migrator: https://sass-lang.com/d/slash-div
+
+  ,
+1 | @each $i in 1, 2 { a { b: ($i/2) (1px*$i/2) } }
+  |                            ^^^^
+  '
+    input.scss 1:28  root stylesheet
+
+DEPRECATION WARNING [slash-div]: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.
+
+Recommendation: math.div(1px * $i, 2) or calc(1px * $i / 2)
+
+More info and automated migrator: https://sass-lang.com/d/slash-div
+
+  ,
+1 | @each $i in 1, 2 { a { b: ($i/2) (1px*$i/2) } }
+  |                                   ^^^^^^^^
+  '
+    input.scss 1:35  root stylesheet
+
+DEPRECATION WARNING [slash-div]: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.
+
+Recommendation: math.div($i, 2) or calc($i / 2)
+
+More info and automated migrator: https://sass-lang.com/d/slash-div
+
+  ,
+2 | @for $i from 1 to 3 { a { c: $i/2 + 1 } }
+  |                              ^^^^
+  '
+    input.scss 2:30  root stylesheet
+

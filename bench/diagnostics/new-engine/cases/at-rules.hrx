@@ -223,14 +223,6 @@ a { @media screen { b: c; @media (color) { d: e } } @media not print { f: g; @me
     b: c;
   }
 }
-<===> media-compressed/input.scss
-@media screen and (min-width: 1px), print and (color) { a { b: c } @media (max-width: 2px) { a { d: e } } }
-@media not screen, (width > 1px) { a { b: c; > d { e: f } } } @media (a) or (b) { a { b: c } } @media not (a) { a { b: c } } @media only screen { a { b: c } }
-@supports (a: b) and (not (c: d)) { a { b: c; } } /* gone */ /*! stays */ @import "a.css"; @font-face { a: b; c: d }
-a, b > c + d ~ e f { g: 1, 2 3; h: 0.5 -0.25px; } a:not(.b, .c) { --x: { a: b }; --y: a  b; } @keyframes k { from, 50% { a: b } to { c: d } }
-a { b: "c'd", 'e"f'; } a { } a{b:c;/* d */} [a="b c"], [a=b] , a::before { content: "\201c"; } é { b: c }
-<===> media-compressed/output.css
-﻿@import"a.css";@media screen and (min-width: 1px),print and (color){a{b:c}}@media screen and (min-width: 1px)and (max-width: 2px),print and (color)and (max-width: 2px){a{d:e}}@media not screen,(width > 1px){a{b:c}a>d{e:f}}@media(a)or (b){a{b:c}}@media not (a){a{b:c}}@media only screen{a{b:c}}@supports(a: b) and (not (c: d)){a{b:c}}/*! stays */@font-face{a:b;c:d}a,b>c+d~e f{g:1,2 3;h:.5 -0.25px}a:not(.b,.c){--x: { a: b };--y: a b}@keyframes k{from,50%{a:b}to{c:d}}a{b:"c'd",'e"f'}a{b:c}[a="b c"],[a=b],a::before{content:"“"}é{b:c}
 <===> supports/input.scss
 $p: display; $v: grid;
 @supports (#{$p}: $v) { a { b: c } }
@@ -1354,4 +1346,166 @@ a {
 
 .x {
   y: z;
+}
+<===> at-root-with-spaces/input.scss
+@media print { a { b: c; @at-root ( without : media ) { d: e } @at-root (with: all) { f { g: h } } } }
+@keyframes x { from { @at-root (with: all) { i: j } } }
+@supports (a: b) { @media print { c { @at-root (without: rule) { d { e: f } @media (g: h) { i { j: k } } } } } }
+<===> at-root-with-spaces/output.css
+@media print {
+  a {
+    b: c;
+  }
+}
+a {
+  d: e;
+}
+@media print {
+  a f {
+    g: h;
+  }
+}
+@keyframes x {
+  from {
+    i: j;
+  }
+}
+@supports (a: b) {
+  @media print {
+    d {
+      e: f;
+    }
+  }
+  @media print and (g: h) {
+    i {
+      j: k;
+    }
+  }
+}
+<===> media-from-text/input.scss
+@media #{"screen , print and (a: b)"} { a { b: c } }
+@media #{"(not (a: b)) and (c: d)"} { a { b: c } }
+<===> media-from-text/output.css
+@media screen, print and (a: b) {
+  a {
+    b: c;
+  }
+}
+@media (not (a: b)) and (c: d) {
+  a {
+    b: c;
+  }
+}
+<===> media-without-parentheses/input.scss
+@media #{"screen and foo"} { a { b: c } }
+<===> media-without-parentheses/error
+Error: expected media condition in parentheses.
+  ,--> input.scss
+1 | @media #{"screen and foo"} { a { b: c } }
+  |          ^^^^^^^^^^^^^^^^ 
+  '
+  ,
+1 | screen and foo
+  |            = error in interpolated output
+  '
+  input.scss 1:10  root stylesheet
+<===> media-with-empty-parentheses/input.scss
+@media #{"()"} { a { b: c } }
+<===> media-with-empty-parentheses/error
+Error: Expected token.
+  ,--> input.scss
+1 | @media #{"()"} { a { b: c } }
+  |          ^^^^ 
+  '
+  ,
+1 | ()
+  |  = error in interpolated output
+  '
+  input.scss 1:10  root stylesheet
+<===> media-with-more-behind-it/input.scss
+@media #{"screen foo bar"} { a { b: c } }
+<===> media-with-more-behind-it/error
+Error: expected no more input.
+  ,--> input.scss
+1 | @media #{"screen foo bar"} { a { b: c } }
+  |          ^^^^^^^^^^^^^^^^ 
+  '
+  ,
+1 | screen foo bar
+  |            = error in interpolated output
+  '
+  input.scss 1:10  root stylesheet
+<===> media-compressed/input.scss
+@media (not (a: b)) and (c: d) { a { b: c } }
+@media not (a: b) { a { b: c } }
+@media (a: b) or (c: d) { a { b: c } }
+@media screen { a { b: c } }
+@media (a: b) { @media (c: d) { a { b: c } } }
+<===> media-compressed/output.css
+@media(not (a: b))and (c: d){a{b:c}}@media not (a: b){a{b:c}}@media(a: b)or (c: d){a{b:c}}@media screen{a{b:c}}@media(a: b)and (c: d){a{b:c}}
+<===> import-after-a-nested-rule/input.scss
+a { x: y; b { c: d } @import url(e.css); f: g }
+<===> import-after-a-nested-rule/output.css
+a {
+  x: y;
+}
+a b {
+  c: d;
+}
+a {
+  @import url(e.css);
+  f: g;
+}
+<===> comments-compressed/input.scss
+a { /*! one */ b: c; /*! two
+  three */ d: e; }
+@media print { a { b { /*! x */ } } }
+/* four */
+<===> comments-compressed/output.css
+a{/*! one */b:c;/*! two
+three */d:e}@media print{a b{/*! x */}}
+<===> hidden-rule-between-declarations/input.scss
+%p { x: y }
+a { b: c; @media print { %p { d: e } } f: g }
+a { b: c; %p { d: e } f: g }
+a { b: c; &:hover { } f: g }
+<===> hidden-rule-between-declarations/output.css
+a {
+  b: c;
+}
+a {
+  f: g;
+}
+
+a {
+  b: c;
+}
+a {
+  f: g;
+}
+
+a {
+  b: c;
+}
+a {
+  f: g;
+}
+<===> import-compressed/input.scss
+@import url("a'b)c") screen;
+@import url(a\)b.css) print;
+@import url("a.css");
+<===> import-compressed/output.css
+@import"a'b)c"screen;@import"a\\)b.css"print;@import"a.css"
+<===> at-rule-in-keyframes/input.scss
+a { @keyframes x { from { b: c } @media print { to { g: h } } } }
+<===> at-rule-in-keyframes/output.css
+@keyframes x {
+  from {
+    b: c;
+  }
+  @media print {
+    to {
+      g: h;
+    }
+  }
 }

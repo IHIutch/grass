@@ -25,6 +25,7 @@ use indented::Indent;
 /// 2 MB of stack that a thread has.
 const MOST_LEVELS: u32 = 800;
 
+#[derive(Clone)]
 struct Local {
     sym: u32,
     slot: u32,
@@ -34,7 +35,7 @@ struct Local {
 }
 
 /// Slots of one callable, or of a file's top-level blocks.
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct Frame {
     locals: Vec<Local>,
     next: u32,
@@ -70,6 +71,7 @@ struct Frame {
     unshared: bool,
 }
 
+#[derive(Clone)]
 struct LocalCallable {
     member: Member,
     sym: u32,
@@ -112,6 +114,7 @@ enum Name {
 
 /// A loop has one scope for all its rounds, so a variable set in the body can
 /// be read earlier in the next round.
+#[derive(Clone)]
 struct OpenLoop {
     scope: u32,
     /// Where its part of `reads` starts.
@@ -140,8 +143,6 @@ pub struct Parser<'e, 'a> {
     indent: Indent,
     /// Whether the file is plain CSS.
     plain: bool,
-    /// Inside an expression, where plain CSS has no `//` comments.
-    in_expression: bool,
     module: u32,
     env: u32,
     /// Whether this file is imported.
@@ -176,18 +177,16 @@ pub struct Parser<'e, 'a> {
     in_parens: bool,
     /// How many times it did although it could have separated numbers.
     paren_slashes: u32,
-    /// In a function that is always a calculation.
-    /// The operators of the last expression, where any but `/` count twice.
+    /// How many operators the last expression had.
     operators: u32,
     /// Whether a `+` comes next that belongs to no number.
     lone_plus: bool,
+    /// In a function that is always a calculation.
     in_calc: bool,
     has_content: bool,
     /// Statements to add after the next one.
     after: Vec<Stmt>,
     tmp: Vec<Stmt>,
-    /// Where those of this file start.
-    tmp_start: usize,
     tmp_spans: Vec<Span>,
     /// Where the last operand of an expression ended.
     operand_end: usize,
@@ -207,43 +206,9 @@ pub struct Parser<'e, 'a> {
     /// Namespaces so far, with the name of the module if it is built in, and
     /// the rule each comes from.
     namespaces: Vec<(u32, Option<&'static str>, Span)>,
-    /// Variables that `!global` sets, and where it first does.
-    deep_globals: Vec<(u32, Span)>,
+    /// Variables that `!global` sets.
+    deep_globals: Vec<u32>,
     notices: Vec<Notice>,
-    /// Those about the operators of an expression, which Dart Sass finds only
-    /// after the first operand of the next one.
-    late: Vec<Notice>,
-}
-
-/// What the parser returns to after another file.
-struct Part<'a> {
-    s: &'a [u8],
-    src: &'a str,
-    at: usize,
-    indent: Indent,
-    plain: bool,
-    base: u32,
-    kind: In,
-    top: u32,
-    depth: u32,
-    flags: [bool; 8],
-    deep_globals: Vec<(u32, Span)>,
-    notices: Vec<Notice>,
-    late: Vec<Notice>,
-    after: Vec<Stmt>,
-    imported: bool,
-    env: u32,
-    own: Option<Own>,
-    namespaces: Vec<(u32, Option<&'static str>, Span)>,
-    flow_only: bool,
-    shares_forwards: Option<u32>,
-    /// How much there was of what only grows here.
-    tmp: usize,
-    locals: usize,
-    next: u32,
-    scope: u32,
-    opened: [usize; 5],
-    forwarding: (bool, Option<u32>),
 }
 
 impl<'e, 'a> Parser<'e, 'a> {
@@ -268,7 +233,6 @@ impl<'e, 'a> Parser<'e, 'a> {
             at: 0,
             indent: Indent::new(file.syntax == Syntax::Sass),
             plain: file.syntax == Syntax::Css,
-            in_expression: false,
             module,
             env,
             imported,
@@ -294,7 +258,6 @@ impl<'e, 'a> Parser<'e, 'a> {
             has_content: false,
             after: Vec::new(),
             tmp: Vec::with_capacity(64),
-            tmp_start: 0,
             tmp_spans: Vec::with_capacity(64),
             operand_end: 0,
             bare_list: NONE,
@@ -308,35 +271,49 @@ impl<'e, 'a> Parser<'e, 'a> {
             namespaces: uses.into_iter().map(|(ns, module)| (ns, module, Span(0, 0))).collect(),
             deep_globals: Vec::new(),
             notices: Vec::new(),
-            late: Vec::new(),
         }
     }
 
     /// Notes something about `start..end` to warn about.
     #[cold]
     fn notice(&mut self, kind: impl Into<Option<Deprecation>>, start: usize, end: usize, what: What) {
-        if self.v.tell {
-            let marks = Marks::at(self.span(start, end));
-            self.notices.push(Notice { kind: kind.into(), marks, what });
-        }
+        let marks = Marks::at(self.span(start, end));
+        self.notices.push(Notice { kind: kind.into(), marks, what });
     }
 
     /// Parses the file. Returns its statements, the slots they need, what to
     /// warn about, and whether it is an imported file that uses modules.
     pub fn file(mut self) -> R<(Block, u32, Vec<Notice>, Option<Own>)> {
-        self.start_file();
         self.known_states();
+        let block = self.whole_file()?;
+        Ok((block, self.frame.max, self.notices, self.own))
+    }
+
+    fn whole_file(&mut self) -> R<Block> {
+        let (before, depth, flow) = (self.frame.clone(), self.depth, self.flow_only);
+        self.at = usize::from(self.src.starts_with('\u{feff}')) * 3;
         let mut block = self.statements(true);
         if std::mem::take(&mut self.again) {
-            self.frame = Frame::default();
-            (self.tmp, self.tmp_spans, self.after) = Default::default();
-            (self.notices, self.late, self.deep_globals) = Default::default();
-            (self.depth, self.flow_only, self.seen_non_use) = (0, true, false);
-            self.start_file();
+            self.frame = before.clone();
+            self.at = 0;
+            self.indent = Indent::new(self.indent.on);
+            for list in [&mut self.tmp, &mut self.after] {
+                list.clear();
+            }
+            self.tmp_spans.clear();
+            self.notices.clear();
+            self.deep_globals.clear();
+            (self.depth, self.flow_only, self.seen_non_use) = (depth, flow, false);
             self.has_own();
             block = self.statements(true);
         }
-        Ok((block?, self.frame.max, self.notices, self.own))
+        if block.is_err() {
+            // It may have stopped anywhere.
+            self.frame = before;
+        } else if self.own.is_some() {
+            (self.frame.states, self.frame.outside) = (before.states, before.outside);
+        }
+        block
     }
 
     fn known_states(&mut self) {
@@ -380,7 +357,7 @@ impl<'e, 'a> Parser<'e, 'a> {
     /// At a `@use` or `@forward`.
     fn uses_modules(&mut self) -> R<()> {
         if self.imported && self.own.is_none() {
-            if self.tmp.len() > self.tmp_start {
+            if !self.tmp.is_empty() {
                 // What came before may have looked at the wrong ones.
                 self.again = true;
                 return self.err("");
@@ -390,123 +367,23 @@ impl<'e, 'a> Parser<'e, 'a> {
         Ok(())
     }
 
-    fn start_file(&mut self) {
-        self.at = usize::from(self.src.starts_with('\u{feff}')) * 3;
-        self.indent = Indent::new(self.indent.on);
-        if !self.indent.on && self.s[self.at..].starts_with(b"@charset \"") {
-            while self.at < self.s.len() && self.peek() != b';' {
-                self.at += 1;
-            }
-            self.at += 1;
-        }
-    }
-
     /// Parses another file as a part of the block that is being parsed.
     fn other_file(&mut self, path: u32) -> R<(Block, Vec<Notice>, Option<Own>)> {
         let file = self.files.open(self.v, path)?;
-        let done = self.parse_other(path, file, false);
-        if std::mem::take(&mut self.again) {
-            return self.parse_other(path, file, true);
-        }
-        done
-    }
-
-    /// `own` if the file is known to use modules.
-    fn parse_other(&mut self, path: u32, file: File<'a>, own: bool) -> R<(Block, Vec<Notice>, Option<Own>)> {
-        let part = Part {
-            s: std::mem::replace(&mut self.s, file.text.as_bytes()),
-            src: std::mem::replace(&mut self.src, file.text),
-            at: self.at,
-            indent: std::mem::replace(&mut self.indent, Indent::new(file.syntax == Syntax::Sass)),
-            plain: std::mem::replace(&mut self.plain, file.syntax == Syntax::Css),
-            base: std::mem::replace(&mut self.base, file.base),
-            kind: std::mem::replace(&mut self.kind, In::File),
-            top: std::mem::replace(&mut self.top, self.depth),
-            depth: self.depth,
-            flags: [
-                self.declares,
-                self.extends,
-                self.in_control,
-                self.has_content,
-                self.seen_non_use,
-                self.in_declaration,
-                self.in_content,
-                self.in_css_function,
-            ],
-            deep_globals: std::mem::take(&mut self.deep_globals),
-            notices: std::mem::take(&mut self.notices),
-            late: std::mem::take(&mut self.late),
-            after: std::mem::take(&mut self.after),
-            imported: std::mem::replace(&mut self.imported, true),
-            env: self.env,
-            own: self.own.take(),
-            namespaces: self.namespaces.clone(),
-            flow_only: self.flow_only,
-            shares_forwards: self.shares_forwards,
-            tmp: self.tmp.len(),
-            locals: self.frame.locals.len(),
-            next: self.frame.next,
-            scope: self.frame.scope,
-            opened: [
-                self.frame.clears.len(),
-                self.frame.loops.len(),
-                self.frame.outside,
-                self.frame.callables.len(),
-                self.waiting.len(),
-            ],
-            forwarding: (self.frame.forwarding, self.frame.before_forwards),
-        };
-        (self.declares, self.extends, self.in_control, self.has_content) = (false, false, false, false);
-        (self.seen_non_use, self.in_declaration, self.in_content, self.in_css_function) = (false, false, false, false);
-        self.open.push(path);
-        self.start_file();
-        self.matched = (0, 0);
-        let states = self.frame.states.clone();
-        if own {
-            self.has_own();
-        }
-        let start = std::mem::replace(&mut self.tmp_start, self.tmp.len());
-        let block = self.statements(true);
-        self.tmp_start = start;
-        self.open.pop();
-        (self.s, self.src, self.at, self.indent) = (part.s, part.src, part.at, part.indent);
-        (self.plain, self.in_expression) = (part.plain, false);
-        (self.base, self.kind, self.top) = (part.base, part.kind, part.top);
-        [
-            self.declares,
-            self.extends,
-            self.in_control,
-            self.has_content,
-            self.seen_non_use,
-            self.in_declaration,
-            self.in_content,
-            self.in_css_function,
-        ] = part.flags;
-        self.matched = (0, 0);
-        self.deep_globals = part.deep_globals;
-        let notices = std::mem::replace(&mut self.notices, part.notices);
-        (self.late, self.after) = (part.late, part.after);
-        (self.imported, self.env) = (part.imported, part.env);
-        self.namespaces = part.namespaces;
-        (self.flow_only, self.shares_forwards) = (part.flow_only, part.shares_forwards);
-        self.frame.outside = part.opened[2];
-        let own = std::mem::replace(&mut self.own, part.own);
-        if own.is_some() {
-            self.frame.states = states.clone();
-        }
+        let mut other = Parser::new(self.v, self.ast, self.vars, self.files, file, self.env, true);
+        std::mem::swap(&mut other.frame, &mut self.frame);
+        std::mem::swap(&mut other.waiting, &mut self.waiting);
+        other.open.splice(..0, self.open.iter().copied());
+        other.namespaces.clone_from(&self.namespaces);
+        (other.depth, other.top, other.in_block) = (self.depth, self.depth, self.in_block);
+        (other.flow_only, other.shares_forwards) = (self.flow_only, self.shares_forwards);
+        let waiting = other.waiting.len();
+        let block = other.whole_file();
         if block.is_err() {
-            // It may have stopped anywhere.
-            self.depth = part.depth;
-            self.tmp.truncate(part.tmp);
-            self.tmp_spans.truncate(part.tmp);
-            self.frame.locals.truncate(part.locals);
-            (self.frame.next, self.frame.scope, self.frame.states) = (part.next, part.scope, states);
-            self.frame.clears.truncate(part.opened[0]);
-            self.frame.loops.truncate(part.opened[1]);
-            self.frame.callables.truncate(part.opened[3]);
-            self.waiting.truncate(part.opened[4]);
-            (self.frame.forwarding, self.frame.before_forwards) = part.forwarding;
+            other.waiting.truncate(waiting);
         }
-        Ok((block?, notices, own))
+        std::mem::swap(&mut other.frame, &mut self.frame);
+        std::mem::swap(&mut other.waiting, &mut self.waiting);
+        Ok((block?, other.notices, other.own))
     }
 }

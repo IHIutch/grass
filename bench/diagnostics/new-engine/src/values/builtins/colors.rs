@@ -134,11 +134,8 @@ pub fn with_unit(e: &mut Values, n: f64, channel: &Channel) -> V {
 
 pub fn same(e: &mut Values, a: &[V]) -> R<V> {
     let (a, b) = (color(e, a[0], "color1")?, color(e, a[1], "color2")?);
-    let filled = |c: &Color| Color { missing: 0, ..*c };
-    let (mut a, mut b) = (filled(&a), filled(&b));
-    if a.space != b.space {
-        (a, b) = (filled(&a.to(Space::XyzD65)), filled(&b.to(Space::XyzD65)));
-    }
+    let filled = |c: Color| Color { missing: 0, ..c };
+    let [a, b] = [a, b].map(|c| filled(filled(c).to(Space::XyzD65)));
     Ok(V::Bool(a.equals(&b)))
 }
 
@@ -161,9 +158,6 @@ fn at(name: &str, message: String) -> String {
 pub fn parse(e: &mut Values, function: &str, input: V, mut space: Option<Space>, name: &str) -> R<V> {
     let at = |message| at(name, message);
     let input_as_css = |e: &mut Values| css_call(e, function, &[input]);
-    if is_var(e, input) {
-        return input_as_css(e);
-    }
     let mut list = channel_list(e, input, true, name)?;
     let mut alpha = None;
     if list.sep == Sep::Slash {
@@ -172,11 +166,7 @@ pub fn parse(e: &mut Values, function: &str, input: V, mut space: Option<Space>,
             return error(at(format!("Only 2 slash-separated elements allowed, but {} {were} passed.", list.len)));
         };
         alpha = Some(last);
-        if is_var(e, components) {
-            list = e.as_list(components);
-        } else {
-            list = channel_list(e, components, false, name)?;
-        }
+        list = channel_list(e, components, false, name)?;
     }
     let mut channels = list.items().to_vec();
     match (alpha, channels.last().map(|v| v.k())) {
@@ -261,16 +251,11 @@ pub fn parse(e: &mut Values, function: &str, input: V, mut space: Option<Space>,
 /// The argument `name` as a list that separates its items as CSS functions do.
 fn channel_list(e: &mut Values, v: V, slash: bool, name: &str) -> R<List> {
     let l = e.as_list(v);
-    let separator = l.sep == Sep::Comma || !slash && l.sep == Sep::Slash;
-    if !separator && !l.brackets {
+    if l.sep != Sep::Comma && !l.brackets {
         return Ok(l);
     }
     let or_slash = if slash { " or slash-" } else { "" };
-    let wanted = match (separator, l.brackets) {
-        (true, true) => format!("an unbracketed, space-{or_slash}separated"),
-        (true, _) => format!("a space-{or_slash}separated"),
-        _ => "an unbracketed".to_owned(),
-    };
+    let wanted = if l.brackets { "an unbracketed".to_owned() } else { format!("a space-{or_slash}separated") };
     error(at(name, format!("Expected {wanted} list, was {}", e.show(v))))
 }
 
@@ -281,27 +266,13 @@ fn is_word(e: &Values, v: V, word: &str) -> bool {
 /// The number that is all of `text`, or `text` itself.
 fn number_or_text<'a>(e: &mut Values<'a>, text: &'a str) -> V {
     let b = text.as_bytes();
-    let digits = |from: usize| b[from..].iter().take_while(|c| c.is_ascii_digit()).count();
-    let whole = usize::from(matches!(b.first(), Some(b'+' | b'-')));
-    let mut end = whole + digits(whole);
-    let mut found = end > whole;
-    if b.get(end) == Some(&b'.') && digits(end + 1) > 0 {
-        end += 1 + digits(end + 1);
-        found = true;
+    let digits = |from: usize| from + b[from..].iter().take_while(|c| c.is_ascii_digit()).count();
+    let mut end = digits(usize::from(matches!(b.first(), Some(b'+' | b'-'))));
+    if b.get(end) == Some(&b'.') {
+        end = digits(end + 1);
     }
-    if matches!(b.get(end), Some(b'e' | b'E')) {
-        let sign = end + 1 + usize::from(matches!(b.get(end + 1), Some(b'+' | b'-')));
-        if digits(sign.min(b.len())) > 0 {
-            end = sign + digits(sign);
-        }
-    }
-    let unit = &text[end..];
-    let name = unit.trim_start_matches('-');
-    let is_unit = unit.is_empty()
-        || unit == "%"
-        || unit.bytes().all(is_name) && unit.len() - name.len() < 2 && name.bytes().next().is_some_and(is_name_start);
     match text[..end].trim_start_matches('+').parse() {
-        Ok(n) if found && is_unit => V::Num(if unit.is_empty() { 0 } else { e.intern(unit) }, n),
+        Ok(n) => V::Num(e.intern(&text[end..]), n),
         _ => V::Str(false, e.intern(text)),
     }
 }
@@ -371,7 +342,6 @@ fn channel_value(e: &mut Values, space: Space, i: usize, v: V) -> R<f64> {
     match space {
         // Dart Sass computes this, which can change the last digit.
         Space::Hsl => Ok(channel.max * n / 100.0),
-        Space::Hwb => Ok(n),
         _ => unit_or_percent(e, v, name, channel.max),
     }
 }
@@ -401,14 +371,14 @@ pub fn legacy(e: &mut Values, a: &[V], function: &str, space: Space) -> R<V> {
         }
         _ => {}
     }
-    if !a.iter().all(|v| matches!(v.k(), K::Num(..))) {
-        if a.iter().any(|&v| is_special(e, v)) {
-            return css_call(e, function, a);
-        }
-        for (&v, channel) in a.iter().zip(space.channels()) {
-            number_named(e, v, channel.name)?;
-        }
+
+    if a.iter().any(|&v| is_special(e, v)) {
+        return css_call(e, function, a);
     }
+    for (&v, channel) in a.iter().zip(space.channels()) {
+        number_named(e, v, channel.name)?;
+    }
+
     let alpha = if count > 3 { clamp(unit_or_percent(e, a[3], "alpha", 1.0)?, 0.0, 1.0) } else { 1.0 };
     let c = from_channels(e, space, [a[0], a[1], a[2]], Some(alpha), true)?;
     Ok(e.color(c))
@@ -450,15 +420,13 @@ pub fn hwb(e: &mut Values, a: &[V]) -> R<V> {
 // ---- other colors --------------------------------------------------------
 
 /// `$weight`, or `default` percent if it is not given.
-fn weight(e: &Values, v: V, default: f64) -> R<V> {
-    let v = if v.is_undef() { V::Num(PERCENT, default) } else { v };
-    number_named(e, v, "weight")?;
-    Ok(v)
+fn weight(v: V, default: f64) -> V {
+    if v.is_undef() { V::Num(PERCENT, default) } else { v }
 }
 
 pub fn mix(e: &mut Values, a: &[V]) -> R<V> {
     let (x, y) = (color(e, a[0], "color1")?, color(e, a[1], "color2")?);
-    let weight = weight(e, a[2], 50.0)?;
+    let weight = weight(a[2], 50.0);
     if !a[3].is_unset() {
         let (space, path) = method(e, a[3])?;
         let weight = bounded(e, weight, "weight", 0.0, 100.0, Some("%"))? / 100.0;
@@ -500,10 +468,7 @@ fn method(e: &mut Values, v: V) -> R<(Space, HuePath)> {
     };
     let space = space_named(unquoted(e, first, NAME)?, NAME)?;
     let Some(&second) = items.get(1) else { return Ok((space, HuePath::Shorter)) };
-    let (quoted, id) = string(e, second, NAME)?;
-    if quoted {
-        return error(format!("Expected {} to be an unquoted string.", e.show(second)));
-    }
+    let id = string(e, second, NAME)?.1;
     let word = e.text(id).to_ascii_lowercase();
     let Some(path) = HuePath::named(&word) else {
         return error(format!("$method: Unknown hue interpolation method {}.", e.show(second)));
@@ -579,7 +544,7 @@ pub fn invert(e: &mut Values, a: &[V]) -> R<V> {
     if !css {
         e.say_global("color", "invert");
     }
-    let weight = weight(e, a[1], 100.0)?;
+    let weight = weight(a[1], 100.0);
     if css {
         if !matches!(weight.k(), K::Num(PERCENT, n) if n == 100.0) {
             return error("Only one argument may be passed to the plain-CSS invert() function.");
@@ -601,9 +566,6 @@ pub fn invert(e: &mut Values, a: &[V]) -> R<V> {
     }
     let space = space(e, a[2])?;
     let weight = bounded(e, weight, "weight", 0.0, 100.0, Some("%"))? / 100.0;
-    if fuzzy_eq(weight, 0.0) {
-        return Ok(a[0]);
-    }
     let inverse = inverse(&c.to(space))?;
     Ok(e.color(if fuzzy_eq(weight, 1.0) {
         inverse.complete_in(c.space)
@@ -654,30 +616,23 @@ pub enum Update {
 pub fn update(e: &mut Values, a: &[V], how: Update) -> R<V> {
     let original = color(e, a[0], "color")?;
     let (mut space, mut alpha) = (None, None);
-    let mut channels: [(&str, V); 8] = [("", V::Undef); 8];
-    let mut count = 0;
+    let mut channels: Vec<(&str, V)> = Vec::new();
     for pair in a[1..].chunks_exact(2) {
         let K::Str(_, name) = pair[0].k() else { unreachable!() };
         match e.text(name) {
             "space" => space = Some(self::space(e, pair[1])),
             "alpha" => alpha = Some(pair[1]),
-            // More of them cannot all belong to one space.
-            name if count < channels.len() => {
-                channels[count] = (name, pair[1]);
-                count += 1;
-            }
-            _ => {}
+            name => channels.push((name, pair[1])),
         }
     }
-    let channels = &channels[..count];
     // A legacy color changes in the legacy space that the channels imply.
     let c = match space {
         Some(space) => original.to(space?),
-        None if original.space.is_legacy() => original.complete_in(implied_space(channels).unwrap_or(original.space)),
+        None if original.space.is_legacy() => original.complete_in(implied_space(&channels).unwrap_or(original.space)),
         None => original,
     };
     let mut values = [None, None, None, alpha];
-    for &(name, v) in channels {
+    for (name, v) in channels {
         let Some(i) = c.space.channels().iter().position(|c| c.name == name) else {
             let space = c.space.name();
             return error(format!("${name}: Color space {space} doesn't have a channel with this name."));
@@ -687,9 +642,6 @@ pub fn update(e: &mut Values, a: &[V], how: Update) -> R<V> {
     let result = if how == Update::Change {
         change(e, &c, values)?
     } else {
-        for (i, v) in values.iter().enumerate().filter_map(|(i, v)| Some((i, (*v)?))) {
-            number_named(e, v, c.space.channels().get(i).unwrap_or(&ALPHA).name)?;
-        }
         let mut now = [c.ch[0], c.ch[1], c.ch[2], c.alpha];
         for i in 0..4 {
             if let Some(v) = values[i] {
@@ -784,7 +736,7 @@ fn adjusted(e: &mut Values, c: &Color, i: usize, v: V) -> R<f64> {
     let new = old + channel_value(e, c.space, i, v)?;
     Ok(match channel.clamped {
         (true, _) if new < channel.min => new.max(old.min(channel.min)),
-        (_, true) if new > channel.max => new.min(old.max(channel.max)),
+        (_, true) => new.min(old.max(channel.max)),
         _ => new,
     })
 }

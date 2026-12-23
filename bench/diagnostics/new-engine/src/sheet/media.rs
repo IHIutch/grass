@@ -60,14 +60,14 @@ impl Query {
     /// The conditions with one of these between them.
     fn joined(&self, words: [&str; 2]) -> String {
         match &self.conditions[..] {
-            [only] if self.negated() => format!("not {}", &only["(not ".len()..only.len() - 1]),
+            [only, ..] if self.negated() => format!("not {}", &only["(not ".len()..only.len() - 1]),
             all => all.join(words[usize::from(!self.all)]),
         }
     }
 
     /// The parentheses around a condition with `not` are left out.
     fn negated(&self) -> bool {
-        self.conditions.first().is_some_and(|c| c.starts_with("(not "))
+        matches!(&self.conditions[..], [only] if only.starts_with("(not "))
     }
 
     fn all_types(&self) -> bool {
@@ -91,9 +91,6 @@ impl Query {
         let both = || self.conditions.iter().chain(&other.conditions).cloned().collect::<Vec<_>>();
         let not = |q: &Query| q.modifier.eq_ignore_ascii_case("not");
         let same_kind = self.kind.eq_ignore_ascii_case(&other.kind);
-        if self.kind.is_empty() && other.kind.is_empty() {
-            return make(self, "", both());
-        }
         if not(self) != not(other) {
             let (negative, positive) = if not(self) { (self, other) } else { (other, self) };
             if same_kind {
@@ -229,7 +226,7 @@ impl MediaTable {
         for (i, q) in self.lists[list as usize].iter().enumerate() {
             if i > 0 {
                 out.push(b',');
-            } else if !q.kind.is_empty() || q.conditions.len() == 1 && q.negated() {
+            } else if !q.kind.is_empty() || q.negated() {
                 out.push(b' ');
             }
             for part in [q.modifier.as_str(), if q.modifier.is_empty() { "" } else { " " }, &q.kind] {
@@ -272,9 +269,7 @@ impl MediaTable {
             }
             p.at += 1;
         }
-        if p.at < p.s.len() {
-            return p.err("expected no more input.");
-        }
+        p.end()?;
         let id = self.add_media(v, queries);
         self.by_text.push((text, id));
         Ok(id)

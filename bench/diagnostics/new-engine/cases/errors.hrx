@@ -6178,3 +6178,327 @@ Error: $space: Unknown color space "foo".
   |                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
   '
   input.scss 1:27  root stylesheet
+<===> private-variable-of-module-set/input.scss
+@use "other";
+other.$-a: b;
+<===> private-variable-of-module-set/error
+Error: Private members can't be accessed from outside their modules.
+  ,
+2 | other.$-a: b;
+  | ^^^^^^^^^
+  '
+  input.scss 2:1  root stylesheet
+<===> private-variable-of-module-set/_other.scss
+$-a: c;
+<===> extend-at-the-root-in-a-rule/input.scss
+b { c: d }
+a { @at-root { @extend b; } }
+<===> extend-at-the-root-in-a-rule/error
+Error: @extend may only be used within style rules.
+  ,
+2 | a { @at-root { @extend b; } }
+  |                ^^^^^^^^^
+  '
+  input.scss 2:16  root stylesheet
+<===> extend-across-media-in-a-list/input.scss
+@media (a: b) { x, y .c > z { d: e } }
+@media print { f { @extend .c; } }
+<===> extend-across-media-in-a-list/error
+Error: You may not @extend selectors across media queries.
+  ,
+1 | @media (a: b) { x, y .c > z { d: e } }
+  |        ====== extended selector @media
+  |                      == extended selector
+2 | @media print { f { @extend .c; } }
+  |                    ^^^^^^^^^^ extension
+  |        ===== extension @media
+  '
+  input.scss 2:20  root stylesheet
+<===> error-and-extend-across-media/input.scss
+@media (a: b) { .c { d: e } }
+@media print { f { @extend .c; } }
+a { b: 1 + 2px * red }
+<===> error-and-extend-across-media/error
+Error: You may not @extend selectors across media queries.
+  ,
+1 | @media (a: b) { .c { d: e } }
+  |        ====== extended selector @media
+  |                 == extended selector
+2 | @media print { f { @extend .c; } }
+  |                    ^^^^^^^^^^ extension
+  |        ===== extension @media
+  '
+  input.scss 2:20  root stylesheet
+<===> selector-at-the-end/input.scss
+@at-root #{"a"} > , , { b: c }
+<===> selector-at-the-end/output.css
+<===> selector-at-the-end/warning
+DEPRECATION WARNING [bogus-combinators]: The selector "a >" is only valid for nesting and shouldn't
+have children other than style rules. It will be omitted from the generated CSS.
+This will be an error in Dart Sass 2.0.0.
+
+More info: https://sass-lang.com/d/bogus-combinators
+
+  ,
+1 | @at-root #{"a"} > , , { b: c }
+  |          ^^^^^^^^ invalid selector
+  |                         ===== this is not a style rule
+  '
+    input.scss 1:10  root stylesheet
+
+<===> list-that-cannot-be-printed/input.scss
+@function f() { @error "later" }
+a { b: (a: b) f() }
+<===> list-that-cannot-be-printed/error
+Error: "later"
+  ,
+2 | a { b: (a: b) f() }
+  |               ^^^
+  '
+  input.scss 2:15  root stylesheet
+<===> declaration-that-cannot-be-printed/input.scss
+@use "sass:meta";
+@include meta.load-css("b");
+<===> declaration-that-cannot-be-printed/error
+Error: (e: f) isn't a valid CSS value.
+  ,
+1 | a { b: c; d: (e: f) }
+  |              ^^^^^^
+  '
+  _b.scss 1:14  root stylesheet
+<===> declaration-that-cannot-be-printed/_b.scss
+a { b: c; d: (e: f) }
+<===> content-with-too-many-arguments/input.scss
+@mixin m { @content(1, 2) }
+@include m using ($a) { b { c: $a } }
+<===> content-with-too-many-arguments/error
+Error: Only 1 argument allowed, but 2 were passed.
+  ,
+1 | @mixin m { @content(1, 2) }
+  |            ^^^^^^^^^^^^^^^ invocation
+2 | @include m using ($a) { b { c: $a } }
+  |            ========== declaration
+  '
+  input.scss 1:12  @content
+  input.scss 1:12  m()
+  input.scss 2:1   root stylesheet
+<===> function-name-in-another-script/input.scss
+@function größe($a) { @return $a }
+a { b: größe() }
+<===> function-name-in-another-script/error
+Error: Missing argument $a.
+  ,
+1 | @function größe($a) { @return $a }
+  |           ========= declaration
+2 | a { b: größe() }
+  |        ^^^^^^^ invocation
+  '
+  input.scss 2:8  größe()
+  input.scss 2:8  root stylesheet
+<===> load-css-in-a-nested-declaration/input.scss
+@use "sass:meta";
+a { b: { @include meta.load-css("c"); } }
+<===> load-css-in-a-nested-declaration/error
+Error: Style rules may not be used within nested declarations.
+  ,
+1 | d { e: f }
+  | ^^^^^^^^^^
+  '
+  _c.scss 1:1      load-css()
+  input.scss 2:10  root stylesheet
+<===> load-css-in-a-nested-declaration/_c.scss
+d { e: f }
+<===> load-css-in-a-keyframe/input.scss
+@use "sass:meta";
+@keyframes a { from { @include meta.load-css("c"); } }
+<===> load-css-in-a-keyframe/error
+Error: Style rules may not be used within keyframe blocks.
+  ,
+1 | d { e: f }
+  | ^^^^^^^^^^
+  '
+  _c.scss 1:1      load-css()
+  input.scss 2:23  root stylesheet
+<===> load-css-in-a-keyframe/_c.scss
+d { e: f }
+<===> css-function-and-module/input.scss
+@use "sass:meta";
+a { b: meta.call(meta.get-function("c", $css: false)) }
+<===> css-function-and-module/error
+Error: Function not found: "c"
+  ,
+2 | a { b: meta.call(meta.get-function("c", $css: false)) }
+  |                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+  input.scss 2:18  root stylesheet
+<===> call-with-the-function-twice/input.scss
+@use "sass:meta";
+a { b: meta.call("c", $function: "d") }
+<===> call-with-the-function-twice/error
+Error: Argument $function was passed both by position and by name.
+  ,
+2 | a { b: meta.call("c", $function: "d") }
+  |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+  input.scss 2:8  root stylesheet
+<===> apply-without-a-mixin/input.scss
+@use "sass:meta";
+@include meta.apply();
+<===> apply-without-a-mixin/error
+Error: Missing argument $mixin.
+  ,--> input.scss
+2 | @include meta.apply();
+  | ^^^^^^^^^^^^^^^^^^^^^ invocation
+  '
+  ,--> sass:meta
+1 | @mixin apply($mixin, $args...) {
+  |        ======================= declaration
+  '
+  input.scss 2:1  root stylesheet
+<===> load-css-with-too-much/input.scss
+@use "sass:meta";
+@include meta.load-css("a", (), 3);
+<===> load-css-with-too-much/error
+Error: Only 2 arguments allowed, but 3 were passed.
+  ,--> input.scss
+2 | @include meta.load-css("a", (), 3);
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ invocation
+  '
+  ,--> sass:meta
+1 | @mixin load-css($url, $with: null) {
+  |        =========================== declaration
+  '
+  input.scss 2:1  root stylesheet
+<===> forward-with-an-unknown-variable/input.scss
+@use "a";
+<===> forward-with-an-unknown-variable/error
+Error: This variable was not declared with !default in the @used module.
+  ,
+1 | @forward "b" with ($c: 1);
+  |                    ^^^^^
+  '
+  _a.scss 1:20    @use
+  input.scss 1:1  root stylesheet
+<===> forward-with-an-unknown-variable/_a.scss
+@forward "b" with ($c: 1);
+<===> forward-with-an-unknown-variable/_b.scss
+$d: 1 !default;
+<===> use-with-an-unknown-variable/input.scss
+@use "b" with ($c: 1);
+<===> use-with-an-unknown-variable/error
+Error: This variable was not declared with !default in the @used module.
+  ,
+1 | @use "b" with ($c: 1);
+  |                ^^^^^
+  '
+  input.scss 1:16  root stylesheet
+<===> use-with-an-unknown-variable/_b.scss
+$d: 1 !default;
+<===> end-of-the-file/input.scss
+a {
+  b: c;
+
+<===> end-of-the-file/error
+Error: expected end of rule.
+  ,
+2 |   b: c;
+  |        ^
+  '
+  input.scss 2:8  root stylesheet
+<===> long-label/input.scss
+a > {
+  b: c;
+}
+a { b: c d
+  e f + (g: h) }
+<===> long-label/error
+Error: (g: h) isn't a valid CSS value.
+  ,
+5 |   e f + (g: h) }
+  |     ^^^^^^^^^^
+  '
+  input.scss 5:5  root stylesheet
+<===> long-label/warning
+DEPRECATION WARNING [bogus-combinators]: The selector "a >" is only valid for nesting and shouldn't
+have children other than style rules. It will be omitted from the generated CSS.
+This will be an error in Dart Sass 2.0.0.
+
+More info: https://sass-lang.com/d/bogus-combinators
+
+  ,
+1 | a > {
+  | ^^^ invalid selector
+2 |   b: c;
+  |   ==== this is not a style rule
+  '
+    input.scss 1:1  root stylesheet
+
+<===> crossing-places/input.scss
+@media (a: b) {
+  .c,
+  .d {
+    e: f
+  }
+}
+@media print { x {
+  @extend
+    .d;
+} }
+<===> crossing-places/error
+Error: You may not @extend selectors across media queries.
+    ,
+1   |   @media (a: b) {
+    |          ====== extended selector @media
+... |
+3   |     .d {
+    |     == extended selector
+... |
+7   |   @media print { x {
+    |          ===== extension @media
+8   | /   @extend
+9   | |     .d;
+    | '------^ extension
+    '
+  input.scss 8:3  root stylesheet
+<===> selector-with-comments/input.scss
+a /* b */ // c
+#{"d"} .. {
+  e: f
+}
+<===> selector-with-comments/error
+Error: Expected identifier.
+  ,
+2 | #{"d"} .. {
+  |         ^
+  '
+  input.scss 2:9  root stylesheet
+<===> warned-before-an-error/input.scss
+@function f() { @warn "once"; @return "a"; }
+#{f()} .. { b: c }
+<===> warned-before-an-error/error
+Error: Expected identifier.
+  ,
+2 | #{f()} .. { b: c }
+  |         ^
+  '
+  input.scss 2:9  root stylesheet
+<===> warned-before-an-error/warning
+WARNING: once
+    input.scss 1:17  f()
+    input.scss 2:3   root stylesheet
+
+<===> extend-across-media-in-two-steps/input.scss
+@media (a: b) { .b .c, .d { d: e } .g { @extend .c; } }
+@media print { f { @extend .g; } }
+<===> extend-across-media-in-two-steps/error
+Error: You may not @extend selectors across media queries.
+  ,
+1 | @media (a: b) { .b .c, .d { d: e } .g { @extend .c; } }
+  |        ====== extended selector @media
+  |                                    == extended selector
+  |                                    == target selector
+2 | @media print { f { @extend .g; } }
+  |                    ^^^^^^^^^^ extension
+  |        ===== extension @media
+  '
+  input.scss 2:20  root stylesheet

@@ -18,6 +18,13 @@ pub struct ArgList {
 }
 
 impl ArgList {
+    /// Says that all of them come from this one place, because Dart Sass passes
+    /// them on as one list.
+    pub fn come_from(&mut self, origin: u32) {
+        self.origins.fill(origin);
+        self.named.iter_mut().for_each(|n| n.2 = origin);
+    }
+
     /// Adds the values of `$rest...`.
     pub fn spread(&mut self, v: &mut Values, rest: V, origin: u32) -> R<()> {
         match rest.k() {
@@ -85,10 +92,6 @@ pub fn simple_places<'n>(
         return None;
     }
     for (i, name) in names.enumerate() {
-        if b.keywords && !b.params.contains(&name) {
-            places[i] = b.params.len() + 2 * i + 1;
-            continue;
-        }
         let at = b.params.iter().position(|p| *p == name)?;
         if at < count || places[..i].contains(&at) {
             return None;
@@ -106,7 +109,7 @@ pub fn place(v: &Values, b: &Builtin, list: ArgList) -> R<Vec<V>> {
     let mut values = list.pos;
     let given = values.len();
     let names: Vec<&str> = list.named.iter().map(|n| v.text(n.0)).collect();
-    let form = if names.is_empty() { None } else { form(b.name, given, &names) };
+    let form = form(b.name, given, &names);
     let params = form.as_deref().unwrap_or(b.params);
     if given > params.len() && !b.rest {
         return misfit(b);

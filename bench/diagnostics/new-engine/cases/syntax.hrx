@@ -1661,3 +1661,536 @@ a {
   --b: c;
   --b:c ;
 }
+<===> division-by-variable-then-number/input.scss
+$x: 2;
+a {
+  b: 1/$x/2;
+  c: 6/2/$x;
+}
+<===> division-by-variable-then-number/output.css
+a {
+  b: 0.25;
+  c: 1.5;
+}
+<===> division-by-variable-then-number/warning
+DEPRECATION WARNING [slash-div]: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.
+
+Recommendation: math.div(1, $x) or calc(1 / $x)
+
+More info and automated migrator: https://sass-lang.com/d/slash-div
+
+  ,
+3 |   b: 1/$x/2;
+  |      ^^^^
+  '
+    input.scss 3:6  root stylesheet
+
+DEPRECATION WARNING [slash-div]: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.
+
+Recommendation: math.div(math.div(1, $x), 2) or calc(1 / $x / 2)
+
+More info and automated migrator: https://sass-lang.com/d/slash-div
+
+  ,
+3 |   b: 1/$x/2;
+  |      ^^^^^^
+  '
+    input.scss 3:6  root stylesheet
+
+DEPRECATION WARNING [slash-div]: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.
+
+Recommendation: math.div(math.div(6, 2), $x) or calc(6 / 2 / $x)
+
+More info and automated migrator: https://sass-lang.com/d/slash-div
+
+  ,
+4 |   c: 6/2/$x;
+  |      ^^^^^^
+  '
+    input.scss 4:6  root stylesheet
+
+<===> division-after-or/input.scss
+$x: null;
+a {
+  b: $x or 1/2;
+  c: (true and 3/4);
+}
+<===> division-after-or/output.css
+a {
+  b: 0.5;
+  c: 0.75;
+}
+<===> division-after-or/warning
+DEPRECATION WARNING [slash-div]: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.
+
+Recommendation: math.div(1, 2) or calc(1 / 2)
+
+More info and automated migrator: https://sass-lang.com/d/slash-div
+
+  ,
+3 |   b: $x or 1/2;
+  |            ^^^
+  '
+    input.scss 3:12  root stylesheet
+
+DEPRECATION WARNING [slash-div]: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.
+
+Recommendation: math.div(3, 4) or calc(3 / 4)
+
+More info and automated migrator: https://sass-lang.com/d/slash-div
+
+  ,
+4 |   c: (true and 3/4);
+  |                ^^^
+  '
+    input.scss 4:16  root stylesheet
+
+<===> division-in-bracketed-list-in-parentheses/input.scss
+a {
+  b: ([1/2, 3]);
+  c: ([1/2 3]);
+}
+<===> division-in-bracketed-list-in-parentheses/output.css
+a {
+  b: [1/2, 3];
+  c: [1/2 3];
+}
+<===> name-after-hash-with-interpolation/input.scss
+$id: main;
+a {
+  b: ##{$id};
+  c: #abc#{$id};
+}
+<===> name-after-hash-with-interpolation/output.css
+a {
+  b: #main;
+  c: #abcmain;
+}
+<===> interpolation-after-colon/input.scss
+$a: 1px;
+a {
+  b:#{$a};
+  c:#{$a} #{$a};
+}
+<===> interpolation-after-colon/output.css
+a {
+  b: 1px;
+  c: 1px 1px;
+}
+<===> interpolation-after-star/input.scss
+$a: zoom;
+a {
+  *#{$a}: 1;
+}
+<===> interpolation-after-star/output.css
+a {
+  *zoom: 1;
+}
+<===> loud-comment-that-seems-to-end-early/input.scss
+/*/ a */
+b {
+  c: d;
+  /*/*/
+  e: f;
+}
+<===> loud-comment-that-seems-to-end-early/output.css
+/*/ a */
+b {
+  c: d;
+  /*/*/
+  e: f;
+}
+<===> custom-property-text/input.scss
+a {
+  --b: c
+    d    e;
+  --f: g /* don't */ h;
+  --i: j(  k  );
+  --l: #{1}#fff;
+}
+<===> custom-property-text/output.css
+a {
+  --b: c
+    d e;
+  --f: g /* don't */ h;
+  --i: j( k );
+  --l: 1#fff;
+}
+<===> var-with-more-arguments/input.scss
+a {
+  b: var(--a, b,);
+  c: var(--a,);
+}
+<===> var-with-more-arguments/output.css
+a {
+  b: var(--a, b);
+  c: var(--a, );
+}
+<===> else-without-at/input.scss
+@if true {
+  a {b: c}
+}
+else {
+  d: e;
+}
+<===> else-without-at/output.css
+a {
+  b: c;
+}
+
+else {
+  d: e;
+}
+<===> new-if-with-any-text/input.scss
+a {
+  b: if(css(1) and var(--x) and css(2): c; else: d);
+  e: if((css(1) or css(3)) var(--x): c; else: d);
+  f: if((not css(1)) var(--x): c; else: d);
+}
+<===> new-if-with-any-text/output.css
+a {
+  b: if(css(1) and var(--x) and css(2): c; else: d);
+  e: if((css(1) or css(3)) var(--x): c; else: d);
+  f: if((not css(1)) var(--x): c; else: d);
+}
+<===> named-arguments-of-if/input.scss
+a {
+  b: if($condition: true, $if-true: c, $if-false: d);
+  e: if(false, $if-false: d, $if-true: c);
+}
+<===> named-arguments-of-if/output.css
+a {
+  b: c;
+  e: d;
+}
+<===> named-arguments-of-if/warning
+DEPRECATION WARNING [if-function]: The Sass if() syntax is deprecated in favor of the modern CSS syntax.
+
+More info: https://sass-lang.com/d/if-function
+
+  ,
+2 |   b: if($condition: true, $if-true: c, $if-false: d);
+  |      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 2:6  root stylesheet
+
+DEPRECATION WARNING [if-function]: The Sass if() syntax is deprecated in favor of the modern CSS syntax.
+
+More info: https://sass-lang.com/d/if-function
+
+  ,
+3 |   e: if(false, $if-false: d, $if-true: c);
+  |      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 3:6  root stylesheet
+
+<===> map-get-with-rest/input.scss
+@use "sass:map";
+$m: (a: (b: (c: d)));
+$keys: b, c;
+a {
+  b: map-get($m, a, $keys...);
+  c: map.get($m, a, $keys...);
+}
+<===> map-get-with-rest/output.css
+a {
+  b: d;
+  c: d;
+}
+<===> map-get-with-rest/warning
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use map.get instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+5 |   b: map-get($m, a, $keys...);
+  |      ^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 5:6  root stylesheet
+
+<===> media-not-interpolation/input.scss
+$x: ne;
+@media not#{$x} and (a: b) {
+  a {b: c}
+}
+<===> media-not-interpolation/output.css
+@media notne and (a: b) {
+  a {
+    b: c;
+  }
+}
+<===> import-supports-declaration/input.scss
+$a: b;
+@import url(a.css) supports($a: c);
+@import "a.css" supports((d: e) and (f: g)) screen;
+<===> import-supports-declaration/output.css
+@import url(a.css) supports(b: c);
+@import "a.css" supports((d: e) and (f: g)) screen;
+<===> plain-css-parent/input.scss
+@use "b";
+<===> plain-css-parent/output.css
+& {
+  a: b;
+  e {
+    f: g;
+  }
+}
+@media print {
+  & {
+    c: d;
+  }
+}
+
+&:hover {
+  h: i;
+}
+
+j {
+  & k {
+    l: m;
+  }
+}
+@media print {
+  j {
+    n: o;
+    & p {
+      q: r;
+    }
+  }
+}
+<===> plain-css-parent/b.css
+& { a: b; @media print { c: d } e { f: g } }
+&:hover { h: i }
+j { & k { l: m } @media print { n: o; & p { q: r } } }
+<===> plain-css-leading-combinator/input.scss
+@use "b";
+<===> plain-css-leading-combinator/output.css
+a {
+  > b {
+    c: d;
+  }
+  + e {
+    f: g;
+  }
+}
+<===> plain-css-leading-combinator/b.css
+a { > b { c: d } + e { f: g } }
+<===> plain-css-calculations/input.scss
+@use "b";
+<===> plain-css-calculations/output.css
+a {
+  b: max(1px, "c");
+  d: 2px;
+  e: 1px;
+  f: 2px;
+  g: abs(-1px foo);
+}
+<===> plain-css-calculations/warning
+DEPRECATION WARNING [global-builtin]: In future versions of Sass, round() will be interpreted as a CSS round() calculation. This requires an explicit modulus when rounding numbers with units. If you want to use the Sass function, call math.round() instead.
+
+See https://sass-lang.com/d/import
+
+  ,
+1 | a { b: max(1px, "c"); d: round(1.5px); e: min(1px, 2px); f: calc(1px + 1px); g: abs(-1px foo) }
+  |                          ^^^^^^^^^^^^
+  '
+    b.css 1:26      @use
+    input.scss 1:1  root stylesheet
+
+<===> plain-css-calculations/b.css
+a { b: max(1px, "c"); d: round(1.5px); e: min(1px, 2px); f: calc(1px + 1px); g: abs(-1px foo) }
+<===> custom-property-with-blank-lines/input.scss
+a {
+  --b: {
+
+    c: d;
+
+      e: f
+  };
+  --g: ;
+  --h: x\ ;
+  --i:
+    1
+    2;
+}
+<===> custom-property-with-blank-lines/output.css
+a {
+  --b: {
+    c: d;
+      e: f
+  };
+  --g: ;
+  --h: x\ ;
+  --i:
+    1
+    2;
+}
+<===> custom-property-with-blank-lines-compressed/input.scss
+a {
+  --b: {
+
+    c: d;
+
+      e: f
+  };
+  --i:
+    1
+
+    2;
+}
+<===> custom-property-with-blank-lines-compressed/output.css
+a{--b: { c: d; e: f };--i: 1 2}
+<===> custom-property-from-interpolation/input.scss
+@function empty() { @return "" }
+a { #{"--b"}: #{empty()}; #{"--c"}: unquote(""); #{"--d"}: null }
+<===> custom-property-from-interpolation/output.css
+a {
+  --b: ;
+  --c: ;
+  --d: ;
+}
+<===> custom-property-from-interpolation/warning
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use string.unquote instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+2 | a { #{"--b"}: #{empty()}; #{"--c"}: unquote(""); #{"--d"}: null }
+  |                                     ^^^^^^^^^^^
+  '
+    input.scss 2:37  root stylesheet
+
+<===> plain-call-with-rest/input.scss
+$list: 1px, 2px;
+a { b: foo(1, $list...); c: foo($list...); d: foo(1 2, 3); }
+<===> plain-call-with-rest/output.css
+a {
+  b: foo(1, 1px, 2px);
+  c: foo(1px, 2px);
+  d: foo(1 2, 3);
+}
+<===> plain-call-with-keyword-rest/input.scss
+$list: 1px, 2px;
+a { b: foo($list..., (a: b)...); }
+<===> plain-call-with-keyword-rest/error
+Error: Plain CSS functions don't support keyword arguments.
+  ,
+2 | a { b: foo($list..., (a: b)...); }
+  |        ^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+  input.scss 2:8  root stylesheet
+<===> plain-call-in-capitals/input.scss
+a { b: CALC(1px + 1px); c: FOO(1, 2); d: Max(1px, 2px); e: translateX(1px + 1px) }
+<===> plain-call-in-capitals/output.css
+a {
+  b: 2px;
+  c: FOO(1, 2);
+  d: 2px;
+  e: translateX(2px);
+}
+<===> function-named-like-a-calculation/input.scss
+@function pow($a, $b) { @return $a * $b }
+a { b: pow(2, 3)/2; c: 6/pow(1, 3); d: sqrt(16)/2; }
+<===> function-named-like-a-calculation/output.css
+a {
+  b: 3;
+  c: 2;
+  d: 4/2;
+}
+<===> function-named-like-a-calculation/warning
+DEPRECATION WARNING [slash-div]: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.
+
+Recommendation: math.div(pow(2, 3), 2) or calc(pow(2, 3) / 2)
+
+More info and automated migrator: https://sass-lang.com/d/slash-div
+
+  ,
+2 | a { b: pow(2, 3)/2; c: 6/pow(1, 3); d: sqrt(16)/2; }
+  |        ^^^^^^^^^^^
+  '
+    input.scss 2:8  root stylesheet
+
+DEPRECATION WARNING [slash-div]: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.
+
+Recommendation: math.div(6, pow(1, 3)) or calc(6 / pow(1, 3))
+
+More info and automated migrator: https://sass-lang.com/d/slash-div
+
+  ,
+2 | a { b: pow(2, 3)/2; c: 6/pow(1, 3); d: sqrt(16)/2; }
+  |                        ^^^^^^^^^^^
+  '
+    input.scss 2:24  root stylesheet
+
+<===> uneven-if-with-named-rest/input.scss
+$args: (if-true: 1, if-false: 2);
+a { b: if(false, $args...); c: if(true, 1, 2...); }
+<===> uneven-if-with-named-rest/output.css
+a {
+  b: 2;
+  c: 1;
+}
+<===> uneven-if-with-named-rest/warning
+DEPRECATION WARNING [if-function]: The Sass if() syntax is deprecated in favor of the modern CSS syntax.
+
+More info: https://sass-lang.com/d/if-function
+
+  ,
+2 | a { b: if(false, $args...); c: if(true, 1, 2...); }
+  |        ^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 2:8  root stylesheet
+
+DEPRECATION WARNING [if-function]: The Sass if() syntax is deprecated in favor of the modern CSS syntax.
+
+More info: https://sass-lang.com/d/if-function
+
+  ,
+2 | a { b: if(false, $args...); c: if(true, 1, 2...); }
+  |                                ^^^^^^^^^^^^^^^^^
+  '
+    input.scss 2:32  root stylesheet
+
+<===> undefined-operand/input.scss
+a { @if false { $b: 1 } c: 1 + $b }
+<===> undefined-operand/error
+Error: Undefined variable.
+  ,
+1 | a { @if false { $b: 1 } c: 1 + $b }
+  |                                ^^
+  '
+  input.scss 1:32  root stylesheet
+<===> empty-list/input.scss
+a { b: () }
+<===> empty-list/error
+Error: () isn't a valid CSS value.
+  ,
+1 | a { b: () }
+  |        ^^
+  '
+  input.scss 1:8  root stylesheet
+<===> empty-list-in-a-list/input.scss
+a { b: 1 () 2, (), c }
+<===> empty-list-in-a-list/output.css
+a {
+  b: 1 2, c;
+}
+<===> plain-css-trailing-combinator/input.scss
+a > { c: d }
+<===> plain-css-trailing-combinator/output.css
+<===> plain-css-trailing-combinator/warning
+DEPRECATION WARNING [bogus-combinators]: The selector "a >" is only valid for nesting and shouldn't
+have children other than style rules. It will be omitted from the generated CSS.
+This will be an error in Dart Sass 2.0.0.
+
+More info: https://sass-lang.com/d/bogus-combinators
+
+  ,
+1 | a > { c: d }
+  | ^^^ invalid selector
+  |       ===== this is not a style rule
+  '
+    input.scss 1:1  root stylesheet
+

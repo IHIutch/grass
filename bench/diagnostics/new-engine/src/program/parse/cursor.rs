@@ -15,15 +15,13 @@ impl<'a> Parser<'_, 'a> {
     /// Fails at the next character.
     #[cold]
     pub(super) fn err<T>(&self, message: &str) -> R<T> {
-        let mut at = self.at.min(self.s.len());
-        if self.matched.1 == at && at > 0 {
+        let at = self.at.min(self.s.len());
+        if self.matched.1 == at {
             // Dart Sass points at the last token of some kinds, if there was
             // nothing after it.
             return self.err_at(message, self.matched.0, at);
         }
-        if expects(message) {
-            at = before_newlines(self.s, at);
-        }
+        let at = before_newlines(self.s, at);
         self.err_at(message, at, at)
     }
     /// Fails on a piece of source.
@@ -62,7 +60,7 @@ impl<'a> Parser<'_, 'a> {
                 }
                 self.at += 1 + spaces(&self.s[self.at + 1..]);
             } else if c == b'/' && matches!(self.peek_at(1), b'/' | b'*') {
-                if self.plain && self.in_expression && self.peek_at(1) == b'/' {
+                if self.plain && self.peek_at(1) == b'/' {
                     return Ok(());
                 }
                 self.comment()?;
@@ -83,27 +81,17 @@ impl<'a> Parser<'_, 'a> {
         if self.peek_at(1) == b'/' {
             self.matched = (self.at, self.at + 2);
             self.at += memchr(b'\n', &self.s[self.at..]);
-            if self.indent.on {
-                let comment = &self.s[self.matched.0..self.at];
-                self.at = self.matched.0 + comment.iter().position(|&c| is_newline(c)).unwrap_or(comment.len());
-            }
             if self.plain {
                 return self.err_from("Silent comments aren't allowed in plain CSS.", self.matched.0);
             }
             return Ok(());
         }
-        self.at += 2;
-        loop {
-            self.at += memchr(b'*', &self.s[self.at..]);
-            if self.at >= self.s.len() {
-                return self.err("expected more input.");
-            }
-            self.at += 1;
-            if self.peek() == b'/' {
-                self.at += 1;
-                return Ok(());
-            }
-        }
+        let Some(end) = self.src[self.at + 2..].find("*/") else {
+            self.at = self.s.len();
+            return self.err("expected more input.");
+        };
+        self.at += end + 4;
+        Ok(())
     }
 
     pub(super) fn starts_ident(&self) -> bool {
@@ -127,7 +115,6 @@ impl<'a> Parser<'_, 'a> {
     /// Fails because there is no identifier here. A dash could start one.
     #[cold]
     pub(super) fn no_ident<T>(&mut self) -> R<T> {
-        self.at += usize::from(self.peek() == b'-');
         self.err("Expected identifier.")
     }
 
@@ -144,7 +131,7 @@ impl<'a> Parser<'_, 'a> {
 
     #[inline]
     pub(super) fn ident(&mut self) -> R<&'a str> {
-        if !is_name_start(self.peek()) && !self.starts_ident() {
+        if !self.starts_ident() {
             return self.no_ident();
         }
         let start = self.at;
@@ -186,17 +173,6 @@ impl<'a> Parser<'_, 'a> {
         Ok(())
     }
 
-    /// Skips the rest of a name.
-    pub(super) fn skip_name(&mut self) -> R<()> {
-        loop {
-            self.at += name_len(&self.s[self.at..]);
-            if self.peek() != b'\\' {
-                return Ok(());
-            }
-            self.escape(&mut String::new(), false)?;
-        }
-    }
-
     /// Where `word` in any case ends that starts at `at`, if it is there.
     fn word_end(&self, mut at: usize, word: &str) -> Option<usize> {
         for wanted in word.bytes() {
@@ -217,14 +193,10 @@ impl<'a> Parser<'_, 'a> {
 
     /// Takes a word in any case, or fails where it should start.
     pub(super) fn expect_word(&mut self, word: &str) -> R<()> {
-        let start = self.at;
-        let Some(end) = self.word_end(start, word) else {
+        let Some(end) = self.word_end(self.at, word) else {
             return self.err(&format!("Expected \"{word}\"."));
         };
         self.at = end;
-        if is_name(self.peek()) || self.peek() == b'\\' {
-            return self.err_at(&format!("Expected \"{word}\""), start, start);
-        }
         Ok(())
     }
 
@@ -232,10 +204,7 @@ impl<'a> Parser<'_, 'a> {
     pub(super) fn starts_expression(&self) -> bool {
         match self.peek() {
             b'.' => self.peek_at(1) != b'.',
-            b'!' => {
-                let next = self.peek_at(1);
-                self.letter_at(1, "i") || is_space(next) || self.at + 1 >= self.s.len()
-            }
+            b'!' => self.letter_at(1, "i") || is_space(self.peek_at(1)),
             b'(' | b'/' | b'[' | b'\'' | b'"' | b'#' | b'+' | b'-' | b'\\' | b'$' | b'&' | b'%' => true,
             c => is_name_start(c) || c.is_ascii_digit(),
         }
@@ -260,7 +229,7 @@ impl<'a> Parser<'_, 'a> {
     pub(super) fn word_len(&self, word: &str) -> Option<usize> {
         let end = self.word_end(self.at, word)?;
         let next = self.s.get(end).copied().unwrap_or(0);
-        (!is_name(next) && !matches!(next, b'#' | b'\\')).then_some(end - self.at)
+        (!is_name(next)).then_some(end - self.at)
     }
 }
 
@@ -304,17 +273,7 @@ pub fn spaces(s: &[u8]) -> usize {
 /// Offset of `needle`, or the length if absent.
 #[inline]
 pub fn memchr(needle: u8, s: &[u8]) -> usize {
-    let pattern = u64::from(needle) * 0x0101_0101_0101_0101;
-    let mut i = 0;
-    while i + 8 <= s.len() {
-        let x = u64::from_le_bytes(s[i..i + 8].try_into().unwrap()) ^ pattern;
-        let hit = x.wrapping_sub(0x0101_0101_0101_0101) & !x & 0x8080_8080_8080_8080;
-        if hit != 0 {
-            return i + hit.trailing_zeros() as usize / 8;
-        }
-        i += 8;
-    }
-    s[i..].iter().position(|&b| b == needle).map_or(s.len(), |p| i + p)
+    s.iter().position(|&b| b == needle).unwrap_or(s.len())
 }
 
 #[cfg(test)]

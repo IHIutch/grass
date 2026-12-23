@@ -1230,3 +1230,16 @@ More info and automated migrator: https://sass-lang.com/d/import
   '
     input.scss 6:322  root stylesheet
 
+<===> round-negative/input.scss
+@use "sass:math";
+a {
+  b: math.round(-2.3) math.round(-2.5) math.round(-2.7) math.round(2.5) round(-0.3);
+  c: 300000.00000000003 1e21 -1e21 123456789.12345678;
+  d: math.floor(-1.5) math.ceil(-1.5);
+}
+<===> round-negative/output.css
+a {
+  b: -2 -3 -3 3 0;
+  c: 300000.0000000001 1000000000000000000000 -1000000000000000000000 123456789.12345678;
+  d: -2 -1;
+}

@@ -198,10 +198,6 @@ pub fn unknown_names(names: &[&str]) -> String {
 /// function `function`. None if they do.
 #[cold]
 pub fn misfit(function: &str, count: usize, names: &[&str]) -> Option<Misfit> {
-    if (function, count) == ("map-merge", 2) && !names.is_empty() && !names.contains(&"map1") && !names.contains(&"map2") {
-        // The function itself cannot tell that there were names.
-        return Some(Misfit { message: "Expected $args to contain a map.".to_owned(), declaration: None });
-    }
     let &(_, module, declarations) = SIGNATURES.iter().find(|s| s.0 == function)?;
     let mut best: Option<(isize, Misfit)> = None;
     for declaration in declarations {
@@ -209,7 +205,7 @@ pub fn misfit(function: &str, count: usize, names: &[&str]) -> Option<Misfit> {
         let misfit = check(&params, rest, count, names, (module, declaration))?;
         let off = params.len() as isize - count as isize;
         let better = best.as_ref().is_none_or(|(least, _)| {
-            off.abs() < least.abs() || off.abs() == least.abs() && off >= 0
+            off.abs() < least.abs()
         });
         if better {
             best = Some((off, misfit));

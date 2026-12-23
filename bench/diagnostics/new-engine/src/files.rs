@@ -3,37 +3,20 @@
 
 use crate::host::Host;
 use crate::url;
-use crate::values::{Marks, R, Span, Values, error, error_at, hash_bytes, mix};
+use crate::values::{Marks, R, Span, Values, error, error_at};
 use std::cell::OnceCell;
 use std::collections::HashMap;
-use std::hash::{BuildHasherDefault, Hasher};
 use std::ops::Range;
 use std::rc::Rc;
-
-#[derive(Default)]
-struct PathHasher(u64);
-
-impl Hasher for PathHasher {
-    fn write(&mut self, bytes: &[u8]) {
-        self.0 = mix(self.0 ^ hash_bytes(bytes), 11);
-    }
-    fn write_u8(&mut self, _: u8) {}
-    fn finish(&self) -> u64 {
-        self.0
-    }
-}
 
 /// Source files, already in memory.
 #[derive(Clone, Default)]
 pub struct FileTree {
-    files: HashMap<String, Vec<u8>, BuildHasherDefault<PathHasher>>,
-    /// Whether any file is only for `@import`.
-    import_only: bool,
+    files: HashMap<String, Vec<u8>>,
 }
 
 impl FileTree {
     pub fn insert(&mut self, path: String, bytes: Vec<u8>) {
-        self.import_only |= path.contains(".import.");
         self.files.insert(path, bytes);
     }
 
@@ -49,19 +32,12 @@ impl FileTree {
     /// directory.
     fn resolve_in(&self, dir: &str, url: &str, import: bool) -> R<Option<String>> {
         let mut path = String::with_capacity(dir.len() + url.len() + 8);
-        let odd = |two: &[u8]| two[0] == b'/' && matches!(two[1], b'/' | b'.');
-        if url.starts_with('/') {
-            path.push('/');
-        } else if dir.starts_with('/') && !dir.as_bytes().windows(2).any(odd) {
-            path.push_str(dir);
-        } else {
+        if !url.starts_with('/') {
             append(&mut path, dir);
         }
         append(&mut path, url);
-        if !url.ends_with('/') {
-            if let Some(found) = self.resolve_partial(&path, import)? {
-                return Ok(Some(found));
-            }
+        if let Some(found) = self.resolve_partial(&path, import)? {
+            return Ok(Some(found));
         }
         if [".scss", ".sass", ".css"].iter().any(|e| path.ends_with(e)) {
             return Ok(None);
@@ -74,7 +50,7 @@ impl FileTree {
         let at = path.rfind('/').map_or(0, |i| i + 1);
         let (dir, name) = path.split_at(at);
         let exact = [".scss", ".sass", ".css"].iter().any(|e| name.ends_with(e));
-        if import && self.import_only {
+        if import {
             let stem = if exact { name.rfind('.').unwrap() } else { name.len() };
             let found = self.resolve_partial(&format!("{dir}{}.import{}", &name[..stem], &name[stem..]), false)?;
             if found.is_some() {
@@ -307,38 +283,11 @@ pub(crate) fn width(text: &str) -> usize {
     if text.is_ascii() { text.len() } else { text.encode_utf16().count() }
 }
 
-/// Where the lines of a text start, if only newlines end them. Nothing here
-/// depends on whether the next bytes have one, which the CPU could not guess.
-pub(crate) fn line_starts(text: &[u8]) -> Vec<u32> {
-    const LOW: u64 = u64::from_ne_bytes([0x7f; 8]);
-    let mut starts = vec![0; text.len() / 24 + 16];
-    let mut len = 1;
-    let mut add = |at: usize, bytes: [u8; 8]| {
-        // Zero where there is a newline.
-        let other = u64::from_le_bytes(bytes) ^ u64::from_ne_bytes([b'\n'; 8]);
-        // One bit for each newline.
-        let mut found = !(((other & LOW) + LOW) | other | LOW);
-        if starts.len() < len + 8 {
-            starts.resize(len * 2 + 8, 0);
-        }
-        loop {
-            starts[len] = (at + found.trailing_zeros() as usize / 8 + 1) as u32;
-            len += usize::from(found != 0);
-            found &= found.wrapping_sub(1);
-            if found == 0 {
-                break;
-            }
-        }
-    };
-    let (words, rest) = text.as_chunks();
-    for (i, &bytes) in words.iter().enumerate() {
-        add(i * 8, bytes);
-    }
-    let mut last = [0; 8];
-    last[..rest.len()].copy_from_slice(rest);
-    add(words.len() * 8, last);
-    starts.truncate(len);
-    starts
+/// Where the lines of a text start. A carriage return ends one too if it stands
+/// alone.
+pub(crate) fn line_starts(text: &[u8]) -> impl Iterator<Item = u32> + '_ {
+    let ends = |&i: &usize| text[i] == b'\n' || text[i] == b'\r' && text.get(i + 1) != Some(&b'\n');
+    std::iter::once(0).chain((0..text.len()).filter(ends).map(|i| i as u32 + 1))
 }
 
 /// A text with the places where its lines start.
@@ -350,19 +299,7 @@ pub(crate) struct Lines<'a> {
 
 impl<'a> Lines<'a> {
     pub fn new(text: &'a str) -> Lines<'a> {
-        let mut starts = line_starts(text.as_bytes());
-        // Seldom does a carriage return stand alone and end a line too.
-        let bytes = text.as_bytes();
-        if bytes.contains(&b'\r') {
-            let alone = |i: &usize| bytes[*i] == b'\r' && bytes.get(i + 1) != Some(&b'\n');
-            starts.extend((0..bytes.len()).filter(alone).map(|i| i as u32 + 1));
-            starts.sort_unstable();
-        }
-        Lines { text, starts: starts.into() }
-    }
-
-    pub fn len(&self) -> usize {
-        self.starts.len()
+        Lines { text, starts: line_starts(text.as_bytes()).collect() }
     }
 
     pub fn line(&self, n: usize) -> &'a str {
@@ -464,16 +401,7 @@ impl Line<'_> {
     #[inline]
     fn go_to(&mut self, offset: u32) {
         let inside = offset - self.file.start;
-        // It is often one of the next.
-        let mut next = self.number as usize + 1;
-        let end = |next: usize| self.lines.get(next).copied().unwrap_or(u32::MAX);
-        if offset >= self.at.start && end(next + 4) > inside {
-            while end(next) <= inside {
-                next += 1;
-            }
-        } else {
-            next = self.lines.partition_point(|&s| s <= inside);
-        }
+        let next = self.lines.partition_point(|&s| s <= inside);
         self.number = next as u32 - 1;
         let end = self.lines.get(next).map_or(self.file.end, |&end| self.file.start + end);
         self.at = self.file.start + self.lines[next - 1]..end;

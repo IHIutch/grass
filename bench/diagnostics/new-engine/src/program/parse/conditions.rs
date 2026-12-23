@@ -26,10 +26,10 @@ impl<'a> Parser<'_, 'a> {
 
     /// Adds a name with interpolation. Returns it if it has none.
     fn name(&mut self, parts: &mut Vec<u32>) -> R<Option<&'a str>> {
-        let t = self.interp_ident(false)?;
+        let t = self.interp_ident()?;
         let name = self.ast.parts(t);
         parts.extend_from_slice(name);
-        Ok((t.len == 1 && name[0] & EXPR == 0).then(|| self.v.text(name[0])))
+        Ok((name.len() == 1 && name[0] & EXPR == 0).then(|| self.v.text(name[0])))
     }
 
     // ---- @media ---------------------------------------------------------
@@ -45,7 +45,6 @@ impl<'a> Parser<'_, 'a> {
         loop {
             self.ws()?;
             self.media_query(parts)?;
-            self.ws()?;
             if self.peek() != b',' {
                 return Ok(());
             }
@@ -59,9 +58,6 @@ impl<'a> Parser<'_, 'a> {
             self.media_in_parens(parts)?;
             self.ws()?;
             return self.media_joined(parts);
-        }
-        if !self.starts_interp_ident() {
-            return self.no_ident();
         }
         let first = self.name(parts)?;
         if first.is_some_and(|name| name.eq_ignore_ascii_case("not")) {
@@ -131,7 +127,7 @@ impl<'a> Parser<'_, 'a> {
 
     /// A condition in parentheses or an interpolation.
     fn media_feature(&mut self, parts: &mut Vec<u32>) -> R<()> {
-        if self.peek() == b'#' && self.peek_at(1) == b'{' {
+        if self.peek() == b'#' {
             let e = self.interpolation()?;
             parts.push(e);
             return Ok(());
@@ -163,7 +159,6 @@ impl<'a> Parser<'_, 'a> {
         } else {
             self.media_comparison(parts)?;
         }
-        self.ws()?;
         self.expect(b')')
     }
 
@@ -171,7 +166,6 @@ impl<'a> Parser<'_, 'a> {
     fn media_comparison(&mut self, parts: &mut Vec<u32>) -> R<()> {
         let e = self.space_list(Within::Media)?;
         parts.push(e | EXPR);
-        self.ws()?;
         if self.peek() == b':' {
             self.at += 1;
             self.ws()?;
@@ -189,7 +183,7 @@ impl<'a> Parser<'_, 'a> {
             }
             let from = self.at;
             self.at += 1;
-            if c != b'=' && self.peek() == b'=' {
+            if self.peek() == b'=' {
                 self.at += 1;
             }
             let op = format!(" {} ", &self.src[from..self.at]);
@@ -197,7 +191,6 @@ impl<'a> Parser<'_, 'a> {
             self.ws()?;
             let e = self.space_list(Within::Media)?;
             parts.push(e | EXPR);
-            self.ws()?;
         }
         Ok(())
     }
@@ -269,7 +262,6 @@ impl<'a> Parser<'_, 'a> {
             self.word(parts, "(");
         }
         parts.append(&mut text);
-        self.pool.push(text);
         if parens {
             self.word(parts, ")");
         }
@@ -298,19 +290,12 @@ impl<'a> Parser<'_, 'a> {
     fn supports_inside(&mut self, parts: Vec<u32>) -> R<(Supports, Vec<u32>)> {
         self.ws()?;
         let condition = if self.scan_word("not") {
-            let condition = self.supports_not()?;
-            // Dart Sass allows no space here.
-            if self.peek() != b')' {
-                return self.err("expected \")\".");
-            }
-            condition
+            self.supports_not()?
         } else if self.peek() == b'(' {
             self.supports()?
         } else {
             return self.supports_declaration(parts, true);
         };
-        self.pool.push(parts);
-        self.ws()?;
         self.expect(b')')?;
         Ok(condition)
     }
@@ -320,7 +305,6 @@ impl<'a> Parser<'_, 'a> {
     fn supports_declaration(&mut self, mut parts: Vec<u32>, general: bool) -> R<(Supports, Vec<u32>)> {
         let from = self.at;
         let name = self.expression().and_then(|name| {
-            self.ws()?;
             self.expect(b':')?;
             Ok(name)
         });
@@ -337,8 +321,7 @@ impl<'a> Parser<'_, 'a> {
         if self.s[from..].starts_with(b"--") {
             self.word(&mut parts, ":");
             let from = self.at;
-            let mut value = self.vec();
-            self.with_line(true, |p| p.any_value(&mut value))?;
+            let value = self.with_line(true, |p| p.raw_value(Raw::Parens))?;
             if self.at == from {
                 return self.err("Expected token.");
             }
@@ -348,7 +331,6 @@ impl<'a> Parser<'_, 'a> {
             self.word(&mut parts, ": ");
             let e = self.expression()?;
             parts.push(self.css(e));
-            self.ws()?;
         }
         self.expect(b')')?;
         self.word(&mut parts, ")");
@@ -362,23 +344,20 @@ impl<'a> Parser<'_, 'a> {
             return self.no_ident();
         }
         self.name(&mut parts)?;
-        if parts.len() == 1 && parts[0] & EXPR != 0 {
+        if parts[0] & EXPR != 0 {
             let back = self.at;
             self.ws()?;
-            if self.at_word("and") || self.at_word("or") {
+            if self.at_word("and") {
                 let condition = self.supports_joined((Supports::Other, parts))?;
                 self.expect(b')')?;
                 return Ok(condition);
             }
-            if self.starts_ident() {
-                self.at = back;
-            }
+            self.at = back;
         }
         let open = self.v.intern_static("(");
         parts.insert(0, open);
         let mut value = self.raw_value(Raw::BeforeColon)?;
         parts.append(&mut value);
-        self.pool.push(value);
         if self.peek() == b':' {
             return Err(e);
         }
@@ -401,15 +380,11 @@ impl<'a> Parser<'_, 'a> {
         self.ws()?;
         let e = self.expression()?;
         parts.push(e | EXPR);
+        self.expect(b':')?;
         self.ws()?;
-        if self.peek() == b':' {
-            self.at += 1;
-            self.ws()?;
-            self.word(&mut parts, ": ");
-            let e = self.expression()?;
-            parts.push(e | EXPR);
-            self.ws()?;
-        }
+        self.word(&mut parts, ": ");
+        let e = self.expression()?;
+        parts.push(e | EXPR);
         self.expect(b')')?;
         self.word(&mut parts, ")");
         Ok(self.tpl_of(parts))
@@ -469,12 +444,10 @@ impl<'a> Parser<'_, 'a> {
             if self.starts_interp_ident() {
                 self.name(&mut function)?;
             }
-            if self.at > from && self.peek() == b'(' {
+            if self.peek() == b'(' {
                 self.any_arguments(&mut function)?;
                 (Supports::Other, function)
             } else {
-                function.clear();
-                self.pool.push(function);
                 self.at = from;
                 // This takes the closing parenthesis too.
                 let empty = self.vec();
@@ -498,9 +471,7 @@ impl<'a> Parser<'_, 'a> {
 
     /// An expression as a part of a text, printed as CSS.
     fn css(&mut self, e: u32) -> u32 {
-        let css = self.push(Expr::Css(e));
-        self.ast.expr_spans[css as usize] = self.ast.outer_span(e);
-        css | EXPR
+        self.push(Expr::Css(e)) | EXPR
     }
 
     /// Adds text that prints as an unquoted string does, so with a space for
@@ -516,17 +487,9 @@ impl<'a> Parser<'_, 'a> {
     fn any_arguments(&mut self, parts: &mut Vec<u32>) -> R<()> {
         self.expect(b'(')?;
         self.word(parts, "(");
-        self.with_line(false, |p| p.any_value(parts))?;
+        parts.append(&mut self.with_line(false, |p| p.raw_value(Raw::Parens))?);
         self.expect(b')')?;
         self.word(parts, ")");
-        Ok(())
-    }
-
-    /// Anything up to a closing bracket.
-    fn any_value(&mut self, parts: &mut Vec<u32>) -> R<()> {
-        let mut value = self.raw_value(Raw::Parens)?;
-        parts.append(&mut value);
-        self.pool.push(value);
         Ok(())
     }
 }

@@ -161,3 +161,151 @@ More info and automated migrator: https://sass-lang.com/d/import
   '
     input.scss 3:303  root stylesheet
 
+<===> clamp-of-incompatible-units/input.scss
+a {
+  b: clamp(1px, 2s, 3px);
+}
+<===> clamp-of-incompatible-units/error
+Error: 1px and 2s are incompatible.
+  ,
+2 |   b: clamp(1px, 2s, 3px);
+  |            ^^^ 1px
+  |                 == 2s
+  '
+  input.scss 2:12  root stylesheet
+<===> text-in-parentheses/input.scss
+@use "sass:string";
+$x: string.unquote("(1px + 2%)");
+a {
+  b: calc(2 * #{$x});
+  c: calc(2 * $x);
+}
+<===> text-in-parentheses/output.css
+a {
+  b: calc(2 * (1px + 2%));
+  c: calc(2 * (1px + 2%));
+}
+<===> part-of-a-sass-function-unquoted/input.scss
+b { c: max(1px + 1px, $a: 2); }
+<===> part-of-a-sass-function-unquoted/error
+Error: No parameter named $a.
+  ,--> input.scss
+1 | b { c: max(1px + 1px, $a: 2); }
+  |        ^^^^^^^^^^^^^^^^^^^^^ invocation
+  '
+  ,--> sass:math
+1 | @function max($numbers...) {
+  |           ================ declaration
+  '
+  input.scss 1:8  root stylesheet
+<===> part-of-a-sass-function-unquoted/warning
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use math.max instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+1 | b { c: max(1px + 1px, $a: 2); }
+  |        ^^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 1:8  root stylesheet
+
+<===> parentheses-before-a-variable/input.scss
+a { b: calc((1px + 1%) var(--x)); c: calc(1px + 1% + var(--x)); d: calc((1px + 1%) * 2) }
+<===> parentheses-before-a-variable/output.css
+a {
+  b: calc((1px + 1%) var(--x));
+  c: calc(1px + 1% + var(--x));
+  d: calc((1px + 1%) * 2);
+}
+<===> missing-space-around-plus/input.scss
+a { b: calc(1px + 2px); c: calc(1px +2px) }
+<===> missing-space-around-plus/error
+Error: "+" and "-" must be surrounded by whitespace in calculations.
+  ,
+1 | a { b: calc(1px + 2px); c: calc(1px +2px) }
+  |                                     ^
+  '
+  input.scss 1:37  root stylesheet
+<===> missing-space-around-plus/warning
+DEPRECATION WARNING [strict-unary]: This operation is parsed as:
+
+    1px + 2px
+
+but you may have intended it to mean:
+
+    1px (+2px)
+
+Add a space after + to clarify that it's meant to be a binary operation, or wrap
+it in parentheses to make it a unary operation. This will be an error in future
+versions of Sass.
+
+More info and automated migrator: https://sass-lang.com/d/strict-unary
+
+  ,
+1 | a { b: calc(1px + 2px); c: calc(1px +2px) }
+  |                                 ^^^^^^^^
+  '
+    input.scss 1:33  root stylesheet
+
+<===> power-of-a-calculation/input.scss
+$x: calc(1px + 1%);
+a { b: pow($x, 2) }
+<===> power-of-a-calculation/output.css
+a {
+  b: pow(calc(1px + 1%), 2);
+}
+<===> supports-with-a-calculation/input.scss
+@supports (width: calc(1px + 2px)) and (height: calc(4px / 2)) { a { b: c } }
+<===> supports-with-a-calculation/output.css
+@supports (width: calc(1px + 2px)) and (height: calc(4px / 2)) {
+  a {
+    b: c;
+  }
+}
+<===> rest-of-a-calculation-by-name/input.scss
+a { b: call("clamp", 1px, 2px, 3px) }
+<===> rest-of-a-calculation-by-name/error
+Error: Rest arguments can't be used with calculations.
+  ,
+1 | a { b: call("clamp", 1px, 2px, 3px) }
+  |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+  input.scss 1:8  root stylesheet
+<===> rest-of-a-calculation-by-name/warning
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use meta.call instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+1 | a { b: call("clamp", 1px, 2px, 3px) }
+  |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 1:8  root stylesheet
+
+DEPRECATION WARNING [call-string]: Passing a string to call() is deprecated and will be illegal in Dart Sass 2.0.0.
+
+Recommendation: call(get-function("clamp"))
+
+  ,
+1 | a { b: call("clamp", 1px, 2px, 3px) }
+  |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 1:8  root stylesheet
+
+<===> part-of-a-sass-function/input.scss
+$a: 1px;
+b {
+  c: max((1px + 1%), 2em);
+  c: max(($a), 2px);
+  c: min(var(--a) var(--b), 1px);
+  c: max(1px + 1px, $a * 2, 1px + $a);
+}
+<===> part-of-a-sass-function/output.css
+b {
+  c: max(1px + 1%, 2em);
+  c: 2px;
+  c: min(var(--a) var(--b), 1px);
+  c: 2px;
+}

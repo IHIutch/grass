@@ -125,12 +125,9 @@ impl Engine<'_> {
             let span = self.source_of(self.v.text(text), place, sel, i);
             let source = self.style.highlight(&self.v, &self.files.sources, &Marks::at(span));
             let (path, _, at) = self.files.sources.place(span.0);
-            let path = match self.v.text(path) {
-                "" => String::new(),
-                path => format!(" of {}", self.style.path(path)),
-            };
+            let path = self.style.path(self.v.text(path));
             let (line, column) = (at.line + 1, at.column + 1);
-            self.said.texts.push(format!("{title} on line {line}, column {column}{path}: \n{message}\n{source}\n"));
+            self.said.texts.push(format!("{title} on line {line}, column {column} of {path}: \n{message}\n{source}\n"));
         }
     }
 
@@ -170,7 +167,7 @@ impl Engine<'_> {
     pub(super) fn say_notices(&mut self, notices: Vec<Notice>) {
         for Notice { kind, marks, what } in notices {
             self.say(kind, marks.clone(), 2, |engine| {
-                let source = |span: Span, plus: bool| restate::expression(engine.files.sources.text(span), plus);
+                let source = |span: Span| restate::expression(engine.files.sources.text(span));
                 match (what, &marks.place) {
                     (What::Text(text), _) => text.to_owned(),
                     (What::If, Place::Source(call)) => {
@@ -207,8 +204,8 @@ impl Engine<'_> {
                              argument will {then}. To preserve current behavior:\n\n{name}({quoted})\n\n{info}"
                         )
                     }
-                    (What::Unary(left, plus, operator, right), _) => {
-                        let (left, right) = (source(left, plus), source(right, false));
+                    (What::Unary(left, operator, right), _) => {
+                        let (left, right) = (source(left), source(right));
                         format!(
                             "This operation is parsed as:\n\n    {left} {operator} {right}\n\nbut you may have \
                              intended it to mean:\n\n    {left} ({operator}{right})\n\nAdd a space after {operator} \
@@ -222,15 +219,12 @@ impl Engine<'_> {
         }
     }
 
-    /// The division `e` had two numbers. That is said only once, so it is an
-    /// ordinary operation from now on.
+    /// The division `e` had two numbers.
     #[cold]
     pub(super) fn say_division(&mut self, e: u32) {
-        let Expr::Div(a, b) = self.ast.exprs[e as usize] else { return };
-        self.ast.exprs[e as usize] = Expr::Bin(Op::Div, a, b);
         let span = self.ast.expr_spans[e as usize];
         self.say(Some(Deprecation::SlashDiv), Marks::at(span), 3, |engine| {
-            let (call, calc) = restate::division(engine.files.sources.text(span), engine.ast.starts_with_plus(e));
+            let (call, calc) = restate::division(engine.files.sources.text(span));
             format!(
                 "Using / for division outside of calc() is deprecated and will be removed in Dart Sass \
                  2.0.0.\n\nRecommendation: {call} or {calc}\n\nMore info and automated migrator: \
@@ -244,14 +238,12 @@ impl Engine<'_> {
     #[cold]
     #[inline(never)]
     pub(super) fn say_slash(&mut self, slash: V, at: Span) -> V {
-        if self.v.tell {
-            let text = format!(
-                "Using / for division is deprecated and will be removed in Dart Sass 2.0.0.\n\nRecommendation: \
+        let text = format!(
+            "Using / for division is deprecated and will be removed in Dart Sass 2.0.0.\n\nRecommendation: \
                  {}\n\nMore info and automated migrator: https://sass-lang.com/d/slash-div",
-                self.divided(slash)
-            );
-            self.say(Some(Deprecation::SlashDiv), Marks::at(at), hash_bytes(text.as_bytes()), |_| text);
-        }
+            self.divided(slash)
+        );
+        self.say(Some(Deprecation::SlashDiv), Marks::at(at), hash_bytes(text.as_bytes()), |_| text);
         self.v.unslash(slash)
     }
 
@@ -357,7 +349,7 @@ impl Engine<'_> {
         for BogusPart { text, kind, born } in self.sheet.bogus_parts(&mut self.v, rule)? {
             let error =
                 "This will be an error in Dart Sass 2.0.0.\n\nMore info: https://sass-lang.com/d/bogus-combinators";
-            let (start, end) = (text.starts_with(['>', '+', '~']), text.trim_end().ends_with(['>', '+', '~']));
+            let start = text.starts_with(['>', '+', '~']);
             let place = self.place_of_part(born);
             let mut marks = Marks::at(place);
             let text = if kind == Bogus::Useless {
@@ -365,7 +357,6 @@ impl Engine<'_> {
             } else if start {
                 format!("The selector \"{text}\" is invalid CSS.\n{error}")
             } else {
-                debug_assert!(end);
                 let hint = if comments { "\n(try converting to a //-style comment)" } else { "" };
                 let other = (Place::Source(self.statement_at(first)), format!("this is not a style rule{hint}"));
                 marks = Marks::with(place, "invalid selector", vec![other]);

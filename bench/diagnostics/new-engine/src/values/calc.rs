@@ -85,7 +85,7 @@ impl<'a> Values<'a> {
         if let (K::Num(u1, _), K::Num(u2, _)) = (a.k(), b.k()) {
             let compute = match op {
                 Op::Mul | Op::Div => true,
-                _ if u1 == u2 || self.unit_factor(u1, u2).is_some() => true,
+                _ if self.unit_factor(u1, u2).is_some() => true,
                 _ if legacy != NONE && self.unit_compatible(u1, u2) => {
                     let name = self.text(legacy).to_ascii_lowercase();
                     let problem = "doesn't allow unitless numbers to be mixed with numbers with units";
@@ -286,7 +286,7 @@ impl<'a> Values<'a> {
             CalcKind::Pow => {
                 enough(values, 2)?;
                 let simple = values.iter().map(|&v| self.calc_simplify(v)).collect::<R<Vec<_>>>()?;
-                if !simple.iter().all(|v| matches!(v.k(), K::Num(..))) || simple.len() < 2 {
+                if !simple.iter().all(|v| matches!(v.k(), K::Num(..))) {
                     return Ok(self.new_calc(plain, values));
                 }
                 let (base, exponent) = (self.without_unit(simple[0])?, self.without_unit(simple[1])?);
@@ -300,10 +300,7 @@ impl<'a> Values<'a> {
                 let Some(&base) = values.get(1) else { return Ok(V::Num(0, n)) };
                 Ok(V::Num(0, n / self.without_unit(base)?.ln()))
             }
-            CalcKind::CalcSize => {
-                enough(values, 2)?;
-                Ok(self.new_calc(plain, values))
-            }
+            CalcKind::CalcSize => Ok(self.new_calc(plain, values)),
             CalcKind::Atan2 | CalcKind::Mod | CalcKind::Rem => {
                 enough(values, 2)?;
                 self.calc_verify(values)?;
@@ -318,7 +315,7 @@ impl<'a> Values<'a> {
                     return Ok(self.degrees(a.atan2(b)));
                 }
                 let result = modulo(a, b);
-                let same_sign = a.is_sign_negative() == b.is_sign_negative() && !a.is_nan() && !b.is_nan();
+                let same_sign = a.is_sign_negative() == b.is_sign_negative();
                 if kind == CalcKind::Mod || same_sign {
                     return Ok(V::Num(u, result));
                 }
@@ -333,14 +330,14 @@ impl<'a> Values<'a> {
     /// `round()` with a step, a strategy or both.
     fn round_to(&mut self, name: u32, values: &[V]) -> R<V> {
         let strategy = is_strategy(self, values[0]);
-        let numbers = if strategy || values.len() == 3 { &values[1..] } else { values };
+        let numbers = if strategy { &values[1..] } else { values };
         if let (true, &[K::Num(u, n), K::Num(su, step)]) =
             (strategy || values.len() == 2, &numbers.iter().map(|v| v.k()).collect::<Vec<_>>()[..])
         {
             self.calc_verify(numbers)?;
             let Some(factor) = self.unit_factor(su, u) else { return Ok(self.new_calc(name, values)) };
             let how = match values[0].k() {
-                K::Str(_, id) if strategy => self.text(id),
+                K::Str(_, id) => self.text(id),
                 _ => "nearest",
             };
             return Ok(V::Num(u, round_with_step(how, n, step, step * factor)));
@@ -401,10 +398,10 @@ fn enough(values: &[V], wanted: usize) -> R<()> {
 
 /// Rounds `n` to a multiple of `step`, which is `own` in its own unit.
 fn round_with_step(how: &str, n: f64, own: f64, step: f64) -> f64 {
-    if n.is_infinite() && own.is_infinite() || own == 0.0 || n.is_nan() || own.is_nan() {
+    if n.is_infinite() && own.is_infinite() {
         return f64::NAN;
     }
-    if n.is_infinite() || own.is_infinite() && n == 0.0 {
+    if n == 0.0 {
         return n;
     }
     if own.is_infinite() {

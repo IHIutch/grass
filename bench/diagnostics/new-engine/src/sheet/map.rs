@@ -2,7 +2,7 @@
 //! What gets a mapping, and which mappings are left out as redundant, follows
 //! `SourceMapBuffer` of Dart Sass, so that the maps are the same.
 
-use crate::files::{Placer, Sources, line_starts};
+use crate::files::{Placer, Sources};
 use crate::values::*;
 
 /// A piece of CSS that starts at `at` comes from the offset `source` of the
@@ -15,7 +15,7 @@ pub struct Mark {
 
 /// The source of the next line of a piece that has several: that of the mark
 /// before it.
-const GOES_ON: u32 = NONE;
+pub const GOES_ON: u32 = NONE;
 
 /// Marks the lines of the piece that starts at `from` and ends here.
 pub fn mark_lines(marks: &mut Vec<Mark>, css: &[u8], from: usize) {
@@ -40,36 +40,34 @@ pub fn encode(css: &[u8], marks: &[Mark], sources: &Sources, [skipped, columns]:
     let mut to = Encoder { text: Vec::with_capacity(marks.len() * 6 + css.len() / 32), last: [0; 4] };
     to.text.extend(std::iter::repeat_n(b';', skipped));
     let mut placer = Placer::new(sources);
-    // The place reached and its column, and where the next lines start.
-    let starts = line_starts(css);
-    let (mut reached, mut column, mut next_lines) = (0, columns as u32, starts[1..].iter());
-    let mut next_line = next_lines.next();
+    // The place reached and its column.
+    let (mut reached, mut column) = (0, columns as u32);
     // The file, line and column of the last mapping, and whether it is on the
     // line reached.
-    let (mut source, mut same_line, mut last_at) = ([0; 3], false, NONE);
+    let (mut source, mut same_line) = ([0; 3], false);
     for &mark in marks {
         let at = mark.at as usize;
-        while let Some(&start) = next_line.filter(|&&start| start <= mark.at) {
-            (reached, column) = (start as usize, 0);
-            next_line = next_lines.next();
-            to.text.push(b';');
-            to.last[0] = 0;
-            same_line = false;
+        for &b in &css[reached..at] {
+            if b == b'\n' {
+                to.text.push(b';');
+                (column, to.last[0], same_line) = (0, 0, false);
+            } else {
+                // In UTF-16 units: one for the first byte of a character, and one
+                // more if it has four.
+                column += u32::from(b & 0xc0 != 0x80) + u32::from(b >= 0xf0);
+            }
         }
+        reached = at;
         if mark.source != GOES_ON {
             // A second mapping of a line to the same line says nothing new.
             let next = placer.place(mark.source);
-            if same_line && next[1] == source[1] || last_at == mark.at {
+            if same_line && next[1] == source[1] {
                 continue;
             }
             source = next;
         }
-        // In UTF-16 units: one for the first byte of a character, and one more
-        // if it has four.
-        column += css[reached..at].iter().map(|&b| u32::from(b & 0xc0 != 0x80) + u32::from(b >= 0xf0)).sum::<u32>();
-        reached = at;
         to.mapping(same_line, [column, source[0], source[1], source[2]]);
-        (same_line, last_at) = (true, mark.at);
+        same_line = true;
     }
     let mappings = String::from_utf8(to.text).expect("ASCII");
     Map { files: placer.files, mappings }

@@ -11,9 +11,8 @@ use crate::values::*;
 /// Where the parts of the program are that a clash is about.
 pub struct ClashPlaces {
     clash: Clash,
-    /// The block of each `@media` that ran, how much there was before it, and
-    /// where its last query is.
-    queries: Vec<(Span, u32, Span)>,
+    /// The block of each `@media` that ran, and where its last query is.
+    queries: Vec<(Span, Span)>,
     /// The compound selectors of the rule in the clash: the index of the
     /// selector in the list, the text, the place, and that of the selector up to
     /// there.
@@ -110,20 +109,12 @@ impl<'a> Engine<'a> {
     #[inline(never)]
     pub(super) fn note_query(&mut self, text: u32, query: Tpl, block: Span, i: u32) {
         let text = self.v.text(text);
-        let mut depth = 0;
-        let mut queries = text.rsplit(|c| {
-            depth += i32::from(c == ')') - i32::from(c == '(');
-            c == ',' && depth == 0
-        });
-        let last = queries.next().unwrap().trim();
+        let last = text.rsplit(',').next().unwrap().trim();
         let start = last.as_ptr() as usize - text.as_ptr() as usize;
         let mut place = self.source_of(text, (start, start + last.len()), query, i);
         // After an expression, places in the text are off by one.
-        if !last.starts_with("not (") && !last.contains(" and not (") {
-            place.1 = place.0 + self.files.sources.text(place).trim_end().len() as u32;
-        }
-        let before = self.sheet.len();
-        self.clash.as_mut().unwrap().queries.push((block, before, place));
+        place.1 = place.0 + self.files.sources.text(place).trim_end().len() as u32;
+        self.clash.as_mut().unwrap().queries.push((block, place));
     }
 
     /// Notes where the compound selectors of the rule that was just opened are,
@@ -164,9 +155,7 @@ impl<'a> Engine<'a> {
     #[cold]
     pub(super) fn place_clash(&mut self, mut e: Box<Error>) -> Box<Error> {
         let ClashPlaces { clash, queries, compounds } = self.clash.take().unwrap();
-        let last_query = |(block, node): (Span, u32)| {
-            queries.iter().rfind(|q| q.0 == block && q.1 <= node).map_or(Span(0, 0), |q| q.2)
-        };
+        let last_query = |block: Span| queries.iter().rfind(|q| q.0 == block).map_or(Span(0, 0), |q| q.1);
         let (about, media) = self.sheet.place_of(Step::Extend(clash.about));
         let media = media.map_or(Span(0, 0), last_query);
         let (label, others) = match clash.against {
@@ -204,7 +193,9 @@ impl<'a> Engine<'a> {
             }
         };
         // Dart Sass keeps one label for each place, the last one.
-        let last = |(i, other): &(usize, &(Span, &str))| others[i + 1..].iter().all(|o| o.0 != other.0);
+        let last = |(i, other): &(usize, &(Span, &str))| {
+            others[i + 1..].iter().all(|o| o.0 != other.0 || o.1 == "target selector")
+        };
         let others =
             others.iter().enumerate().filter(last).map(|(_, o)| (Place::Source(o.0), o.1.to_owned())).collect();
         e.clash = None;
@@ -300,7 +291,6 @@ impl<'a> Engine<'a> {
                 let mark = self.v.draft();
                 let _ = self.append_template(Tpl { start: k, len: 1 }, As::Css);
                 done += self.v.draft() - mark;
-                self.v.cut_draft(mark);
                 let open = text[..(span.0 - whole.0) as usize].rfind("#{").unwrap_or(0);
                 at = (span.1 - whole.0) as usize;
                 at += space(text.get(at..).unwrap_or_default()) + 1;

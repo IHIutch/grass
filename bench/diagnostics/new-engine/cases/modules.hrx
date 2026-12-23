@@ -1990,3 +1990,264 @@ More info and automated migrator: https://sass-lang.com/d/import
 <===> loaded-everywhere/output.css
 <===> loaded-everywhere/_plain.scss
 $x: 1;
+<===> forwarded-and-replaced/_index.scss
+@forward "theme";
+<===> forwarded-and-replaced/_m.scss
+$a: m-a !default; $b: m-b !default; $c: m-c !default; $d: m-d !default;
+@function f() { @return m-f $a } @mixin x { x: m } @function only() { @return $a $b $c }
+<===> forwarded-and-replaced/_index3.scss
+@forward "index2" as p-*;
+<===> forwarded-and-replaced/_index2.scss
+@forward "theme"; $c: index-c; $a: index-a;
+<===> forwarded-and-replaced/_index4.scss
+@forward "index2"; @forward "other"; $q: 1;
+<===> forwarded-and-replaced/input.scss
+@use "sass:meta"; @use "theme" as t; @use "index" as i; @use "index2" as j; @use "index3" as k; @use "index4" as l;
+a { t: t.$a t.$b t.$c t.$z t.f(); @include t.x; i: i.$a i.$b i.$c i.$z i.f(); @include i.x; j: j.$a j.$b j.$c j.f(); @include j.x; k: k.$p-a k.$p-b k.$p-c k.p-f(); @include k.p-x; l: l.$a l.$b l.$c l.f(); @include l.x; }
+i.$a: set-a; i.$b: set-b; j.$c: set-c;
+a { t: t.$a t.$b t.$c t.$z t.f(); i: i.$a i.$b i.$c i.$z i.f(); j: j.$a j.$b j.$c j.f(); k: k.$p-a k.$p-b k.$p-c k.p-f(); l: l.$a l.$b l.$c l.f(); o: t.only(); }
+a { t: meta.inspect(meta.module-variables("t")); i: meta.inspect(meta.module-variables("i")); l: meta.inspect(meta.module-variables("l")); }
+<===> forwarded-and-replaced/output.css
+a {
+  t: theme-a theme-b m-c theme-z theme-f theme-a;
+  x: theme;
+  i: theme-a theme-b m-c theme-z m-f m-a;
+  x: theme;
+  j: index-a theme-b index-c m-f m-a;
+  x: theme;
+  k: index-a theme-b index-c m-f m-a;
+  x: theme;
+  l: m-a m-b m-c m-f m-a;
+  x: theme;
+}
+
+a {
+  t: theme-a theme-b set-c theme-z theme-f theme-a;
+  i: theme-a theme-b set-c theme-z m-f set-a;
+  j: index-a theme-b index-c m-f set-a;
+  k: index-a theme-b index-c m-f set-a;
+  l: set-a set-b set-c m-f set-a;
+  o: set-a set-b set-c;
+}
+
+a {
+  t: ("a": theme-a, "b": theme-b, "c": set-c, "d": m-d, "z": theme-z);
+  i: ("b": theme-b, "z": theme-z, "a": theme-a, "c": set-c, "d": m-d);
+  l: ("b": set-b, "z": theme-z, "a": set-a, "c": set-c, "d": m-d, "other": 1, "q": 1);
+}
+<===> forwarded-and-replaced/_other.scss
+$other: 1;
+<===> forwarded-and-replaced/_theme.scss
+@forward "m"; @use "m"; $b: theme-b; $z: theme-z; $a: theme-a !default;
+@function f() { @return theme-f $a } @mixin x { x: theme }
+<===> import-moves-to-the-top/input.scss
+a { b: c }
+@import "one";
+@import "two.css";
+/* after */
+<===> import-moves-to-the-top/output.css
+@import url(three.css);
+@import url(one.css);
+@import url(late.css);
+@import "two.css";
+a {
+  b: c;
+}
+
+/* in three */
+g {
+  h: i;
+}
+
+/* in one */
+d {
+  e: f;
+}
+
+/* after */
+<===> import-moves-to-the-top/warning
+DEPRECATION WARNING [import]: Sass @import rules are deprecated and will be removed in Dart Sass 3.0.0.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+2 | @import "one";
+  |         ^^^^^
+  '
+    input.scss 2:9  root stylesheet
+
+<===> import-moves-to-the-top/_one.scss
+@use "three";
+/* in one */
+@import url(one.css);
+d { e: f }
+@import url(late.css);
+<===> import-moves-to-the-top/_three.scss
+/* in three */
+@import url(three.css);
+g { h: i }
+<===> load-css-with-comments/input.scss
+@use "sass:meta";
+@include meta.load-css("a");
+@import url(b.css);
+c { d: e; @include meta.load-css("a"); f: g }
+<===> load-css-with-comments/output.css
+/* one
+   two */
+@import url(b.css);
+@keyframes x {
+  from {
+    a: b;
+  }
+}
+@foo {
+  h {
+    i: j; /* k
+l */
+    --m: {
+      n: o
+      p: q
+    } ;
+  }
+}
+c {
+  d: e;
+  /* one
+     two */
+}
+@keyframes x {
+  from {
+    a: b;
+  }
+}
+@foo {
+  c h {
+    i: j; /* k
+l */
+    --m: {
+      n: o
+      p: q
+    } ;
+  }
+}
+c {
+  f: g;
+}
+<===> load-css-with-comments/_a.scss
+/* one
+   two */
+@keyframes x { from { a: b } }
+@foo { h { i: j; /* k
+  l */ --m: {
+    n: o
+
+    p: q
+  } } }
+<===> load-css-of-plain-css/input.scss
+@use "sass:meta";
+a { @include meta.load-css("b"); }
+.x { @extend .c; }
+<===> load-css-of-plain-css/output.css
+a .c, a .x {
+  d: e;
+  .f {
+    g: h;
+  }
+  & .i {
+    j: k;
+  }
+}
+<===> load-css-of-plain-css/b.css
+.c { d: e; .f { g: h } & .i { j: k } }
+<===> plain-function-value/input.scss
+@use "sass:meta";
+a { b: meta.call(meta.get-function("c", $css: true), 1, 2); d: meta.call("rgb", 1, 2, 3) }
+<===> plain-function-value/output.css
+a {
+  b: c(1, 2);
+  d: rgb(1, 2, 3);
+}
+<===> plain-function-value/warning
+DEPRECATION WARNING [call-string]: Passing a string to call() is deprecated and will be illegal in Dart Sass 2.0.0.
+
+Recommendation: call(get-function("rgb"))
+
+  ,
+2 | a { b: meta.call(meta.get-function("c", $css: true), 1, 2); d: meta.call("rgb", 1, 2, 3) }
+  |                                                                ^^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 2:64  root stylesheet
+
+<===> import-with-modules-in-a-rule/input.scss
+a { x: y; @import "one"; z: w }
+<===> import-with-modules-in-a-rule/output.css
+a {
+  x: y;
+  @import url(one.css);
+}
+a g {
+  h: i;
+}
+@media print {
+  a d {
+    e: f;
+  }
+}
+a d {
+  e: f;
+}
+a {
+  z: w;
+}
+<===> import-with-modules-in-a-rule/warning
+DEPRECATION WARNING [import]: Sass @import rules are deprecated and will be removed in Dart Sass 3.0.0.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+1 | a { x: y; @import "one"; z: w }
+  |                   ^^^^^
+  '
+    input.scss 1:19  root stylesheet
+
+<===> import-with-modules-in-a-rule/_one.scss
+@use "three";
+@import url(one.css);
+@media print { d { e: f } }
+d { e: f }
+<===> import-with-modules-in-a-rule/_three.scss
+g { h: i }
+<===> mixin-value-from-a-block/input.scss
+@use "sass:meta";
+$m: null; $f: null;
+@mixin outer($a) {
+  @if $a { $b: $a + 1; @include set($b) }
+}
+@mixin set($b) { x { y: $b } }
+a {
+  $c: 1;
+  @mixin inner { b { c: $c } }
+  @function f() { @return $c }
+  $m: meta.get-mixin("inner") !global;
+  $f: meta.get-function("f") !global;
+}
+g { $c: 2; $h: 3; i: $h }
+@include meta.apply($m);
+@include outer(4);
+d { e: meta.call($f) }
+<===> mixin-value-from-a-block/output.css
+g {
+  i: 3;
+}
+
+b {
+  c: 1;
+}
+
+x {
+  y: 5;
+}
+
+d {
+  e: 1;
+}

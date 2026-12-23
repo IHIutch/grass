@@ -1,7 +1,6 @@
 //! What the built-in `sass:` modules hold.
 
-use super::builtins::BUILTINS;
-use super::{BUILTIN, MEMBER};
+use super::MEMBER;
 
 /// The built-in modules with the names of their functions, each with that of
 /// the built-in function it behaves as.
@@ -189,8 +188,8 @@ pub fn behaves_as(function: u32) -> &'static str {
 const MIXINS: [&str; 3] = ["css", "load-css", "apply"];
 
 /// The number of a mixin of a built-in module.
-pub fn builtin_mixin(module: &str, name: &str) -> Option<u32> {
-    MIXINS.iter().position(|m| module == "meta" && *m == name).map(|i| i as u32)
+pub fn builtin_mixin(name: &str) -> Option<u32> {
+    MIXINS.iter().position(|m| *m == name).map(|i| i as u32)
 }
 
 pub fn builtin_mixin_name(mixin: u32) -> &'static str {
@@ -204,15 +203,7 @@ pub fn builtin_module(name: &str) -> Option<&'static str> {
 /// The functions of a built-in module with their tagged ids for `V::Func`.
 pub fn builtin_functions(module: &str) -> impl Iterator<Item = (&'static str, u32)> + '_ {
     let functions = MODULES.iter().filter(move |m| m.0 == module).flat_map(|m| m.1);
-    functions.map(move |f| (f.0, tagged(builtin_function(module, f.0).expect("it has it"))))
-}
-
-fn tagged(function: u32) -> u32 {
-    match member_name(function) {
-        // The only one that is the same function as the global one.
-        name @ "ie-hex-str" => BUILTIN | BUILTINS.iter().position(|b| b.name == name).expect("it is global") as u32,
-        _ => MEMBER | function,
-    }
+    functions.map(move |f| (f.0, MEMBER | builtin_function(module, f.0).expect("it has it")))
 }
 
 /// The same for mixins and `V::Mixin`.

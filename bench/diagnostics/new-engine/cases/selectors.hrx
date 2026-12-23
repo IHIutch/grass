@@ -1430,3 +1430,146 @@ a {
 .x {
   c: (.x-y,) (.x-z,) (a:hover,) (.x,);
 }
+<===> pseudo-with-a-hidden-part/input.scss
+%a { x: y }
+:is(:not(%a), b) { c: d }
+:not(%a).b { c: d }
+a :not(%b) { c: d }
+:is(%a, c) d { e: f }
+<===> pseudo-with-a-hidden-part/output.css
+:is(*, b) {
+  c: d;
+}
+
+.b {
+  c: d;
+}
+
+a * {
+  c: d;
+}
+
+:is(c) d {
+  e: f;
+}
+<===> nested-in-a-trailing-combinator/input.scss
+a > { &-b { c: d } }
+<===> nested-in-a-trailing-combinator/error
+Error: Selector "a >" can't be used as a parent in a compound selector.
+  ,
+1 | a > { &-b { c: d } }
+  | ^^^ outer selector
+  |       === parent selector
+  '
+  input.scss 1:1  root stylesheet
+<===> attribute-with-the-wrong-operator/input.scss
+[a~b] { c: d }
+<===> attribute-with-the-wrong-operator/error
+Error: expected "=".
+  ,
+1 | [a~b] { c: d }
+  |    ^
+  '
+  input.scss 1:4  root stylesheet
+<===> brackets-that-do-not-match/input.scss
+:foo(a]) { c: d }
+<===> brackets-that-do-not-match/error
+Error: expected ")".
+  ,
+1 | :foo(a]) { c: d }
+  |       ^
+  '
+  input.scss 1:7  root stylesheet
+<===> suffix-in-a-pseudo-at-the-top/input.scss
+:is(&-b) { c: d }
+<===> suffix-in-a-pseudo-at-the-top/error
+Error: A top-level selector may not contain a parent selector with a suffix.
+  ,
+1 | :is(&-b) { c: d }
+  |     ^^^
+  '
+  input.scss 1:5  root stylesheet
+<===> dash-before-a-digit/input.scss
+.a-1.-b { c: d }
+.-1 { c: d }
+<===> dash-before-a-digit/error
+Error: Expected identifier.
+  ,
+2 | .-1 { c: d }
+  |   ^
+  '
+  input.scss 2:3  root stylesheet
+<===> simple-selectors/input.scss
+@use "sass:selector";
+a {
+  b: selector.simple-selectors(":not(%a)");
+  b: selector.simple-selectors("*.c:not(%a)");
+}
+<===> simple-selectors/output.css
+a {
+  b: *, .c;
+}
+<===> append-a-type/input.scss
+@use "sass:selector";
+a { b: selector.append(".a", "b", "-c"); c: selector.append(".a", "[x|y]"); }
+<===> append-a-type/output.css
+a {
+  b: .ab-c;
+  c: .a[x|y];
+}
+<===> append-a-type-to-a-pseudo/input.scss
+@use "sass:selector";
+a { b: selector.append(".a:hover", "b"); }
+<===> append-a-type-to-a-pseudo/output.css
+a {
+  b: .a:hoverb;
+}
+<===> append-a-type-to-a-pseudo-later/input.scss
+@use "sass:selector";
+a { b: selector.append("x, .a", ".y, :hover", "b"); }
+<===> append-a-type-to-a-pseudo-later/output.css
+a {
+  b: x.yb, x:hoverb, .a.yb, .a:hoverb;
+}
+<===> append-after-a-combinator/input.scss
+@use "sass:selector";
+a { b: selector.append(".a >", ".b"); }
+<===> append-after-a-combinator/error
+Error: Selector ".a >" can't be used as a parent in a compound selector.
+  ,
+1 | .a >
+  | ^^^^ outer selector
+  '
+  ,--> input.scss
+2 | a { b: selector.append(".a >", ".b"); }
+  |        ============================= parent selector
+  '
+  - 1:1  root stylesheet
+<===> nest-an-empty-list/input.scss
+@use "sass:selector";
+a { b: selector.nest((), "b"); }
+<===> nest-an-empty-list/error
+Error: () is not a valid selector: it must be a string,
+a list of strings, or a list of lists of strings.
+  ,
+2 | a { b: selector.nest((), "b"); }
+  |        ^^^^^^^^^^^^^^^^^^^^^^
+  '
+  input.scss 2:8  root stylesheet
+<===> parent-in-an-interpolated-list/input.scss
+a, b { #{&} { c: d } @at-root #{&}-x { e: f } }
+<===> parent-in-an-interpolated-list/output.css
+a a, a b, b a, b b {
+  c: d;
+}
+a, b-x {
+  e: f;
+}
+<===> spaces-in-an-unknown-pseudo/input.scss
+a:foo(b
+  c   d) { e: f }
+<===> spaces-in-an-unknown-pseudo/output.css
+a:foo(b
+  c d) {
+  e: f;
+}

@@ -125,15 +125,8 @@ impl Sheet {
             }
             Kind::At => {
                 // It left the rules around it when it was printed first.
-                let name = v.text(n.a)[1..].split_ascii_whitespace().next().unwrap_or("");
-                let keyframes = unvendor(name) == "keyframes";
                 let node = self.add_block(v, Kind::At, n.a, 0, None, n.span)?;
                 self.enter(Place { parent: node, ..self.at });
-                if keyframes {
-                    self.at.in_keyframes = true;
-                } else {
-                    self.at.in_at_rule = true;
-                }
             }
         }
         self.children_again(v, node, changed)?;

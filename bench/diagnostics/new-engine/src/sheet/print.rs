@@ -75,7 +75,7 @@ impl<const MAP: bool> Printer<'_, '_, MAP> {
             (false, false) => ("@charset \"UTF-8\";\n", [1, 0]),
         };
         let map = MAP.then(|| encode(css.as_bytes(), &self.marks, self.sources, skipped));
-        Ok((if ascii { css } else { format!("{charset}{css}") }, map))
+        Ok((format!("{charset}{css}"), map))
     }
 
     /// Whether a semicolon goes between a node and the next one.
@@ -91,7 +91,7 @@ impl<const MAP: bool> Printer<'_, '_, MAP> {
                 let mut at = n.first;
                 while at != NONE {
                     let c = &self.out.nodes[at as usize];
-                    if matches!(c.kind, Kind::Text) || self.visible(c) {
+                    if self.visible(c) {
                         return true;
                     }
                     at = c.next;
@@ -217,7 +217,7 @@ impl<const MAP: bool> Printer<'_, '_, MAP> {
             let child_id = at;
             let child = self.out.nodes[at as usize];
             at = child.next;
-            if child.kind != Kind::Text && !self.visible(&child) {
+            if !self.visible(&child) {
                 continue;
             }
             let trails = self.trails(&child, previous.as_ref().unwrap_or(n));

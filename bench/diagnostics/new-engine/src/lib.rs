@@ -79,7 +79,7 @@ pub fn compile(tree: &FileTree, entry: &str, options: &Options) -> Result<Output
     let mut track = if options.source_map { engine::Track::Rules } else { engine::Track::None };
     loop {
         run += 1;
-        let bump = values::Bump::new();
+        let bump = values::Bump::default();
         let mut engine = engine::Engine::new(tree, options, &host, run, track, &remembered, &bump);
         let result = engine.compile(entry, clash.take());
         if let Some(variable) = engine.forgotten() {

@@ -2,7 +2,7 @@
 //! a name never means anything of Sass.
 
 use super::Parser;
-use super::expr::{Text, Within};
+use super::expr::Within;
 use crate::program::ast::*;
 use crate::values::builtins::BUILTINS;
 use crate::values::*;
@@ -10,18 +10,13 @@ use crate::values::*;
 impl<'a> Parser<'_, 'a> {
     /// An operation or parentheses, which are only allowed in calculations.
     pub(super) fn not_css(&mut self, e: u32) -> u32 {
-        let span = self.ast.expr_spans[e as usize];
-        let e = self.push(Expr::NotCss(e));
-        self.ast.expr_spans[e as usize] = span;
-        e
+        self.push(Expr::NotCss(e))
     }
 
     pub(super) fn css_parentheses(&mut self) -> R<u32> {
         let start = self.at;
         self.at += 1;
-        self.ws()?;
         let inside = self.space_expression()?;
-        self.ws()?;
         self.expect(b')')?;
         let e = self.push(Expr::Paren(inside));
         self.is_at(e, start, self.at);
@@ -31,7 +26,7 @@ impl<'a> Parser<'_, 'a> {
     /// A word or a call.
     pub(super) fn css_word(&mut self) -> R<u32> {
         let start = self.at;
-        let name = self.interp_ident(true)?;
+        let name = self.interp_ident()?;
         let id = self.ast.parts(name)[0];
         let text = self.v.text(id);
         let lower = text.to_ascii_lowercase();
@@ -43,9 +38,6 @@ impl<'a> Parser<'_, 'a> {
             return self.err_from("Module namespaces aren't allowed in plain CSS.", start);
         }
         if self.peek() != b'(' {
-            if text == "\u{fffd}" {
-                return Ok(self.zero(start));
-            }
             return Ok(self.lit(V::Str(false, id)));
         }
         if let Some(e) = self.special_function(&lower, start)? {
@@ -56,7 +48,7 @@ impl<'a> Parser<'_, 'a> {
         }
         let calculation = BUILTINS.iter().find(|b| b.calc.is_some() && b.name == lower);
         let was_calc = std::mem::replace(&mut self.in_calc, calculation.is_some());
-        let args = self.css_arguments(lower == "var")?;
+        let args = self.css_arguments()?;
         self.in_calc = was_calc;
         if is_forbidden(text) {
             return self.err_from("This function isn't allowed in plain CSS.", start);
@@ -72,18 +64,17 @@ impl<'a> Parser<'_, 'a> {
         })
     }
 
-    fn css_arguments(&mut self, var: bool) -> R<Args> {
+    fn css_arguments(&mut self) -> R<Args> {
         self.at += 1;
         let mut items = self.vec();
-        while items.is_empty() && self.peek() != b')' || !items.is_empty() && self.peek() == b',' {
+        while items.is_empty() && self.peek() != b')' || self.peek() == b',' {
             self.at += usize::from(!items.is_empty());
             self.ws()?;
-            if var && items.len() == 1 && self.peek() == b')' {
+            if self.peek() == b')' {
                 items.push(self.word_literal(""));
                 break;
             }
             items.push(self.space_list(Within::Argument)?);
-            self.ws()?;
         }
         self.expect(b')')?;
         let t = self.tpl_of(items);
@@ -99,7 +90,7 @@ impl<'a> Parser<'_, 'a> {
             | "mixin" | "return" | "warn" | "while"
                 if name != "function" || !self.s[self.at..].starts_with(b"--") =>
             {
-                self.raw_text(Text::Any)?;
+                self.raw_at_rule()?;
                 self.err_from("This at-rule isn't allowed in plain CSS.", rule)
             }
             "import" => self.css_import().map(|_| true),
@@ -115,19 +106,7 @@ impl<'a> Parser<'_, 'a> {
     fn css_import(&mut self) -> R<()> {
         let start = self.at;
         let url = if self.letter_at(0, "u") {
-            let url = self.url()?;
-            let string = |e: u32| matches!(self.ast.exprs[e as usize], Expr::Lit(l) if matches!(self.ast.lits[l as usize].k(), K::Str(..)));
-            if let Expr::Call(call) = self.ast.exprs[(url & !EXPR) as usize] {
-                let args = self.ast.calls[call as usize].args;
-                if args.len != 1
-                    || args.named_len > 0
-                    || args.rest != NONE
-                    || !string(self.ast.extra[args.start as usize])
-                {
-                    return self.err_from("Unsupported plain CSS import.", start);
-                }
-            }
-            url
+            self.url()?
         } else if matches!(self.peek(), b'"' | b'\'') {
             let string = self.string()?;
             self.push(Expr::Css(string)) | EXPR
@@ -169,9 +148,5 @@ fn is_forbidden(name: &str) -> bool {
             | "rgba"
             | "saturate"
     );
-    // Dart Sass overlooks those that ask about the program.
-    let overlooked = matches!(name, "call" | "get-function" | "get-mixin")
-        || name.starts_with("module-")
-        || name.ends_with("-exists") && name != "feature-exists";
-    !of_css && !overlooked && BUILTINS.iter().any(|b| b.calc.is_none() && b.name == name)
+    !of_css && BUILTINS.iter().any(|b| b.calc.is_none() && b.name == name)
 }

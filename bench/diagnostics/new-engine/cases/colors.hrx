@@ -1940,3 +1940,136 @@ More info and automated migrator: https://sass-lang.com/d/import
   '
     input.scss 1:384  root stylesheet
 
+<===> mix-with-all-or-nothing/input.scss
+@use "sass:color";
+a {
+  b: color.mix(red, blue, 0%, oklch) color.mix(red, blue, 100%, oklch);
+  c: color.mix(#123456, lab(40% 20 30), 0%, lab) color.mix(#123456, lab(40% 20 30), 100%, lab);
+  d: color.invert(#123456, 0%, $space: oklch) color.invert(#123456, 100%, $space: oklch);
+  e: mix(red, blue, 0%) mix(red, blue, 100%);
+}
+<===> mix-with-all-or-nothing/output.css
+a {
+  b: blue red;
+  c: lab(40% 20 30) #123456;
+  d: #123456 rgb(71.0220594316%, 56.9927214562%, 40.1879788418%);
+  e: blue red;
+}
+<===> mix-with-all-or-nothing/warning
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use color.mix instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+6 |   e: mix(red, blue, 0%) mix(red, blue, 100%);
+  |      ^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 6:6  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use color.mix instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+6 |   e: mix(red, blue, 0%) mix(red, blue, 100%);
+  |                         ^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 6:25  root stylesheet
+
+<===> gamut-mapping/input.scss
+@use "sass:color";
+a {
+  b: color.to-gamut(oklch(70% 0.3 150), $space: rgb, $method: local-minde);
+  c: color.to-gamut(oklch(50% 0.4 20), $space: display-p3, $method: local-minde);
+  d: color.to-gamut(oklch(90% 0.2 260), $space: srgb, $method: local-minde);
+  e: color.to-gamut(oklch(30% 0.35 330), $space: hsl, $method: local-minde);
+  f: color.to-gamut(lch(65% 120 80), $space: rgb, $method: clip);
+}
+<===> gamut-mapping/output.css
+a {
+  b: oklch(70.9115179372% 0.2103361831 147.0731270056deg);
+  c: oklch(51.0763502115% 0.2321601943 22.3466950117deg);
+  d: oklch(89.496538548% 0.0527393118 251.3223139845deg);
+  e: oklch(28.7134206775% 0.1310388955 329.7590480397deg);
+  f: lch(65.260657946% 73.3764013968 72.426094237deg);
+}
+<===> color-with-unknown-space/input.scss
+a {
+  b: color(var(--space) 1 2 3);
+  c: color(var(--color));
+  d: rgb(var(--rgb) / 50%);
+  e: rgb(1 2 3/var(--alpha));
+}
+<===> color-with-unknown-space/output.css
+a {
+  b: color(var(--space) 1 2 3);
+  c: color(var(--color));
+  d: rgb(var(--rgb)/50%);
+  e: rgb(1, 2, 3, var(--alpha));
+}
+<===> number-minus-color/input.scss
+a {
+  b: 1px - red;
+}
+<===> number-minus-color/error
+Error: Undefined operation "1px - red".
+  ,
+2 |   b: 1px - red;
+  |      ^^^^^^^^^
+  '
+  input.scss 2:6  root stylesheet
+<===> inspected-out-of-gamut/input.scss
+@use "sass:color";
+@use "sass:meta";
+a {
+  b: meta.inspect(color.to-space(color(srgb 1.2 0 0), rgb));
+  c: color.to-space(color(srgb 1.2 0 0), rgb);
+  d: meta.inspect(rgba(0, 0, 0, 0)) meta.inspect(transparent) rgba(black, 0);
+  e: transparentize(red, 1) Transparent RED;
+}
+<===> inspected-out-of-gamut/output.css
+a {
+  b: rgb(306, 0, 0);
+  c: hsl(0, 150%, 60%);
+  d: rgba(0, 0, 0, 0) transparent rgba(0, 0, 0, 0);
+  e: rgba(255, 0, 0, 0) Transparent RED;
+}
+<===> inspected-out-of-gamut/warning
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use color.adjust instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+7 |   e: transparentize(red, 1) Transparent RED;
+  |      ^^^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 7:6  root stylesheet
+
+DEPRECATION WARNING [color-functions]: transparentize() is deprecated. Suggestions:
+
+color.scale($color, $alpha: -100%)
+color.adjust($color, $alpha: -1)
+
+More info: https://sass-lang.com/d/color-functions
+
+  ,
+7 |   e: transparentize(red, 1) Transparent RED;
+  |      ^^^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 7:6  root stylesheet
+
+<===> many-channels/input.scss
+@use "sass:color";
+a {
+  b: color.adjust(red, $a: 1, $b: 1, $c: 1, $d: 1, $e: 1, $f: 1, $g: 1, $h: 1, $i: 1);
+}
+<===> many-channels/error
+Error: $a: Color space rgb doesn't have a channel with this name.
+  ,
+3 |   b: color.adjust(red, $a: 1, $b: 1, $c: 1, $d: 1, $e: 1, $f: 1, $g: 1, $h: 1, $i: 1);
+  |      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+  input.scss 3:6  root stylesheet

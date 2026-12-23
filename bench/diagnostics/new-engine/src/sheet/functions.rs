@@ -2,7 +2,7 @@
 
 use super::extend::{Mode, extend, is_super, unify};
 use super::out::Out;
-use super::sel::{Allow, Bogus, COMB, DESC, Layout, Sels, SimpleKind, Written, find_name, namespace_and_name};
+use super::sel::{Allow, Bogus, COMB, Layout, Sels, SimpleKind, Written, find_name, namespace_and_name};
 use crate::values::builtins::OfSelectors;
 use crate::values::*;
 
@@ -40,7 +40,7 @@ impl Sels {
                 self.stands_alone(v, first, &text, Some(""))?;
                 let mut steps = vec![(first, first)];
                 for child in all {
-                    let sel = self.resolve_selector(v, child, steps[steps.len() - 1].1, true);
+                    let sel = self.resolve(v, child, steps[steps.len() - 1].1, true);
                     let sel = sel.map_err(|e| self.misplaced(v, a, &steps, true, e))?;
                     steps.push((child, sel));
                 }
@@ -53,7 +53,7 @@ impl Sels {
                 for child in all {
                     let parent = steps[steps.len() - 1].1;
                     let child = self.with_parent(v, parent, child)?;
-                    let sel = self.resolve_selector(v, child, parent, true);
+                    let sel = self.resolve(v, child, parent, true);
                     let sel = sel.map_err(|e| self.misplaced(v, a, &steps, false, e))?;
                     steps.push((child, sel));
                 }
@@ -93,7 +93,7 @@ impl Sels {
         let mut sels = [NONE; N];
         for (i, name) in names.iter().enumerate() {
             sels[i] = self.argument(v, a[i], &format!("${name}: "), false)?;
-            if self.bogus(sels[i]).1 != Bogus::No {
+            if self.bogus(sels[i]) != Bogus::No {
                 let mut text = Vec::new();
                 self.write_selector(v, &mut text, sels[i], Layout::Shown);
                 v.say_bogus_argument(name, std::str::from_utf8(&text).unwrap());
@@ -197,7 +197,6 @@ impl Sels {
                     tokens.insert(0, bare);
                 }
             }
-            debug_assert!(tokens[0] != DESC);
             all.push((tokens, false));
         }
         Ok(self.build(&all))

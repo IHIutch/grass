@@ -158,12 +158,7 @@ impl<'a> Engine<'a> {
             }
             _ => return misfit(b).map_err(|e| self.builtin_failed(e, b, count, &names, at)),
         };
-        if self.origins.on {
-            // Dart Sass passes them on as one list.
-            let origin = self.origins.of_place(at);
-            list.origins.fill(origin);
-            list.named.iter_mut().for_each(|n| n.2 = origin);
-        }
+        list.come_from(self.origins.of_place(at));
         let f = match function.k() {
             K::Func(f) => f,
             K::Str(_, id) => {
@@ -333,7 +328,7 @@ impl<'a> Engine<'a> {
             let (url, with) = (of(0, "url").unwrap_or(V::Null), of(1, "with").unwrap_or(V::Null));
             self.load_named(url, with, "load-css", at)?
         };
-        self.enter(at, Member::Meta(builtin_mixin_name(builtin_mixin("meta", name).expect("it is one"))))?;
+        self.enter(at, Member::Meta(builtin_mixin_name(builtin_mixin(name).expect("it is one"))))?;
         self.sheet.print_module(&mut self.v, module, !self.run.prefix.is_empty()).map_err(|e| self.at_print(e))?;
         self.run.frames.pop();
         Ok(())
@@ -349,7 +344,7 @@ impl<'a> Engine<'a> {
         let configured = !with.is_unset();
         let mut values: Vec<Given> = Vec::new();
         if configured {
-            let origin = if self.origins.on { self.origins.of_place(at) } else { NONE };
+            let origin = self.origins.of_place(at);
             for entry in the_map(&self.v, with, "with")?.entries() {
                 let (_, key) = string(&self.v, entry.key, "with key")?;
                 let sym =

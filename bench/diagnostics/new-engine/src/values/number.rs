@@ -19,13 +19,7 @@ pub fn fuzzy_int(n: f64) -> Option<i64> {
     (n.is_finite() && fuzzy_eq(n, r)).then_some(r as i64)
 }
 pub fn fuzzy_round(n: f64) -> f64 {
-    if n > 0.0 {
-        if fuzzy_lt(n % 1.0, 0.5) { n.floor() } else { n.ceil() }
-    } else if fuzzy_le((n % 1.0).abs(), 0.5) {
-        n.ceil()
-    } else {
-        n.floor()
-    }
+    if fuzzy_lt(n - n.floor(), 0.5) { n.floor() } else { n.ceil() + 0.0 }
 }
 
 /// How to write a value.
@@ -60,7 +54,7 @@ pub fn infinite(n: f64) -> &'static [u8] {
 
 /// Writes a number as `inspect()` does: with every digit it needs.
 pub fn write_exact(out: &mut Vec<u8>, n: f64) {
-    if !n.is_finite() || n == 0.0 {
+    if n == 0.0 {
         write_f64(out, n);
     } else if fuzzy_eq(n, n.round()) {
         write_f64(out, n.round() + 0.0);
@@ -69,15 +63,10 @@ pub fn write_exact(out: &mut Vec<u8>, n: f64) {
     }
 }
 
-/// The shortest decimal that identifies the double. Of two that are equally
-/// close JavaScript takes the even one, which formatting to a fixed number of
-/// digits does too.
+/// The shortest decimal that identifies the double.
 fn shortest(n: f64) -> String {
     let text = format!("{n:e}");
-    let digits = text.bytes().take_while(|&b| b != b'e').filter(u8::is_ascii_digit).count();
-    let even = format!("{n:.*e}", digits - 1);
-    let exact = if even.parse() == Ok(n) { even } else { text };
-    let (digits, exponent) = exact.split_once('e').unwrap();
+    let (digits, exponent) = text.split_once('e').unwrap();
     let decimals = digits.len() as i32 - digits.find('.').map_or(digits.len() as i32, |i| i as i32 + 1);
     let decimals = decimals - exponent.parse::<i32>().unwrap();
     // More decimals than the double needs would show digits of its own.
@@ -103,44 +92,42 @@ pub fn write_f64(out: &mut Vec<u8>, n: f64) {
     }
     let start = out.len();
     let a = n.abs();
-    if a < 1e5 {
-        if n < 0.0 {
-            out.push(b'-');
-        }
-        let scaled = a * 1e10;
-        let rounded = scaled.round();
-        // The shortest decimal, the double and `scaled` differ by at most half
-        // a unit in the last place each, so away from a tie all round alike.
-        if ((scaled - rounded).abs() - 0.5).abs() > scaled * 2.3e-16 {
-            let r = rounded as u64;
-            if r == 0 {
-                out.truncate(start);
-                out.push(b'0');
-                return;
-            }
-            let (int, mut frac) = (r / 10_000_000_000, r % 10_000_000_000);
-            write_int(out, int);
-            if frac != 0 {
-                let mut digits = 10;
-                while frac % 100 == 0 {
-                    frac /= 100;
-                    digits -= 2;
-                }
-                if frac % 10 == 0 {
-                    frac /= 10;
-                    digits -= 1;
-                }
-                let at = out.len();
-                out.resize(at + 1 + digits, b'.');
-                for i in (1..=digits).rev() {
-                    out[at + i] = b'0' + (frac % 10) as u8;
-                    frac /= 10;
-                }
-            }
+    if n < 0.0 {
+        out.push(b'-');
+    }
+    let scaled = a * 1e10;
+    let rounded = scaled.round();
+    // The shortest decimal, the double and `scaled` differ by at most half
+    // a unit in the last place each, so away from a tie all round alike.
+    if ((scaled - rounded).abs() - 0.5).abs() > scaled * 2.3e-16 {
+        let r = rounded as u64;
+        if r == 0 {
+            out.truncate(start);
+            out.push(b'0');
             return;
         }
-        out.truncate(start);
+        let (int, mut frac) = (r / 10_000_000_000, r % 10_000_000_000);
+        write_int(out, int);
+        if frac != 0 {
+            let mut digits = 10;
+            while frac % 100 == 0 {
+                frac /= 100;
+                digits -= 2;
+            }
+            if frac % 10 == 0 {
+                frac /= 10;
+                digits -= 1;
+            }
+            let at = out.len();
+            out.resize(at + 1 + digits, b'.');
+            for i in (1..=digits).rev() {
+                out[at + i] = b'0' + (frac % 10) as u8;
+                frac /= 10;
+            }
+        }
+        return;
     }
+    out.truncate(start);
     write_f64_slow(out, n);
 }
 
@@ -151,7 +138,7 @@ fn write_short(out: &mut Vec<u8>, n: f64) {
     let start = out.len();
     write_f64(out, n);
     let sign = usize::from(n < 0.0);
-    if n.abs() >= 1.0 || out.get(start + sign..start + sign + 2) != Some(b"0.") {
+    if out.get(start + sign..start + sign + 2) != Some(b"0.") {
         return;
     }
     let text = std::str::from_utf8(&out[start..]).unwrap();
@@ -193,7 +180,7 @@ fn write_f64_slow(out: &mut Vec<u8>, n: f64) {
     let a = n.abs();
     if a.fract() == 0.0 {
         let text = if a < 9_223_372_036_854_775_808.0 { format!("{a:.0}") } else { format!("{a}") };
-        if n < 0.0 && a != 0.0 {
+        if n < 0.0 {
             out.push(b'-');
         }
         put(out, text.as_bytes());
@@ -215,10 +202,6 @@ fn write_f64_slow(out: &mut Vec<u8>, n: f64) {
         digits.pop();
     }
     let from = usize::from(digits[0] == b'0');
-    if digits[from..].iter().all(|&d| d == b'0') {
-        out.push(b'0');
-        return;
-    }
     if n < 0.0 {
         out.push(b'-');
     }
@@ -231,18 +214,12 @@ fn write_f64_slow(out: &mut Vec<u8>, n: f64) {
 
 /// `%` takes the sign of the right operand.
 pub fn modulo(a: f64, b: f64) -> f64 {
-    if a.is_infinite() {
-        return f64::NAN;
-    }
     if b.is_infinite() {
         return if a.is_sign_negative() == b.is_sign_negative() { a } else { f64::NAN };
     }
     if b > 0.0 {
         // Never -0.
         return a.rem_euclid(b) + 0.0;
-    }
-    if b == 0.0 {
-        return f64::NAN;
     }
     let r = a.rem_euclid(b);
     if r == 0.0 { 0.0 } else { r + b }

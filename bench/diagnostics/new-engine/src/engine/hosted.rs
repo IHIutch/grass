@@ -39,7 +39,7 @@ impl<'a> Hosted<'a> {
 
 impl<'a> Engine<'a> {
     pub(super) fn add_host_functions(&mut self) -> R<()> {
-        let env = self.vars.env();
+        let env = self.vars.current.env;
         for (signature, _) in self.hosted.host.functions {
             // The path of a file that has none.
             let path = self.v.intern("");

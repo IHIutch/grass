@@ -869,3 +869,19 @@ a {
 a {
   a: [1, 2], 3 [1, 2] 3 (1, 2), (3, 4) (1, 2) (3, 4) [(1, 2), 3] [(1 2) 3] [1 2, 3] (1 2,) ([],) ((),) () () (a: [1, 2]) (a: ((1,)), b: ()) ((1, 2): 3) 1/2 3 "a,b", c (a: "b") 1 (2 (3 4)) (1, 2) 3, 4;
 }
+<===> url-prefix-in-an-at-rule/input.scss
+@document url(http://www.w3.org/), url-prefix(http://b/c) { a { b: c } }
+<===> url-prefix-in-an-at-rule/output.css
+@document url(http://www.w3.org/), url-prefix(http://b/c) {
+  a {
+    b: c;
+  }
+}
+<===> url-as-a-word-in-an-at-rule/input.scss
+@foo url { a { b: c } }
+<===> url-as-a-word-in-an-at-rule/output.css
+@foo url {
+  a {
+    b: c;
+  }
+}

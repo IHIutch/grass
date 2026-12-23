@@ -552,10 +552,7 @@ pub static BUILTINS: &[Builtin] = &[
 
 /// Defined only as a calculation, so Sass does not count it as a function.
 pub fn calc_only(f: u32) -> bool {
-    f & BUILTIN != 0 && {
-        let b = &BUILTINS[(f & !BUILTIN) as usize];
-        matches!(b.does, Does::Nothing) && b.calc.is_some()
-    }
+    matches!(BUILTINS[(f & !BUILTIN) as usize].does, Does::Nothing)
 }
 
 // ---- randomness ----------------------------------------------------------
@@ -585,8 +582,7 @@ fn random(e: &mut Values, a: &[V]) -> R<V> {
 /// counts on the next one.
 fn unique_id(e: &mut Values, _: &[V]) -> R<V> {
     const ALL: u64 = 36u64.pow(6);
-    let step = if e.last_id == 0 { ALL } else { 36 };
-    e.last_id = (e.last_id + random_bits() % step + 1) % ALL;
+    e.last_id = (e.last_id + random_bits() % 36 + 1) % ALL;
     let digit = |i: u32| char::from_digit((e.last_id / 36u64.pow(5 - i) % 36) as u32, 36).unwrap();
     let id: String = std::iter::once('u').chain((0..6).map(digit)).collect();
     Ok(e.str(false, &id))
@@ -745,16 +741,12 @@ fn merge_at(e: &mut Values, map: Map, keys: &[V], other: Map) -> R<V> {
 
 /// Merges `other` into `map`, and the maps under the same key in turn.
 fn deep_merge(e: &mut Values, map: Map, other: Map) -> V {
-    if map.entries().is_empty() || other.entries().is_empty() {
-        return e.map(if map.entries().is_empty() { other.entries() } else { map.entries() });
-    }
     let mut merged = other.entries().to_vec();
     for entry in &mut merged {
         let Some(at) = e.map_find(map, entry.key) else { continue };
         let own = map.entries()[at].value;
         let (Some(first), Some(last)) = (e.as_map(own), e.as_map(entry.value)) else { continue };
-        let keep = last.entries().is_empty() && (matches!(own.k(), K::Map(_)) || matches!(entry.value.k(), K::List(_)));
-        entry.value = if keep { own } else { deep_merge(e, first, last) };
+        entry.value = deep_merge(e, first, last);
     }
     e.map_merge(map, &merged)
 }
@@ -845,7 +837,8 @@ fn rounding(e: &mut Values, a: &[V], op: fn(f64) -> R<f64>) -> R<V> {
 /// The number that `op`, which Dart calls `name`, makes of `n`.
 pub fn whole_number(n: f64, name: &str, op: fn(f64) -> f64) -> R<f64> {
     if n.is_finite() {
-        return Ok(op(n));
+        // Never -0.
+        return Ok(op(n) + 0.0);
     }
     let n = if n.is_nan() {
         "NaN"

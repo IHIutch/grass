@@ -40,6 +40,15 @@ pub struct V {
     bits: u64,
 }
 
+macro_rules! ids {
+    ($($kind:ident $tag:literal)*) => {
+        $(#[inline(always)]
+        pub const fn $kind(id: u32) -> V {
+            V::new($tag, false, id)
+        })*
+    };
+}
+
 #[allow(non_snake_case, non_upper_case_globals)]
 impl V {
     pub const Undef: V = V::new(0, false, 0);
@@ -57,42 +66,11 @@ impl V {
     pub fn Num(unit: u32, n: f64) -> V {
         V { bits: n.to_bits(), ..V::new(3, false, unit) }
     }
-    #[inline(always)]
-    pub const fn Slash(id: u32) -> V {
-        V::new(4, false, id)
-    }
+    ids! { Slash 4 Color 6 List 7 Map 8 Calc 9 CalcOp 10 Func 11 Mixin 12 }
+
     #[inline(always)]
     pub const fn Str(quoted: bool, id: u32) -> V {
         V::new(5, quoted, id)
-    }
-    #[inline(always)]
-    pub const fn Color(id: u32) -> V {
-        V::new(6, false, id)
-    }
-    #[inline(always)]
-    pub const fn List(id: u32) -> V {
-        V::new(7, false, id)
-    }
-    #[inline(always)]
-    pub const fn Map(id: u32) -> V {
-        V::new(8, false, id)
-    }
-    #[inline(always)]
-    pub const fn Calc(id: u32) -> V {
-        V::new(9, false, id)
-    }
-    #[inline(always)]
-    pub const fn CalcOp(id: u32) -> V {
-        V::new(10, false, id)
-    }
-    #[inline(always)]
-    pub const fn Func(id: u32) -> V {
-        V::new(11, false, id)
-    }
-    #[allow(dead_code)]
-    #[inline(always)]
-    pub const fn Mixin(id: u32) -> V {
-        V::new(12, false, id)
     }
     #[inline(always)]
     pub const fn Module(name: u32, id: u32) -> V {
@@ -171,7 +149,7 @@ pub struct List {
 
 pub const NO_KEYWORDS: u32 = u32::MAX - 1;
 
-/// Same sharing scheme as `List`: keys, values and key hashes side by side.
+/// Same sharing scheme as `List`.
 #[derive(Clone, Copy)]
 pub struct Map {
     ptr: *mut MapEntry,
@@ -241,21 +219,6 @@ pub struct ComplexUnit {
     pub den: Vec<u32>,
 }
 
-const TYPES: [&str; 12] = [
-    "null",
-    "bool",
-    "number",
-    "string",
-    "color",
-    "arglist",
-    "list",
-    "map",
-    "calculation",
-    "function",
-    "mixin",
-    "module",
-];
-
 /// Text id of `%`. That of the empty text is 0.
 pub const PERCENT: u32 = 1;
 /// Text id of the first name that `Values::new` is given.
@@ -271,17 +234,13 @@ pub const MEMBER: u32 = 1 << 29;
 /// program that computes with them.
 pub struct Values<'a> {
     pub(super) strs: Strs<'a>,
-    /// Text id to the id with `-` for `_`, by which Sass finds names.
-    symbols: Col<u32>,
-    /// Text id to index in `color::NAMES`, or 255. Their ids come early.
-    color_ids: [u8; 512],
-    /// Text ids of `TYPES`.
-    type_ids: [u32; 12],
+    /// Text id of each color name to its color.
+    color_names: Table<u32, u32>,
     lists: Vec<List>,
     maps: Vec<Map>,
     pub(super) colors: Vec<Color>,
-    /// Color ids by hash, for finding an equal color.
-    color_table: Vec<u32>,
+    /// Color ids by everything a color is made of.
+    color_ids: Table<[u64; 5], u32>,
     pub(super) slashes: Vec<SlashNum>,
     pub(super) calcs: Vec<Calc<'a>>,
     pub(super) calc_ops: Vec<CalcOp>,
@@ -307,19 +266,17 @@ impl<'a> Values<'a> {
     pub fn new(bump: &'a Bump, first: impl Iterator<Item = &'static str>) -> Self {
         let mut values = Values {
             strs: Strs::new(bump),
-            symbols: Col::new(NONE),
-            color_ids: [255; 512],
-            type_ids: [0; 12],
-            lists: Vec::with_capacity(4096),
-            maps: Vec::with_capacity(1024),
-            colors: Vec::with_capacity(1024),
-            color_table: Vec::new(),
-            slashes: Vec::with_capacity(64),
-            calcs: Vec::with_capacity(256),
-            calc_ops: Vec::with_capacity(256),
+            color_names: Table::default(),
+            lists: Vec::new(),
+            maps: Vec::new(),
+            colors: Vec::new(),
+            color_ids: Table::default(),
+            slashes: Vec::new(),
+            calcs: Vec::new(),
+            calc_ops: Vec::new(),
             units: Vec::new(),
             callable_names: Vec::new(),
-            scratch: Vec::with_capacity(4096),
+            scratch: Vec::new(),
             keywords_read: Vec::new(),
             last_id: 0,
             tell: false,
@@ -332,10 +289,7 @@ impl<'a> Values<'a> {
         first.for_each(|name| {
             strs.intern_static(name);
         });
-        for (i, (name, _)) in color::NAMES.iter().enumerate() {
-            values.color_ids[strs.intern_static(name) as usize] = i as u8;
-        }
-        values.type_ids = TYPES.map(|name| strs.intern_static(name));
+        values.color_names = color::NAMES.iter().map(|&(name, rgb)| (strs.intern_static(name), rgb)).collect();
         values
     }
 
@@ -367,14 +321,8 @@ impl<'a> Values<'a> {
     /// `symbol` for a text that has an id.
     #[inline]
     pub fn symbol_of(&mut self, id: u32) -> u32 {
-        let known = self.symbols.get(id);
-        if known != NONE {
-            return known;
-        }
         let name = self.strs.get(id);
-        let sym = if name.contains('_') { self.strs.intern(&name.replace('_', "-")) } else { id };
-        self.symbols.set(id, sym);
-        sym
+        if name.contains('_') { self.strs.intern(&name.replace('_', "-")) } else { id }
     }
 
     /// Gives the user function or mixin with the next id its name.
@@ -411,21 +359,11 @@ impl<'a> Values<'a> {
         self.maps[id as usize]
     }
 
-    fn buffer<T>(&self, capacity: usize) -> *mut T {
-        let head = std::mem::size_of::<Header>();
-        let ptr = self.strs.alloc(head + capacity * std::mem::size_of::<T>(), 8);
-        // SAFETY: freshly allocated, aligned to 8, large enough.
-        unsafe {
-            ptr.cast::<Header>().write(Header { used: 0, capacity: capacity as u32 });
-            ptr.add(head).cast()
-        }
-    }
-
     /// Returns a pointer to `items` plus `extra`, growing in place if nobody
     /// has appended to this buffer past `len`.
     fn grown<T: Copy>(&self, ptr: *mut T, len: u32, extra: &[T]) -> *mut T {
-        // SAFETY: `ptr` came from `buffer`, so a header precedes it. Slots at
-        // and after `used` are unreachable from every existing view.
+        // SAFETY: unless `len` is 0, `ptr` came from here, so a header precedes
+        // it. Slots at and after `used` are unreachable from every existing view.
         unsafe {
             let total = len as usize + extra.len();
             if len > 0 {
@@ -436,10 +374,13 @@ impl<'a> Values<'a> {
                     return ptr;
                 }
             }
-            let new = self.buffer::<T>((total * 2).max(4));
+            let capacity = (total * 2).max(4);
+            let size = std::mem::size_of::<Header>() + capacity * std::mem::size_of::<T>();
+            let head = self.strs.alloc(size, 8).cast::<Header>();
+            head.write(Header { used: total as u32, capacity: capacity as u32 });
+            let new = head.add(1).cast::<T>();
             std::ptr::copy_nonoverlapping(ptr, new, len as usize);
             std::ptr::copy_nonoverlapping(extra.as_ptr(), new.add(len as usize), extra.len());
-            (*new.cast::<Header>().sub(1)).used = total as u32;
             new
         }
     }
@@ -449,12 +390,7 @@ impl<'a> Values<'a> {
     }
 
     pub fn arg_list(&mut self, items: &[V], sep: Sep, brackets: bool, keywords: u32) -> V {
-        let ptr = self.buffer::<V>(items.len());
-        // SAFETY: `ptr` has room for the items.
-        unsafe {
-            std::ptr::copy_nonoverlapping(items.as_ptr(), ptr, items.len());
-            (*ptr.cast::<Header>().sub(1)).used = items.len() as u32;
-        }
+        let ptr = self.grown(std::ptr::NonNull::dangling().as_ptr(), 0, items);
         self.push_list(List { ptr, len: items.len() as u32, sep, brackets, keywords })
     }
 
@@ -496,8 +432,7 @@ impl<'a> Values<'a> {
             match places.find(self, out.entries(), e.key, e.hash) {
                 Some(at) => {
                     if !owned {
-                        let copy: Vec<MapEntry> = out.entries().to_vec();
-                        out.ptr = self.grown(std::ptr::NonNull::dangling().as_ptr(), 0, &copy);
+                        out.ptr = self.grown(std::ptr::NonNull::dangling().as_ptr(), 0, out.entries());
                         owned = true;
                     }
                     // SAFETY: `out` was copied above and is not shared yet.
@@ -552,13 +487,8 @@ impl<'a> Values<'a> {
     // ---- calculations ---------------------------------------------------
 
     pub fn new_calc(&mut self, name: u32, args: &[V]) -> V {
-        let ptr = self.strs.alloc(std::mem::size_of_val(args), 8).cast::<V>();
-        // SAFETY: freshly allocated for exactly these items.
-        let kept: &'a [V] = unsafe {
-            std::ptr::copy_nonoverlapping(args.as_ptr(), ptr, args.len());
-            std::slice::from_raw_parts(ptr, args.len())
-        };
-        self.calcs.push(Calc { name, args: kept });
+        let args = self.temp_list(args, Sep::Comma).items();
+        self.calcs.push(Calc { name, args });
         V::Calc(self.calcs.len() as u32 - 1)
     }
 
@@ -628,17 +558,13 @@ impl<'a> Values<'a> {
         if from == to {
             return Some(1.0);
         }
-        if from == 0 || to == 0 {
-            return None;
-        }
         if from >= UNIT_COMPLEX || to >= UNIT_COMPLEX {
             let (f, t) = (self.unit_parts(from), self.unit_parts(to));
             if f.num.len() != t.num.len() || f.den.len() != t.den.len() {
                 return None;
             }
             let mut factor = 1.0;
-            for (from, to, invert) in [(f.num, t.num, false), (f.den, t.den, true)] {
-                let mut to = to;
+            for (from, mut to, invert) in [(f.num, t.num, false), (f.den, t.den, true)] {
                 for u in from {
                     let at = to.iter().position(|&t| self.unit_factor(u, t).is_some())?;
                     let step = self.unit_factor(u, to.remove(at))?;
@@ -654,7 +580,7 @@ impl<'a> Values<'a> {
 
     /// Whether two numbers can be compared or added.
     pub fn unit_compatible(&self, a: u32, b: u32) -> bool {
-        a == b || a == 0 || b == 0 || self.unit_factor(a, b).is_some()
+        a == 0 || b == 0 || self.unit_factor(a, b).is_some()
     }
 
     /// Writes a simple unit behind a number, whose exponent it must not be.
@@ -685,15 +611,6 @@ impl<'a> Values<'a> {
     /// Multiplies (or divides) two numbers with their units.
     pub fn num_mul(&mut self, (u1, a): (u32, f64), (u2, b): (u32, f64), divide: bool) -> V {
         let mut n = if divide { a / b } else { a * b };
-        if u2 == 0 {
-            return V::Num(u1, n);
-        }
-        if u1 == 0 && !divide {
-            return V::Num(u2, n);
-        }
-        if u1 == u2 && divide {
-            return V::Num(0, n);
-        }
         let mut left = self.unit_parts(u1);
         let right = self.unit_parts(u2);
         let (mut num, mut den) = if divide { (right.den, right.num) } else { (right.num, right.den) };
@@ -721,51 +638,34 @@ impl<'a> Values<'a> {
     pub fn eq(&self, a: V, b: V) -> bool {
         match (a.k(), b.k()) {
             (K::Str(_, a), K::Str(_, b)) => a == b,
-            (K::Num(u1, a), K::Num(u2, b)) => {
-                if u1 == u2 {
-                    fuzzy_eq(a, b)
-                } else {
-                    self.unit_factor(u1, u2).is_some_and(|f| fuzzy_eq(a * f, b))
-                }
-            }
+            (K::Num(u1, a), K::Num(u2, b)) => self.unit_factor(u1, u2).is_some_and(|f| fuzzy_eq(a * f, b)),
             (K::Null, K::Null) => true,
             (K::Bool(a), K::Bool(b)) => a == b,
-            _ => self.eq_slow(a, b),
-        }
-    }
-
-    #[inline(never)]
-    fn eq_slow(&self, a: V, b: V) -> bool {
-        match (a.k(), b.k()) {
             (K::Slash(s), _) => self.eq(self.unslash_id(s), b),
             (_, K::Slash(s)) => self.eq(a, self.unslash_id(s)),
-            (K::Color(a), K::Color(b)) => a == b || self.colors[a as usize].equals(&self.colors[b as usize]),
+            (K::Color(a), K::Color(b)) => self.colors[a as usize].equals(&self.colors[b as usize]),
             (K::List(a), K::List(b)) => {
                 let (x, y) = (self.lists[a as usize], self.lists[b as usize]);
-                a == b
-                    || (x.len == y.len
-                        && x.sep == y.sep
-                        && x.brackets == y.brackets
-                        && x.items().iter().zip(y.items()).all(|(&a, &b)| self.eq(a, b)))
+                x.len == y.len
+                    && x.sep == y.sep
+                    && x.brackets == y.brackets
+                    && x.items().iter().zip(y.items()).all(|(&a, &b)| self.eq(a, b))
             }
             (K::Map(a), K::Map(b)) => {
                 let (x, y) = (self.maps[a as usize], self.maps[b as usize]);
-                a == b
-                    || (x.len == y.len
-                        && x.entries().iter().all(|e| {
-                            self.map_find_hashed(y, e.key, e.hash)
-                                .is_some_and(|at| self.eq(y.entries()[at].value, e.value))
-                        }))
+                x.len == y.len
+                    && x.entries().iter().all(|e| {
+                        self.map_find_hashed(y, e.key, e.hash).is_some_and(|at| self.eq(y.entries()[at].value, e.value))
+                    })
             }
             (K::Map(m), K::List(l)) | (K::List(l), K::Map(m)) => {
                 self.maps[m as usize].len == 0 && self.lists[l as usize].len == 0
             }
             (K::Calc(a), K::Calc(b)) => {
                 let (x, y) = (&self.calcs[a as usize], &self.calcs[b as usize]);
-                a == b
-                    || (x.name == y.name
-                        && x.args.len() == y.args.len()
-                        && x.args.iter().zip(y.args).all(|(&a, &b)| self.eq(a, b)))
+                x.name == y.name
+                    && x.args.len() == y.args.len()
+                    && x.args.iter().zip(y.args).all(|(&a, &b)| self.eq(a, b))
             }
             (K::CalcOp(a), K::CalcOp(b)) => {
                 let (x, y) = (self.calc_ops[a as usize], self.calc_ops[b as usize]);
@@ -782,15 +682,6 @@ impl<'a> Values<'a> {
         match v.k() {
             K::Str(_, id) => mix(u64::from(id), 1),
             K::Num(0, n) => mix((n * 1e11).round().to_bits(), 2),
-            K::Null => 3,
-            K::Bool(b) => 4 + u64::from(b),
-            _ => self.hash_slow(v),
-        }
-    }
-
-    #[inline(never)]
-    fn hash_slow(&self, v: V) -> u64 {
-        match v.k() {
             K::Num(u, n) => match (u < UNIT_COMPLEX).then(|| self.unit_scale(u)).flatten() {
                 Some((d, scale)) => {
                     // In the unit that Dart Sass takes, since it rounds: in, deg, s, Hz or dpi.
@@ -802,28 +693,6 @@ impl<'a> Values<'a> {
                 None => mix((n * 1e11).round().to_bits(), 100 + u64::from(u)),
             },
             K::Slash(s) => self.hash(self.unslash_id(s)),
-            K::Color(c) => {
-                let c = &self.colors[c as usize];
-                if !c.space.is_legacy() {
-                    return c.ch.iter().fold(21, |h, c| mix(h, (c * 1e11).round().to_bits()));
-                }
-                // Rounded coarsely: conversions between spaces are not exact.
-                c.to(color::Space::Rgb).ch.iter().fold(20, |h, c| mix(h, c.round() as i64 as u64))
-            }
-            K::List(l) => {
-                let l = self.lists[l as usize];
-                l.items().iter().fold(30 + u64::from(l.len), |h, &v| mix(h, self.hash(v)))
-            }
-            K::Map(m) => {
-                let m = self.maps[m as usize];
-                if m.len == 0 {
-                    return 30;
-                }
-                m.entries().iter().fold(31, |h, e| h.wrapping_add(mix(e.hash, self.hash(e.value))))
-            }
-            K::Func(f) => mix(u64::from(f), 40),
-            K::Mixin(f) => mix(u64::from(f), 41),
-            K::Module(_, id) => mix(u64::from(id), 42),
             _ => 50,
         }
     }
@@ -844,41 +713,13 @@ impl<'a> Values<'a> {
     /// Equal colors get the same id, so that a function called again with an
     /// equal color is found to have run before.
     pub fn color(&mut self, c: Color) -> V {
-        if cfg!(feature = "no-color-ids") {
+        let [x, y, z] = c.ch.map(f64::to_bits);
+        let kind = (c.space as u64) << 40 | u64::from(c.missing) << 32 | u64::from(c.format);
+        let id = *self.color_ids.entry([x, y, z, c.alpha.to_bits(), kind]).or_insert_with(|| {
             self.colors.push(c);
-            return V::Color(self.colors.len() as u32 - 1);
-        }
-        let bits = |c: &Color| {
-            let [x, y, z] = c.ch.map(f64::to_bits);
-            [x, y, z, c.alpha.to_bits(), (c.space as u64) << 40 | u64::from(c.missing) << 32 | u64::from(c.format)]
-        };
-        let new = bits(&c);
-        let hash = new.iter().fold(0, |h, &b| mix(h ^ b, 13));
-        if (self.colors.len() + 1) * 2 > self.color_table.len() {
-            let size = (self.color_table.len() * 2).max(1024);
-            self.color_table = vec![NONE; size];
-            for (i, c) in self.colors.iter().enumerate() {
-                let mut at = bits(c).iter().fold(0, |h, &b| mix(h ^ b, 13)) as usize & (size - 1);
-                while self.color_table[at] != NONE {
-                    at = (at + 1) & (size - 1);
-                }
-                self.color_table[at] = i as u32;
-            }
-        }
-        let mask = self.color_table.len() - 1;
-        let mut at = hash as usize & mask;
-        loop {
-            let id = self.color_table[at];
-            if id == NONE {
-                self.color_table[at] = self.colors.len() as u32;
-                self.colors.push(c);
-                return V::Color(self.colors.len() as u32 - 1);
-            }
-            if bits(&self.colors[id as usize]) == new {
-                return V::Color(id);
-            }
-            at = (at + 1) & mask;
-        }
+            self.colors.len() as u32 - 1
+        });
+        V::Color(id)
     }
 
     pub fn str(&mut self, quoted: bool, s: &str) -> V {
@@ -887,89 +728,64 @@ impl<'a> Values<'a> {
 
     /// The color an unquoted word names, printed as written.
     pub fn named_color(&mut self, id: u32) -> Option<V> {
-        let known = self.color_ids.get(id as usize).copied().unwrap_or(255);
-        let (rgb, alpha) = if known != 255 {
-            (color::NAMES[known as usize].1, 1.0)
-        } else {
-            let text = self.strs.get(id);
-            if text.len() > 20 || !text.bytes().any(|b| b.is_ascii_uppercase()) && text != "transparent" {
-                return None;
-            }
-            let lower = text.to_ascii_lowercase();
-            if lower == "transparent" { (0, 0.0) } else { (color::named(&lower)?, 1.0) }
+        let text = self.strs.get(id);
+        let rgb = match self.color_names.get(&id) {
+            Some(&rgb) => rgb,
+            None if !text.bytes().any(|b| b.is_ascii_uppercase()) => return None,
+            None => color::named(&text.to_ascii_lowercase())?,
         };
-        let mut c = Color::from_hex(rgb, alpha);
+        let mut c = Color::from_hex(rgb, if text.eq_ignore_ascii_case("transparent") { 0.0 } else { 1.0 });
         c.format = id;
         Some(self.color(c))
     }
 
     /// The text id of the name of its type.
-    pub fn type_name(&self, v: V) -> u32 {
-        self.type_ids[match v.k() {
-            K::Undef | K::Null => 0,
-            K::Bool(_) => 1,
-            K::Num(..) | K::Slash(_) => 2,
-            K::Str(..) => 3,
-            K::Color(_) => 4,
-            K::List(l) if self.list_at(l).is_args() => 5,
-            K::List(_) => 6,
-            K::Map(_) => 7,
-            K::Calc(_) | K::CalcOp(_) => 8,
-            K::Func(_) => 9,
-            K::Mixin(_) => 10,
-            K::Module(..) => 11,
-        }]
+    pub fn type_name(&mut self, v: V) -> u32 {
+        self.strs.intern_static(match v.k() {
+            K::Undef | K::Null => "null",
+            K::Bool(_) => "bool",
+            K::Num(..) | K::Slash(_) => "number",
+            K::Str(..) => "string",
+            K::Color(_) => "color",
+            K::List(l) if self.list_at(l).is_args() => "arglist",
+            K::List(_) => "list",
+            K::Map(_) => "map",
+            K::Calc(_) | K::CalcOp(_) => "calculation",
+            K::Func(_) => "function",
+            K::Mixin(_) => "mixin",
+            K::Module(..) => "module",
+        })
     }
 }
 
-/// Where the keys of a map that is being made are. A short map has no table:
-/// looking at every entry is faster.
-pub(super) struct Places {
-    /// Per place its index plus one, or 0. The length is a power of two.
-    table: Vec<u32>,
-}
+/// Where the keys of a map that is being made are, by their hashes. A short map
+/// has no table: looking at every entry is faster.
+pub(super) struct Places(Option<Table<u64, usize>>);
 
 impl Places {
     /// For a map that gets at most `len` entries.
     pub(super) fn for_len(len: usize) -> Self {
-        Places { table: if len <= 16 { Vec::new() } else { vec![0; (len * 2).next_power_of_two()] } }
+        Places((len > 16).then(Table::default))
     }
 
     pub(super) fn find(&self, v: &Values, entries: &[MapEntry], key: V, hash: u64) -> Option<usize> {
         let same = |e: &MapEntry| e.hash == hash && v.eq(e.key, key);
-        if self.table.is_empty() {
-            return entries.iter().position(same);
-        }
-        let mut at = self.start(hash);
-        while self.table[at] != 0 {
-            let index = self.table[at] as usize - 1;
-            if same(&entries[index]) {
-                return Some(index);
-            }
-            at = (at + 1) & (self.table.len() - 1);
-        }
-        None
+        let first = match &self.0 {
+            Some(table) => *table.get(&hash)?,
+            None => 0,
+        };
+        entries[first..].iter().position(same).map(|at| first + at)
     }
 
     /// Adds the last of these entries.
     pub(super) fn add(&mut self, entries: &[MapEntry]) {
-        if !self.table.is_empty() {
-            let mut at = self.start(entries[entries.len() - 1].hash);
-            while self.table[at] != 0 {
-                at = (at + 1) & (self.table.len() - 1);
-            }
-            self.table[at] = entries.len() as u32;
+        if let Some(table) = &mut self.0 {
+            table.entry(entries[entries.len() - 1].hash).or_insert(entries.len() - 1);
         }
     }
 
     fn add_all(&mut self, entries: &[MapEntry]) {
-        if !self.table.is_empty() {
-            (1..=entries.len()).for_each(|end| self.add(&entries[..end]));
-        }
-    }
-
-    fn start(&self, hash: u64) -> usize {
-        mix(hash, 0) as usize & (self.table.len() - 1)
+        (1..=entries.len()).for_each(|end| self.add(&entries[..end]));
     }
 }
 
@@ -980,7 +796,7 @@ mod tests {
 
     #[test]
     fn equal_colors_share_an_id() {
-        let bump = Bump::new();
+        let bump = Bump::default();
         let mut values = Values::new(&bump, std::iter::empty());
         let mut id = |missing| values.color(Color::new(Space::Oklab, [0.5, 0.0, 0.0], missing, 1.0));
         let (zero, again, none, other) = (id(0), id(0), id(MISSING[1]), id(MISSING[2]));

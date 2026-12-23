@@ -232,9 +232,6 @@ impl<'a> Values<'a> {
         } else {
             put(out, infinite(n));
         }
-        if finite && unit < UNIT_COMPLEX {
-            return self.write_unit(out, unit);
-        }
         let ComplexUnit { num, den } = self.unit_parts(unit);
         let [times, by]: [&[u8]; 2] = if form == Form::Short { [b"*1", b"/1"] } else { [b" * 1", b" / 1"] };
         for (i, &u) in num.iter().enumerate() {
@@ -367,18 +364,8 @@ impl<'a> Values<'a> {
 }
 
 /// Printable ASCII only, so it can be written as it is.
-#[inline]
 pub fn plain_text(s: &[u8]) -> bool {
-    const ONES: u64 = 0x0101_0101_0101_0101;
-    let odd = |x: u64| (x | x.wrapping_sub(0x20 * ONES)) & (0x80 * ONES) != 0;
-    let mut i = 0;
-    while let Some(word) = s.get(i..i + 8) {
-        if odd(u64::from_le_bytes(word.try_into().unwrap())) {
-            return false;
-        }
-        i += 8;
-    }
-    s[i..].iter().all(|b| (b' '..0x80).contains(b))
+    s.iter().all(|b| (b' '..0x80).contains(b))
 }
 
 pub fn write_unquoted(out: &mut Vec<u8>, s: &str, form: Form) {
@@ -402,9 +389,6 @@ pub fn write_unquoted(out: &mut Vec<u8>, s: &str, form: Form) {
 
 /// The name whose characters are `text`, with escapes where it needs them.
 pub fn identifier(text: &str) -> Option<String> {
-    if text.bytes().next().is_some_and(is_name_start) && text.bytes().all(|c| is_name(c) && c.is_ascii()) {
-        return Some(text.to_owned());
-    }
     let mut out = Vec::new();
     let mut chars = text.chars().peekable();
     let dashes = text.bytes().take(2).take_while(|&c| c == b'-').count();
@@ -413,14 +397,10 @@ pub fn identifier(text: &str) -> Option<String> {
     }
     out.extend(chars.by_ref().take(dashes).map(|c| c as u8));
     let mut starts = dashes < 2;
-    if starts && chars.peek().is_none() {
-        return None;
-    }
+    chars.peek()?;
     for c in chars {
         let plain = !c.is_ascii() || if starts { is_name_start(c as u8) } else { is_name(c as u8) };
-        if c == '\0' {
-            return None;
-        } else if is_private_use(c) || c.is_ascii_control() || starts && c.is_ascii_digit() {
+        if is_private_use(c) || c.is_ascii_control() || starts && c.is_ascii_digit() {
             write_escape(&mut out, c, Some(&' '));
         } else {
             put(&mut out, if plain { "" } else { "\\" }.as_bytes());
@@ -436,8 +416,7 @@ pub fn identifier(text: &str) -> Option<String> {
 pub fn default_namespace(last: &str) -> Result<&str, &str> {
     let base = last.strip_prefix('_').unwrap_or(last).split('.').next().unwrap();
     let letter = base.bytes().find(|&c| c != b'-').unwrap_or(0);
-    let starts = base.starts_with("--") || is_name(letter) && !letter.is_ascii_digit();
-    if starts && base.bytes().all(is_name) { Ok(base) } else { Err(base) }
+    if is_name(letter) && !letter.is_ascii_digit() { Ok(base) } else { Err(base) }
 }
 
 /// The characters of a name that is all of `text`.
@@ -445,12 +424,11 @@ pub fn resolved(text: &str) -> Option<String> {
     let mut out = String::new();
     let mut at = 0;
     while let Some(&c) = text.as_bytes().get(at) {
-        let starts = matches!(&out[..], "" | "-");
         if c == b'\\' {
             let (c, end) = escaped(text, at)?;
             out.push(c);
             at = end;
-        } else if is_name(c) && !(starts && c.is_ascii_digit()) {
+        } else if is_name(c) {
             let c = text[at..].chars().next().unwrap();
             out.push(c);
             at += c.len_utf8();
@@ -521,7 +499,7 @@ pub fn unescape(s: &str, at: usize, starts: bool, text: &mut String) -> Option<u
     let fits = |c: u8| if starts { is_name_start(c) } else { is_name(c) };
     if !c.is_ascii() || fits(c as u8) {
         text.push(c);
-    } else if c.is_ascii_control() || starts && c.is_ascii_digit() {
+    } else if c.is_ascii_control() || c.is_ascii_digit() {
         text.push_str(&format!("\\{:x} ", c as u32));
     } else {
         text.push('\\');

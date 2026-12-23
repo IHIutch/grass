@@ -111,6 +111,10 @@ impl Engine<'_> {
         }
     }
 
+    pub(super) fn origin_if_on(&mut self, e: u32) -> u32 {
+        if self.origins.on { self.origin_of(e) } else { NONE }
+    }
+
     /// Where the value of `e`, which was just evaluated, was written.
     #[inline(never)]
     pub(super) fn origin_of(&mut self, e: u32) -> u32 {
