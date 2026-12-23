@@ -310,7 +310,7 @@ impl Out {
                 self.text.push(b'\n');
             }
             let (spaces, own) = line.split_at_checked(n.depth as usize * 2).unzip();
-            let own = own.filter(|_| spaces.unwrap().iter().all(|&b| b == b' '));
+            let own = own.filter(|_| !line.is_empty() && spaces.unwrap().iter().all(|&b| b == b' '));
             if own.is_some() {
                 indent(&mut self.text, depth as usize);
             }

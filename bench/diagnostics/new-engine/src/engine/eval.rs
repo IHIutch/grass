@@ -2,6 +2,7 @@
 //! stack.
 
 use super::call::{misfit, place, simple_places, ArgList};
+use super::errors::ClashPlaces;
 use super::hosted::Hosted;
 use super::loops::Loops;
 use super::messages::Said;
@@ -135,6 +136,8 @@ pub struct Engine<'a> {
     pub(super) said: Said,
     pub(super) origins: Origins,
     pub(super) hosted: Hosted<'a>,
+    /// Set in a run that has to find the places of a clash.
+    pub(super) clash: Option<ClashPlaces>,
 }
 
 /// The value of a variable, unless it has none.
@@ -190,6 +193,7 @@ impl<'a> Engine<'a> {
             said: Said::new(options.messages),
             origins: Origins::new(track),
             hosted: Hosted::new(host, run),
+            clash: None,
         }
     }
 
@@ -198,115 +202,16 @@ impl<'a> Engine<'a> {
     /// Compiles `entry`. `clash` is the error of an earlier run, if it needs
     /// this one to find its places.
     pub fn compile(&mut self, entry: &str, clash: Option<Box<Error>>) -> R<(String, Option<Map>)> {
-        let Some((e, clash, at)) = clash.and_then(|e| e.clash.and_then(|c| Some((e, c, c.at?)))) else {
-            return self.run(entry).map_err(|e| {
-                // Something else may have been wrong before.
-                let e = if e.unsupported { e } else { self.sheet.clash(&mut self.v).unwrap_or(e) };
-                match e.clash {
-                    Some(clash) if clash.at.is_none() => self.place_clash(e, clash),
-                    _ => e,
-                }
-            });
+        let Some((e, clash)) = clash.and_then(|e| e.clash.map(|clash| (e, clash))) else {
+            // Something else may have been wrong before.
+            return self.run(entry).map_err(|e| if e.unsupported { e } else { self.sheet.clash(&mut self.v).unwrap_or(e) });
         };
-        self.sheet.stop = Some(at);
+        self.sheet.stop = clash.at;
+        self.clash = Some(ClashPlaces::of(clash));
         match self.run(entry) {
-            Err(stopped) if !stopped.unsupported => Err(self.place_clash(e, clash)),
+            Err(stopped) if !stopped.unsupported => Err(self.place_clash(e)),
             _ => unsupported(e.message),
         }
-    }
-
-    /// Finds the places of a clash between an `@extend` and what it extends.
-    #[cold]
-    fn place_clash(&self, mut e: Box<Error>, clash: Clash) -> Box<Error> {
-        e.clash = None;
-        e.marks = self.clash_marks(clash);
-        if e.marks.is_none() {
-            e.unsupported = true;
-            e.message = "the places of an error about @extend and @media".to_owned();
-        }
-        e
-    }
-
-    fn clash_marks(&self, clash: Clash) -> Option<Marks> {
-        let place = |step| self.sheet.place_of(step);
-        let (about, media) = place(Step::Extend(clash.about));
-        let media = self.last_query(media?)?;
-        let (label, others) = match clash.against {
-            Against::Extend(first) => {
-                let (first, its_media) = place(Step::Extend(first));
-                let its_media = self.last_query(its_media?)?;
-                let others = [(media, "second extension @media"), (first, "first extension"), (its_media, "first extension @media")];
-                ("second extension", others.to_vec())
-            }
-            Against::Rule(node, known) => {
-                let (block, mut around) = place(Step::Rule(node));
-                let selector = self.extended(block, known.map(|k| k.0), self.sheet.target(&self.v, clash.about))?;
-                let mut others = vec![(media, "extension @media"), (selector, "extended selector")];
-                if let Some((part, by)) = known {
-                    around = place(Step::Extend(by)).1;
-                    let (start, text) = self.before_block(block)?;
-                    let (from, to, _) = selector_part(text, part as usize);
-                    others.push((Span(start + from as u32, start + to as u32), "target selector"));
-                }
-                if let Some(around) = around {
-                    others.push((self.last_query(around)?, "extended selector @media"));
-                }
-                ("extension", others)
-            }
-        };
-        let others = others.into_iter().map(|(span, label)| (Place::Source(span), label.to_owned())).collect();
-        Some(Marks::with(about, label, others))
-    }
-
-    /// Where the statement with this block starts, and its text up to there.
-    /// None if that has comments or interpolation, which hide places.
-    fn before_block(&self, block: Span) -> Option<(u32, &str)> {
-        let has = |s: &Stmt| matches!(s, Stmt::Rule(_, _, b) | Stmt::AtRoot(_, _, b) | Stmt::Media(_, _, b) if *b == block);
-        let i = self.ast.stmts.iter().position(has)?;
-        let start = self.ast.stmt_spans[i].0;
-        let shorter = self.ast.collapsed.iter().find(|c| c.0 == block.0);
-        let text = self.files.sources.text(Span(start, block.0 - shorter.map_or(0, |c| c.1)));
-        let skip = match self.ast.stmts[i] {
-            Stmt::Rule(..) => 0,
-            Stmt::AtRoot(..) => "@at-root".len(),
-            _ => "@media".len(),
-        };
-        let plain = !["#{", "/*", "//"].iter().any(|s| text.contains(s));
-        plain.then(|| (start + skip as u32, &text[skip..]))
-    }
-
-    /// Where the last query is of the `@media` with this block.
-    fn last_query(&self, block: Span) -> Option<Span> {
-        let (start, text) = self.before_block(block)?;
-        let mut depth = 0;
-        let mut queries = text.rsplit(|c| {
-            depth += i32::from(c == ')') - i32::from(c == '(');
-            c == ',' && depth == 0
-        });
-        let last = queries.next()?.trim();
-        let from = start + (last.as_ptr() as usize - text.as_ptr() as usize) as u32;
-        Some(Span(from, from + last.len() as u32))
-    }
-
-    /// Where the compound selector is, in the rule with this block, that an
-    /// `@extend` of `target` changes. `part` says which selector in the list it
-    /// is in, if that is known.
-    fn extended(&self, block: Span, part: Option<u32>, target: &str) -> Option<Span> {
-        let (mut start, mut text) = self.before_block(block)?;
-        if let Some(part) = part {
-            let (from, to, _) = selector_part(text, part as usize);
-            (start, text) = (start + from as u32, &text[from..to]);
-        }
-        let mut depth = 0;
-        let compounds = text.split(|c: char| {
-            depth += i32::from(matches!(c, '(' | '[')) - i32::from(matches!(c, ')' | ']'));
-            depth == 0 && matches!(c, ' ' | '\t' | '\n' | '\r' | ',' | '>' | '+' | '~')
-        });
-        let compounds: Vec<&str> = compounds.filter(|c| !c.is_empty()).collect();
-        let has = |c: &&&str| c.match_indices(target).any(|(i, _)| !c[i + target.len()..].bytes().next().is_some_and(is_name));
-        let found = if let [only] = compounds[..] { only } else { compounds.iter().find(has)? };
-        let from = start + (found.as_ptr() as usize - text.as_ptr() as usize) as u32;
-        Some(Span(from, from + found.len() as u32))
     }
 
     /// A variable that must be among `remembered`, so the compile has to start
@@ -417,13 +322,18 @@ impl<'a> Engine<'a> {
         let part = own.user.then(|| self.sheet.end_part());
         let forwarded = self.vars.end_import(own.env, before, inline.is_some());
         if let (Some((count, names)), Some(id)) = (forwarded, inline) {
-            let Inline { here, callables_here, visible, before, .. } = self.ast.inlines[id as usize];
+            let Inline { here, callables_here, visible, before, again, .. } = self.ast.inlines[id as usize];
+            let mut taken = false;
             for i in (callables_here.start as usize..(callables_here.start + callables_here.len) as usize).step_by(2) {
                 let (name, slot) = (self.ast.extra[i], self.ast.extra[i + 1]);
                 let member = if name & MIXIN != 0 { Kind::Mixin } else { Kind::Function };
-                if names.contains(&(member, name & !MIXIN)) {
+                if names.contains(&(member, name & !MIXIN)) && !self.local(slot).is_undef() {
                     self.set_local(slot, V::Undef);
+                    taken |= again;
                 }
+            }
+            if taken {
+                return unsupported("@import of a file that forwards a function or mixin of a block around the one that imports it");
             }
             if self.local(before).is_undef() {
                 self.set_local(before, V::Num(0, count as f64));
@@ -437,7 +347,7 @@ impl<'a> Engine<'a> {
                 let outside = self.ast.parts(visible).chunks(2).find(|n| n[0] == sym).map(|n| n[1]);
                 let outside = outside.is_some_and(|sight| self.found_in_sight(sight).0 != NONE);
                 let global = self.vars.slot(self.vars.module(), Kind::Var, sym);
-                if outside || !self.vars.read(global).is_undef() {
+                if again || outside || !self.vars.read(global).is_undef() {
                     // Which one Dart Sass finds depends on what it looked at last.
                     return unsupported("@import of a file that forwards a variable of the block and one around it");
                 }
@@ -667,6 +577,9 @@ impl<'a> Engine<'a> {
             Stmt::SetMaybe(id) => self.set_maybe(id)?,
             Stmt::SetSight(id) => self.set_sight(id)?,
             stmt @ (Stmt::Remember(..) | Stmt::RememberDefault(..) | Stmt::Forget(..)) => self.keep_up(stmt)?,
+            Stmt::LookUp(member, chain) => {
+                self.defined_in_block(member, chain, self.ast.chains[chain as usize].global)?;
+            }
             Stmt::NewGlobal(slot, sight, top) => {
                 let mut at = self.ast.stmt_spans[i as usize + 1];
                 if at == Span(0, 0) {
@@ -1419,6 +1332,9 @@ impl<'a> Engine<'a> {
             self.sheet.comes_from(start, start);
         }
         let opened = self.sheet.open_rule(&mut self.v, text, span);
+        if self.clash.is_some() {
+            self.note_compounds(text, sel, i);
+        }
         if self.v.tell {
             self.say_adjacent(text, sel, i);
         }
@@ -1460,6 +1376,9 @@ impl<'a> Engine<'a> {
         self.not_in_declaration("Media rules")?;
         let text = self.name_of(query)?;
         self.says_from(i, |_, at| at);
+        if self.clash.is_some() {
+            self.note_query(text, query, span, i);
+        }
         if self.sheet.open_media(&mut self.v, text, span).map_err(|e| self.in_template(e, query, i))? {
             self.inside(body)?;
         }
@@ -2105,18 +2024,37 @@ impl<'a> Engine<'a> {
     }
 
     /// The first one that the blocks of a `Chain` have defined.
-    pub(super) fn defined_in_block(&self, member: Kind, chain: u32, global: u32) -> R<Option<u32>> {
-        let slots = self.ast.parts(self.ast.chains[chain as usize].slots);
+    pub(super) fn defined_in_block(&mut self, member: Kind, chain: u32, global: u32) -> R<Option<u32>> {
+        let Chain { slots, state, .. } = self.ast.chains[chain as usize];
+        let known = if state == NONE { K::Undef } else { self.remembered(state).k() };
+        if let K::Bool(_) = known {
+            return Ok(None);
+        }
+        let slots = self.ast.parts(slots);
         let value = |&slot: &u32| match self.run.stack[self.place_of(slot & !FOREIGN)].k() {
             K::Func(id) => Some((id, slot)),
             _ => None,
         };
         let mut found = slots.iter().filter_map(value);
-        let Some((id, slot)) = found.next() else { return Ok(None) };
-        if slot & FOREIGN != 0 && (found.next().is_some() || self.vars.defined(member, global)) {
-            return unsupported("a callable of a block that an @import with modules defined again");
+        if let K::Num(_, slot) = known {
+            if let Some((id, _)) = found.clone().find(|f| f.1 as f64 == slot) {
+                return Ok(Some(id));
+            }
         }
-        Ok(Some(id))
+        let first = found.next();
+        if state != NONE {
+            let global = self.vars.defined(member, global).then_some(V::Bool(true));
+            if let Some(place) = first.map(|f| V::Num(0, f.1 as f64)).or(global) {
+                self.remember(state, place);
+            }
+        } else if let Some((id, slot)) = first {
+            if slot & FOREIGN != 0 && (found.any(|f| f.1 != slot) || self.vars.defined(member, global)) {
+                let name = self.v.text(self.ast.callables[id as usize].name);
+                let name = self.v.intern(&callable_name(member, name));
+                return self.vars.must_remember(self.vars.module(), name);
+            }
+        }
+        Ok(first.map(|f| f.0))
     }
 
     /// Whether an expression calls a function of the stylesheet.

@@ -51,6 +51,15 @@ impl<'a> Parser<'_, 'a> {
         self.frame.states.iter().find(|s| s.0 == sym).map(|s| s.1)
     }
 
+    /// The same for a function or mixin, whose name no variable has.
+    pub(super) fn callable_state(&mut self, member: Member, sym: u32) -> Option<u32> {
+        if self.frame.states.is_empty() {
+            return None;
+        }
+        let name = self.v.intern(&callable_name(member, self.v.text(sym)));
+        self.state(name)
+    }
+
     /// A callable or a content block starts, for which Dart Sass remembers
     /// nothing yet. Returns how many slots that takes.
     fn forget_all(&mut self) -> u32 {
@@ -237,9 +246,11 @@ impl<'a> Parser<'_, 'a> {
         if !self.in_block && self.waiting.len() > waiting {
             self.tell_waiting(waiting, mark, callables)?;
         }
-        self.frame.callables.truncate(callables);
         let before = self.frame.clears.pop().unwrap();
         let mut after = Vec::new();
+        for c in self.frame.callables.split_off(callables) {
+            after.extend(self.callable_state(c.member, c.sym).map(|state| Stmt::Forget(state, c.slot)));
+        }
         after.extend(self.frame.before_forwards.map(Stmt::DropForwards));
         (self.frame.forwarding, self.frame.before_forwards) = forwarding;
         for i in mark..self.frame.locals.len() {
@@ -307,7 +318,7 @@ impl<'a> Parser<'_, 'a> {
                 let sight = &mut self.ast.sights[id as usize];
                 (sight.slots, sight.len) = (slots.start, slots.len);
             }
-            Name::Callable(_, call) => self.chain(call, &w.slots),
+            Name::Callable(_, call) => self.chain(call, &w.slots, NONE),
             Name::Variables(at) => {
                 let (call, start, len) = self.ast.in_sight[at];
                 let mut names = self.ast.parts(Tpl { start, len }).to_vec();
@@ -324,7 +335,7 @@ impl<'a> Parser<'_, 'a> {
                 self.ast.in_sight[at] = (call, names.start, names.len);
             }
             Name::Callables(at) => {
-                let found = self.chains_of(&w.all);
+                let found = self.chains_of(&w.all, false);
                 let call = self.ast.callables_in_sight[at].0;
                 self.ast.callables_in_sight[at] = (call, found.start, found.len);
             }
@@ -1669,11 +1680,24 @@ impl<'a> Parser<'_, 'a> {
         self.ast.callables.push(decl);
         let id = self.ast.callables.len() as u32 - 1;
         let module = self.module;
+        let member = if mixin { Member::Mixin } else { Member::Function };
+        let state = self.callable_state(member, sym);
         if in_block {
             self.frame.unshared = true;
-            let member = if mixin { Member::Mixin } else { Member::Function };
-            let slot = self.new_slot();
-            self.frame.callables.push(LocalCallable { member, sym, slot, env: self.env, scope: self.frame.scope });
+            let scope = self.frame.scope;
+            let same = |c: &&LocalCallable| (c.member, c.sym, c.scope) == (member, sym, scope);
+            let slot = self.frame.callables.iter().find(same).map(|c| c.slot);
+            let slot = slot.unwrap_or_else(|| self.new_slot());
+            self.frame.callables.push(LocalCallable { member, sym, slot, env: self.env, scope });
+            self.after.extend(state.map(|state| Stmt::Forget(state, NONE)));
+        }
+        if let Some(state) = state {
+            let (slots, global) = (self.slots_of(member, sym), self.vars.slot(module, member, sym));
+            let chain = self.push_chain(&slots, global, state);
+            self.after.push(Stmt::LookUp(member, chain));
+        }
+        if in_block {
+            let slot = self.frame.callables.last().unwrap().slot;
             return Ok(Stmt::DefineLocal(slot, id));
         }
         Ok(if mixin {
@@ -1750,6 +1774,7 @@ impl<'a> Parser<'_, 'a> {
             here: NO_TPL,
             callables_here: NO_TPL,
             before: NONE,
+            again: self.shares_forwards == Some(self.frame.scope),
         };
         if let Err(e) = self.inline_file(url, &mut file) {
             file.failed = Some(e);
@@ -1792,13 +1817,6 @@ impl<'a> Parser<'_, 'a> {
     /// Names in the rest of this block may be those that the file forwards.
     fn block_forwards(&mut self, file: &mut Inline) -> R<()> {
         let scope = self.frame.scope;
-        if !self.frame.loops.is_empty() {
-            return self.todo("@import of a file with @forward in a loop");
-        }
-        if self.shares_forwards == Some(scope) {
-            // What it forwards may outlive the file that imports it.
-            return self.todo("@import of a file with @forward in one that uses modules and is in a block");
-        }
         self.frame.forwarding = true;
         if self.frame.before_forwards.is_none() {
             self.frame.next = self.frame.max;

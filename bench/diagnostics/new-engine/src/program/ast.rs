@@ -2,7 +2,7 @@
 
 use crate::values::deprecated::Deprecation;
 use crate::values::{Error, Marks, Op, Sep, Span, NONE, V};
-use crate::vars::NsRef;
+use crate::vars::{Member, NsRef};
 
 /// Text with interpolation: a run of `Ast::extra`. Each part is a string id,
 /// or an expression id with `EXPR` set.
@@ -155,6 +155,8 @@ pub struct Chain {
     pub slots: Tpl,
     /// The slot of the global one.
     pub global: u32,
+    /// Like `Sight::state`, but for one of a block it holds its slot.
+    pub state: u32,
 }
 
 /// Marks the name of a mixin.
@@ -255,6 +257,20 @@ pub struct Sight {
 /// it remembers the global one. With this bit it is a global slot.
 pub const REMEMBERED: u32 = 1 << 31;
 
+/// The name under which it remembers a function or mixin, which no variable has.
+pub fn callable_name(member: Member, name: &str) -> String {
+    format!("{}{name}", if member == Member::Mixin { '@' } else { '(' })
+}
+
+/// The reverse.
+pub fn remembered_callable(name: &str) -> Option<(Member, &str)> {
+    match name.as_bytes()[0] {
+        b'@' => Some((Member::Mixin, &name[1..])),
+        b'(' => Some((Member::Function, &name[1..])),
+        _ => None,
+    }
+}
+
 /// Assignment to a name that may mean several variables.
 #[derive(Clone, Copy)]
 pub struct SetSight {
@@ -322,6 +338,9 @@ pub enum Stmt {
     /// A block ends that may have had a variable of that name, in the second
     /// slot. If so, it is no longer remembered. That is always so without one.
     Forget(u32, u32),
+    /// Dart Sass remembers where it just defined a function or mixin: index
+    /// into `chains`.
+    LookUp(Member, u32),
     /// Before an assignment with `!global`, if anyone wants to know: warns if
     /// there is no such variable. The slot, the `sights` that a `!default` looks
     /// at first or `NONE`, and whether it is at the top level.
@@ -394,6 +413,9 @@ pub struct Inline {
     pub callables_here: Tpl,
     /// The slot for `Stmt::DropForwards`.
     pub before: u32,
+    /// Whether the file that imports it uses modules too and is itself imported
+    /// in this block.
+    pub again: bool,
 }
 
 /// An imported file that uses modules.
@@ -453,9 +475,6 @@ pub struct Ast {
     /// Expressions in parentheses, which have no node, with where those are.
     /// Ordered by expression, inner parentheses first.
     pub in_parens: Vec<(u32, Span)>,
-    /// How much shorter the selectors are than in the source where Dart Sass
-    /// reads them with less white space, by where they end.
-    pub collapsed: Vec<(u32, u32)>,
     /// `+` and `-` in calculations without whitespace on both sides.
     pub tight: Vec<u32>,
     /// Whether a stylesheet defines a function with the name of one.
@@ -497,7 +516,6 @@ impl Ast {
             exprs: Vec::with_capacity(1 << 16),
             expr_spans: Vec::with_capacity(1 << 16),
             in_parens: Vec::with_capacity(1 << 10),
-            collapsed: Vec::new(),
             tight: Vec::new(),
             own_calculation: false,
             lits: Vec::with_capacity(1 << 15),

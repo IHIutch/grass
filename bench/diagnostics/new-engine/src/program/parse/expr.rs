@@ -173,7 +173,6 @@ impl<'a> Parser<'_, 'a> {
             parts.append(&mut rest);
         }
         self.pool.push(rest);
-        self.ast.collapsed.push((self.span(self.at, self.at).0, (next - end) as u32 - 1));
         Ok(self.tpl_of(parts))
     }
 
@@ -1255,28 +1254,39 @@ impl<'a> Parser<'_, 'a> {
         if self.in_block {
             let what = Name::Callable(member, call);
             self.waiting.push(Waiting { what, sym, slots: Vec::new(), all: Vec::new() });
-        } else if !self.frame.callables.is_empty() {
-            let own = self.frame.callables.iter().rev().filter(|c| (c.member, c.sym) == (member, sym));
-            let slots: Vec<u32> = own.map(|c| self.seen_from_here(c)).collect();
-            self.chain(call, &slots);
+        } else if !self.frame.callables.is_empty() || !self.frame.states.is_empty() {
+            let slots = self.slots_of(member, sym);
+            let state = self.callable_state(member, sym).unwrap_or(NONE);
+            self.chain(call, &slots, state);
         }
+    }
+
+    pub(super) fn slots_of(&self, member: Member, sym: u32) -> Vec<u32> {
+        let own = self.frame.callables.iter().rev().filter(|c| (c.member, c.sym) == (member, sym));
+        own.map(|c| self.seen_from_here(c)).collect()
     }
 
     fn seen_from_here(&self, c: &LocalCallable) -> u32 {
         // A content block remembers nothing yet.
-        c.slot | if c.env != self.env && !self.in_content { FOREIGN } else { 0 }
+        let own = self.in_content || self.frame.callables.iter().any(|o| o.slot == c.slot && o.env == self.env);
+        c.slot | if own { 0 } else { FOREIGN }
     }
 
     /// Lets a call look in these slots first.
-    pub(super) fn chain(&mut self, call: u32, slots: &[u32]) {
-        if slots.is_empty() {
+    pub(super) fn chain(&mut self, call: u32, slots: &[u32], state: u32) {
+        if slots.is_empty() && state == NONE {
             return;
         }
-        let slots = self.tpl(slots);
+        let chain = self.push_chain(slots, self.ast.calls[call as usize].slot, state);
         let call = &mut self.ast.calls[call as usize];
-        self.ast.chains.push(Chain { slots, global: call.slot });
-        (call.whose, call.slot) = (Whose::Block, self.ast.chains.len() as u32 - 1);
+        (call.whose, call.slot) = (Whose::Block, chain);
         (call.quick, call.then) = (Quick::No, Quick::No);
+    }
+
+    pub(super) fn push_chain(&mut self, slots: &[u32], global: u32, state: u32) -> u32 {
+        let slots = self.tpl(slots);
+        self.ast.chains.push(Chain { slots, global, state });
+        self.ast.chains.len() as u32 - 1
     }
 
     /// Notes the local variables, functions and mixins that a call may ask for
@@ -1328,14 +1338,20 @@ impl<'a> Parser<'_, 'a> {
     }
 
     fn note_callables(&mut self, call: u32) {
-        if self.frame.callables.is_empty() && !self.in_block {
+        if self.frame.callables.is_empty() && self.frame.states.is_empty() && !self.in_block {
             return;
         }
         let mut all: Vec<(u32, Vec<u32>)> = Vec::new();
+        for (name, _) in &self.frame.states {
+            if let Some((member, name)) = remembered_callable(self.v.text(*name)) {
+                let sym = self.v.intern(name);
+                all.push((sym | if member == Member::Mixin { MIXIN } else { 0 }, Vec::new()));
+            }
+        }
         for c in self.frame.callables.iter().rev() {
             add_name(&mut all, c.name(), self.seen_from_here(c));
         }
-        let found = self.chains_of(&all);
+        let found = self.chains_of(&all, true);
         self.ast.callables_in_sight.push((call, found.start, found.len));
         if self.in_block {
             let what = Name::Callables(self.ast.callables_in_sight.len() - 1);
@@ -1343,12 +1359,13 @@ impl<'a> Parser<'_, 'a> {
         }
     }
 
-    pub(super) fn chains_of(&mut self, all: &[(u32, Vec<u32>)]) -> Tpl {
+    pub(super) fn chains_of(&mut self, all: &[(u32, Vec<u32>)], remember: bool) -> Tpl {
         let mut found = self.vec();
         for (name, slots) in all {
-            let slots = self.tpl(slots);
-            self.ast.chains.push(Chain { slots, global: NONE });
-            found.extend([*name, self.ast.chains.len() as u32 - 1]);
+            let member = if name & MIXIN != 0 { Member::Mixin } else { Member::Function };
+            let state = if remember { self.callable_state(member, name & !MIXIN) } else { None };
+            let chain = self.push_chain(slots, NONE, state.unwrap_or(NONE));
+            found.extend([*name, chain]);
         }
         self.tpl_of(found)
     }

@@ -8,6 +8,24 @@ use crate::values::builtins::Builtin;
 use crate::values::signatures;
 use crate::values::*;
 
+/// Where the parts of the program are that a clash is about.
+pub struct ClashPlaces {
+    clash: Clash,
+    /// The block of each `@media` that ran, how much there was before it, and
+    /// where its last query is.
+    queries: Vec<(Span, u32, Span)>,
+    /// The compound selectors of the rule in the clash: the index of the
+    /// selector in the list, the text, the place, and that of the selector up to
+    /// there.
+    compounds: Vec<(u32, String, Span, Span)>,
+}
+
+impl ClashPlaces {
+    pub fn of(clash: Clash) -> Self {
+        ClashPlaces { clash, queries: Vec::new(), compounds: Vec::new() }
+    }
+}
+
 impl<'a> Engine<'a> {
     /// An error as people read it, with the calls that led to it.
     pub fn describe(&self, e: &Error) -> String {
@@ -87,6 +105,100 @@ impl<'a> Engine<'a> {
         e
     }
 
+    /// Notes where the last query of the `@media` with this block is.
+    #[cold]
+    #[inline(never)]
+    pub(super) fn note_query(&mut self, text: u32, query: Tpl, block: Span, i: u32) {
+        let text = self.v.text(text);
+        let mut depth = 0;
+        let mut queries = text.rsplit(|c| {
+            depth += i32::from(c == ')') - i32::from(c == '(');
+            c == ',' && depth == 0
+        });
+        let last = queries.next().unwrap().trim();
+        let start = last.as_ptr() as usize - text.as_ptr() as usize;
+        let mut place = self.source_of(text, (start, start + last.len()), query, i);
+        // After an expression, places in the text are off by one.
+        if !last.starts_with("not (") && !last.contains(" and not (") {
+            place.1 = place.0 + self.files.sources.text(place).trim_end().len() as u32;
+        }
+        let before = self.sheet.len();
+        self.clash.as_mut().unwrap().queries.push((block, before, place));
+    }
+
+    /// Notes where the compound selectors of the rule that was just opened are,
+    /// if the clash is about that one.
+    #[cold]
+    #[inline(never)]
+    pub(super) fn note_compounds(&mut self, text: u32, sel: Tpl, i: u32) {
+        let Against::Rule(node, _) = self.clash.as_ref().unwrap().clash.against else { return };
+        if node != self.sheet.rule_node() {
+            return;
+        }
+        let text = self.v.text(text);
+        let mut found: Vec<(u32, usize, usize)> = Vec::new();
+        let (mut depth, mut part, mut start) = (0, 0, 0);
+        for (at, c) in text.char_indices().chain([(text.len(), ',')]) {
+            depth += i32::from(matches!(c, '(' | '[')) - i32::from(matches!(c, ')' | ']'));
+            if depth > 0 || !matches!(c, ' ' | '\t' | '\n' | '\r' | ',' | '>' | '+' | '~') {
+                continue;
+            }
+            if at > start {
+                found.push((part, start, at));
+            }
+            start = at + 1;
+            part += u32::from(c == ',');
+        }
+        for (k, &(part, start, end)) in found.iter().enumerate() {
+            let place = self.source_of(text, (start, end), sel, i);
+            // The end of it with the combinators after it.
+            let to = found.get(k + 1).map_or(text.len(), |next| next.1);
+            let to = text[..to].trim_end_matches(|c: char| c == ',' || c.is_ascii_whitespace()).len();
+            let first = found.iter().find(|f| f.0 == part).unwrap().1;
+            let up_to = self.source_of(text, (first, to), sel, i);
+            self.clash.as_mut().unwrap().compounds.push((part, text[start..end].to_owned(), place, up_to));
+        }
+    }
+
+    /// Finds the places of a clash between an `@extend` and what it extends.
+    #[cold]
+    pub(super) fn place_clash(&mut self, mut e: Box<Error>) -> Box<Error> {
+        let ClashPlaces { clash, queries, compounds } = self.clash.take().unwrap();
+        let last_query = |(block, node): (Span, u32)| {
+            queries.iter().rfind(|q| q.0 == block && q.1 <= node).map_or(Span(0, 0), |q| q.2)
+        };
+        let (about, media) = self.sheet.place_of(Step::Extend(clash.about));
+        let media = media.map_or(Span(0, 0), last_query);
+        let (label, others) = match clash.against {
+            Against::Extend(first) => {
+                let (first, its_media) = self.sheet.place_of(Step::Extend(first));
+                let its_media = its_media.map_or(Span(0, 0), last_query);
+                let others = [(media, "second extension @media"), (first, "first extension"), (its_media, "first extension @media")];
+                ("second extension", others.to_vec())
+            }
+            Against::Rule(node, known) => {
+                let target = self.sheet.target(&self.v, clash.about);
+                let has = |c: &str| c.match_indices(target).any(|(i, _)| !c[i + target.len()..].bytes().next().is_some_and(is_name));
+                let near: Vec<_> = compounds.iter().filter(|c| known.is_none_or(|k| k.0 == c.0)).collect();
+                let found = near.iter().find(|c| has(&c.1)).or(near.first()).map_or(Span(0, 0), |c| if c.1 == target { c.2 } else { c.3 });
+                let mut others = vec![(media, "extension @media"), (found, "extended selector")];
+                let mut around = self.sheet.place_of(Step::Rule(node)).1;
+                if let Some((_, by)) = known {
+                    around = self.sheet.place_of(Step::Extend(by)).1;
+                    if let (Some(first), Some(last)) = (near.first(), near.last()) {
+                        others.push((Span(first.2 .0, last.2 .1), "target selector"));
+                    }
+                }
+                others.extend(around.map(|around| (last_query(around), "extended selector @media")));
+                ("extension", others)
+            }
+        };
+        let others = others.into_iter().map(|(span, label)| (Place::Source(span), label.to_owned())).collect();
+        e.clash = None;
+        e.marks = Some(Marks::with(about, label, others));
+        e
+    }
+
     /// An error reached the rule `node`, which is the statement `i` with this
     /// selector. If that is to blame, this finds out which part.
     #[cold]
@@ -145,6 +257,7 @@ impl<'a> Engine<'a> {
         // In the indented syntax comments are not part of a selector, and places
         // after them are off.
         let indented = self.v.text(self.files.sources.find(whole.0).0).ends_with(".sass");
+        let media = text.starts_with("@media");
         let mut at = 0;
         if let Some(rest) = text.strip_prefix('@') {
             at = 1 + rest.bytes().take_while(|&c| is_name(c)).count();
@@ -157,8 +270,9 @@ impl<'a> Engine<'a> {
             let part = self.ast.extra[k as usize];
             if part & EXPR == 0 {
                 let piece = self.v.text(part);
-                // Comments and the space around them are not in the template.
-                while at < text.len() && !text[at..].starts_with(piece) {
+                // Comments and the space around them are not in the template. Dart
+                // Sass overlooks that in media queries.
+                while !media && at < text.len() && !text[at..].starts_with(piece) {
                     let comment = text[at..].starts_with("//");
                     at += if comment { text[at..].find('\n').unwrap_or(1) } else { 1 };
                     at += (at..=text.len()).position(|i| text.is_char_boundary(i)).unwrap_or(0);
@@ -176,14 +290,14 @@ impl<'a> Engine<'a> {
                 self.v.cut_draft(mark);
                 let open = text[..(span.0 - whole.0) as usize].rfind("#{").unwrap_or(0);
                 at = (span.1 - whole.0) as usize;
-                at += space(&text[at..]) + 1;
+                at += space(text.get(at..).unwrap_or_default()) + 1;
                 without_comments = at;
                 let source = Span(whole.0 + open as u32, whole.0 + at as u32);
                 pieces.push(Piece { end: done, source, expr: Some(span) });
             }
         }
         // What follows up to the block belongs to a selector.
-        let rest = &text[at..];
+        let rest = text.get(at..).unwrap_or_default();
         let mut after = &rest[..space(rest)];
         let selector = !text.starts_with('@') || text.starts_with("@at-root");
         if !selector {

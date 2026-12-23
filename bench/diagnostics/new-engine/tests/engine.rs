@@ -128,6 +128,39 @@ fn finds_files_by_url() {
     }
 }
 
+/// Dart Sass remembers in which block it found a function or mixin, so one that
+/// a file with modules of its own defines closer by may go unnoticed.
+#[test]
+fn finds_what_imports_in_blocks_define() {
+    let uses = "@use \"sass:math\"; @mixin x { m: 2 }";
+    let entry = "@mixin x { o: 1 } @if true { .z { @include x } } .a { @import \"m\"; @include x } .b { @import \"m\"; @include x }";
+    let css = ".z {\n  o: 1;\n}\n\n.a {\n  o: 1;\n}\n\n.b {\n  m: 2;\n}\n";
+    assert_eq!(run(&[("a.scss", entry), ("m.scss", uses)]).as_deref(), Ok(css));
+    let forwards = [
+        ("a.scss", ".a { @import \"b\"; x: $a f() $b }"),
+        ("b.scss", "@use \"sass:math\"; @import \"c\"; $b: $a; @forward \"d\";"),
+        ("c.scss", "@forward \"e\";"),
+        ("d.scss", "@function f() { @return 1 }"),
+        ("e.scss", "$a: 2;"),
+    ];
+    let error = run(&forwards).unwrap_err();
+    assert!(error.starts_with("Error: @forward rules must be written before any other rules."), "{error}");
+    let forwards = [("b.scss", "@use \"sass:math\"; @forward \"d\"; @import \"c\"; $b: $a;"), forwards[2], forwards[3], forwards[4]];
+    let entry = |text| [&[("a.scss", text)], &forwards[..]].concat();
+    assert_eq!(run(&entry(".a { @import \"b\"; x: f() $b }")).as_deref(), Ok(".a {\n  x: 1 2;\n}\n"));
+    assert!(run(&entry(".a { @import \"b\"; x: $a }")).unwrap_err().starts_with("Error: Undefined variable."));
+}
+
+/// The queries and selectors are found by what their text was when they ran.
+#[test]
+fn places_errors_across_media_queries() {
+    let source = "@mixin m($q) { @media #{$q} { .y { @extend .x !optional } } } .#{x} { b: c } @include m(print)";
+    let error = run(&[("a.scss", source)]).unwrap_err();
+    for marked in ["^ extension", "    ━━ extension @media", "  ━━━━━ extended selector"] {
+        assert!(error.contains(marked), "{marked}\n{error}");
+    }
+}
+
 /// Dart Sass takes the place of what an `@extend` adds from the extender, and
 /// that of `&` from the parent.
 #[test]
@@ -642,10 +675,6 @@ fn defines_mixins_and_functions_in_blocks() {
         let error = run(&[("a.scss", source)]).unwrap_err();
         assert!(error.contains(message), "{error}");
     }
-    // Which `m` is meant depends on whether Dart Sass looked for it before.
-    let source = "@mixin m { b: c } a { @import 'b'; @include m }";
-    let error = run(&[("a.scss", source), ("b.scss", "@use 'sass:map'; @mixin m { d: e }")]).unwrap_err();
-    assert!(error.starts_with("unsupported"), "{error}");
 }
 
 #[test]

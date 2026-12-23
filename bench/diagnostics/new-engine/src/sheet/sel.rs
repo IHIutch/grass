@@ -1221,11 +1221,11 @@ impl Sels {
     pub fn written_parts(&self, sel: u32, parents: usize, implicit: bool) -> Vec<Written> {
         let mut all: Vec<Vec<Written>> = Vec::new();
         for (i, &c) in self.complexes_of(sel).iter().enumerate() {
-            let compounds = self.tokens_of(c).split(|&t| t >= COMB).filter(|c| !c.is_empty());
+            let mut compounds = self.tokens_of(c).split(|&t| t >= COMB).filter(|c| !c.is_empty());
             let has_parent = self.tokens_of(c).iter().any(|&t| self.has_parent(t));
             let several = compounds.clone().filter(|c| self.simples[c[0] as usize].kind == SimpleKind::Parent).count();
             let results = if has_parent { parents.pow(several as u32) } else if implicit { parents } else { 1 };
-            let bare = compounds.last().is_some_and(|c| c.len() == 1 && self.is_bare(c[0]));
+            let bare = compounds.next_back().is_some_and(|c| c.len() == 1 && self.is_bare(c[0]));
             all.push((0..results).map(|r| if bare { Written::Parent(r % parents) } else { Written::Own(i) }).collect());
         }
         let most = all.iter().map(Vec::len).max().unwrap_or(0);

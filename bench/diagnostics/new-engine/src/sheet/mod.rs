@@ -89,12 +89,17 @@ impl Sheet {
     }
 
     /// Where a step is, and the block of the `@media` around it. A rule starts
-    /// at its `{` here.
-    pub fn place_of(&self, step: Step) -> (Span, Option<Span>) {
+    /// at its `{` here. With that comes the number of the rule.
+    pub fn place_of(&self, step: Step) -> (Span, Option<(Span, u32)>) {
         match step {
             Step::Extend(i) => self.extends.place(i),
-            Step::Rule(node) => (self.out.nodes[node as usize].span, self.out.media(node).map(|n| n.span)),
+            Step::Rule(node) => (self.out.nodes[node as usize].span, self.out.media(node).map(|n| (n.span, node))),
         }
+    }
+
+    /// How many nodes there are.
+    pub fn len(&self) -> u32 {
+        self.out.nodes.len() as u32
     }
 
     /// What an `@extend` extends.
