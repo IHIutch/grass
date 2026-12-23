@@ -3,6 +3,7 @@
 
 use super::eval::*;
 use crate::program::*;
+use crate::sheet::{find_name, Written};
 use crate::values::builtins::Builtin;
 use crate::values::signatures;
 use crate::values::*;
@@ -12,6 +13,17 @@ impl<'a> Engine<'a> {
     pub fn describe(&self, e: &Error) -> String {
         let inner = e.marks.as_ref().filter(|_| !e.in_trace).map(|marks| &marks.place);
         self.style.error(&self.v, &self.files.sources, e, &self.trace(inner))
+    }
+
+    /// The message about an argument that is not a selector shows its text.
+    pub(super) fn in_argument(&self, mut e: Box<Error>) -> Box<Error> {
+        if let Some(Marks { place: place @ Place::Text { name: None, .. }, .. }) = &e.marks {
+            let trace = [(place.clone(), "root stylesheet".to_owned())];
+            let shown = self.style.error(&self.v, &self.files.sources, &e, &trace);
+            e.message = shown["Error: ".len()..].to_owned();
+            e.marks = None;
+        }
+        e
     }
 
     /// The calls running now, innermost first, after a place in the last one.
@@ -34,7 +46,7 @@ impl<'a> Engine<'a> {
     /// Places an error at the last load.
     #[cold]
     pub(super) fn at_load(&self, mut e: Box<Error>) -> Box<Error> {
-        if let (None, None, Some(frame)) = (&e.marks, &e.clash, self.run.frames.last()) {
+        if let (None, None, None, Some(frame)) = (&e.marks, &e.clash, &e.misfit, self.run.frames.last()) {
             e = located(e, frame.at);
             e.in_trace = true;
         }
@@ -50,6 +62,58 @@ impl<'a> Engine<'a> {
             marks.others = others;
         }
         e
+    }
+
+    /// The selector `text` of the rule that is the statement `i` failed. If a
+    /// parent is to blame, only `in_parent` finds the place.
+    #[cold]
+    #[inline(never)]
+    pub(super) fn in_selector(&mut self, mut e: Box<Error>, text: u32, sel: Tpl, i: u32) -> Box<Error> {
+        let Some(misfit) = &mut e.misfit else { return self.in_template(e, sel, i) };
+        misfit.rule = self.sheet.parent_node();
+        let (text, child) = (self.v.text(text), self.v.text(misfit.child));
+        let start = find_name(text, child);
+        let place = self.source_of(text, (start, start + child.len()), sel, i);
+        e.others = Some(("outer selector", vec![(Place::Source(place), "parent selector".to_owned())]));
+        e
+    }
+
+    /// An error reached the rule `node`, which is the statement `i` with this
+    /// selector. If that is to blame, this finds out which part.
+    #[cold]
+    #[inline(never)]
+    pub(super) fn in_parent(&mut self, mut e: Box<Error>, node: u32, text: u32, sel: Tpl, i: u32) -> Box<Error> {
+        let Some(misfit) = e.misfit.as_mut().filter(|misfit| misfit.rule == node) else { return e };
+        let (parent, part) = match self.sheet.written_parts(node) {
+            Ok((parent, parts)) => (parent, parts[misfit.parent]),
+            Err(e) => return e,
+        };
+        match part {
+            Written::Parent(i) => (misfit.rule, misfit.parent) = (parent.unwrap(), i),
+            Written::Own(k) => {
+                let part = match self.sheet.selector_places(&mut self.v, text) {
+                    Ok(places) => places[k],
+                    Err(e) => return e,
+                };
+                let place = if misfit.simple { part.simple } else { part.compound };
+                e.misfit = None;
+                let place = self.source_of(self.v.text(text), place, sel, i);
+                return located(e, place);
+            }
+        }
+        e
+    }
+
+    /// Where a part of the text of a template was written.
+    pub(super) fn source_of(&mut self, text: &str, (start, end): (usize, usize), t: Tpl, i: u32) -> Span {
+        let e = error_in::<()>(text, start, end, "").unwrap_err();
+        let tell = self.v.tell;
+        let e = self.in_template(e, t, i);
+        self.v.tell = tell;
+        match e.marks {
+            Some(Marks { place: Place::Source(span), .. }) => span,
+            _ => Span(0, 0),
+        }
     }
 
     /// Finds where the text of an error comes from: the template `t` of the

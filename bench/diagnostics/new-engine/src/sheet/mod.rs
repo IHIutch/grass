@@ -28,7 +28,7 @@ pub use map::Map;
 use media::{Media, MediaTable};
 use modules::{Modules, Part};
 use out::{Kind, Out, ROOT};
-pub use sel::{Bogus, Written};
+pub use sel::{find_name, Bogus, Written};
 use sel::Sels;
 
 /// Where in the stylesheet the program is.
@@ -200,6 +200,11 @@ impl Sheet {
         self.sels.bogus_parts(v, self.out.nodes[rule as usize].a)
     }
 
+    /// The node of the rule that `&` stands for.
+    pub fn parent_node(&self) -> u32 {
+        self.at.outer_node
+    }
+
     /// The node of the rule being printed.
     pub fn rule_node(&self) -> u32 {
         self.at.rule_node
@@ -211,7 +216,7 @@ impl Sheet {
     }
 
     /// Where the parts of a selector text are.
-    pub fn selector_places(&mut self, v: &mut Values, text: u32) -> R<Vec<(usize, usize)>> {
+    pub fn selector_places(&mut self, v: &mut Values, text: u32) -> R<Vec<sel::Spots>> {
         self.sels.places(v, text)
     }
 
@@ -490,7 +495,7 @@ impl Sheet {
     /// Calls a function of `sass:selector`.
     #[cold]
     pub fn selector_function(&mut self, v: &mut Values, function: OfSelectors, a: &[V]) -> R<V> {
-        self.sels.call(v, function, a)
+        self.sels.call(v, &self.out, function, a)
     }
 
     /// The value of `&`.

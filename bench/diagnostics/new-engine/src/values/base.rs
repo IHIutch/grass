@@ -53,6 +53,22 @@ pub struct Error {
     pub others: Option<(&'static str, Vec<(Place, String)>)>,
     /// How to find the places of a clash between an `@extend` and a rule.
     pub clash: Option<Clash>,
+    /// The same for a parent selector that cannot take the place of `&`.
+    pub misfit: Option<Misfit>,
+}
+
+/// A parent selector that cannot have a suffix or anything else behind it.
+#[derive(Clone, Copy)]
+pub struct Misfit {
+    /// The first output node of its rule, or NONE.
+    pub rule: u32,
+    /// Which selector in its list it is.
+    pub parent: usize,
+    /// Whether the message is about the last simple selector in it, or about
+    /// the last compound selector.
+    pub simple: bool,
+    /// The text of the `&` with its suffix.
+    pub child: u32,
 }
 
 /// An `@extend` or a rule, by its number in the output.
@@ -96,6 +112,7 @@ pub fn error<T>(message: impl Into<String>) -> R<T> {
         in_trace: false,
         others: None,
         clash: None,
+        misfit: None,
     }))
 }
 
@@ -114,7 +131,8 @@ pub fn error_in<T>(text: &str, start: usize, end: usize, message: impl Into<Stri
     error_at(message, Marks { place, label: None, others: Vec::new() })
 }
 
-/// An error that waits for its place, which gets a label then.
+/// An error that waits for its place, which gets a label then. If it has one
+/// already, the other one is added to it.
 #[cold]
 #[inline(never)]
 pub fn error_with<T>(message: impl Into<String>, label: &'static str, others: Vec<(Place, String)>) -> R<T> {
@@ -171,11 +189,14 @@ pub fn plural(noun: &str, count: usize) -> String {
 #[cold]
 #[inline(never)]
 pub fn located(mut e: Box<Error>, span: Span) -> Box<Error> {
-    if e.marks.is_none() {
-        e.marks = Some(match e.others.take() {
-            Some((label, others)) => Marks::with(span, label, others),
-            None => Marks::at(span),
-        });
+    if e.misfit.is_some() {
+        return e;
+    }
+    match (&mut e.marks, e.others.take()) {
+        (Some(marks), Some((label, _))) => marks.others.push((Place::Source(span), label.to_owned())),
+        (Some(_), None) => {}
+        (None, Some((label, others))) => e.marks = Some(Marks::with(span, label, others)),
+        (None, None) => e.marks = Some(Marks::at(span)),
     }
     e
 }

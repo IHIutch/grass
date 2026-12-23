@@ -1370,11 +1370,13 @@ impl<'a> Engine<'a> {
         if let Some(start) = self.sheet.maps().then(|| self.start_of_value(sel)).flatten() {
             self.sheet.comes_from(start, start);
         }
-        self.sheet.open_rule(&mut self.v, text, span).map_err(|e| self.in_template(e, sel, i))?;
-        if self.v.tell {
-            return self.watched_rule(sel, text, body, i);
+        self.sheet.open_rule(&mut self.v, text, span).map_err(|e| self.in_selector(e, text, sel, i))?;
+        let (node, base) = (self.sheet.rule_node(), self.run.base);
+        let done = if self.v.tell { self.watched_rule(sel, text, body, i) } else { self.exec(body).map(|_| ()) };
+        if let Err(e) = done {
+            self.run.base = base;
+            return Err(self.in_parent(e, node, text, sel, i));
         }
-        self.exec(body)?;
         self.sheet.close_rule();
         Ok(())
     }
@@ -1394,7 +1396,6 @@ impl<'a> Engine<'a> {
             self.sheet.no_bogus_extender(node)?;
         }
         self.run.rules.pop();
-        self.sheet.close_rule();
         Ok(())
     }
 
@@ -1973,7 +1974,8 @@ impl<'a> Engine<'a> {
     #[inline(never)]
     fn answer(&mut self, ask: Ask, a: &[V]) -> R<V> {
         if let Ask::Selectors(function) = ask {
-            return self.sheet.selector_function(&mut self.v, function, a);
+            let done = self.sheet.selector_function(&mut self.v, function, a);
+            return done.map_err(|e| self.in_argument(e));
         }
         if ask == Ask::AcceptsContent {
             let K::Mixin(f) = a[0].k() else {

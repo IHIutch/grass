@@ -122,7 +122,7 @@ impl Style {
                     ((!name.is_empty()).then(|| self.path(name)), Some(path), text, lines, start, start + (span.1 - span.0) as usize)
                 }
                 Place::Text { name, text, start, end } => {
-                    (name.map(str::to_owned), None, &text[..], Lines::new(text), *start, *end)
+                    (name.filter(|name| !name.is_empty()).map(str::to_owned), None, &text[..], Lines::new(text), *start, *end)
                 }
             };
             let known = files.iter().position(|f| path.is_some() && f.1 == path || path.is_none() && name.is_some() && f.0 == name);
@@ -194,7 +194,7 @@ impl Style {
                         let (path, _, at) = sources.place(span.0);
                         (self.path(v.text(path)), at)
                     }
-                    Place::Text { name, text, start, .. } => (name.unwrap_or("-").to_owned(), Lines::new(text).at(*start)),
+                    Place::Text { name, text, start, .. } => (name.filter(|name| !name.is_empty()).unwrap_or("-").to_owned(), Lines::new(text).at(*start)),
                 };
                 format!("{path} {}:{}", at.line + 1, at.column + 1)
             })

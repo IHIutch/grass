@@ -106,8 +106,6 @@ fn refuses_what_it_does_not_support() {
         "a { *width: 1px }",
         "@#{media} print { a { b: c } }",
         "@IF true { a { b: c } }",
-        // Selectors.
-        "a|b { c: d }",
         // Errors that Dart Sass reports only if the code runs.
         "@if false { a { b: if(1, 2) } }",
         // Values.
@@ -121,8 +119,6 @@ fn refuses_what_it_does_not_support() {
         "a { b: random() }",
         "a { b: unique-id() }",
         "a { b: round($number: 1.5) }",
-        "a { b: selector-extend('a', 'a', 'b') }",
-        "a { b: is-superselector('a', 'b') }",
         "a { b: call('x') }",
         "@use 'sass:meta'; a { b: call(get-function(calc-name, $module: meta), calc(1px + 1%)) }",
         "@use 'sass:meta' as *; a { b: calc-name(calc(1px + 1%)) }",

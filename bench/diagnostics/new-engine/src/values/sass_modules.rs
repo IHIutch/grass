@@ -133,14 +133,14 @@ const MODULES: [(&str, &[(&str, &str)]); 7] = [
     (
         "selector",
         &[
-            ("is-superselector", ""),
+            ("is-superselector", "is-superselector"),
             ("simple-selectors", "simple-selectors"),
             ("parse", "selector-parse"),
             ("nest", "selector-nest"),
             ("append", "selector-append"),
-            ("extend", ""),
-            ("replace", ""),
-            ("unify", ""),
+            ("extend", "selector-extend"),
+            ("replace", "selector-replace"),
+            ("unify", "selector-unify"),
         ],
     ),
     (

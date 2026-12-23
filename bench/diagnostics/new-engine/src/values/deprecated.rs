@@ -99,6 +99,18 @@ impl Values<'_> {
         }
     }
 
+    /// A selector passed as `$name` has combinators in wrong places.
+    pub fn say_bogus_argument(&mut self, name: &str, selector: &str) {
+        if !self.tell {
+            return;
+        }
+        let text = format!(
+            "${name}: {selector} is not valid CSS.\nThis will be an error in Dart Sass 2.0.0.\n\nMore info: \
+             https://sass-lang.com/d/bogus-combinators"
+        );
+        self.say(Deprecation::BogusCombinators, text);
+    }
+
     /// What to write to keep how a number was understood, whatever its unit.
     fn unit_suggestion(&self, unit: u32, name: &str, becomes: &str) -> String {
         let ComplexUnit { num: over, den: under } = self.unit_parts(unit);

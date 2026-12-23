@@ -265,16 +265,8 @@ impl Engine<'_> {
         }
         let text = self.v.text(open.text).to_owned();
         let own = self.sheet.selector_places(&mut self.v, open.text)?;
-        let own: Vec<Span> = own.into_iter().map(|(start, end)| {
-            let e = error_in::<()>(&text, start, end, "").unwrap_err();
-            let tell = self.v.tell;
-            let e = self.in_template(e, open.sel, open.stmt);
-            self.v.tell = tell;
-            match e.marks {
-                Some(Marks { place: Place::Source(span), .. }) => span,
-                _ => Span(0, 0),
-            }
-        }).collect();
+        let own: Vec<Span> =
+            own.into_iter().map(|part| self.source_of(&text, part.whole, open.sel, open.stmt)).collect();
         let parents = match parent {
             Some(parent) if parts.iter().any(|p| matches!(p, Written::Parent(_))) => self.places_of(parent)?,
             _ => Vec::new(),

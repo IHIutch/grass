@@ -38,6 +38,10 @@ pub enum OfSelectors {
     Simple,
     Nest,
     Append,
+    IsSuper,
+    Extend,
+    Replace,
+    Unify,
 }
 
 /// How a built-in function gets its result.
@@ -82,8 +86,9 @@ const fn calc(name: &'static str, kind: CalcKind, f: Option<F>) -> Builtin {
 const fn ask(name: &'static str, params: &'static [&'static str], ask: Ask) -> Builtin {
     Builtin { name, params, min: 1, rest: false, keywords: false, calc: None, does: Does::Ask(ask) }
 }
-const fn selectors(name: &'static str, of: OfSelectors) -> Builtin {
-    Builtin { name, params: &[], min: 0, rest: true, keywords: false, calc: None, does: Does::Ask(Ask::Selectors(of)) }
+/// Without parameters, it takes any number of arguments.
+const fn selectors(name: &'static str, params: &'static [&'static str], of: OfSelectors) -> Builtin {
+    Builtin { min: params.len(), rest: params.is_empty(), ..ask(name, params, Ask::Selectors(of)) }
 }
 const fn no(name: &'static str) -> Builtin {
     Builtin { name, params: &[], min: 0, rest: true, keywords: false, calc: None, does: Does::Nothing }
@@ -347,14 +352,14 @@ pub static BUILTINS: &[Builtin] = &[
     // The parser handles its calls.
     no("if"),
     // Selectors.
-    no("is-superselector"),
-    ask("simple-selectors", &["selector"], Ask::Selectors(OfSelectors::Simple)),
-    ask("selector-parse", &["selector"], Ask::Selectors(OfSelectors::Parse)),
-    selectors("selector-nest", OfSelectors::Nest),
-    selectors("selector-append", OfSelectors::Append),
-    no("selector-extend"),
-    no("selector-replace"),
-    no("selector-unify"),
+    selectors("is-superselector", &["super", "sub"], OfSelectors::IsSuper),
+    selectors("simple-selectors", &["selector"], OfSelectors::Simple),
+    selectors("selector-parse", &["selector"], OfSelectors::Parse),
+    selectors("selector-nest", &[], OfSelectors::Nest),
+    selectors("selector-append", &[], OfSelectors::Append),
+    selectors("selector-extend", &["selector", "extendee", "extender"], OfSelectors::Extend),
+    selectors("selector-replace", &["selector", "original", "replacement"], OfSelectors::Replace),
+    selectors("selector-unify", &["selector1", "selector2"], OfSelectors::Unify),
     // Colors.
     f("rgb", &["red", "green", "blue", "alpha"], 1, |e, a| colors::legacy(e, a, "rgb", Space::Rgb)),
     f("rgba", &["red", "green", "blue", "alpha"], 1, |e, a| colors::legacy(e, a, "rgba", Space::Rgb)),
