@@ -112,7 +112,8 @@ fn judge(input: &Input, cases: &Cases, root: &Path, case: &Path) -> Outcome {
 
 /// `root` is the `spec` directory and `filter` picks cases by path. `list`
 /// also lists the cases that are not wrong, or updates the list of those that
-/// pass. Returns whether nothing is wrong and no case got lost.
+/// pass, or ends at the first case that does not. Returns whether nothing is
+/// wrong and no case got lost.
 pub fn run(root: &Path, mut input: Input, filter: &str, list: &str) -> bool {
     input.mode = Mode::Verbose;
     input.load_paths = vec![root.to_str().unwrap().to_owned()];
@@ -150,6 +151,9 @@ pub fn run(root: &Path, mut input: Input, filter: &str, list: &str) -> bool {
                 };
                 current.lock().unwrap()[worker] = Some((&case.name, Instant::now()));
                 let Outcome { passes, kind, note } = judge(input, cases, root, &case.path);
+                if !passes && list == "first" {
+                    std::process::exit(1);
+                }
                 if passes {
                     passing.lock().unwrap().insert(&case.name);
                 }

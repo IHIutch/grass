@@ -66,6 +66,15 @@ fn usage() -> libc::rusage_info_v4 {
     }
 }
 
+/// Ends a process that a bug makes take all memory.
+fn watch_memory() {
+    while usage().ri_phys_footprint < 6 << 30 {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    println!("takes too much memory");
+    std::process::exit(1);
+}
+
 /// What a compile gives besides the CSS.
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 enum Mode {
@@ -244,9 +253,12 @@ fn main() {
         projects::Job::read(job.into()).load(&mut input);
     } else {
         let root = std::fs::canonicalize(root.expect("--root")).unwrap();
+        if ["spec", "projects", "crash"].contains(&&what[..]) {
+            std::thread::spawn(watch_memory);
+        }
         match &what[..] {
             "spec" => std::process::exit(i32::from(!spec::run(&root, input, &entry, &a))),
-            "projects" => std::process::exit(i32::from(!projects::run(&root, &entry))),
+            "projects" => std::process::exit(i32::from(!projects::run(&root, &entry, a == "first"))),
             "cost" => return projects::cost(&root, &entry),
             "crash" => std::process::exit(i32::from(!crash::run(&root, rounds, entry.parse().expect("a seed")))),
             _ => {}

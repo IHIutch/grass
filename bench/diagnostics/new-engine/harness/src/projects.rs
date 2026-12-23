@@ -148,8 +148,8 @@ pub fn cost(root: &Path, filter: &str) {
     }
 }
 
-/// Returns whether all are the same.
-pub fn run(root: &Path, filter: &str) -> bool {
+/// Returns whether all are the same. With `first` it ends at one that is not.
+pub fn run(root: &Path, filter: &str, first: bool) -> bool {
     let jobs = jobs(root, filter);
     let mut trees = BTreeMap::new();
     for job in &jobs {
@@ -167,6 +167,9 @@ pub fn run(root: &Path, filter: &str) -> bool {
                 let Some(job) = next.lock().unwrap().next() else { break };
                 let said = std::panic::catch_unwind(AssertUnwindSafe(|| job.judge(&trees[&job.root])));
                 if let Some(said) = said.unwrap_or_else(|_| Some("panic".to_owned())) {
+                    if first {
+                        std::process::exit(1);
+                    }
                     wrong.lock().unwrap().push(format!("[{}] {said}", job.name));
                 }
             };
