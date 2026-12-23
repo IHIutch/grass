@@ -68,8 +68,12 @@ fn usage() -> libc::rusage_info_v4 {
 }
 
 /// Ends a process that a bug makes take all memory.
+fn takes_too_much() -> bool {
+    usage().ri_phys_footprint > 6 << 30
+}
+
 fn watch_memory() {
-    while usage().ri_phys_footprint < 6 << 30 {
+    while !takes_too_much() {
         std::thread::sleep(std::time::Duration::from_millis(20));
     }
     println!("takes too much memory");
@@ -259,7 +263,7 @@ fn main() {
         projects::Job::read(job.into()).load(&mut input);
     } else {
         let root = std::fs::canonicalize(root.expect("--root")).unwrap();
-        if ["spec", "projects", "crash"].contains(&&what[..]) {
+        if ["spec", "projects"].contains(&&what[..]) {
             std::thread::spawn(watch_memory);
         }
         match &what[..] {

@@ -22,6 +22,11 @@ const ODD: [&str; 23] = [
 
 const WORKERS: usize = 8;
 
+thread_local! {
+    /// Where the last crash of a thread was.
+    static PLACE: std::cell::Cell<String> = const { std::cell::Cell::new(String::new()) };
+}
+
 /// `root` is target, with sass-spec and what gates/expected.mjs wrote.
 pub fn run(root: &Path, seconds: usize, seed: u64) -> bool {
     // sass-spec first, with a list of its cases, then the projects. For a case
@@ -39,7 +44,9 @@ pub fn run(root: &Path, seconds: usize, seed: u64) -> bool {
     let found = Mutex::new(BTreeMap::<String, (usize, String)>::new());
     let current = Mutex::new(vec![None::<(Instant, String)>; WORKERS]);
     let (count, left) = (AtomicUsize::new(0), AtomicUsize::new(WORKERS));
-    std::panic::set_hook(Box::new(|_| {}));
+    std::panic::set_hook(Box::new(|panic| {
+        PLACE.set(panic.location().map(|at| format!("{}:{}", at.file(), at.line())).unwrap_or_default());
+    }));
     std::thread::scope(|scope| {
         for worker in 0..WORKERS {
             let (inputs, found, current, count, left) = (&inputs, &found, &current, &count, &left);
@@ -60,6 +67,10 @@ pub fn run(root: &Path, seconds: usize, seed: u64) -> bool {
                     let path = &files[random(files.len())];
                     let name = path.to_str().unwrap();
                     let text = damage(&from.grass.files[path], &mut random);
+                    if text.windows(6).any(|w| w == b"@while") {
+                        // Damage can make it endless, in Dart Sass too.
+                        continue;
+                    }
                     current.lock().unwrap()[worker] = Some((Instant::now(), String::from_utf8_lossy(&text).into_owned()));
                     trees[which].insert(name.to_owned(), text);
                     let mut input = Input {
@@ -78,7 +89,7 @@ pub fn run(root: &Path, seconds: usize, seed: u64) -> bool {
                     if let Err(p) = result {
                         let said = p.downcast_ref::<String>().cloned();
                         let said = said.or(p.downcast_ref::<&str>().map(|s| (*s).to_owned())).unwrap_or_default();
-                        note(found, format!("crash: {said}"), text);
+                        note(found, format!("crash at {}: {said}", PLACE.take()), text);
                     }
                 }
                 left.fetch_sub(1, Relaxed);
@@ -86,8 +97,11 @@ pub fn run(root: &Path, seconds: usize, seed: u64) -> bool {
             std::thread::Builder::new().stack_size(256 << 20).spawn_scoped(scope, work).unwrap();
         }
         while left.load(Relaxed) > 0 {
-            std::thread::sleep(Duration::from_millis(50));
-            let slow = current.lock().unwrap().iter().flatten().find(|c| c.0.elapsed().as_secs() > 10).cloned();
+            std::thread::sleep(Duration::from_millis(20));
+            let most = if crate::takes_too_much() { 0 } else { 10_000 };
+            // Of those that run now the first is the one that fills the memory.
+            let first = current.lock().unwrap().iter().flatten().min_by_key(|c| c.0).cloned();
+            let slow = first.filter(|c| c.0.elapsed().as_millis() > most);
             if let Some((_, text)) = slow {
                 note(&found, "hangs".to_owned(), text);
                 report(&found, &count);
@@ -102,7 +116,9 @@ type Found = Mutex<BTreeMap<String, (usize, String)>>;
 
 /// Keeps the shortest stylesheet for each kind of crash.
 fn note(found: &Found, said: String, text: String) {
-    let kind: String = said.chars().map(|c| if c.is_ascii_digit() { '0' } else { c }).take(110).collect();
+    let (place, said) = said.split_once(": ").unwrap_or((&said, ""));
+    let what = said.chars().map(|c| if c.is_ascii_digit() { '0' } else { c }).take(110);
+    let kind = format!("{place}: {}", what.collect::<String>());
     let mut found = found.lock().unwrap();
     let (n, shortest) = found.entry(kind).or_insert((0, text.clone()));
     *n += 1;
