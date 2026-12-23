@@ -3,7 +3,7 @@
 # no entry that is Sass as it is, so they get the one that gates/entries has.
 # The other scripts take such a directory.
 # usage: corpus.sh CORPUS_DIR NEW_DIR
-entries=$(cd "$(dirname "$0")/entries" && pwd) corpus=$(cd "$1" && pwd) || exit 1
+entries=$(cd "$(dirname "$0")/entries" && pwd) && corpus=$(cd "$1" && pwd) || exit 1
 mkdir -p "$2" && cd "$2" || exit 1
 for project in "$corpus"/*; do
   name=$(basename "$project")
