@@ -179,13 +179,15 @@ impl<'a> Engine<'a> {
         // What follows up to the block belongs to a selector.
         let rest = &text[at..];
         let mut after = &rest[..space(rest)];
-        if text.starts_with("@extend") {
+        let selector = !text.starts_with('@') || text.starts_with("@at-root");
+        if !selector {
             after = "";
         } else if indented {
             after = &rest[..rest.len() - rest.trim_start_matches([' ', '\t']).len()];
         }
-        let newline = indented && !text.starts_with("@extend");
-        if done == 0 || start == done && e.message == "expected selector." {
+        let newline = indented && selector;
+        let after_space = ["expected selector.", "expected \")\".", "expected \"]\".", "expected more input."];
+        if done == 0 || start == done && after_space.contains(&e.message.as_str()) {
             // This was read too.
             (start, end) = (done + after.len(), done + after.len());
         }

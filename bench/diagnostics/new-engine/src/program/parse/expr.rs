@@ -215,18 +215,13 @@ impl<'a> Parser<'_, 'a> {
         let line = self.indent.line;
         let mut parts = self.vec();
         let mut from = self.at;
-        let mut brackets = 0;
-        // One bit per open bracket: 1 for `[`.
-        let mut kinds = 0u64;
+        let mut brackets: Vec<u8> = Vec::new();
         self.indent.skipped = 0;
         loop {
             match self.peek() {
                 0 if self.at >= self.s.len() => break,
-                b'{' | b'}' | b';' if brackets == 0 || selector => break,
-                c if line && brackets == 0 && is_newline(c) => {
-                    if self.escape_at_line_end() {
-                        return self.todo("an escape at the end of a line");
-                    }
+                b'{' | b'}' | b';' if brackets.is_empty() || selector => break,
+                c if line && brackets.is_empty() && is_newline(c) => {
                     if of != Text::Selector || !self.selector_goes_on(&parts, from) {
                         break;
                     }
@@ -234,17 +229,14 @@ impl<'a> Parser<'_, 'a> {
                 }
                 b'!' if selector => break,
                 c @ (b'(' | b'[') => {
-                    brackets += 1;
-                    kinds = kinds << 1 | u64::from(c == b'[');
+                    brackets.push(if c == b'(' { b')' } else { b']' });
                     self.at += 1;
                 }
                 c @ (b')' | b']') => {
-                    if brackets == 0 || brackets > 64 || kinds & 1 != u64::from(c == b']') {
-                        return self.todo("unbalanced brackets");
-                    }
-                    brackets -= 1;
-                    kinds >>= 1;
-                    self.at += 1;
+                    let Some(closing) = brackets.pop() else {
+                        return self.err(&format!("Unexpected \"{}\".", c as char));
+                    };
+                    self.expect(closing)?;
                 }
                 b'#' if self.peek_at(1) == b'{' => {
                     self.part(&mut parts, from, self.at);
@@ -253,24 +245,25 @@ impl<'a> Parser<'_, 'a> {
                     from = self.at;
                     self.indent.skipped = 0;
                 }
-                b'/' if self.peek_at(1) == b'/' || self.peek_at(1) == b'*' && line && of == Text::Selector => {
-                    if brackets > 0 && self.peek_at(1) == b'/' {
-                        return self.todo("// inside brackets");
-                    }
+                b'/' if self.peek_at(1) == b'/' && (brackets.is_empty() || self.indent.on)
+                    || self.peek_at(1) == b'*' && line && of == Text::Selector =>
+                {
                     self.part(&mut parts, from, self.at);
                     let start = self.at;
                     self.comment()?;
                     self.indent.skipped += self.at - start;
                     from = self.at;
                 }
-                b'/' if self.peek_at(1) == b'*' => self.comment()?,
+                b'/' if matches!(self.peek_at(1), b'*' | b'/') => self.comment()?,
                 b'"' | b'\'' => {
                     self.part(&mut parts, from, self.at);
                     self.raw_string(&mut parts)?;
                     from = self.at;
                 }
-                b'\\' if line && is_newline(self.peek_at(1)) => return self.todo("an escape at the end of a line"),
-                b'\\' => self.at += 2,
+                b'\\' => match escaped(self.src, self.at) {
+                    Some((_, end)) => self.at = end,
+                    None => return self.err_at("Expected escape sequence.", self.at + 1, self.at + 1),
+                },
                 _ => {
                     self.at += 1;
                     let mut at = self.at;
@@ -280,10 +273,6 @@ impl<'a> Parser<'_, 'a> {
                     self.at = at;
                 }
             }
-        }
-        // Only a block may follow a selector, which then says what is wrong.
-        if brackets > 0 && !(selector && self.peek() != b'{') {
-            return self.todo("unbalanced brackets");
         }
         let mut to = self.at;
         while to > from && is_space(self.s[to - 1]) {
@@ -444,7 +433,7 @@ impl<'a> Parser<'_, 'a> {
 
     pub(super) fn space_list(&mut self, within: Within) -> R<u32> {
         self.depth += 1;
-        if self.depth > 200 {
+        if self.depth > super::MOST_LEVELS {
             return self.todo("nesting this deep");
         }
         let (start, slashes, notices) = (self.at, self.paren_slashes, self.notices.len());
@@ -504,7 +493,7 @@ impl<'a> Parser<'_, 'a> {
     }
 
     pub(super) fn at_word(&self, word: &str) -> bool {
-        self.s[self.at..].starts_with(word.as_bytes()) && !is_name(self.peek_at(word.len()))
+        self.word_len(word).is_some()
     }
 
     /// Binary operators by precedence climbing.

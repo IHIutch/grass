@@ -1,7 +1,6 @@
 //! Media queries: parsing evaluated text and merging nested queries.
 
-use std::borrow::Cow;
-
+use super::sel::{Allow, P};
 use crate::values::*;
 
 #[derive(Clone, PartialEq, Eq)]
@@ -55,7 +54,20 @@ impl Query {
         if !self.kind.is_empty() && !self.conditions.is_empty() {
             s.push_str(" and ");
         }
-        s + &self.conditions.join(if self.all { " and " } else { " or " })
+        s + &self.joined([" and ", " or "])
+    }
+
+    /// The conditions with one of these between them.
+    fn joined(&self, words: [&str; 2]) -> String {
+        match &self.conditions[..] {
+            [only] if self.negated() => format!("not {}", &only["(not ".len()..only.len() - 1]),
+            all => all.join(words[usize::from(!self.all)]),
+        }
+    }
+
+    /// The parentheses around a condition with `not` are left out.
+    fn negated(&self) -> bool {
+        self.conditions.first().is_some_and(|c| c.starts_with("(not "))
     }
 
     fn all_types(&self) -> bool {
@@ -118,6 +130,80 @@ impl Query {
     }
 }
 
+fn parse_query(p: &mut P) -> R<Query> {
+    let mut q = Query { modifier: String::new(), kind: String::new(), conditions: Vec::new(), all: true, text: 0 };
+    if p.peek() == b'(' {
+        q.conditions.push(in_parens(p)?);
+        p.space();
+        q.all = !p.scan_word("or");
+        if !q.all || p.scan_word("and") {
+            more_conditions(p, if q.all { "and" } else { "or" }, &mut q.conditions)?;
+        }
+        return Ok(q);
+    }
+    q.kind = p.ident_text()?;
+    if q.kind.eq_ignore_ascii_case("not") {
+        p.some_space()?;
+        if !p.starts_ident() {
+            q.kind.clear();
+            q.conditions.push(format!("(not {})", in_parens(p)?));
+            return Ok(q);
+        }
+    }
+    p.space();
+    if !p.starts_ident() {
+        return Ok(q);
+    }
+    if !p.scan_word("and") {
+        q.modifier = std::mem::replace(&mut q.kind, p.ident_text()?);
+        p.space();
+        if !p.scan_word("and") {
+            return Ok(q);
+        }
+    }
+    p.some_space()?;
+    if p.scan_word("not") {
+        p.some_space()?;
+        q.conditions.push(format!("(not {})", in_parens(p)?));
+    } else {
+        q.conditions.push(in_parens(p)?);
+        p.space();
+        if p.scan_word("and") {
+            more_conditions(p, "and", &mut q.conditions)?;
+        }
+    }
+    Ok(q)
+}
+
+/// Reads conditions with `word` between them, after the first `word`.
+fn more_conditions(p: &mut P, word: &str, conditions: &mut Vec<String>) -> R<()> {
+    loop {
+        p.some_space()?;
+        conditions.push(in_parens(p)?);
+        p.space();
+        if !p.scan_word(word) {
+            return Ok(());
+        }
+    }
+}
+
+fn in_parens(p: &mut P) -> R<String> {
+    if p.peek() != b'(' {
+        return p.err("expected media condition in parentheses.");
+    }
+    p.at += 1;
+    let mut text = "(".to_owned();
+    p.raw_argument(&mut text)?;
+    if text.len() == 1 {
+        return p.err("Expected token.");
+    }
+    if p.peek() != b')' {
+        return p.err("expected \")\".");
+    }
+    p.at += 1;
+    Ok(text + ")")
+}
+
 impl MediaTable {
     /// What applies in `@media` with this query text inside `outer`. None if
     /// nothing can match.
@@ -146,7 +232,7 @@ impl MediaTable {
         for (i, q) in self.lists[list as usize].iter().enumerate() {
             if i > 0 {
                 out.push(b',');
-            } else if !q.kind.is_empty() {
+            } else if !q.kind.is_empty() || q.conditions.len() == 1 && q.negated() {
                 out.push(b' ');
             }
             for part in [q.modifier.as_str(), if q.modifier.is_empty() { "" } else { " " }, &q.kind] {
@@ -155,7 +241,7 @@ impl MediaTable {
             if !q.kind.is_empty() && !q.conditions.is_empty() {
                 put(out, b" and ");
             }
-            put(out, q.conditions.join(if q.all { "and " } else { "or " }).as_bytes());
+            put(out, q.joined(["and ", "or "]).as_bytes());
         }
     }
 
@@ -176,136 +262,25 @@ impl MediaTable {
         if let Some(&(_, id)) = self.by_text.iter().find(|m| m.0 == text) {
             return Ok(id);
         }
-        let s = v.text(text);
+        let p = &mut P::new(v.text(text), Allow { parents: false, plain: false });
         let mut queries = Vec::new();
-        let (mut depth, mut from) = (0, 0);
-        let mut escaped = false;
-        for (i, b) in s.bytes().chain([b',']).enumerate() {
-            let was = escaped;
-            escaped = b == b'\\' && !was;
-            if was && i < s.len() {
-                continue;
+        loop {
+            p.space();
+            let mut q = parse_query(p)?;
+            q.text = v.intern(&q.print());
+            queries.push(q);
+            p.space();
+            if p.peek() != b',' {
+                break;
             }
-            match b {
-                b'(' => depth += 1,
-                b')' => depth -= 1,
-                b',' if depth == 0 => {
-                    let q = self.parse_query(v, s[from..i].trim())?;
-                    queries.push(q);
-                    from = i + 1;
-                }
-                _ => {}
-            }
+            p.at += 1;
+        }
+        if p.at < p.s.len() {
+            return p.err("expected no more input.");
         }
         let id = self.add_media(v, queries);
         self.by_text.push((text, id));
         Ok(id)
-    }
-
-    fn parse_query<'a>(&mut self, v: &mut Values<'a>, s: &str) -> R<Query> {
-        // Split into words and parenthesised conditions.
-        let mut words: Vec<Cow<str>> = Vec::new();
-        let b = s.as_bytes();
-        let mut i = 0;
-        while i < b.len() {
-            if is_space(b[i]) {
-                i += 1;
-                continue;
-            }
-            let start = i;
-            if b[i] == b'(' {
-                let mut depth = 0;
-                loop {
-                    match b.get(i) {
-                        Some(b'(') => depth += 1,
-                        Some(b')') => depth -= 1,
-                        Some(b'\\') => i += 1,
-                        None => return unsupported("a media query that interpolation makes invalid"),
-                        _ => {}
-                    }
-                    i += 1;
-                    if depth == 0 {
-                        break;
-                    }
-                }
-            } else if is_name_start(b[i]) || matches!(b[i], b'\\' | b'-') {
-                if b[i] == b'-' && !b.get(i + 1).is_some_and(|&c| is_name_start(c) || matches!(c, b'\\' | b'-')) {
-                    return unsupported("a media query that interpolation makes invalid");
-                }
-                let mut word = String::new();
-                while i < b.len() && (is_name(b[i]) || b[i] == b'\\') {
-                    if b[i] == b'\\' {
-                        let first = matches!(&word[..], "" | "-");
-                        let end = unescape(s, i, first, &mut word);
-                        i = match end {
-                            Some(end) => end,
-                            None => return unsupported("a media query that interpolation makes invalid"),
-                        };
-                        continue;
-                    }
-                    let from = i;
-                    i += b[i..].iter().take_while(|&&c| is_name(c)).count();
-                    word.push_str(&s[from..i]);
-                }
-                // It would be a function.
-                if b.get(i) == Some(&b'(') {
-                    return unsupported("a media query that interpolation makes invalid");
-                }
-                words.push(word.into());
-                continue;
-            } else {
-                return unsupported("a media query that interpolation makes invalid");
-            }
-            words.push(s[start..i].into());
-        }
-        let mut q =
-            Query { modifier: String::new(), kind: String::new(), conditions: Vec::new(), all: true, text: 0 };
-        let mut rest = &words[..];
-        let condition = |w: &str| w.starts_with('(');
-        let is = |w: &str, k: &str| w.eq_ignore_ascii_case(k);
-        if rest.is_empty() {
-            return unsupported("a media query that interpolation makes invalid");
-        }
-        if !condition(&rest[0]) {
-            if is(&rest[0], "not") && rest.get(1).is_some_and(|w| condition(w)) {
-                return unsupported("`not` before a media condition");
-            }
-            if rest.get(1).is_some_and(|w| !condition(w) && !is(w, "and")) {
-                q.modifier = rest[0].clone().into_owned();
-                rest = &rest[1..];
-            }
-            q.kind = rest[0].clone().into_owned();
-            rest = &rest[1..];
-            if rest.is_empty() {
-                q.text = v.intern(&q.print());
-                return Ok(q);
-            }
-            if !is(&rest[0], "and") {
-                return unsupported("a media query that interpolation makes invalid");
-            }
-            rest = &rest[1..];
-        }
-        for (i, w) in rest.iter().enumerate() {
-            if i % 2 == 0 {
-                if !condition(w) {
-                    return unsupported("this media condition");
-                }
-                let inner = w[1..].trim_start();
-                if inner.starts_with('(') || inner.get(..3).is_some_and(|n| n.eq_ignore_ascii_case("not")) {
-                    return unsupported("nested media conditions");
-                }
-                q.conditions.push(w.clone().into_owned());
-            } else if is(w, "or") && (i == 1 || !q.all) && q.kind.is_empty() {
-                q.all = false;
-            } else if !is(w, "and") || !q.all {
-                return unsupported("a media query that interpolation makes invalid");
-            }
-        }
-        if rest.len() % 2 == 0 {
-            return unsupported("a media query that interpolation makes invalid");
-        }
-        q.text = v.intern(&q.print());
-        Ok(q)
     }
 
     /// Merges the queries of a nested rule into those around it. Returns the

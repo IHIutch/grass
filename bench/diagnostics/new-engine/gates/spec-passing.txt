@@ -9243,6 +9243,8 @@ css/comment.hrx::block/loud/sass/end_of_file
 css/comment.hrx::block/loud/sass/trailing_whitespace
 css/comment.hrx::converts_newlines/sass/cr
 css/comment.hrx::converts_newlines/sass/ff
+css/comment.hrx::converts_newlines/scss/cr
+css/comment.hrx::converts_newlines/scss/ff
 css/comment.hrx::error/loud/interpolation/failure
 css/comment.hrx::error/loud/interpolation/unterminated
 css/comment.hrx::error/loud/sass/content_after_close/multi_line
@@ -9259,6 +9261,9 @@ css/comment.hrx::loud/interleaved/final
 css/comment.hrx::loud/multi_line/sass
 css/comment.hrx::multiple
 css/comment.hrx::multiple_stars
+css/comment.hrx::sourcemap/between_loads
+css/comment.hrx::sourcemap/sourcemappingurl
+css/comment.hrx::sourcemap/sourceurl
 css/comment.hrx::weird_indentation
 css/custom_properties/empty.hrx::interpolation
 css/custom_properties/empty.hrx::literal
@@ -9327,12 +9332,14 @@ css/font-face.hrx::bubble/in-mixin
 css/font-face.hrx::bubble/loaded/import
 css/font-face.hrx::bubble/loaded/meta-load-css
 css/font-face.hrx::bubble/rules
+css/function.hrx::error/interpolated/result/characters
 css/function.hrx::error/lowercase/result/nested
 css/function.hrx::error/result/interpolated/characters
 css/function.hrx::error/result/style_rule/characters
 css/function.hrx::error/result/uppercase/nested
 css/function.hrx::error/uppercase/result/nested
 css/function.hrx::interpolated/result/nested
+css/function.hrx::interpolated/result/sass_script
 css/function.hrx::lowercase/interpolation
 css/function.hrx::lowercase/parameter
 css/function.hrx::lowercase/result/characters
@@ -9514,6 +9521,13 @@ css/media/logic/and.hrx::mixed_case
 css/media/logic/and.hrx::multiple
 css/media/logic/and.hrx::no_whitespace_before
 css/media/logic/and.hrx::one
+css/media/logic/and_not.hrx::after_interpolation
+css/media/logic/and_not.hrx::after_type
+css/media/logic/and_not.hrx::after_type_and_modifier
+css/media/logic/and_not.hrx::comment_after/after_type
+css/media/logic/and_not.hrx::comment_after/after_type_and_modifier
+css/media/logic/and_not.hrx::interpolation
+css/media/logic/and_not.hrx::mixed_case
 css/media/logic/error.hrx::and_after/or
 css/media/logic/error.hrx::and_after/type_and_not
 css/media/logic/error.hrx::missing_whitespace/and/after_type
@@ -9535,6 +9549,23 @@ css/media/logic/error.hrx::or_after/interpolation
 css/media/logic/error.hrx::or_after/type
 css/media/logic/error.hrx::or_after/type_and_not
 css/media/logic/error.hrx::or_after/type_then_and
+css/media/logic/nested.hrx::interpolated/and/lowercase
+css/media/logic/nested.hrx::interpolated/and/mixed_case
+css/media/logic/nested.hrx::interpolated/not/lowercase
+css/media/logic/nested.hrx::interpolated/not/mixed_case
+css/media/logic/nested.hrx::interpolated/or/lowercase
+css/media/logic/nested.hrx::interpolated/or/mixed_case
+css/media/logic/nested.hrx::raw/and/lowercase
+css/media/logic/nested.hrx::raw/and/mixed_case
+css/media/logic/nested.hrx::raw/different_than_top_level
+css/media/logic/nested.hrx::raw/not/lowercase
+css/media/logic/nested.hrx::raw/not/mixed_case
+css/media/logic/nested.hrx::raw/or/lowercase
+css/media/logic/nested.hrx::raw/or/mixed_case
+css/media/logic/not.hrx::not/comment_after
+css/media/logic/not.hrx::not/interpolation
+css/media/logic/not.hrx::not/mixed_case
+css/media/logic/not.hrx::not/parens
 css/media/logic/or.hrx::comment_after
 css/media/logic/or.hrx::interpolation
 css/media/logic/or.hrx::mixed_case
@@ -9566,10 +9597,14 @@ css/media/whitespace.hrx::error/logic_sequence/after_operator/sass
 css/media/whitespace.hrx::error/logic_sequence/before_operator/sass
 css/media/whitespace.hrx::paren/after_colon/sass
 css/media/whitespace.hrx::paren/after_key/sass
+css/media/whitespace.hrx::paren/after_not/sass
 css/media/whitespace.hrx::paren/after_operator/sass
 css/media/whitespace.hrx::paren/after_paren/sass
 css/media/whitespace.hrx::paren/after_second_operator/sass
 css/media/whitespace.hrx::paren/after_value/sass
+css/media/whitespace.hrx::paren/nested/after_and/sass
+css/media/whitespace.hrx::paren/nested/after_inside/sass
+css/media/whitespace.hrx::paren/nested/after_or/sass
 css/mixin.hrx::error/css/mixin
 css/moz_document/comment.hrx::after_arg/loud
 css/moz_document/comment.hrx::after_arg/silent
@@ -9710,6 +9745,7 @@ css/plain/functions.hrx::invert
 css/plain/functions.hrx::rgb
 css/plain/functions.hrx::rgba
 css/plain/functions.hrx::saturate
+css/plain/hacks.hrx::root
 css/plain/if.hrx::root
 css/plain/import/conditions.hrx::error/supports/declaration/custom_prop/empty
 css/plain/import/conditions.hrx::error/wrong_order/media_before_supports
@@ -9785,6 +9821,11 @@ css/plain/media.hrx::logic/and/mixed_case
 css/plain/media.hrx::logic/and/multiple
 css/plain/media.hrx::logic/and/no_whitespace_before
 css/plain/media.hrx::logic/and/one
+css/plain/media.hrx::logic/and_not/after_type_and_modifier
+css/plain/media.hrx::logic/and_not/lowercase
+css/plain/media.hrx::logic/and_not/mixed_case
+css/plain/media.hrx::logic/not/lowercase
+css/plain/media.hrx::logic/not/mixed_case
 css/plain/media.hrx::logic/or/mixed_case
 css/plain/media.hrx::logic/or/multiple
 css/plain/media.hrx::logic/or/no_whitespace_before
@@ -9949,6 +9990,7 @@ css/selector/placeholder.hrx::pseudoselectors/where/with_real
 css/selector/pseudoselector.hrx::an_plus_b/escape/even
 css/selector/pseudoselector.hrx::an_plus_b/escape/n
 css/selector/pseudoselector.hrx::an_plus_b/escape/odd
+css/selector/pseudoselector.hrx::error/with_attribute_mismatched/sass
 css/selector/pseudoselector.hrx::nested/adjacent_combinators
 css/selector/pseudoselector.hrx::whitespace/sass/after_param
 css/selector/pseudoselector.hrx::whitespace/sass/before_param
@@ -9961,6 +10003,8 @@ css/style_rule.hrx::declaration/comment/after_colon/loud
 css/style_rule.hrx::declaration/comment/after_colon/silent
 css/style_rule.hrx::declaration/comment/after_value/loud
 css/style_rule.hrx::declaration/comment/after_value/silent
+css/style_rule.hrx::declaration/comment/before_colon/loud
+css/style_rule.hrx::declaration/comment/before_colon/silent
 css/style_rule.hrx::declaration/interleaved/after_style_rule/extended_child
 css/style_rule.hrx::declaration/interleaved/after_style_rule/extended_parent
 css/style_rule.hrx::declaration/interleaved/after_style_rule/higher_specificity
@@ -10015,12 +10059,14 @@ css/supports/comment.hrx::function/after_open_paren/loud
 css/supports/comment.hrx::function/after_open_paren/silent
 css/supports/comment.hrx::function/before_close_paren/loud
 css/supports/comment.hrx::function/before_close_paren/silent
+css/supports/error.hrx::syntax/anything/colon
 css/supports/error.hrx::syntax/anything/non_identifier_start
 css/supports/error.hrx::syntax/anything/not
 css/supports/error.hrx::syntax/declaration/custom_prop/empty
 css/supports/error.hrx::syntax/declaration/multiple
 css/supports/error.hrx::syntax/declaration/not
 css/supports/error.hrx::syntax/declaration/parens
+css/supports/error.hrx::syntax/function/not
 css/supports/error.hrx::syntax/function/space_before_arg
 css/supports/error.hrx::syntax/ident/interpolated_after
 css/supports/error.hrx::syntax/ident/interpolated_before
@@ -10045,6 +10091,7 @@ css/supports/nesting.hrx::supports
 css/supports/syntax/anything.hrx::ident_only
 css/supports/syntax/anything.hrx::idents
 css/supports/syntax/anything.hrx::interpolated_any_value/full
+css/supports/syntax/anything.hrx::interpolated_any_value/partial
 css/supports/syntax/anything.hrx::interpolated_ident/full
 css/supports/syntax/anything.hrx::interpolated_ident/full_before_andlike
 css/supports/syntax/anything.hrx::interpolated_ident/partial
@@ -10143,8 +10190,11 @@ css/unknown_directive/comment.hrx::no_children/no_value/loud
 css/unknown_directive/comment.hrx::no_children/no_value/silent
 css/unknown_directive/error.hrx::in_declaration
 css/unknown_directive/error.hrx::in_function
+css/unknown_directive/error.hrx::interpolation/in_declaration
+css/unknown_directive/error.hrx::interpolation/in_function
 css/unknown_directive/error.hrx::interpolation/space_after_at
 css/unknown_directive/error.hrx::space_after_at
+css/unknown_directive/name_interpolation.hrx::root
 css/unknown_directive/plain.hrx::root
 css/unknown_directive/semicolon.hrx::nested/interleaved/before_declaration
 css/unknown_directive/semicolon.hrx::nested/interleaved/before_rule
@@ -10221,6 +10271,7 @@ directives/extend/bogus.hrx::multi/middle
 directives/extend/bogus.hrx::multi/trailing
 directives/extend/bogus.hrx::only
 directives/extend/bogus.hrx::trailing
+directives/extend/comment.hrx::after_arg/loud
 directives/extend/comment.hrx::after_arg/silent
 directives/extend/comment.hrx::after_optional/loud
 directives/extend/comment.hrx::after_optional/silent
@@ -10599,6 +10650,7 @@ directives/if/comment.hrx::if/before_condition/loud
 directives/if/comment.hrx::if/before_condition/silent
 directives/if/error/syntax.hrx::else/partial_if
 directives/if/escaped.hrx::if_only
+directives/if/escaped.hrx::with_else
 directives/if/sass.hrx::if
 directives/if/sass.hrx::if_statement
 directives/if/sass.hrx::if_statement_unwrapped_multiline
@@ -10614,6 +10666,8 @@ directives/if/whitespace.hrx::else_if/before_condition/sass
 directives/if/whitespace.hrx::else_if/before_condition/scss
 directives/if/whitespace.hrx::else_if/before_if/sass
 directives/if/whitespace.hrx::error/else_if/before_if/scss
+directives/if/whitespace.hrx::error/top_level_else/sass
+directives/if/whitespace.hrx::error/top_level_else_if/sass
 directives/if/whitespace.hrx::if/before_condition/sass
 directives/if/whitespace.hrx::if/before_condition/scss
 directives/import/comment.hrx::after_comma/loud
@@ -11304,6 +11358,7 @@ expressions/syntax.hrx::error/single_dot
 libsass-closed-issues/issue-2640.hrx::root
 libsass-closed-issues/issue-2681.hrx::root
 libsass-closed-issues/issue_100.hrx::root
+libsass-closed-issues/issue_1007.hrx::root
 libsass-closed-issues/issue_1016.hrx::root
 libsass-closed-issues/issue_1021.hrx::root
 libsass-closed-issues/issue_1025.hrx::root
@@ -11362,6 +11417,7 @@ libsass-closed-issues/issue_1170/parse.hrx::root
 libsass-closed-issues/issue_1171.hrx::root
 libsass-closed-issues/issue_1178.hrx::root
 libsass-closed-issues/issue_1187.hrx::root
+libsass-closed-issues/issue_1188.hrx::root
 libsass-closed-issues/issue_1192.hrx::root
 libsass-closed-issues/issue_1206.hrx::root
 libsass-closed-issues/issue_1207.hrx::root
@@ -11393,6 +11449,7 @@ libsass-closed-issues/issue_1251.hrx::root
 libsass-closed-issues/issue_1255.hrx::root
 libsass-closed-issues/issue_1257.hrx::root
 libsass-closed-issues/issue_1260.hrx::root
+libsass-closed-issues/issue_1263.hrx::root
 libsass-closed-issues/issue_1266/max.hrx::root
 libsass-closed-issues/issue_1266/min.hrx::root
 libsass-closed-issues/issue_1269.hrx::root
@@ -11439,6 +11496,7 @@ libsass-closed-issues/issue_1418/dynamic.hrx::root
 libsass-closed-issues/issue_1418/static.hrx::root
 libsass-closed-issues/issue_1419/quoted.hrx::root
 libsass-closed-issues/issue_1419/unquoted.hrx::root
+libsass-closed-issues/issue_1422.hrx::root
 libsass-closed-issues/issue_143.hrx::root
 libsass-closed-issues/issue_1432/selector-extend.hrx::root
 libsass-closed-issues/issue_1432/selector-nest.hrx::root
@@ -11515,6 +11573,7 @@ libsass-closed-issues/issue_1651/with.hrx::root
 libsass-closed-issues/issue_1651/without.hrx::root
 libsass-closed-issues/issue_1654/basic.hrx::root
 libsass-closed-issues/issue_1654/bem.hrx::root
+libsass-closed-issues/issue_1658.hrx::root
 libsass-closed-issues/issue_1667.hrx::root
 libsass-closed-issues/issue_1669.hrx::root
 libsass-closed-issues/issue_167.hrx::root
@@ -11750,6 +11809,7 @@ libsass-closed-issues/issue_346.hrx::root
 libsass-closed-issues/issue_349.hrx::root
 libsass-closed-issues/issue_368.hrx::root
 libsass-closed-issues/issue_394.hrx::root
+libsass-closed-issues/issue_424.hrx::root
 libsass-closed-issues/issue_435.hrx::root
 libsass-closed-issues/issue_442.hrx::root
 libsass-closed-issues/issue_45.hrx::root
@@ -11757,6 +11817,7 @@ libsass-closed-issues/issue_453.hrx::root
 libsass-closed-issues/issue_456.hrx::root
 libsass-closed-issues/issue_469.hrx::root
 libsass-closed-issues/issue_478.hrx::root
+libsass-closed-issues/issue_485.hrx::root
 libsass-closed-issues/issue_487.hrx::root
 libsass-closed-issues/issue_492.hrx::root
 libsass-closed-issues/issue_495.hrx::root
@@ -11899,6 +11960,7 @@ libsass-todo-issues/issue_2023/type-selector-id.hrx::root
 libsass-todo-issues/issue_2023/type-selector-nr.hrx::root
 libsass-todo-issues/issue_2051.hrx::root
 libsass-todo-issues/issue_2096.hrx::root
+libsass-todo-issues/issue_221260.hrx::root
 libsass-todo-issues/issue_2235/empty.hrx::root
 libsass-todo-issues/issue_2235/not-empty.hrx::root
 libsass-todo-issues/issue_2295/error/basic.hrx::root
@@ -11928,6 +11990,7 @@ libsass/at-root/keyframes.hrx::root
 libsass/at-root/media.hrx::root
 libsass/at-root/nested.hrx::root
 libsass/at-root/with_without.hrx::root
+libsass/at-stuff.hrx::root
 libsass/base-level-parent/imported/at-root-alone-itpl.hrx::root
 libsass/base-level-parent/imported/at-root-alone.hrx::root
 libsass/base-level-parent/imported/at-root-postfix-itpl.hrx::root
@@ -13058,6 +13121,10 @@ parser/indentation.hrx::error/semicolon_multiple_same_line
 parser/indentation.hrx::multiline_indent_level/more
 parser/indentation.hrx::multiline_indent_level/none
 parser/indentation.hrx::multiline_indent_level/same
+parser/interpolation.hrx::error/partial_bracket/sass
+parser/interpolation.hrx::error/partial_bracket/scss
+parser/interpolation.hrx::error/selector/unmatched_close_bracket
+parser/interpolation.hrx::error/selector/unmatched_close_paren
 parser/interpolation.hrx::whitespace/after_open
 parser/interpolation.hrx::whitespace/after_val
 parser/interpolation.hrx::whitespace/between_vals

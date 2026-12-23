@@ -99,7 +99,7 @@ impl<const MAP: bool> Printer<'_, '_, MAP> {
                 false
             }
             // Compressed CSS only keeps those that start with `/*!`.
-            Kind::Comment if self.short => self.out.text.get(n.a as usize + 2) == Some(&b'!'),
+            Kind::Comment if self.short => self.out.text[n.a as usize..n.b as usize].get(2) == Some(&b'!'),
             _ => true,
         }
     }

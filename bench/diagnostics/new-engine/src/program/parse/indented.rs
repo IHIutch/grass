@@ -194,25 +194,18 @@ impl<'a> Parser<'_, 'a> {
                 let s = self.style_rule()?;
                 self.add(s, start + 1);
             }
-            b':' | b'*' | b'.' | b'#' if anything && self.declares && self.hacked_property() => {
-                return self.todo("a property with a sign before its name");
-            }
             _ => self.statement(start)?,
         }
         Ok(())
     }
 
-    /// Whether a property with one more character before its name comes here,
+    /// Whether a property with one more character before its name may come here,
     /// such as `*width: 1px`.
-    fn hacked_property(&self) -> bool {
-        if self.peek() == b'#' && self.peek_at(1) == b'{' {
-            return false;
-        }
-        let blank = |at: usize| at + self.s[at..].iter().take_while(|c| matches!(c, b' ' | b'\t')).count();
+    pub(super) fn hacked_property(&self) -> bool {
+        let blank = |at: usize| at + self.s[at..].iter().take_while(|&&c| is_space(c)).count();
         let name = blank(self.at + 1);
         let end = blank(self.name_end(name));
-        let after = |n: usize| self.s.get(end + n).copied().unwrap_or(0);
-        end > name && after(0) == b':' && after(1) != b':' && !self.interp_ident_at(end + 1 - self.at)
+        matches!(self.s.get(end), Some(b':' | b'/')) && self.s.get(end + 1) != Some(&b':')
     }
 
     /// Goes to an `@else` that belongs to the `@if` at this depth.
@@ -222,9 +215,11 @@ impl<'a> Parser<'_, 'a> {
         }
         let back = (self.at, self.indent);
         self.read_indentation()?;
-        if self.s[self.at..].starts_with(b"@else") && !is_name(self.peek_at(5)) {
-            self.at += 5;
-            return Ok(true);
+        if self.peek() == b'@' {
+            self.at += 1;
+            if self.scan_word("else") {
+                return Ok(true);
+            }
         }
         (self.at, self.indent) = back;
         Ok(false)
@@ -367,16 +362,8 @@ impl<'a> Parser<'_, 'a> {
 
     // ---- selectors and URLs -----------------------------------------------
 
-    /// Whether an escaped comma or the digits of an escape end this line. The
-    /// newline belongs to the digits, and the comma says nothing.
-    pub(super) fn escape_at_line_end(&self) -> bool {
-        let line = &self.s[..self.at];
-        let digits = line.iter().rev().take(6).take_while(|c| c.is_ascii_hexdigit()).count();
-        line[..line.len() - digits].ends_with(b"\\") && digits > 0 || line.ends_with(b"\\,")
-    }
-
     /// At a newline in a selector: whether it goes on in the next line, as it
-    /// does after a comma. The text since `from` is not in `parts` yet.
+    /// does after a comma that is not escaped. The text since `from` is not in `parts` yet.
     pub(super) fn selector_goes_on(&self, parts: &[u32], from: usize) -> bool {
         let mut last = self.src[from..self.at].trim_end();
         for &p in parts.iter().rev() {
@@ -385,7 +372,7 @@ impl<'a> Parser<'_, 'a> {
             }
             last = self.v.text(p).trim_end();
         }
-        last.ends_with(',')
+        last.ends_with(',') && !last.ends_with("\\,")
     }
 
     /// The URL of an `@import` without quotes. None if it has quotes or is

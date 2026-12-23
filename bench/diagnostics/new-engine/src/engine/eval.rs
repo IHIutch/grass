@@ -1357,10 +1357,9 @@ impl<'a> Engine<'a> {
         let c = self.ast.comments[id as usize];
         let text = self.text_of(c.text)?;
         let s = self.v.text(text);
-        if s.starts_with("/*# sourceMappingURL=") || s.starts_with("/*# sourceURL=") {
-            return unsupported("source map comments");
-        }
-        self.sheet.comment(s, c.column as usize, c.span);
+        // Dart Sass prints only the line for these.
+        let hidden = s.starts_with("/*# sourceMappingURL=") || s.starts_with("/*# sourceURL=");
+        self.sheet.comment(if hidden { "" } else { s }, c.column as usize, c.span);
         Ok(())
     }
 
@@ -1425,7 +1424,7 @@ impl<'a> Engine<'a> {
         self.not_in_declaration("Media rules")?;
         let text = self.name_of(query)?;
         self.says_from(i, |_, at| at);
-        if self.sheet.open_media(&mut self.v, text, span)? {
+        if self.sheet.open_media(&mut self.v, text, span).map_err(|e| self.in_template(e, query, i))? {
             self.inside(body)?;
         }
         Ok(())

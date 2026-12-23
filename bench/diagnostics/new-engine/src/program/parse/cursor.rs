@@ -247,9 +247,10 @@ impl<'a> Parser<'_, 'a> {
 
     /// Scans a word as it is.
     pub(super) fn scan_exact(&mut self, word: &str) -> bool {
-        let found = self.at_word(word);
-        self.at += if found { word.len() } else { 0 };
-        found
+        let exact = |&len: &usize| resolved(&self.src[self.at..self.at + len]).as_deref() == Some(word);
+        let len = self.word_len(word).filter(exact);
+        self.at += len.unwrap_or(0);
+        len.is_some()
     }
 
     /// Scans a word in any case.

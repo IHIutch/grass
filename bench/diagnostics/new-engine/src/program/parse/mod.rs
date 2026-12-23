@@ -21,6 +21,10 @@ use crate::values::*;
 use crate::vars::{Member, Vars};
 use indented::Indent;
 
+/// How deep blocks and expressions may be nested. This many take less than the
+/// 2 MB of stack that a thread has.
+const MOST_LEVELS: u32 = 800;
+
 struct Local {
     sym: u32,
     slot: u32,

@@ -251,28 +251,29 @@ pub struct Allow {
     pub plain: bool,
 }
 
-struct P<'s> {
+/// Reads a text that is a selector, or something else with the same tokens.
+pub struct P<'s> {
     text: &'s str,
-    s: &'s [u8],
-    at: usize,
+    pub s: &'s [u8],
+    pub at: usize,
     allow: Allow,
     /// Where the last compound selector starts, and the last simple one is.
     last: (usize, (usize, usize)),
 }
 
 impl<'s> P<'s> {
-    fn new(text: &'s str, allow: Allow) -> Self {
+    pub fn new(text: &'s str, allow: Allow) -> Self {
         P { text, s: text.as_bytes(), at: 0, allow, last: (0, (0, 0)) }
     }
     #[cold]
-    fn err<T>(&self, message: &str) -> R<T> {
+    pub fn err<T>(&self, message: &str) -> R<T> {
         error_in(self.text, self.at, self.at, message)
     }
-    fn peek(&self) -> u8 {
+    pub fn peek(&self) -> u8 {
         self.s.get(self.at).copied().unwrap_or(0)
     }
     /// Skips whitespace and comments; reports whether a newline was among it.
-    fn space(&mut self) -> bool {
+    pub fn space(&mut self) -> bool {
         let mut newline = false;
         loop {
             match self.peek() {
@@ -280,6 +281,10 @@ impl<'s> P<'s> {
                 b' ' | b'\t' | b'\r' | 0x0c => {}
                 b'/' if self.s.get(self.at + 1) == Some(&b'*') => {
                     self.comment();
+                    continue;
+                }
+                b'/' if self.s.get(self.at + 1) == Some(&b'/') => {
+                    self.at += self.s[self.at..].iter().take_while(|&&c| !is_newline(c)).count();
                     continue;
                 }
                 _ => return newline,
@@ -318,7 +323,7 @@ impl<'s> P<'s> {
             }
         }
     }
-    fn starts_ident(&self) -> bool {
+    pub fn starts_ident(&self) -> bool {
         let first = self.peek();
         let second = self.s.get(self.at + 1).copied().unwrap_or(0);
         is_name_start(first)
@@ -332,9 +337,13 @@ impl<'s> P<'s> {
         }
         self.name(true)
     }
+    /// A name with its escapes in the usual form.
+    pub fn ident_text(&mut self) -> R<String> {
+        let start = self.at;
+        Ok(self.ident()?.unwrap_or_else(|| self.text[start..self.at].to_owned()))
+    }
     /// Reads a name after its namespace if there is one: `a`, `*|a` or `|a`.
     fn qualified_name(&mut self) -> R<String> {
-        let start = self.at;
         let mut out = String::new();
         if self.peek() == b'*' {
             self.at += 1;
@@ -343,17 +352,14 @@ impl<'s> P<'s> {
                 return self.err("expected \"|\".");
             }
         } else if self.peek() != b'|' {
-            let name = self.ident()?;
-            out.push_str(name.as_deref().unwrap_or(&self.text[start..self.at]));
+            out.push_str(&self.ident_text()?);
             if self.peek() != b'|' || self.s.get(self.at + 1) == Some(&b'=') {
                 return Ok(out);
             }
         }
         self.at += 1;
-        let from = self.at;
-        let name = self.ident()?;
         out.push('|');
-        out.push_str(name.as_deref().unwrap_or(&self.text[from..self.at]));
+        out.push_str(&self.ident_text()?);
         Ok(out)
     }
     /// Reads `letter` in either case.
@@ -384,6 +390,47 @@ impl<'s> P<'s> {
             return error_in(self.text, start, start, format!("Expected \"{word}\""));
         }
         Ok(())
+    }
+    /// Reads the word if it is next.
+    pub fn scan_word(&mut self, word: &str) -> bool {
+        let start = self.at;
+        let found = self.starts_ident() && self.word(word).is_ok();
+        if !found {
+            self.at = start;
+        }
+        found
+    }
+    pub fn some_space(&mut self) -> R<()> {
+        if !is_space(self.peek()) && !self.text[self.at..].starts_with("/*") {
+            return self.err("Expected whitespace.");
+        }
+        self.space();
+        Ok(())
+    }
+    /// Reads `url(...)` without quotes. White space at its ends goes.
+    fn url(&mut self) -> Option<String> {
+        let start = self.at;
+        if !self.s[start..].get(..4)?.eq_ignore_ascii_case(b"url(") {
+            return None;
+        }
+        self.at += 4;
+        self.space();
+        let from = self.at;
+        loop {
+            match self.peek() {
+                b'\\' => self.at = escaped(self.text, self.at)?.1,
+                b'%' | b'&' | b'#' | b'*'..=b'~' | 0x80.. => self.at += 1,
+                _ => break,
+            }
+        }
+        let url = format!("url({})", &self.text[from..self.at]);
+        self.space();
+        if self.peek() != b')' {
+            self.at = start;
+            return None;
+        }
+        self.at += 1;
+        Some(url)
     }
     fn digits(&mut self, out: &mut String) -> bool {
         let from = self.at;
@@ -430,7 +477,7 @@ impl<'s> P<'s> {
     }
     /// Reads an argument that has no meaning here, up to its end, as text that
     /// is almost what was written.
-    fn raw_argument(&mut self, out: &mut String) -> R<()> {
+    pub fn raw_argument(&mut self, out: &mut String) -> R<()> {
         let mut open = Vec::new();
         let mut newline = false;
         while self.at < self.s.len() {
@@ -465,9 +512,14 @@ impl<'s> P<'s> {
                     _ => self.at += 1,
                 },
                 b';' if open.is_empty() => return Ok(()),
-                b'u' | b'U' if self.s[start..].get(..4).is_some_and(|s| s.eq_ignore_ascii_case(b"url(")) => {
-                    return unsupported("url() in the argument of a pseudo-class");
-                }
+                b'u' | b'U' => match self.url() {
+                    Some(url) => {
+                        out.push_str(&url);
+                        newline = false;
+                        continue;
+                    }
+                    None => _ = self.name(true)?,
+                },
                 _ if self.starts_ident() => _ = self.name(true)?,
                 _ => self.at += 1,
             }

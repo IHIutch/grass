@@ -102,9 +102,6 @@ fn refuses_what_it_does_not_support() {
         "@import 'x\\y.css';",
         "@use 'file:///x';",
         "@forward 'sass:math';",
-        // Statements.
-        "a { *width: 1px }",
-        "@#{media} print { a { b: c } }",
         // Values.
         "a { b: CALC(1px + 2px) }",
         // Built-in functions.
@@ -189,6 +186,9 @@ fn follows_dart_sass_in_rare_cases() {
         ("a { b: if(sass(true): 1/2) if(true, 1/2, 3) }", "a {\n  b: 1/2 0.5;\n}\n"),
         ("a { b: 1 aNd 2; c: c(1/2=3 d); d: #abcde }", "a {\n  b: 2;\n  c: c(0.5=3 d);\n  d: #abcde;\n}\n"),
         ("$l: 1, 2; a { b: if(false, $l...) }", "a {\n  b: 2;\n}\n"),
+        // A value or a selector, depending on what follows.
+        ("a { *b:c; .d:e {f: g} .d: e {f: g} }", "a {\n  *b: c;\n}\na .d:e {\n  f: g;\n}\na {\n  .d: e;\n  .d-f: g;\n}\n"),
+        ("@media not (a) { b { c: d } } @media (not (a)) { b { c: d } }", "@media not (a) {\n  b {\n    c: d;\n  }\n}\n@media not (a) {\n  b {\n    c: d;\n  }\n}\n"),
         // Only a suffix on the first `&` is wrong at the top level.
         ("& &b { c: d }", "& &b {\n  c: d;\n}\n"),
         (":foo(a\n   b  ) x*y { c: d }", ":foo(a\n   b) x* y {\n  c: d;\n}\n"),

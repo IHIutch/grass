@@ -235,11 +235,10 @@ impl<'a> Parser<'_, 'a> {
         while self.starts_ident() {
             let word = match joined {
                 None if self.scan_word("or") => "or",
-                None if self.scan_word("and") => "and",
-                Some(word) if self.scan_word(word) => word,
                 _ => {
-                    self.expect_word(joined.unwrap_or("and"))?;
-                    return self.todo("this @supports condition");
+                    let word = joined.unwrap_or("and");
+                    self.expect_word(word)?;
+                    word
                 }
             };
             joined = Some(word);
@@ -322,18 +321,19 @@ impl<'a> Parser<'_, 'a> {
     fn supports_declaration(&mut self, mut parts: Vec<u32>, general: bool) -> R<(Supports, Vec<u32>)> {
         let from = self.at;
         let calls = self.ast.calls.len();
-        let Ok(name) = self.expression() else {
-            return self.todo("this @supports condition");
-        };
-        self.ws()?;
-        if self.peek() != b':' {
-            if !general {
-                return self.err("expected \":\".");
+        let name = self.expression().and_then(|name| {
+            self.ws()?;
+            self.expect(b':')?;
+            Ok(name)
+        });
+        let name = match name {
+            Ok(name) => name,
+            Err(e) if general && !e.unsupported => {
+                self.at = from;
+                return self.supports_anything(parts, e);
             }
-            self.at = from;
-            return self.supports_anything(parts);
-        }
-        self.at += 1;
+            Err(e) => return Err(e),
+        };
         self.word(&mut parts, "(");
         parts.push(self.css(name));
         if self.s[from..].starts_with(b"--") {
@@ -363,8 +363,9 @@ impl<'a> Parser<'_, 'a> {
         Ok((Supports::Declaration, parts))
     }
 
-    /// `#{a} and b)`, or a name and any text, after the parenthesis.
-    fn supports_anything(&mut self, mut parts: Vec<u32>) -> R<(Supports, Vec<u32>)> {
+    /// `#{a} and b)`, or a name and any text, after the parenthesis. If it has a
+    /// colon it was meant as a declaration, which fails with `e`.
+    fn supports_anything(&mut self, mut parts: Vec<u32>, e: Box<Error>) -> R<(Supports, Vec<u32>)> {
         if !self.starts_interp_ident() {
             return self.no_ident();
         }
@@ -387,7 +388,7 @@ impl<'a> Parser<'_, 'a> {
         parts.append(&mut value);
         self.pool.push(value);
         if self.peek() == b':' {
-            return self.todo("this @supports condition");
+            return Err(e);
         }
         self.expect(b')')?;
         self.word(&mut parts, ")");

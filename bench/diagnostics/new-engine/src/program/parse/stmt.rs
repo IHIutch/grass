@@ -223,7 +223,7 @@ impl<'a> Parser<'_, 'a> {
         self.flow_only &= flow;
         self.in_control |= flow;
         self.depth += 1;
-        if self.depth > 200 {
+        if self.depth > super::MOST_LEVELS {
             return self.todo("nesting this deep");
         }
         self.frame.scope += 1;
@@ -433,8 +433,7 @@ impl<'a> Parser<'_, 'a> {
             }
             b'@' => return self.at_rule(),
             _ if self.in_function() && !self.at_module_variable() => return self.not_in_function(),
-            b'.' | b'&' | b'>' | b'+' | b'~' | b'[' | b'*' | b':' | b'%' => self.style_rule()?,
-            b'#' if self.peek_at(1) != b'{' => self.style_rule()?,
+            b'&' | b'>' | b'+' | b'~' | b'[' | b'%' => self.style_rule()?,
             _ => self.declaration_or_rule()?,
         };
         self.add(s, start);
@@ -449,12 +448,15 @@ impl<'a> Parser<'_, 'a> {
     #[cold]
     fn not_in_function<T>(&mut self) -> R<T> {
         let start = self.at;
+        let variable = self.ident().and_then(|_| self.expect(b'.')).and_then(|_| self.expect(b'$'));
+        self.at = start;
         self.kind = In::File;
         self.declares = true;
         let (what, end) = match self.declaration_or_rule() {
             Ok(Stmt::Rule(..)) => ("style rules", self.at),
             Ok(_) => ("declarations", self.at - usize::from(self.s[self.at - 1] == b';')),
-            Err(_) => return self.todo("this statement in a function"),
+            Err(e) if e.unsupported => return Err(e),
+            Err(_) => return variable.and_then(|_| self.no_ident()),
         };
         self.err_at(&format!("@function rules may not contain {what}."), start, end)
     }
@@ -479,7 +481,6 @@ impl<'a> Parser<'_, 'a> {
             b';' => self.at += 1,
             b'}' => {}
             0 if self.at >= self.s.len() => {}
-            b':' | b'%' | b'\\' => return self.todo("this value"),
             _ => return self.err("expected \";\"."),
         }
         Ok(())
@@ -504,7 +505,14 @@ impl<'a> Parser<'_, 'a> {
                     from = self.at;
                 }
                 0 if self.at >= self.s.len() => return self.err("expected more input."),
-                b'\r' | 0x0c => return self.todo("carriage returns in comments"),
+                c @ (b'\r' | 0x0c) => {
+                    self.part(&mut parts, from, self.at);
+                    self.at += 1;
+                    if c == 0x0c || self.peek() != b'\n' {
+                        self.word(&mut parts, "\n");
+                    }
+                    from = self.at;
+                }
                 _ => self.at += 1,
             }
         }
@@ -518,13 +526,6 @@ impl<'a> Parser<'_, 'a> {
     pub(super) fn style_rule(&mut self) -> R<Stmt> {
         self.seen_non_use = true;
         if self.in_declaration {
-            if matches!(self.peek(), b':' | b'*' | b'.' | b'#') {
-                self.at += 1;
-                self.ws()?;
-                if self.starts_interp_ident() {
-                    return self.todo("a nested property with a sign before its name");
-                }
-            }
             return self.no_ident();
         }
         let start = self.at;
@@ -536,10 +537,6 @@ impl<'a> Parser<'_, 'a> {
             return self.indented_rule(sel, start);
         }
         if self.peek() != b'{' {
-            // Old property hacks such as `*width: 1px` also come here.
-            if self.declares && self.src[start..self.at].contains(':') {
-                return self.todo("this statement");
-            }
             return self.err("expected \"{\".");
         }
         let (body, span) = self.block_with_span(Some(true))?;
@@ -578,15 +575,25 @@ impl<'a> Parser<'_, 'a> {
 
     fn declaration_or_rule(&mut self) -> R<Stmt> {
         let start = self.at;
-        let interpolated = self.peek() == b'#' || self.peek_at(1) == b'#';
+        // Such a character before the name hides a property from old browsers.
+        let hack = matches!(self.peek(), b':' | b'*' | b'.') || self.peek() == b'#' && self.peek_at(1) != b'{';
+        if hack && (self.in_declaration || self.declares && self.hacked_property()) {
+            self.at += 1;
+            self.ws()?;
+        }
         if !self.starts_interp_ident() {
+            if !self.in_declaration {
+                self.at = start;
+            }
             return self.style_rule();
         }
+        let from = self.at;
+        let interpolated = self.peek() == b'#' || self.peek_at(1) == b'#';
         // `ns.$name: value`, or a name without interpolation.
         let mut plain = None;
         if !interpolated {
             let name = self.ident()?;
-            if self.peek() == b'.' && self.peek_at(1) == b'$' && !self.plain {
+            if self.peek() == b'.' && self.peek_at(1) == b'$' && !self.plain && !hack {
                 self.at += 2;
                 let ns = self.v.intern_static(name);
                 let var = self.ident()?;
@@ -595,8 +602,9 @@ impl<'a> Parser<'_, 'a> {
                 return self.variable(sym, ns);
             }
             if self.peek() == b'#' {
-                self.at = start;
+                self.at = from;
             } else {
+                self.comment_in_name()?;
                 plain = Some(&self.src[start..self.at]);
             }
         }
@@ -609,7 +617,20 @@ impl<'a> Parser<'_, 'a> {
                 let id = self.v.intern_static(name);
                 self.tpl(&[id])
             }
-            None => self.interp_ident(false)?,
+            None => {
+                let name = self.interp_ident(false)?;
+                let end = self.at;
+                self.comment_in_name()?;
+                if from == start && end == self.at {
+                    name
+                } else {
+                    let mut parts = self.vec();
+                    self.part(&mut parts, start, from);
+                    parts.extend_from_slice(self.ast.parts(name));
+                    self.part(&mut parts, end, self.at);
+                    self.tpl_of(parts)
+                }
+            }
         };
         let name_end = self.at;
         if self.in_declaration {
@@ -622,17 +643,12 @@ impl<'a> Parser<'_, 'a> {
                 return self.err_from(NOT_NESTED, start);
             }
         }
-        while is_space(self.peek()) && !(self.indent.on && self.at_line_end()) {
-            self.at += 1;
-        }
+        self.ws()?;
         let custom = self.s[start..].starts_with(b"--");
         let raw = custom || self.in_css_function && plain.is_some_and(|name| name.eq_ignore_ascii_case("result"));
         // In the indented syntax, `a:b` is always a selector.
         let selector = |p: &Self| p.peek_at(1) == b':' || p.indent.on && p.interp_ident_at(1);
         if self.peek() != b':' || !self.in_declaration && !raw && selector(self) {
-            if self.peek() == b'/' && matches!(self.peek_at(1), b'/' | b'*') {
-                return self.todo("a comment after a property name or in a selector");
-            }
             self.at = start;
             return self.style_rule();
         }
@@ -655,15 +671,31 @@ impl<'a> Parser<'_, 'a> {
             return Ok(Stmt::CustomDecl(self.ast.decls.len() as u32 - 1));
         }
         // `a:hover {` against `color:red;`: look for what ends the statement.
-        let clear = is_space(self.peek()) && name_end == self.at - 1;
-        if !self.indent.on && !clear && !self.in_declaration && self.peek() != b'{' && self.ends_with_block() {
+        let unclear = !self.in_declaration && self.starts_interp_ident();
+        if unclear && self.ends_with_block() {
             self.at = start;
             return self.style_rule();
         }
         self.ws()?;
         let mut value = NONE;
         if !self.at_nested()? {
-            value = self.expression()?;
+            let from = self.at;
+            let read = self.expression().and_then(|value| {
+                self.ws()?;
+                if unclear && !self.ends_statement() { self.err("expected \";\".") } else { Ok(value) }
+            });
+            value = match read {
+                Err(e) if unclear && !e.unsupported => {
+                    self.at = from;
+                    self.raw_text(Text::Any)?;
+                    if self.peek() == b';' {
+                        return Err(e);
+                    }
+                    self.at = start;
+                    return self.style_rule();
+                }
+                value => value?,
+            };
         }
         let span = self.span(self.at, self.at);
         self.ast.decls.push(Decl { name, value, span });
@@ -678,6 +710,17 @@ impl<'a> Parser<'_, 'a> {
         }
         self.end_statement()?;
         Ok(Stmt::Decl(decl))
+    }
+
+    /// Skips a comment right after the name of a property, of which Dart Sass
+    /// takes it for a part.
+    fn comment_in_name(&mut self) -> R<()> {
+        if self.peek() == b'/' && self.peek_at(1) == b'*' && !self.in_declaration { self.comment() } else { Ok(()) }
+    }
+
+    /// Whether a statement or its value may end here.
+    fn ends_statement(&self) -> bool {
+        self.at >= self.s.len() || matches!(self.peek(), b';' | b'{' | b'}')
     }
 
     /// Whether declarations in braces come next.
@@ -986,13 +1029,24 @@ impl<'a> Parser<'_, 'a> {
     fn at_rule(&mut self) -> R<()> {
         let rule = self.at;
         self.at += 1;
-        if self.peek() == b'#' {
-            return self.todo("interpolation in an at-rule name");
-        }
         let start = self.at;
-        let name = self.ident()?;
-        if self.peek() == b'#' {
-            return self.todo("interpolation in an at-rule name");
+        let mut name = "";
+        if self.peek() != b'#' || self.in_function() || self.in_declaration {
+            name = self.ident()?;
+        }
+        if self.peek() == b'#' && self.peek_at(1) == b'{' {
+            if self.in_function() || self.in_declaration {
+                return self.disallowed(rule);
+            }
+            self.seen_non_use = true;
+            self.at = start;
+            let mut parts = self.vec();
+            self.word(&mut parts, "@");
+            let rest = self.interp_ident(false)?;
+            parts.extend_from_slice(self.ast.parts(rest));
+            let name = self.tpl_of(parts);
+            self.ws()?;
+            return self.unknown_at_rule(name, rule);
         }
         if self.plain && self.css_at_rule(name, rule)? {
             return Ok(());
@@ -1091,10 +1145,6 @@ impl<'a> Parser<'_, 'a> {
                     self.at += 1;
                     self.expect_word("optional")?;
                 }
-                let odd = |&p: &u32| p & EXPR == 0 && self.v.text(p).contains('/');
-                if self.ast.extra[text.start as usize..(text.start + text.len) as usize].iter().any(odd) {
-                    return self.todo("comments in @extend");
-                }
                 self.end_of("@extend rule")?;
                 Stmt::Extend(text, optional)
             }
@@ -1127,7 +1177,7 @@ impl<'a> Parser<'_, 'a> {
                 let (body, span) = self.block_with_span(None)?;
                 Stmt::Supports(cond, body, span)
             }
-            "else" | "elseif" => return self.todo("@else here"),
+            "else" => return self.disallowed(rule),
             "charset" if self.at_file_top() => {
                 if !matches!(self.peek(), b'"' | b'\'') {
                     return self.err("Expected string.");
@@ -1282,9 +1332,7 @@ impl<'a> Parser<'_, 'a> {
         let mut end = self.at;
         self.ws()?;
         let mut params = None;
-        let word = self.s.get(self.at..self.at + 5).is_some_and(|word| word.eq_ignore_ascii_case(b"using"));
-        if word && !is_name(self.peek_at(5)) {
-            self.at += 5;
+        if self.scan_word("using") {
             self.ws_all()?;
             params = Some(());
         }
@@ -1371,7 +1419,7 @@ impl<'a> Parser<'_, 'a> {
         while self.indent.on && self.else_at(depth)? {
             self.ws()?;
             let mut cond = NONE;
-            if self.scan_exact("if") {
+            if self.scan_word("if") {
                 self.ws_all()?;
                 cond = self.expression()?;
             }
@@ -1384,18 +1432,21 @@ impl<'a> Parser<'_, 'a> {
         while !self.indent.on {
             let back = self.at;
             self.ws()?;
-            if self.s[self.at..].starts_with(b"@elseif") && !is_name(self.peek_at(7)) {
+            let rule = self.at;
+            self.at += usize::from(self.peek() == b'@');
+            if self.at == rule || !self.scan_exact("else") {
+                if self.at == rule || !self.scan_exact("elseif") {
+                    self.at = back;
+                    break;
+                }
                 let text = "@elseif is deprecated and will not be supported in future Sass versions.\n\nRecommendation: \
                             @else if";
-                self.notice(Deprecation::Elseif, self.at, self.at + 7, What::Text(text));
-            } else if !self.s[self.at..].starts_with(b"@else") || is_name(self.peek_at(5)) {
-                self.at = back;
-                break;
+                self.notice(Deprecation::Elseif, rule, self.at, What::Text(text));
+                self.at -= 2;
             }
-            self.at += 5;
             self.ws()?;
             let mut cond = NONE;
-            if self.scan_exact("if") {
+            if self.scan_word("if") {
                 self.ws()?;
                 cond = self.expression()?;
             }
@@ -1832,8 +1883,7 @@ impl<'a> Parser<'_, 'a> {
         let mut name = self.v.intern_static(default.unwrap_or_default());
         let mut named = false;
         self.ws()?;
-        if self.s[self.at..].starts_with(b"as") && !is_name(self.peek_at(2)) {
-            self.at += 2;
+        if self.scan_word("as") {
             self.ws_all()?;
             if self.peek() == b'*' {
                 self.at += 1;
@@ -1894,8 +1944,7 @@ impl<'a> Parser<'_, 'a> {
 
     fn with_in_parens(&mut self, allow_default: bool) -> R<(u32, u32)> {
         let mut items = Vec::new();
-        if self.s[self.at..].starts_with(b"with") && !is_name(self.peek_at(4)) {
-            self.at += 4;
+        if self.scan_word("with") {
             self.ws()?;
             self.expect(b'(')?;
             loop {
@@ -1952,8 +2001,7 @@ impl<'a> Parser<'_, 'a> {
         }
         self.ws()?;
         let mut prefix = NONE;
-        if self.s[self.at..].starts_with(b"as") && !is_name(self.peek_at(2)) {
-            self.at += 2;
+        if self.scan_word("as") {
             self.ws_all()?;
             let n = self.ident()?;
             prefix = self.v.symbol(n);
@@ -1963,8 +2011,7 @@ impl<'a> Parser<'_, 'a> {
         let (mut show, mut hide) = (false, false);
         let mut names = Vec::new();
         for (word, flag) in [("show", &mut show), ("hide", &mut hide)] {
-            if self.s[self.at..].starts_with(word.as_bytes()) && !is_name(self.peek_at(4)) {
-                self.at += 4;
+            if self.scan_word(word) {
                 *flag = true;
                 loop {
                     self.ws_all()?;
