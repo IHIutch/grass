@@ -12,7 +12,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::hash::{BuildHasherDefault, Hasher};
 
 use super::modules::ModuleGraph;
-use super::out::{Kind, Out, ROOT};
+use super::out::{Kind, Out};
 use super::sel::*;
 use crate::values::*;
 
@@ -32,11 +32,15 @@ impl Hasher for IdHasher {
 }
 
 type Ids<T> = HashMap<u32, T, BuildHasherDefault<IdHasher>>;
+/// New selectors by the first node of a rule.
+pub type Changed = Ids<u32>;
 type Pairs = HashSet<(u32, u32), BuildHasherDefault<IdHasher>>;
 
 /// One `@extend` as it ran.
 #[derive(Clone, Copy)]
 struct Extend {
+    /// Its place in the list of all.
+    number: u32,
     /// Rules before this node existed when the `@extend` ran.
     at: u32,
     /// The first output node of the rule that contains it.
@@ -123,11 +127,11 @@ const TOO_MUCH: &str = "an @extend that gives this many selectors";
 struct Extender<'e, 'a> {
     v: &'e mut Values<'a>,
     sels: &'e mut Sels,
-    out: &'e mut Out,
+    out: &'e Out,
     /// The modules each module uses.
-    upstream: &'e [Vec<u32>],
-    /// Where each `@extend` is.
-    spans: Vec<Span>,
+    upstream: &'e [&'e [u32]],
+    /// Every `@extend`.
+    all: &'e [Extend],
     compounds: Slices,
     complexes: Slices,
     /// Lowest and highest specificity by complex id.
@@ -1298,7 +1302,7 @@ impl<'a> Extender<'_, 'a> {
         let mut selector = self.top_list(n.a)?;
         let mut media = NONE;
         let mut at = n.parent;
-        while at != ROOT {
+        while !self.out.is_root(at) {
             let up = &self.out.nodes[at as usize];
             if up.kind == Kind::Media {
                 media = up.a;
@@ -1381,8 +1385,8 @@ impl<'a> Extender<'_, 'a> {
         found
     }
 
-    fn add_extension(&mut self, extend: Extend, by: u32, extenders: &[Cx]) -> R<()> {
-        let target = extend.target;
+    fn add_extension(&mut self, extend: Extend, extenders: &[Cx]) -> R<()> {
+        let (target, by) = (extend.target, extend.number);
         let rules = self.store.containing.get(&target).cloned();
         let had_extensions = self.store.by_extender.contains_key(&target);
         let mut new: Vec<Ext> = Vec::new();
@@ -1558,17 +1562,16 @@ impl<'a> Extender<'_, 'a> {
                 unmatched.retain(|(_, origin)| !found.contains(origin));
             }
             if !self.store.extensions.is_empty() {
-                for &up in &self.upstream[module] {
+                for &up in self.upstream[module] {
                     users[up as usize].push(module);
                 }
             }
         }
         if let Some(&(target, origin)) = unmatched.first() {
             let target = self.sels.simple_text(self.v, target);
-            let message = format!(
-                "The target selector was not found.\nUse \"@extend {target} !optional\" to avoid this error."
-            );
-            return error_at(message, Marks::at(self.spans[self.origins[origin as usize].1 as usize]));
+            let message =
+                format!("The target selector was not found.\nUse \"@extend {target} !optional\" to avoid this error.");
+            return error_at(message, Marks::at(self.all[self.origins[origin as usize].1 as usize].span));
         }
         Ok(())
     }
@@ -1636,6 +1639,14 @@ impl Extends {
         self.0[i as usize].span
     }
 
+    /// When a step was, as the number of the next node.
+    pub fn when(&self, step: Step) -> u32 {
+        match step {
+            Step::Extend(i) => self.0[i as usize].at,
+            Step::Rule(node) => node,
+        }
+    }
+
     pub fn add(&mut self, v: &mut Values, sels: &mut Sels, out: &Out, text: u32, optional: bool, site: Site) -> R<()> {
         let Site { node, media, module, span } = site;
         let n = &out.nodes[node as usize];
@@ -1678,14 +1689,30 @@ impl Extends {
                 );
                 return error_in(text, start, end, message);
             };
-            self.0.push(Extend { at: out.nodes.len() as u32, module, rule, target, optional, media, span });
+            self.0.push(Extend {
+                number: self.0.len() as u32,
+                at: out.nodes.len() as u32,
+                module,
+                rule,
+                target,
+                optional,
+                media,
+                span,
+            });
         }
         Ok(())
     }
 
-    /// Gives every extended rule its final selector.
-    pub fn run(&self, v: &mut Values, sels: &mut Sels, out: &mut Out, modules: &ModuleGraph) -> R<()> {
-        let extends = &self.0;
+    /// The final selector of every rule that these modules extend.
+    pub fn run(&self, v: &mut Values, sels: &mut Sels, out: &Out, modules: &ModuleGraph) -> R<Changed> {
+        let mut takes_part = vec![false; modules.upstream.len()];
+        modules.users_first.iter().for_each(|&m| takes_part[m] = true);
+        let some;
+        let mut extends = &self.0;
+        if modules.users_first.len() < takes_part.len() {
+            some = extends.iter().filter(|e| takes_part[e.module as usize]).copied().collect();
+            extends = &some;
+        }
         let base = sels.simple(v, "%", SimpleKind::Placeholder, NONE);
         let stores: Vec<Store> = modules.upstream.iter().map(|_| Store::default()).collect();
         let mut marks = modules.marks.iter().peekable();
@@ -1695,7 +1722,7 @@ impl Extends {
             sels,
             out,
             upstream: &modules.upstream,
-            spans: extends.iter().map(|e| e.span).collect(),
+            all: &self.0,
             step: None,
             compounds: Slices::default(),
             complexes: Slices::default(),
@@ -1724,6 +1751,10 @@ impl Extends {
                 while let Some(&(_, module)) = marks.next_if(|m| m.0 <= next) {
                     now = module as usize;
                 }
+                if !takes_part[now] {
+                    next = marks.peek().map_or(end, |m| m.0).min(until);
+                    continue;
+                }
                 let n = x.out.nodes[next as usize];
                 if n.kind == Kind::Rule && n.b == NONE && mentions(x.sels, n.a, &targets, &mut known) {
                     if x.module != now {
@@ -1745,12 +1776,12 @@ impl Extends {
                     x.top_list(sel)?
                 }
             };
-            x.add_extension(extend, i as u32, &extenders)?;
+            x.add_extension(extend, &extenders)?;
         }
         x.step = None;
         x.cross_modules(&modules.users_first)?;
         x.switch(0);
-        let mut changed: Ids<u32> = Ids::default();
+        let mut changed = Changed::default();
         std::mem::swap(&mut x.store, &mut x.stores[0]);
         for store in std::mem::take(&mut x.stores) {
             for rule in store.rules.iter().filter(|r| r.changed) {
@@ -1760,15 +1791,7 @@ impl Extends {
         if x.work > MOST_WORK {
             return unsupported(TOO_MUCH);
         }
-        for i in 0..end {
-            let n = out.nodes[i as usize];
-            if n.kind == Kind::Rule {
-                if let Some(&sel) = changed.get(&if n.b == NONE { i } else { n.b }) {
-                    out.nodes[i as usize].a = sel;
-                }
-            }
-        }
-        Ok(())
+        Ok(changed)
     }
 }
 

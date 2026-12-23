@@ -11,6 +11,7 @@ mod errors;
 mod eval;
 mod loops;
 mod messages;
+mod meta;
 mod origins;
 
 pub use eval::Engine;

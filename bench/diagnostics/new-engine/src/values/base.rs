@@ -37,6 +37,7 @@ impl Marks {
     }
 }
 
+#[derive(Clone)]
 pub struct Error {
     pub message: String,
     /// The engine does not implement something the input needs. This is not a

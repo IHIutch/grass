@@ -97,11 +97,9 @@ fn maps_values_to_where_they_were_written() {
 fn refuses_what_it_does_not_support() {
     let cases = [
         // Loading files.
-        "a { @import 'x'; }",
         "@import 'x\\y.css';",
         "@use 'pkg:x';",
         "@forward 'sass:math';",
-        "@use 'sass:meta'; @include meta.load-css('x');",
         "@use 'sass:meta'; @include meta.apply(meta.get-mixin('x'));",
         // Statements.
         "a { @mixin m { b: c } }",
@@ -320,6 +318,39 @@ fn finds_variables_that_may_not_exist() {
 }
 
 /// Equal colors share an id, but keep the way each was written.
+#[test]
+fn loads_css_in_a_block() {
+    let both = run(&[
+        (
+            "a.scss",
+            "@use 'sass:meta'; $color: red; .theme { @import 'b-part'; size: $size; }
+             .other { @include meta.load-css('b-module', $with: (color: blue)); }",
+        ),
+        ("_b-part.scss", "$size: 2px; $color: green; p { color: $color; }"),
+        ("_b-module.scss", "$color: black !default; q { color: $color; } @media print { q { color: $color; } }"),
+    ]);
+    let expected = ".theme p {\n  color: green;\n}\n.theme {\n  size: 2px;\n}\n\n.other q {\n  color: blue;\n}\n\
+                    @media print {\n  .other q {\n    color: blue;\n  }\n}\n";
+    assert_eq!(both.unwrap(), expected);
+    // Its own `@extend`s stay inside, and others reach what was loaded.
+    let extended = run(&[
+        ("a.scss", "@use 'sass:meta'; @use 'b'; .p { @include meta.load-css('b'); } .x { @extend .b; }"),
+        ("b.scss", "@use 'c'; .b { @extend .c; }"),
+        ("c.scss", "/* 1 */ .c { d: e }"),
+    ]);
+    let expected = "/* 1 */\n.c, .b, .x {\n  d: e;\n}\n\n.p {\n  /* 1 */\n}\n.p .c, .p .b, .p .x {\n  d: e;\n}\n";
+    assert_eq!(extended.unwrap(), expected);
+    // What is wrong in a file matters only if it is loaded.
+    let broken = |source| run(&[("a.scss", source), ("b.scss", "a { b: c")]);
+    assert!(broken("@media print { @import 'b'; }").unwrap_err().contains("expected \"}\"."));
+    assert_eq!(broken("@media print { @media screen { @import 'b'; } }").unwrap(), "");
+    let part = |source| run(&[("a.scss", source), ("b.scss", "$g: 1 !global; @if false { $h: 1 !global; }")]).unwrap();
+    assert_eq!(
+        part("a { @import 'b'; c: $g inspect($h) variable-exists(h) global-variable-exists(h); }"),
+        "a {\n  c: 1 null true false;\n}\n"
+    );
+}
+
 #[test]
 fn equal_colors_keep_their_spelling() {
     assert_eq!(css("a { b: red; c: #f00; d: #ff0000; e: red == #f00 }"), "a {\n  b: red;\n  c: #f00;\n  d: #ff0000;\n  e: true;\n}\n");

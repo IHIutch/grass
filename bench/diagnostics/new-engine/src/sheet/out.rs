@@ -3,7 +3,7 @@
 //! nested rule relative to its siblings, not in the order text is produced.
 //! Selectors stay as ids until the end, when every `@extend` is known.
 
-
+use super::extend::Changed;
 use super::map::Mark;
 use crate::values::*;
 
@@ -79,24 +79,36 @@ pub struct Origins {
 
 impl Out {
     pub fn new(maps: bool) -> Self {
-        let mut nodes = Vec::with_capacity(4096);
-        nodes.push(Node {
-            kind: Kind::Root,
-            depth: 0,
-            group_end: false,
-            parent: NONE,
-            next: NONE,
-            first: NONE,
-            last: NONE,
-            a: 0,
-            b: 0,
-            span: Span(0, 0),
-        });
-        Out { text: Vec::with_capacity(256 * 1024), nodes, invalid: Vec::new(), map: maps.then(|| Origins { nodes: vec![[0; 2]], ..Origins::default() }) }
+        let mut out = Out {
+            text: Vec::with_capacity(256 * 1024),
+            nodes: Vec::with_capacity(4096),
+            invalid: Vec::new(),
+            map: maps.then(Origins::default),
+        };
+        out.root();
+        out
+    }
+
+    /// Adds a root.
+    pub fn root(&mut self) -> u32 {
+        self.push(Kind::Root, NONE, 0, 0, 0, Span(0, 0))
+    }
+
+    /// Whether a node is a root.
+    #[inline(always)]
+    pub fn is_root(&self, node: u32) -> bool {
+        self.nodes[node as usize].kind == Kind::Root
     }
 
     pub fn add(&mut self, parent: u32, kind: Kind, a: u32, b: u32, span: Span) -> u32 {
         let id = self.add_aside(parent, kind, a, b, span);
+        self.append(parent, id);
+        id
+    }
+
+    /// Puts a node last in `parent`.
+    #[inline(always)]
+    fn append(&mut self, parent: u32, id: u32) {
         let p = &mut self.nodes[parent as usize];
         let last = std::mem::replace(&mut p.last, id);
         if last == NONE {
@@ -104,13 +116,26 @@ impl Out {
         } else {
             self.nodes[last as usize].next = id;
         }
-        id
     }
 
     /// Makes a node below `parent` without giving it a place there.
     pub fn add_aside(&mut self, parent: u32, kind: Kind, a: u32, b: u32, span: Span) -> u32 {
+        let depth = self.depth_in(parent);
+        self.push(kind, parent, depth, a, b, span)
+    }
+
+    fn depth_in(&self, parent: u32) -> u8 {
+        let p = &self.nodes[parent as usize];
+        if p.kind == Kind::Root {
+            0
+        } else {
+            p.depth + 1
+        }
+    }
+
+    #[inline(always)]
+    fn push(&mut self, kind: Kind, parent: u32, depth: u8, a: u32, b: u32, span: Span) -> u32 {
         let id = self.nodes.len() as u32;
-        let depth = if parent == ROOT { 0 } else { self.nodes[parent as usize].depth + 1 };
         self.nodes.push(Node {
             kind,
             depth,
@@ -154,7 +179,7 @@ impl Out {
         self.nodes[node as usize].last
     }
 
-    /// Puts the nodes at the top level into this order.
+    /// Gives the first root these children.
     pub fn arrange(&mut self, order: &[u32]) {
         let mut next = NONE;
         for &id in order.iter().rev() {
@@ -165,17 +190,131 @@ impl Out {
         self.nodes[ROOT as usize].last = order.last().copied().unwrap_or(NONE);
     }
 
-    /// The nodes at the top level, in order.
-    pub fn top_level(&self) -> impl Iterator<Item = u32> + '_ {
+    /// Gives rules new selectors.
+    pub fn change(&mut self, changed: &Changed) {
+        if changed.is_empty() {
+            return;
+        }
+        for i in 0..self.nodes.len() {
+            let n = self.nodes[i];
+            if n.kind == Kind::Rule {
+                if let Some(&sel) = changed.get(&if n.b == NONE { i as u32 } else { n.b }) {
+                    self.nodes[i].a = sel;
+                }
+            }
+        }
+    }
+
+    pub fn children(&self, node: u32) -> impl Iterator<Item = u32> + '_ {
         let id = |id: u32| Some(id).filter(|&id| id != NONE);
-        std::iter::successors(id(self.nodes[ROOT as usize].first), move |&at| id(self.nodes[at as usize].next))
+        std::iter::successors(id(self.nodes[node as usize].first), move |&at| id(self.nodes[at as usize].next))
+    }
+
+    /// Leaves `node` without children and returns those it had.
+    pub fn take_children(&mut self, node: u32) -> Vec<u32> {
+        let children = self.children(node).collect();
+        let n = &mut self.nodes[node as usize];
+        (n.first, n.last) = (NONE, NONE);
+        children
+    }
+
+    /// Gives a node without a place one in `parent` after the child `before`,
+    /// or before all others if that is NONE.
+    pub fn insert_after(&mut self, parent: u32, before: u32, id: u32) {
+        let next = match before {
+            NONE => std::mem::replace(&mut self.nodes[parent as usize].first, id),
+            _ => std::mem::replace(&mut self.nodes[before as usize].next, id),
+        };
+        self.nodes[id as usize].next = next;
+        if next == NONE {
+            self.nodes[parent as usize].last = id;
+        }
+    }
+
+    // ---- in another place -----------------------------------------------
+
+    /// Moves a node to the end of another parent.
+    #[allow(dead_code)] // for imports of files that use modules
+    pub fn move_to(&mut self, parent: u32, id: u32) {
+        let depth = self.depth_in(parent);
+        self.nodes[id as usize].next = NONE;
+        self.nodes[id as usize].parent = parent;
+        self.append(parent, id);
+        self.set_depth(id, depth);
+    }
+
+    #[allow(dead_code)] // for imports of files that use modules
+    fn set_depth(&mut self, id: u32, depth: u8) {
+        let n = self.nodes[id as usize];
+        if n.depth == depth {
+            return;
+        }
+        if matches!(n.kind, Kind::Text | Kind::Comment) {
+            self.indent_again(id, depth);
+        }
+        self.nodes[id as usize].depth = depth;
+        for child in self.children(id).collect::<Vec<_>>() {
+            self.set_depth(child, depth + 1);
+        }
+    }
+
+    /// Prints the declarations or the comment `node` again below `parent`.
+    pub fn repeat(&mut self, parent: u32, node: u32) -> u32 {
+        let n = self.nodes[node as usize];
+        let id = self.add_like(parent, node, n.kind, n.a, n.b);
+        let depth = std::mem::replace(&mut self.nodes[id as usize].depth, n.depth);
+        self.indent_again(id, depth);
+        self.nodes[id as usize].depth = depth;
+        id
+    }
+
+    /// Writes the text of a node again as it is at another depth.
+    fn indent_again(&mut self, id: u32, depth: u8) {
+        let n = self.nodes[id as usize];
+        let old = self.text[n.a as usize..n.b as usize].to_vec();
+        let start = self.text.len();
+        // Where each line starts now, and what that adds to its places.
+        let mut moved: Vec<(u32, u32)> = Vec::new();
+        let mut at = n.a;
+        for (i, line) in old.split(|&b| b == b'\n').enumerate() {
+            if i > 0 {
+                self.text.push(b'\n');
+            }
+            let own = line.strip_prefix(&[b' '; 512][..n.depth as usize * 2]);
+            if own.is_some() {
+                indent(&mut self.text, depth as usize);
+            }
+            let own = own.unwrap_or(line);
+            let from = at + (line.len() - own.len()) as u32;
+            moved.push((at, self.text.len() as u32 - from));
+            self.text.extend_from_slice(own);
+            at += line.len() as u32 + 1;
+        }
+        let place = |at: u32| at + moved[moved.partition_point(|m| m.0 <= at) - 1].1;
+        for i in 0..self.invalid.len() {
+            let end = self.invalid[i].0;
+            if n.a < end && end <= n.b {
+                self.invalid.push((place(end), self.invalid[i].1.clone()));
+            }
+        }
+        if let (Kind::Text, Some(map)) = (n.kind, &mut self.map) {
+            let [first, end] = map.nodes[id as usize];
+            let from = map.marks.len() as u32;
+            for i in first..end {
+                let mark = map.marks[i as usize];
+                map.marks.push(Mark { at: place(mark.at), ..mark });
+            }
+            map.nodes[id as usize] = [from, map.marks.len() as u32];
+        }
+        let n = &mut self.nodes[id as usize];
+        (n.a, n.b) = (start as u32, self.text.len() as u32);
     }
 
     /// The node that declarations in `parent` go to, which is a fresh copy
     /// if anything was placed after it, even something that prints nothing.
     #[inline]
     pub fn leaf_parent(&mut self, parent: u32) -> u32 {
-        if parent != ROOT && self.nodes[parent as usize].next != NONE {
+        if self.nodes[parent as usize].next != NONE {
             self.copy(parent)
         } else {
             parent

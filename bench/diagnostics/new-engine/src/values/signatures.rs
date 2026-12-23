@@ -183,6 +183,13 @@ pub fn misfit(function: &str, count: usize, names: &[&str]) -> Option<Misfit> {
     best.map(|b| b.1)
 }
 
+/// How a mixin of `sass:meta` is declared, and why arguments do not fit it.
+pub fn mixin_misfit(name: &str, count: usize, names: &[&str]) -> (&'static str, Option<Misfit>) {
+    let whole = if name == "apply" { "apply($mixin, $args...)" } else { "load-css($url, $with: null)" };
+    let (params, rest) = params(whole);
+    (whole, check(&params, rest, count, names, ("sass:meta", whole)))
+}
+
 fn check(
     params: &[Param],
     rest: bool,

@@ -5,16 +5,16 @@ use super::call::{check_positional, misfit, place, simple_places, ArgList};
 use super::loops::Loops;
 use super::messages::Said;
 use super::origins::{Origins, Track};
-use crate::files::{FileTree, Sources};
-use crate::report::Style;
+use crate::files::{FileTree, Files};
 use crate::program::*;
+use crate::report::Style;
 use crate::sheet::{Map, Sheet};
 use crate::values::builtins::{self, calc_only, name_of, string, Ask, Builtin, Does, BUILTINS};
 use crate::values::calc::CalcKind;
 use crate::values::signatures::{too_many, unknown_names};
 use crate::values::sass_modules::{behaves_as, builtin_function, builtin_mixin, builtin_module, builtin_variable};
 use crate::values::*;
-use crate::vars::{Config, Given, Forward, Member as Kind, Used, Vars};
+use crate::vars::{Config, Forward, Given, Member as Kind, NsRef, Used, Vars};
 use crate::{Messages, Options};
 
 /// A content block with the frame it was written in.
@@ -33,6 +33,7 @@ pub(super) enum Member {
     Use,
     Forward,
     Import,
+    LoadCss,
 }
 
 /// What a template is for.
@@ -52,7 +53,7 @@ pub(super) struct Frame {
 }
 
 /// The point the program has reached.
-pub(super) struct Run<'a> {
+pub(super) struct Run {
     pub stack: Vec<V>,
     pub base: usize,
     pub ret: V,
@@ -75,18 +76,16 @@ pub(super) struct Run<'a> {
     pub parsed: Vec<(u32, u32, Block, u32)>,
     /// What to warn about in the file that is about to run.
     pub notices: Vec<Notice>,
-    pub sources: Sources<'a>,
 }
 
 pub struct Engine<'a> {
-    pub(super) tree: &'a FileTree,
-    pub(super) load_paths: &'a [String],
+    pub(super) files: Files<'a>,
     pub(super) v: Values<'a>,
     pub(super) vars: Vars,
     pub(super) ast: Ast,
     pub(super) sheet: Sheet,
     pub(super) loops: Loops,
-    pub(super) run: Run<'a>,
+    pub(super) run: Run,
     pub(super) style: &'a Style,
     pub(super) said: Said,
     pub(super) origins: Origins,
@@ -115,8 +114,7 @@ impl<'a> Engine<'a> {
         let mut vars = Vars::new();
         vars.remembered = remembered.iter().map(|(module, name)| (*module, v.intern(name))).collect();
         Engine {
-            tree,
-            load_paths: options.load_paths,
+            files: Files::new(tree, options.load_paths),
             v,
             vars,
             ast: Ast::new(),
@@ -137,7 +135,6 @@ impl<'a> Engine<'a> {
                 importing: 0,
                 parsed: Vec::new(),
                 notices: Vec::new(),
-                sources: Sources::default(),
             },
             style: &options.style,
             said: Said::new(options.messages),
@@ -151,7 +148,14 @@ impl<'a> Engine<'a> {
     /// this one to find its places.
     pub fn compile(&mut self, entry: &str, clash: Option<Box<Error>>) -> R<(String, Option<Map>)> {
         let Some((mut e, clash)) = clash.and_then(|e| e.clash.map(|clash| (e, clash))) else {
-            return self.run(entry);
+            return self.run(entry).map_err(|e| {
+                // Something else may have been wrong before.
+                if e.unsupported || e.clash.is_some() {
+                    e
+                } else {
+                    self.sheet.clash(&mut self.v).unwrap_or(e)
+                }
+            });
         };
         self.sheet.stop = Some(clash.at);
         match self.run(entry) {
@@ -163,7 +167,12 @@ impl<'a> Engine<'a> {
             // A rule starts at its block there.
             let rule = |(_, s): &(Span, &Stmt)| matches!(s, Stmt::Rule(_, _, block) | Stmt::AtRoot(_, _, block) if *block == span);
             let stmts = self.ast.stmt_spans.iter().copied().zip(&self.ast.stmts);
-            stmts.into_iter().find(rule).map_or(span, |(whole, _)| {
+            stmts.into_iter().find(rule).map_or(span, |(mut whole, stmt)| {
+                if let Stmt::AtRoot(..) = stmt {
+                    // Its selector is what matters.
+                    let text = &self.files.sources.text(whole)["@at-root".len()..];
+                    whole.0 += "@at-root".len() as u32 + space(text) as u32;
+                }
                 let shorter = self.ast.collapsed.iter().find(|c| c.0 == span.0);
                 Span(whole.0, span.0 - shorter.map_or(0, |c| c.1))
             })
@@ -181,7 +190,7 @@ impl<'a> Engine<'a> {
     }
 
     fn run(&mut self, entry: &str) -> R<(String, Option<Map>)> {
-        if !self.tree.has(entry) {
+        if !self.files.has(entry) {
             return error(format!("no such file: {entry}"));
         }
         if !entry.ends_with(".scss") {
@@ -189,8 +198,9 @@ impl<'a> Engine<'a> {
         }
         let path = self.v.intern(entry);
         self.vars.enter_module(path, Config::default());
-        self.run_file(entry, 0)?;
-        self.sheet.finish(&mut self.v, &self.run.sources)
+        self.run.loading.push((path, None));
+        self.run_file(path, 0)?;
+        self.sheet.finish(&mut self.v, &self.files.sources)
     }
 
     /// Notes that a file starts to load, unless it is loading already.
@@ -203,36 +213,16 @@ impl<'a> Engine<'a> {
         Ok(())
     }
 
-    fn run_file(&mut self, path: &str, module: u32) -> R<()> {
-        let id = self.v.intern(path);
+    fn run_file(&mut self, id: u32, module: u32) -> R<()> {
         let known = self.run.parsed.iter().find(|p| p.0 == id && p.1 == module);
         let (block, slots) = match known {
             Some(p) => (p.2, p.3),
             None => {
-                let bytes: &'a [u8] = self.tree.get(path);
-                let src = match std::str::from_utf8(bytes) {
-                    Ok(src) => src,
-                    Err(_) if bytes.starts_with(&[0xfe, 0xff]) || bytes.starts_with(&[0xff, 0xfe]) => {
-                        return unsupported("UTF-16");
-                    }
-                    Err(e) => {
-                        let shown = self.v.intern(&String::from_utf8_lossy(bytes));
-                        let at = self.run.sources.add(id, self.v.text(shown)) + e.valid_up_to() as u32;
-                        return error_at("Invalid UTF-8.", Marks::at(Span(at, at)));
-                    }
-                };
-                let base = self.run.sources.add(id, src);
-                let (block, slots, notices) = Parser::new(
-                    &mut self.v,
-                    &mut self.ast,
-                    &mut self.vars,
-                    src,
-                    module,
-                    base,
-                )
-                .file().map_err(|mut e| {
+                let file = self.files.open(&mut self.v, id)?;
+                let parser = Parser::new(&mut self.v, &mut self.ast, &mut self.vars, &mut self.files, file, module);
+                let (block, slots, notices) = parser.file().map_err(|mut e| {
                     if e.unsupported {
-                        e.message = format!("{path}: {}", e.message);
+                        e.message = format!("{}: {}", self.v.text(id), e.message);
                     }
                     e
                 })?;
@@ -257,10 +247,35 @@ impl<'a> Engine<'a> {
         Ok(())
     }
 
-    /// Finds the file for the last load.
-    fn resolve(&self, url: u32, import: bool) -> R<String> {
-        let found = self.tree.resolve(self.v.text(self.run.file), self.load_paths, self.v.text(url), import);
+    /// Finds the file for the last load, which is in the file `from`.
+    fn resolve(&mut self, from: u32, url: u32, import: bool) -> R<u32> {
+        let found = self.files.find(&mut self.v, from, url, import);
         found.map_err(|e| self.at_load(e))
+    }
+
+    /// Runs the file of an `@import` in a block, which is a part of that.
+    #[cold]
+    #[inline(never)]
+    fn inline(&mut self, id: u32, at: Span) -> R<()> {
+        self.enter(at, Member::Import)?;
+        let file = &mut self.ast.inlines[id as usize];
+        let (path, body, failed) = (file.path, file.body, file.failed.clone());
+        if path != NONE {
+            self.starts_loading(path, "This file is already being loaded.")?;
+        }
+        if let Some(e) = failed {
+            return Err(self.at_load(e));
+        }
+        let notices = std::mem::take(&mut self.ast.inlines[id as usize].notices);
+        self.say_notices(notices);
+        let file = std::mem::replace(&mut self.run.file, path);
+        self.run.importing += 1;
+        self.exec(body)?;
+        self.run.importing -= 1;
+        self.run.file = file;
+        self.run.loading.pop();
+        self.run.frames.pop();
+        Ok(())
     }
 
     // ---- modules --------------------------------------------------------
@@ -280,8 +295,8 @@ impl<'a> Engine<'a> {
             config = self.vars.configure(values, at);
         }
         self.enter(at, Member::Use)?;
-        let (module, left) = self.load(u.url, config)?;
-        self.sheet.uses(module);
+        let (module, left, first) = self.load(self.run.file, u.url, config, false)?;
+        self.sheet.uses(module, first);
         self.vars.use_module(&self.v, u.name, module, at).map_err(|e| self.at_load(e))?;
         self.run.frames.pop();
         left.check_used()
@@ -301,7 +316,7 @@ impl<'a> Engine<'a> {
             }
         }
         self.enter(at, Member::Forward)?;
-        let (module, left) = self.load(u.url, passed.take_config())?;
+        let (module, left, first) = self.load(self.run.file, u.url, passed.take_config(), false)?;
         if let Err(e) = self.vars.forward(&mut self.v, rule, module, &passed, left) {
             if e.marks.is_some() {
                 // It knows its place, which is not in what was loaded.
@@ -310,7 +325,7 @@ impl<'a> Engine<'a> {
             return Err(self.at_load(e));
         }
         self.run.frames.pop();
-        self.sheet.uses(module);
+        self.sheet.uses(module, first);
         Ok(())
     }
 
@@ -330,17 +345,27 @@ impl<'a> Engine<'a> {
         Ok(())
     }
 
-    /// Runs the module unless it ran before. Returns it and the configuration
-    /// that nothing used.
-    fn load(&mut self, url: u32, config: Config) -> R<(u32, Config)> {
+    /// Runs the module unless it ran before. Returns it, the configuration
+    /// that nothing used and whether it ran now. `named` is whether messages
+    /// name the module.
+    pub(super) fn load(&mut self, from: u32, url: u32, config: Config, named: bool) -> R<(u32, Config, bool)> {
         let text = self.v.text(url);
         if text.starts_with("pkg:") || text.contains("://") {
             return unsupported("this kind of module URL");
         }
-        let path = self.resolve(url, false)?;
-        let id = self.v.intern(&path);
-        self.starts_loading(id, "Module loop: this module is already being loaded.")?;
-        let loaded = self.vars.loaded(id, &config).map_err(|e| {
+        let id = self.resolve(from, url, false)?;
+        let what = |engine: &Self| {
+            if named {
+                engine.style.path(engine.v.text(id))
+            } else {
+                "this module".to_owned()
+            }
+        };
+        self.starts_loading(id, &format!("Module loop: {} is already being loaded.", what(self)))?;
+        let loaded = self.vars.loaded(id, &config).map_err(|mut e| {
+            if named {
+                e.message = e.message.replace("This module", &what(self));
+            }
             let first = self.run.loads.iter().find(|l| l.0 == id);
             let first = first.map(|l| (Place::Source(l.1), "original load".to_owned()));
             let from = config.passed_from.map(|at| (Place::Source(at), "configuration".to_owned()));
@@ -348,17 +373,16 @@ impl<'a> Engine<'a> {
         })?;
         if let Some(module) = loaded {
             self.run.loading.pop();
-            self.sheet.repeat_comments(module)?;
-            return Ok((module, config));
+            return Ok((module, config, false));
         }
         self.vars.enter_module(id, config);
         self.sheet.enter_module();
         let module = self.vars.module();
-        self.run_file(&path, module)?;
+        self.run_file(id, module)?;
         self.sheet.leave_module();
         self.run.loading.pop();
         self.run.loads.push((id, self.run.frames[self.run.frames.len() - 1].at));
-        Ok((module, self.vars.leave_module()))
+        Ok((module, self.vars.leave_module(), true))
     }
 
     // ---- statements -----------------------------------------------------
@@ -428,7 +452,7 @@ impl<'a> Engine<'a> {
                     if at == Span(0, 0) {
                         at = self.ast.stmt_spans[i as usize + 2];
                     }
-                    let source = self.run.sources.text(at);
+                    let source = self.files.sources.text(at);
                     let name = &source[..1 + source[1..].bytes().position(|c| !is_name(c)).unwrap_or(0)];
                     self.say_new_global(name, top, at);
                 }
@@ -505,15 +529,15 @@ impl<'a> Engine<'a> {
             }
             Stmt::Import(url) => {
                 self.enter(self.ast.stmt_spans[i as usize], Member::Import)?;
-                let path = self.resolve(url, true)?;
-                let id = self.v.intern(&path);
+                let id = self.resolve(self.run.file, url, true)?;
                 self.starts_loading(id, "This file is already being loaded.")?;
                 self.run.importing += 1;
-                self.run_file(&path, self.vars.module())?;
+                self.run_file(id, self.vars.module())?;
                 self.run.importing -= 1;
                 self.run.loading.pop();
                 self.run.frames.pop();
             }
+            Stmt::Inline(id) => self.inline(id, self.ast.stmt_spans[i as usize])?,
             Stmt::CssImport(text, span) => {
                 let text = self.text_of(text)?;
                 let text = format!("@import {}", self.v.text(text));
@@ -1153,7 +1177,7 @@ impl<'a> Engine<'a> {
     // ---- calls ----------------------------------------------------------
 
     /// Notes a call or load that starts. `frames.pop()` ends it.
-    fn enter(&mut self, at: Span, runs: Member) -> R<()> {
+    pub(super) fn enter(&mut self, at: Span, runs: Member) -> R<()> {
         self.run.frames.push(Frame { at, runs });
         if self.run.frames.len() > MAX_DEPTH {
             return unsupported("calls nested this deep");
@@ -1201,7 +1225,7 @@ impl<'a> Engine<'a> {
         }
     }
 
-    fn arg_list_of(&mut self, args: &Args) -> R<ArgList> {
+    pub(super) fn arg_list_of(&mut self, args: &Args) -> R<ArgList> {
         let mut list = ArgList::default();
         for i in args.start..args.start + args.len {
             let e = self.ast.extra[i as usize];
@@ -1357,13 +1381,17 @@ impl<'a> Engine<'a> {
         self.vars.price_of_a_name(call.sym);
         if call.namespaced {
             // Only looked up once: a defined member stays where it is.
+            let NsRef { module, ns, .. } = self.ast.ns_refs[call.slot as usize];
+            if let Used::BuiltIn(module) = self.vars.used_as(&self.v, module, ns)? {
+                return self.include_built_in(&call, Some(module));
+            }
             call.slot = self.named(call.slot, Kind::Mixin)?;
             self.ast.calls[at].slot = call.slot;
             self.ast.calls[at].namespaced = false;
         }
         let id = self.vars.callable(&self.v, Kind::Mixin, call.module, call.sym, call.slot)?;
         if id == NONE {
-            return error("Undefined mixin.");
+            return self.include_built_in(&call, None);
         }
         if call.content != NONE && !self.ast.callables[id as usize].has_content {
             return self.misfit("Mixin doesn't accept a content block.", call.span, id);
@@ -2067,7 +2095,7 @@ impl<'a> Engine<'a> {
     fn operator_of(&self, e: u32) -> Span {
         let Expr::Bin(_, a, b) = self.ast.exprs[e as usize] else { unreachable!() };
         let between = Span(self.ast.outer_span(a).1, self.ast.outer_span(b).0);
-        let text = self.run.sources.text(between);
+        let text = self.files.sources.text(between);
         let start = between.0 + (text.len() - text.trim_start().len()) as u32;
         Span(start, start + text.trim().len() as u32)
     }

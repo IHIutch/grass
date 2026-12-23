@@ -166,7 +166,7 @@ impl Engine<'_> {
     /// at `at`.
     #[cold]
     pub(super) fn after_name(&mut self, at: u32) -> u32 {
-        let rest = self.run.sources.after(at);
+        let rest = self.files.sources.after(at);
         let (mut i, mut open) = (1, 0);
         for c in rest.bytes().skip(1) {
             match c {

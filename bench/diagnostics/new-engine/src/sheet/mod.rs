@@ -2,10 +2,11 @@
 //! runs that says which block opens and closes, and what is printed in it.
 //!
 //! `sel` and `media` are the selectors and queries, `at_root` says which blocks
-//! `@at-root` leaves, `out` is the tree of what was printed and `modules` who
-//! printed it. `extend` changes the tree at the end, `print` turns it into CSS
+//! `@at-root` leaves, `out` is the tree of what was printed, `modules` who
+//! printed it and `again` prints a part of it somewhere else. `extend` changes the tree at the end, `print` turns it into CSS
 //! and `map` says where that comes from. This file puts the pieces together.
 
+mod again;
 mod at_root;
 mod extend;
 mod map;
@@ -16,6 +17,7 @@ mod print;
 mod sel;
 
 use std::borrow::Cow;
+use std::collections::HashSet;
 
 use crate::files::Sources;
 use crate::values::*;
@@ -63,15 +65,7 @@ impl Sheet {
             out: Out::new(maps),
             extends: Extends::default(),
             modules: Modules::new(),
-            at: Place {
-                parent: ROOT,
-                rule: NONE,
-                rule_node: NONE,
-                outer_rule: NONE,
-                media: None,
-                in_keyframes: false,
-                in_at_rule: false,
-            },
+            at: Place::at(ROOT),
             outside: Vec::with_capacity(16),
             stop: None,
         }
@@ -100,11 +94,24 @@ impl Sheet {
 
     /// The finished CSS, and its map if there is one.
     pub fn finish(&mut self, v: &mut Values, sources: &Sources) -> R<(String, Option<Map>)> {
+        self.modules.end(&mut self.out);
+        let mut all = self.modules.combined(&self.out, 0);
         if !self.extends.is_empty() {
-            self.extends.run(v, &mut self.sels, &mut self.out, &self.modules.graph())?;
+            let graph = self.modules.graph(std::mem::take(&mut all.users_first));
+            let changed = self.extends.run(v, &mut self.sels, &self.out, &graph)?;
+            self.out.change(&changed);
         }
-        if self.modules.any_imports() {
-            self.out.arrange(&self.modules.imports_first(&self.out));
+        if self.modules.count() > 1 {
+            // The same comments can stand before a module several times.
+            let mut seen = HashSet::new();
+            for node in &mut all.nodes {
+                if self.out.nodes[*node as usize].kind == Kind::Comment && !seen.insert(*node) {
+                    let n = self.out.nodes[*node as usize];
+                    let again = self.out.add_aside(ROOT, n.kind, n.a, n.b, n.span);
+                    *node = again;
+                }
+            }
+            self.out.arrange(&all.nodes);
         }
         print::print(v, &self.sels, &self.out, sources)
     }
@@ -116,6 +123,12 @@ impl Sheet {
     /// Opens a style rule with this selector text.
     pub fn open_rule(&mut self, v: &mut Values, text: u32, span: Span) -> R<()> {
         let parsed = self.sels.parse_selector(v, text)?;
+        self.open_selector(v, parsed, span)
+    }
+
+    /// The same for a selector that was read before.
+    #[inline(always)]
+    fn open_selector(&mut self, v: &mut Values, parsed: u32, span: Span) -> R<()> {
         let implicit = self.at.rule != NONE || self.at.outer_rule == NONE;
         let rule = self.sels.resolve_selector(v, parsed, self.at.outer_rule, implicit)?;
         let node = self.add_block(Kind::Rule, rule, NONE, None, span)?;
@@ -226,7 +239,7 @@ impl Sheet {
     /// and `@media` that `media` was merged from.
     fn add_block(&mut self, kind: Kind, a: u32, b: u32, media: Option<Media>, span: Span) -> R<u32> {
         let mut parent = self.at.parent;
-        while parent != ROOT {
+        loop {
             let n = &self.out.nodes[parent as usize];
             let through = match n.kind {
                 Kind::Rule => true,
@@ -238,7 +251,7 @@ impl Sheet {
             }
             parent = n.parent;
         }
-        if parent != ROOT && self.has_following(parent)? {
+        if self.has_following(parent)? {
             let p = self.out.nodes[parent as usize];
             let last = self.out.last_child(p.parent);
             let l = &self.out.nodes[last as usize];
@@ -325,7 +338,7 @@ impl Sheet {
         self.at.parent = self.out.leaf_parent(self.at.parent);
         let before = self.out.last_child(self.at.parent);
         let node = self.out.comment(self.at.parent, text, column, span);
-        if self.at.parent == ROOT {
+        if self.at.parent == self.modules.root() {
             self.modules.comment(node, before);
         }
     }
@@ -334,15 +347,16 @@ impl Sheet {
     /// but comments.
     pub fn import(&mut self, text: u32, span: Span) {
         self.at.parent = self.out.leaf_parent(self.at.parent);
-        if self.at.parent != ROOT {
+        let root = self.modules.root();
+        if self.at.parent != root {
             self.out.add(self.at.parent, Kind::Import, text, 0, span);
             return;
         }
-        let here = self.modules.takes_import(self.out.last_child(ROOT));
+        let here = self.modules.takes_import(self.out.last_child(root));
         let node = if here {
-            self.out.add(ROOT, Kind::Import, text, 0, span)
+            self.out.add(root, Kind::Import, text, 0, span)
         } else {
-            self.out.add_aside(ROOT, Kind::Import, text, 0, span)
+            self.out.add_aside(root, Kind::Import, text, 0, span)
         };
         self.modules.import(node, !here);
     }
@@ -355,6 +369,7 @@ impl Sheet {
         let media = self.at.media.map_or(NONE, |m| self.media.text(m.list));
         let site = Site { node, media, module: self.modules.now(), span };
         let before = self.extends.len();
+        self.modules.extends();
         self.extends.add(v, &mut self.sels, &self.out, text, optional, site)?;
         match self.stop {
             Some(Step::Extend(i)) if (before..self.extends.len()).contains(&i) => error(""),
@@ -371,33 +386,60 @@ impl Sheet {
         self.sels.selector_value(v, self.at.outer_rule)
     }
 
+    /// The first `@extend` so far that goes wrong across media queries.
+    #[cold]
+    pub fn clash(&mut self, v: &mut Values) -> Option<Box<Error>> {
+        let mut found: Option<Box<Error>> = None;
+        for module in 0..if self.extends.is_empty() { 0 } else { self.modules.count() } {
+            let graph = self.modules.graph(vec![module]);
+            let Err(e) = self.extends.run(v, &mut self.sels, &self.out, &graph) else {
+                continue;
+            };
+            let when = |e: &Error| e.clash.map(|clash| self.extends.when(clash.at));
+            if e.clash.is_some() && found.as_ref().is_none_or(|first| when(&e) < when(first)) {
+                found = Some(e);
+            }
+        }
+        found
+    }
+
     // ---- modules --------------------------------------------------------
 
     /// What is printed until `leave_module` belongs to the next module.
     pub fn enter_module(&mut self) {
-        self.modules.enter(self.out.nodes.len() as u32, self.out.last_child(ROOT));
+        let root = self.out.root();
+        self.modules.enter(root);
+        self.enter(Place::at(root));
     }
 
     pub fn leave_module(&mut self) {
-        self.modules.leave(self.out.nodes.len() as u32, self.out.last_child(ROOT));
+        self.close();
+        let next = self.out.nodes.len() as u32;
+        self.modules.leave(&mut self.out, next);
     }
 
-    /// Notes that the running module uses or forwards `module`.
-    pub fn uses(&mut self, module: u32) {
+    /// Notes that the running module uses or forwards `module`. The comments
+    /// so far go along with it if it just ran.
+    pub fn uses(&mut self, module: u32, first: bool) {
+        if first {
+            self.modules.comments_before(&mut self.out, module);
+        }
         self.modules.uses(module);
     }
+}
 
-    /// Prints the comments that stand before a module that already ran.
-    pub fn repeat_comments(&mut self, module: u32) -> R<()> {
-        let comments = self.modules.comments_before(module)?;
-        for &id in &comments {
-            let n = self.out.nodes[id as usize];
-            self.out.add_like(ROOT, id, n.kind, n.a, n.b);
+impl Place {
+    /// Outside of all blocks.
+    fn at(root: u32) -> Place {
+        Place {
+            parent: root,
+            rule: NONE,
+            rule_node: NONE,
+            outer_rule: NONE,
+            media: None,
+            in_keyframes: false,
+            in_at_rule: false,
         }
-        if !comments.is_empty() {
-            self.modules.starts_after(self.out.nodes.len() as u32, self.out.last_child(ROOT));
-        }
-        Ok(())
     }
 }
 

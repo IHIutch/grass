@@ -1,40 +1,48 @@
-//! Which module printed what. Sass prints the comments before a `@use` along
-//! with the module it loads, and an `@extend` only reaches the modules that
-//! its own uses. The imports of all modules come before everything else.
+//! Which module printed what. Each has its own root, like the stylesheets of
+//! modules in Dart Sass, and they are put together at the end or where
+//! `load-css()` wants them. The comments before a `@use` go along with the
+//! module it loads, the imports of all modules come first, and an `@extend`
+//! only reaches the modules that its own uses.
 
-use super::out::{Kind, Out};
+use super::out::{Kind, Out, ROOT};
 use crate::values::*;
 
-/// How modules use each other, which decides how far an `@extend` reaches.
-pub struct ModuleGraph {
+/// The modules whose CSS goes together, and how they use each other, which
+/// decides how far an `@extend` reaches.
+pub struct ModuleGraph<'m> {
     /// Output nodes from this one on belong to this module.
-    pub marks: Vec<(u32, u32)>,
-    /// The modules each module uses.
-    pub upstream: Vec<Vec<u32>>,
-    /// Every module before those it uses.
+    pub marks: &'m [(u32, u32)],
+    /// The modules that each module uses.
+    pub upstream: Vec<&'m [u32]>,
+    /// Those that take part, each before the ones it uses.
     pub users_first: Vec<usize>,
 }
 
-#[derive(Default)]
 struct Module {
+    root: u32,
     /// Whether it or a module it uses prints something, as Sass counts it.
     prints: bool,
+    /// Whether one of these has an `@extend`.
+    extends: bool,
     /// Modules it uses or forwards, in order, each once.
     upstream: Vec<u32>,
+    /// Its table in `comments`, or NONE.
+    comments: u32,
 }
 
-/// What a module prints at the top level itself, so without the comments that
-/// go along with a `@use`.
-#[derive(Default)]
-struct Own {
-    /// Its nodes start with this one,
-    from: u32,
-    /// and end before this one, which is known when the module has run.
-    to: u32,
-    /// The last node that has only comments and imports before it, or the one
-    /// before all of its own. Later imports move behind it.
+/// The root that is being printed to.
+struct Top {
+    root: u32,
+    /// The last node that has only comments and imports before it, or NONE.
     front: u32,
+    /// Later imports, which go behind that one.
     late: Vec<u32>,
+}
+
+impl Top {
+    fn new(root: u32) -> Top {
+        Top { root, front: NONE, late: Vec::new() }
+    }
 }
 
 pub struct Modules {
@@ -43,44 +51,32 @@ pub struct Modules {
     now: u32,
     /// Output nodes from this one on belong to this module.
     marks: Vec<(u32, u32)>,
-    /// Comments that the running module printed before the `@use` at hand.
-    pending: Vec<u32>,
-    /// The table in `lead` that the running module uses, or NONE.
-    lead_of: u32,
-    /// Comments that stand before a module. Sass repeats them for each later
-    /// `@use` that shares the table, and one is shared with every module that
-    /// starts to load after it was created.
-    lead: Vec<Vec<(u32, Vec<u32>)>>,
-    waiting: Vec<Waiting>,
-    /// Of the running module, and of those that ended.
-    own: Own,
-    ended: Vec<Own>,
-    /// Whether anything has to move to the top.
-    any_imports: bool,
+    top: Top,
+    /// Comments that stand before a module. One table is shared with every
+    /// module that starts to load after it was created.
+    comments: Vec<Vec<(u32, Vec<u32>)>>,
+    /// Modules that wait while another one loads, and their roots.
+    waiting: Vec<(u32, Top)>,
 }
 
-/// A module that waits while another one loads.
-struct Waiting {
-    now: u32,
-    lead_of: u32,
-    pending: Vec<u32>,
-    own: Own,
+/// CSS that is ready to print: nodes, and the modules they come from as
+/// `ModuleGraph` wants them.
+pub struct Combined {
+    pub nodes: Vec<u32>,
+    pub users_first: Vec<usize>,
+    pub extends: bool,
 }
 
 impl Modules {
     /// With the module of the entry file, which is module 0.
     pub fn new() -> Self {
         Modules {
-            all: vec![Module::default()],
+            all: vec![Module { root: ROOT, prints: false, extends: false, upstream: Vec::new(), comments: NONE }],
             now: 0,
-            marks: Vec::new(),
-            pending: Vec::new(),
-            lead_of: NONE,
-            lead: Vec::new(),
+            marks: vec![(0, 0)],
+            top: Top::new(ROOT),
+            comments: Vec::new(),
             waiting: Vec::new(),
-            own: Own { from: 0, to: NONE, front: NONE, late: Vec::new() },
-            ended: Vec::new(),
-            any_imports: false,
         }
     }
 
@@ -88,54 +84,77 @@ impl Modules {
         self.now
     }
 
-    /// Starts the next module. Its output starts at node `at`; `last` is the
-    /// last node at the top level.
-    pub fn enter(&mut self, at: u32, last: u32) {
-        self.all.push(Module::default());
-        let module = self.all.len() as u32 - 1;
-        self.mark(at, module);
-        self.waiting.push(Waiting {
-            now: std::mem::replace(&mut self.now, module),
-            lead_of: self.lead_of,
-            pending: std::mem::take(&mut self.pending),
-            own: std::mem::replace(&mut self.own, Own { from: at, to: NONE, front: last, late: Vec::new() }),
-        });
+    /// The root that is being printed to.
+    #[inline]
+    pub fn root(&self) -> u32 {
+        self.top.root
     }
 
-    /// Ends the module. Output goes on at node `at`; `last` is the last node
-    /// at the top level.
-    pub fn leave(&mut self, at: u32, last: u32) {
-        let waiting = self.waiting.pop().expect("a module waits");
-        let module = self.now;
-        let mine = last != NONE && (last >= self.marks.last().unwrap().0 || !self.pending.is_empty());
-        let prints = mine
-            || self.lead.get(self.lead_of as usize).is_some_and(|l| !l.is_empty())
-            || self.all[module as usize].upstream.iter().any(|&up| self.all[up as usize].prints);
-        self.all[module as usize].prints = prints;
-        self.lead_of = waiting.lead_of;
-        self.pending = waiting.pending;
-        if prints && !self.pending.is_empty() {
-            if self.lead_of == NONE {
-                self.lead_of = self.lead.len() as u32;
-                self.lead.push(Vec::new());
-            }
-            let comments = std::mem::take(&mut self.pending);
-            self.lead[self.lead_of as usize].push((module, comments));
-        }
-        self.now = waiting.now;
-        self.mark(at, self.now);
-        let own = std::mem::replace(&mut self.own, waiting.own);
-        if prints {
-            self.ended.push(Own { to: at, ..own });
-            self.starts_after(at, last);
+    /// Starts the next module, which prints to this root.
+    pub fn enter(&mut self, root: u32) {
+        let module = self.all.len() as u32;
+        // It goes on with the table of the one that loads it.
+        let comments = self.all[self.now as usize].comments;
+        self.all.push(Module { root, prints: false, extends: false, upstream: Vec::new(), comments });
+        self.mark(root, module);
+        let top = std::mem::replace(&mut self.top, Top::new(root));
+        self.waiting.push((std::mem::replace(&mut self.now, module), top));
+    }
+
+    /// Ends the module. The next output node is `at`.
+    pub fn leave(&mut self, out: &mut Out, at: u32) {
+        self.end_top(out);
+        let any = |has: fn(&Module) -> bool| {
+            self.all[self.now as usize].upstream.iter().any(|&up| has(&self.all[up as usize]))
+        };
+        let m = &self.all[self.now as usize];
+        let comments = self.comments.get(m.comments as usize).is_some_and(|c| !c.is_empty());
+        let prints = out.nodes[m.root as usize].first != NONE || comments || any(|m| m.prints);
+        let extends = m.extends || any(|m| m.extends);
+        let m = &mut self.all[self.now as usize];
+        (m.prints, m.extends) = (prints, extends);
+        let (now, top) = self.waiting.pop().expect("a module waits");
+        (self.now, self.top) = (now, top);
+        self.mark(at, now);
+    }
+
+    /// Puts late imports in their place.
+    fn end_top(&mut self, out: &mut Out) {
+        for node in std::mem::take(&mut self.top.late) {
+            out.insert_after(self.top.root, self.top.front, node);
+            self.top.front = node;
         }
     }
 
-    /// Whatever the running module printed so far went to the module it uses.
-    /// Its own nodes start with `at`, after `last`.
-    pub fn starts_after(&mut self, at: u32, last: u32) {
-        self.own.from = at;
-        self.own.front = last;
+    /// The running module prints to another root until `end_part`.
+    #[allow(dead_code)] // for imports of files that use modules
+    pub fn start_part(&mut self, root: u32) {
+        self.waiting.push((self.now, std::mem::replace(&mut self.top, Top::new(root))));
+    }
+
+    /// Returns the nodes of the part.
+    #[allow(dead_code)] // for imports of files that use modules
+    pub fn end_part(&mut self, out: &mut Out) -> Vec<u32> {
+        self.end_top(out);
+        let nodes = out.children(self.top.root).collect();
+        self.top = self.waiting.pop().expect("a module waits").1;
+        nodes
+    }
+
+    /// The comments so far stand before `module`, which just ran.
+    pub fn comments_before(&mut self, out: &mut Out, module: u32) {
+        let root = self.top.root;
+        if out.nodes[root as usize].first == NONE || !self.all[module as usize].prints {
+            return;
+        }
+        let m = &mut self.all[self.now as usize];
+        if m.comments == NONE {
+            m.comments = self.comments.len() as u32;
+            self.comments.push(Vec::new());
+        }
+        let comments = out.take_children(root);
+        self.comments[m.comments as usize].push((module, comments));
+        self.top.front = NONE;
     }
 
     /// Notes that the running module uses `module`.
@@ -146,75 +165,35 @@ impl Modules {
         }
     }
 
-    /// Notes a comment at the top level, where `before` was the last node.
-    pub fn comment(&mut self, node: u32, before: u32) {
-        self.pending.push(node);
-        if self.takes_import(before) {
-            self.own.front = node;
-        }
+    /// Notes that the running module has an `@extend`.
+    pub fn extends(&mut self) {
+        self.all[self.now as usize].extends = true;
     }
 
     // ---- imports --------------------------------------------------------
 
-    /// Whether an import can still go to the end of the top level, after
-    /// `last`.
+    /// Notes a comment at the root, where `before` was the last node.
+    pub fn comment(&mut self, node: u32, before: u32) {
+        if self.takes_import(before) {
+            self.top.front = node;
+        }
+    }
+
+    /// Whether an import can still go to the end of the root, after `last`.
     pub fn takes_import(&self, last: u32) -> bool {
-        self.own.front == last
+        self.top.front == last
     }
 
-    /// Notes an import at the top level. A late one has no place in the tree.
+    /// Notes an import at the root. A late one has no place in the tree yet.
     pub fn import(&mut self, node: u32, late: bool) {
-        self.any_imports = true;
         if late {
-            self.own.late.push(node);
+            self.top.late.push(node);
         } else {
-            self.own.front = node;
+            self.top.front = node;
         }
     }
 
-    pub fn any_imports(&self) -> bool {
-        self.any_imports
-    }
-
-    /// The nodes at the top level with every import before anything else but
-    /// comments. A module's comments move along if an import follows them.
-    pub fn imports_first(&self, out: &Out) -> Vec<u32> {
-        let (mut top, mut rest) = (Vec::new(), Vec::new());
-        let mut nodes = out.top_level().peekable();
-        for own in self.ended.iter().chain([&self.own]) {
-            // Comments that stand before a module.
-            while let Some(node) = nodes.next_if(|&node| node < own.from) {
-                if rest.is_empty() { &mut top } else { &mut rest }.push(node);
-            }
-            let (mut all, mut front) = (Vec::new(), 0);
-            while let Some(node) = nodes.next_if(|&node| node < own.to) {
-                all.push(node);
-                if node == own.front {
-                    front = all.len();
-                }
-            }
-            all.splice(front..front, own.late.iter().copied());
-            let kind = |node: u32| out.nodes[node as usize].kind;
-            let front = all.iter().position(|&n| !matches!(kind(n), Kind::Import | Kind::Comment)).unwrap_or(all.len());
-            let imports = all[..front].iter().rposition(|&n| kind(n) == Kind::Import).map_or(0, |i| i + 1);
-            top.extend(&all[..imports]);
-            rest.extend(&all[imports..]);
-        }
-        top.append(&mut rest);
-        top
-    }
-
-    // ---- extensions -----------------------------------------------------
-
-    /// The comments that stand before a module that already ran.
-    pub fn comments_before(&self, module: u32) -> R<Vec<u32>> {
-        let table = self.lead.get(self.lead_of as usize);
-        let Some((_, comments)) = table.and_then(|t| t.iter().find(|l| l.0 == module)) else { return Ok(Vec::new()) };
-        if !self.pending.is_empty() {
-            return unsupported("a comment before a module that already has comments");
-        }
-        Ok(comments.clone())
-    }
+    // ---- putting them together ------------------------------------------
 
     fn mark(&mut self, at: u32, module: u32) {
         match self.marks.last_mut() {
@@ -223,25 +202,79 @@ impl Modules {
         }
     }
 
-    /// The modules in an order where each comes before those it uses.
-    fn users_first(&self) -> Vec<usize> {
-        fn visit(all: &[Module], module: usize, seen: &mut [bool], order: &mut Vec<usize>) {
-            if !std::mem::replace(&mut seen[module], true) {
-                all[module].upstream.iter().for_each(|&up| visit(all, up as usize, seen, order));
-                order.push(module);
-            }
-        }
-        let mut order = Vec::with_capacity(self.all.len());
-        visit(&self.all, 0, &mut vec![false; self.all.len()], &mut order);
-        order.reverse();
-        order
+    /// Ends the module of the entry file.
+    pub fn end(&mut self, out: &mut Out) {
+        self.end_top(out);
     }
 
-    pub fn graph(&self) -> ModuleGraph {
-        ModuleGraph {
-            marks: self.marks.clone(),
-            upstream: self.all.iter().map(|m| m.upstream.clone()).collect(),
-            users_first: self.users_first(),
+    pub fn count(&self) -> usize {
+        self.all.len()
+    }
+
+    /// The CSS of a module and of those it uses. Comments can come up twice.
+    pub fn combined(&self, out: &Out, module: u32) -> Combined {
+        let mut all = Combining::new(self, out);
+        all.visit(module);
+        all.done()
+    }
+
+    /// The same for several modules, without the comments before them.
+    #[allow(dead_code)] // for imports of files that use modules
+    pub fn combined_all(&self, out: &Out, modules: &[u32]) -> Combined {
+        let mut all = Combining::new(self, out);
+        for &module in modules.iter().filter(|&&m| self.all[m as usize].prints) {
+            all.visit(module);
         }
+        all.done()
+    }
+
+    pub fn graph(&self, users_first: Vec<usize>) -> ModuleGraph<'_> {
+        ModuleGraph { marks: &self.marks, upstream: self.all.iter().map(|m| &m.upstream[..]).collect(), users_first }
+    }
+}
+
+struct Combining<'m> {
+    modules: &'m Modules,
+    out: &'m Out,
+    /// The imports and the comments among them, and what follows.
+    front: Vec<u32>,
+    rest: Vec<u32>,
+    seen: Vec<bool>,
+    order: Vec<usize>,
+}
+
+impl<'m> Combining<'m> {
+    fn new(modules: &'m Modules, out: &'m Out) -> Self {
+        let seen = vec![false; modules.all.len()];
+        Combining { modules, out, front: Vec::new(), rest: Vec::new(), seen, order: Vec::new() }
+    }
+
+    fn visit(&mut self, module: u32) {
+        if std::mem::replace(&mut self.seen[module as usize], true) {
+            return;
+        }
+        let m = &self.modules.all[module as usize];
+        let comments = self.modules.comments.get(m.comments as usize);
+        for &up in m.upstream.iter().filter(|&&up| self.modules.all[up as usize].prints) {
+            for (_, comments) in comments.into_iter().flatten().filter(|c| c.0 == up) {
+                if self.rest.is_empty() { &mut self.front } else { &mut self.rest }.extend(comments);
+            }
+            self.visit(up);
+        }
+        self.order.push(module as usize);
+        let start = self.rest.len();
+        self.rest.extend(self.out.children(m.root));
+        let kind = |node: &u32| self.out.nodes[*node as usize].kind;
+        let own = &self.rest[start..];
+        let end = own.iter().position(|n| !matches!(kind(n), Kind::Import | Kind::Comment)).unwrap_or(own.len());
+        let imports = own[..end].iter().rposition(|n| kind(n) == Kind::Import).map_or(0, |i| i + 1);
+        self.front.extend(self.rest.drain(start..start + imports));
+    }
+
+    fn done(mut self) -> Combined {
+        self.front.append(&mut self.rest);
+        self.order.reverse();
+        let extends = self.order.iter().any(|&m| self.modules.all[m].extends);
+        Combined { nodes: self.front, users_first: self.order, extends }
     }
 }

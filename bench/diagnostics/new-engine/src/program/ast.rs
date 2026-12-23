@@ -1,7 +1,7 @@
 //! The syntax tree: flat arrays of small `Copy` nodes with 32-bit ids.
 
 use crate::values::deprecated::Deprecation;
-use crate::values::{Marks, Op, Sep, Span, NONE, V};
+use crate::values::{Error, Marks, Op, Sep, Span, NONE, V};
 use crate::vars::NsRef;
 
 /// Text with interpolation: a run of `Ast::extra`. Each part is a string id,
@@ -293,6 +293,8 @@ pub enum Stmt {
     AtRootQuery(Tpl, Block),
     /// The name of a Sass file.
     Import(u32),
+    /// The same in a block: index into `inlines`.
+    Inline(u32),
     /// An `@import` for the browser: its URL with what follows.
     CssImport(Tpl, Span),
     Extend(Tpl, bool),
@@ -306,6 +308,17 @@ pub enum Stmt {
     /// Index into `uses`.
     Use(u32),
     Forward(u32),
+}
+
+/// A file that an `@import` in a block loads. It was parsed there, because its
+/// variables are those of the block.
+pub struct Inline {
+    /// The path, or NONE if there is no such file.
+    pub path: u32,
+    pub body: Block,
+    /// What went wrong. That only counts if the `@import` runs.
+    pub failed: Option<Box<Error>>,
+    pub notices: Vec<Notice>,
 }
 
 /// Something in a file that Dart Sass warns about when the file starts to run.
@@ -382,6 +395,7 @@ pub struct Ast {
     pub decls: Vec<Decl>,
     pub at_rules: Vec<AtRule>,
     pub uses: Vec<Use>,
+    pub inlines: Vec<Inline>,
 }
 
 impl Ast {
@@ -414,6 +428,7 @@ impl Ast {
             decls: Vec::with_capacity(1 << 13),
             at_rules: Vec::new(),
             uses: Vec::new(),
+            inlines: Vec::new(),
         }
     }
 

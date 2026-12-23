@@ -1,7 +1,7 @@
 //! `@at-root`: which of the blocks around it stay around what is printed in
 //! it.
 
-use super::out::{Kind, Out, ROOT};
+use super::out::{Kind, Out};
 use super::{Place, Sheet};
 use crate::values::*;
 
@@ -94,7 +94,8 @@ impl Sheet {
         // one that goes. Those further out can stay as they are.
         let (mut kept, mut inside) = (Vec::new(), 0);
         let mut at = self.at.parent;
-        while at != ROOT {
+        let root = self.modules.root();
+        while at != root {
             if query.leaves_out_node(v, &self.out, at) {
                 inside = kept.len();
             } else {
@@ -102,7 +103,7 @@ impl Sheet {
             }
             at = self.out.nodes[at as usize].parent;
         }
-        let home = kept.get(inside).copied().unwrap_or(ROOT);
+        let home = kept.get(inside).copied().unwrap_or(root);
         if home == self.at.parent {
             return Ok(false);
         }

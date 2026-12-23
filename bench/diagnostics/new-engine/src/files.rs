@@ -1,7 +1,7 @@
 //! The source files of a compile, already in memory, the rules by which
 //! `@use` and `@import` find them, and where in them a piece of code is.
 
-use crate::values::{error, hash_bytes, mix, unsupported, Span, R};
+use crate::values::{error, error_at, hash_bytes, mix, unsupported, Marks, Span, Values, R};
 use std::cell::OnceCell;
 use std::collections::HashMap;
 use std::hash::{BuildHasherDefault, Hasher};
@@ -134,6 +134,55 @@ impl FileTree {
             Some(f) if f.ends_with(".sass") => unsupported(format!("the indented syntax ({f})")),
             Some(f) if !f.ends_with(".scss") => unsupported(format!("importing {f}")),
             _ => Ok(found),
+        }
+    }
+}
+
+/// Where the files of a compile come from, and those it loaded.
+pub struct Files<'a> {
+    tree: &'a FileTree,
+    load_paths: &'a [String],
+    pub sources: Sources<'a>,
+}
+
+/// A file that was loaded.
+#[derive(Clone, Copy)]
+pub struct File<'a> {
+    /// String id of its path.
+    pub path: u32,
+    pub text: &'a str,
+    /// Where it starts in the program.
+    pub base: u32,
+}
+
+impl<'a> Files<'a> {
+    pub fn new(tree: &'a FileTree, load_paths: &'a [String]) -> Self {
+        Files { tree, load_paths, sources: Sources::default() }
+    }
+
+    pub fn has(&self, path: &str) -> bool {
+        self.tree.has(path)
+    }
+
+    /// The path of the file that `@import "url"` or `@use "url"` names in the
+    /// file `from`.
+    pub fn find(&self, v: &mut Values, from: u32, url: u32, import: bool) -> R<u32> {
+        let path = self.tree.resolve(v.text(from), self.load_paths, v.text(url), import)?;
+        Ok(v.intern(&path))
+    }
+
+    /// Loads a file that exists. Each module and each `@import` in a block gets
+    /// a copy of its own.
+    pub fn open(&mut self, v: &mut Values<'a>, path: u32) -> R<File<'a>> {
+        let bytes = self.tree.get(v.text(path));
+        match std::str::from_utf8(bytes) {
+            Ok(text) => Ok(File { path, text, base: self.sources.add(path, text) }),
+            Err(_) if bytes.starts_with(&[0xfe, 0xff]) || bytes.starts_with(&[0xff, 0xfe]) => unsupported("UTF-16"),
+            Err(e) => {
+                let shown = v.intern(&String::from_utf8_lossy(bytes));
+                let at = self.sources.add(path, v.text(shown)) + e.valid_up_to() as u32;
+                error_at("Invalid UTF-8.", Marks::at(Span(at, at)))
+            }
         }
     }
 }

@@ -82,6 +82,11 @@ impl Config {
         self.values.is_empty()
     }
 
+    /// The first variable whose value was not used.
+    pub fn unused(&self) -> Option<u32> {
+        self.values.first().map(|given| given.sym)
+    }
+
     /// Fails if a value was not used.
     pub fn check_used(&self) -> R<()> {
         match self.values.first() {

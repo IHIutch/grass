@@ -57,7 +57,7 @@ impl Engine<'_> {
             _ => drop(self.v.write(&mut text, v, false, true)),
         }
         let trace = self.trace(Some(&Place::Source(at)));
-        let trace = self.style.trace(&self.v, &self.run.sources, &trace, "    ");
+        let trace = self.style.trace(&self.v, &self.files.sources, &trace, "    ");
         self.said.texts.push(format!("WARNING: {}{trace}\n", String::from_utf8_lossy(&text)));
     }
 
@@ -72,7 +72,7 @@ impl Engine<'_> {
                 String::from_utf8_lossy(&text).into_owned()
             }
         };
-        let line = self.style.line(&self.v, &self.run.sources, at);
+        let line = self.style.line(&self.v, &self.files.sources, at);
         self.said.texts.push(format!("{line} DEBUG: {text}"));
     }
 
@@ -81,8 +81,10 @@ impl Engine<'_> {
     /// someone will see it.
     #[cold]
     fn say(&mut self, kind: Option<Deprecation>, marks: Marks, id: u64, text: impl FnOnce(&Self) -> String) {
-        let Place::Source(span) = marks.place else { return };
-        let (path, _, start) = self.run.sources.find(span.0);
+        let Place::Source(span) = marks.place else {
+            return;
+        };
+        let (path, _, start) = self.files.sources.find(span.0);
         if !self.v.tell || !self.said.seen.insert((path, start as u32, span.1 - span.0, id)) {
             return;
         }
@@ -94,8 +96,8 @@ impl Engine<'_> {
             }
         }
         let title = kind.map_or("WARNING".to_owned(), |kind| format!("DEPRECATION WARNING [{}]", kind.name()));
-        let source = self.style.highlight(&self.v, &self.run.sources, &marks);
-        let trace = self.style.trace(&self.v, &self.run.sources, &self.trace(Some(&marks.place)), "    ");
+        let source = self.style.highlight(&self.v, &self.files.sources, &marks);
+        let trace = self.style.trace(&self.v, &self.files.sources, &self.trace(Some(&marks.place)), "    ");
         let text = format!("{title}: {}\n\n{source}{trace}\n", text(self));
         self.said.texts.push(text);
     }
@@ -134,11 +136,11 @@ impl Engine<'_> {
     pub(super) fn say_notices(&mut self, notices: Vec<Notice>) {
         for Notice { kind, marks, what } in notices {
             self.say(kind, marks.clone(), 2, |engine| {
-                let source = |span: Span, plus: bool| restate::expression(engine.run.sources.text(span), plus);
+                let source = |span: Span, plus: bool| restate::expression(engine.files.sources.text(span), plus);
                 match (what, &marks.place) {
                     (What::Text(text), _) => text.to_owned(),
                     (What::If, Place::Source(call)) => {
-                        let modern = restate::modern_if(engine.run.sources.text(*call));
+                        let modern = restate::modern_if(engine.files.sources.text(*call));
                         let modern = modern.map_or(String::new(), |text| format!("Suggestion: {text}\n\n"));
                         format!(
                             "The Sass if() syntax is deprecated in favor of the modern CSS syntax.\n\n{modern}More \
@@ -169,7 +171,7 @@ impl Engine<'_> {
         self.ast.exprs[e as usize] = Expr::Bin(Op::Div, a, b);
         let span = self.ast.expr_spans[e as usize];
         self.say(Some(Deprecation::SlashDiv), Marks::at(span), 3, |engine| {
-            let (call, calc) = restate::division(engine.run.sources.text(span), engine.ast.starts_with_plus(e));
+            let (call, calc) = restate::division(engine.files.sources.text(span), engine.ast.starts_with_plus(e));
             format!(
                 "Using / for division outside of calc() is deprecated and will be removed in Dart Sass \
                  2.0.0.\n\nRecommendation: {call} or {calc}\n\nMore info and automated migrator: \
@@ -238,7 +240,7 @@ impl Engine<'_> {
         let at = self.ast.outer_span(e);
         let shown = self.v.show(v);
         self.say(None, Marks::at(at), hash_bytes(shown.as_bytes()), |engine| {
-            let instead = restate::as_string(engine.run.sources.text(at));
+            let instead = restate::as_string(engine.files.sources.text(at));
             format!(
                 "You probably don't mean to use the color value {name} in interpolation here.\nIt may end up \
                  represented as {shown}, which will likely produce invalid CSS.\nAlways quote color names when using \

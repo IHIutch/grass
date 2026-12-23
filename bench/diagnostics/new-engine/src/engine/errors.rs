@@ -11,7 +11,7 @@ impl<'a> Engine<'a> {
     /// An error as people read it, with the calls that led to it.
     pub fn describe(&self, e: &Error) -> String {
         let inner = e.marks.as_ref().filter(|_| !e.in_trace).map(|marks| &marks.place);
-        self.style.error(&self.v, &self.run.sources, e, &self.trace(inner))
+        self.style.error(&self.v, &self.files.sources, e, &self.trace(inner))
     }
 
     /// The calls running now, innermost first, after a place in the last one.
@@ -24,6 +24,7 @@ impl<'a> Engine<'a> {
             Some(Member::Use) => "@use".to_owned(),
             Some(Member::Forward) => "@forward".to_owned(),
             Some(Member::Import) => "@import".to_owned(),
+            Some(Member::LoadCss) => "load-css()".to_owned(),
         };
         let mut trace: Vec<_> = inner.map(|place| (place.clone(), member(frames.len()))).into_iter().collect();
         trace.extend((0..frames.len()).rev().map(|i| (Place::Source(frames[i].at), member(i))));
@@ -33,7 +34,7 @@ impl<'a> Engine<'a> {
     /// Places an error at the last load.
     #[cold]
     pub(super) fn at_load(&self, mut e: Box<Error>) -> Box<Error> {
-        if let (None, Some(frame)) = (&e.marks, self.run.frames.last()) {
+        if let (None, None, Some(frame)) = (&e.marks, &e.clash, self.run.frames.last()) {
             e = located(e, frame.at);
             e.in_trace = true;
         }
@@ -70,7 +71,7 @@ impl<'a> Engine<'a> {
             expr: Option<Span>,
         }
         let whole = self.ast.stmt_spans[i as usize];
-        let text = self.run.sources.text(whole);
+        let text = self.files.sources.text(whole);
         let mut at = 0;
         if let Some(rest) = text.strip_prefix('@') {
             at = 1 + rest.bytes().take_while(|&c| is_name(c)).count();
@@ -172,14 +173,14 @@ impl<'a> Engine<'a> {
     #[cold]
     pub(super) fn misfit<T>(&self, message: impl Into<String>, call: Span, id: u32) -> R<T> {
         let decl = &self.ast.callables[id as usize];
-        let (params, whole) = (decl.params_span, self.run.sources.before(decl.params_span));
+        let (params, whole) = (decl.params_span, self.files.sources.before(decl.params_span));
         // The name belongs to it if there is one right before.
         let name = whole.trim_end().rsplit(|c: char| c.is_ascii() && !is_name(c as u8)).next().unwrap();
         let mut from = params.0;
         if name.starts_with(|c: char| !c.is_ascii_digit() && c != '-') {
             from -= (whole.len() - whole.trim_end().len() + name.len()) as u32;
         }
-        let to = from + self.run.sources.text(Span(from, params.1)).trim_end().len() as u32;
+        let to = from + self.files.sources.text(Span(from, params.1)).trim_end().len() as u32;
         let others = vec![(Place::Source(Span(from, to)), "declaration".to_owned())];
         error_at(message, Marks::with(call, "invocation", others))
     }
@@ -187,7 +188,7 @@ impl<'a> Engine<'a> {
     /// The name of a parameter as its declaration spells it.
     #[cold]
     pub(super) fn parameter_name(&self, id: u32, sym: u32) -> &'a str {
-        let params = self.run.sources.text(self.ast.callables[id as usize].params_span);
+        let params = self.files.sources.text(self.ast.callables[id as usize].params_span);
         let end = |p: &str| p.bytes().position(|c| !is_name(c)).unwrap_or(p.len());
         let mut names = params.split('$').skip(1).map(|p| &p[..end(p)]);
         names.find(|name| name.replace('_', "-") == self.v.text(sym)).unwrap_or("")

@@ -185,8 +185,9 @@ impl<'a> Parser<'_, 'a> {
     /// Runs `f` in a new scope. Also returns what to do before and after the
     /// block.
     fn scope(&mut self, flow: bool, f: impl FnOnce(&mut Self) -> R<Block>) -> R<(Block, Vec<Stmt>, Vec<Stmt>)> {
-        let was_flow = self.flow_only;
+        let (was_flow, was_control) = (self.flow_only, self.in_control);
         self.flow_only &= flow;
+        self.in_control |= flow;
         self.depth += 1;
         if self.depth > 200 {
             return self.todo("nesting this deep");
@@ -210,12 +211,17 @@ impl<'a> Parser<'_, 'a> {
         self.frame.next = next;
         self.frame.scope -= 1;
         self.depth -= 1;
-        self.flow_only = was_flow;
+        (self.flow_only, self.in_control) = (was_flow, was_control);
         Ok((block, before, after))
     }
 
     fn at_top(&self) -> bool {
         self.depth == 0 && self.kind == In::File
+    }
+
+    /// At the top level of a file, which may stand for a block of another one.
+    fn at_file_top(&self) -> bool {
+        self.depth == self.top && self.kind == In::File
     }
 
     // ---- statements -----------------------------------------------------
@@ -242,8 +248,17 @@ impl<'a> Parser<'_, 'a> {
                         return self.err(if nested { "Expected identifier." } else { "expected \"}\"." });
                     }
                     // They exist once the file has run, reached or not.
-                    for slot in std::mem::take(&mut self.deep_globals) {
+                    for sym in std::mem::take(&mut self.deep_globals) {
                         let null = self.lit(V::Null);
+                        if self.depth > 0 {
+                            let stmt = self.assign(sym, null, true, false)?;
+                            self.add_hidden(stmt);
+                            for stmt in std::mem::take(&mut self.after) {
+                                self.add_hidden(stmt);
+                            }
+                            continue;
+                        }
+                        let slot = self.vars.slot(self.module, Member::Var, sym);
                         self.add_hidden(Stmt::DefaultGlobal(slot, null, true));
                     }
                     break;
@@ -609,6 +624,11 @@ impl<'a> Parser<'_, 'a> {
             let r = self.ns_ref(ns, sym);
             return Ok(Stmt::SetNs(r, value, default));
         }
+        self.assign(sym, value, default, global)
+    }
+
+    /// Assigns to a variable without a namespace.
+    fn assign(&mut self, sym: u32, value: u32, default: bool, global: bool) -> R<Stmt> {
         let module = self.module;
         if global || self.at_top() {
             if self.star_builtin_variable(sym) {
@@ -628,7 +648,9 @@ impl<'a> Parser<'_, 'a> {
                 }
             }
             if !self.at_top() {
-                self.deep_globals.push(g);
+                if !self.deep_globals.contains(&sym) {
+                    self.deep_globals.push(sym);
+                }
             } else if default && module != 0 {
                 self.vars.allow_config(self.module, sym);
             }
@@ -746,7 +768,7 @@ impl<'a> Parser<'_, 'a> {
         if !matches!(name, "use" | "forward" | "charset") {
             self.seen_non_use = true;
         }
-        if matches!(name, "use" | "forward") && !self.at_top() {
+        if matches!(name, "use" | "forward") && !self.at_file_top() {
             return self.disallowed(rule);
         }
         if self.in_declaration
@@ -819,7 +841,8 @@ impl<'a> Parser<'_, 'a> {
                 self.end_statement()?;
                 Stmt::Extend(text, optional)
             }
-            "import" => return self.import_rule(),
+            "import" => return self.import_rule(rule),
+            "use" | "forward" if self.top > 0 => return self.todo("@import of a file that uses modules in a block"),
             "use" => self.use_rule(rule)?,
             "forward" => self.forward_rule(rule)?,
             "at-root" => {
@@ -895,11 +918,6 @@ impl<'a> Parser<'_, 'a> {
             self.public(member, at)?;
             ns = self.v.intern_static(name);
             sym = self.v.symbol(member);
-            if let Some(Some(module)) = self.namespace(ns) {
-                return self.todo(&format!("the mixin {module}.{member}"));
-            }
-        } else if self.star_builtins.contains(&"meta") && matches!(name, "load-css" | "apply") {
-            return self.todo("this mixin of sass:meta");
         }
         self.ws()?;
         let args = if self.peek() == b'(' { self.arguments()? } else { NO_ARGS };
@@ -1179,11 +1197,11 @@ impl<'a> Parser<'_, 'a> {
         })
     }
 
-    fn import_rule(&mut self) -> R<()> {
+    fn import_rule(&mut self, rule: usize) -> R<()> {
         loop {
             self.ws()?;
             let start = self.at;
-            let stmt = self.import()?;
+            let stmt = self.import(rule)?;
             self.add(stmt, start);
             if self.peek() != b',' {
                 return self.end_statement();
@@ -1192,8 +1210,9 @@ impl<'a> Parser<'_, 'a> {
         }
     }
 
-    /// One URL of `@import` with what follows it: plain CSS, or a Sass file.
-    fn import(&mut self) -> R<Stmt> {
+    /// One URL of the `@import` at `rule` with what follows it: plain CSS, or a
+    /// Sass file.
+    fn import(&mut self, rule: usize) -> R<Stmt> {
         let start = self.at;
         let mut parts = self.vec();
         let mut file = None;
@@ -1210,15 +1229,43 @@ impl<'a> Parser<'_, 'a> {
         let modified = self.import_modifiers(&mut parts)?;
         let text = self.tpl_of(parts);
         match file {
-            Some(_) if !modified && (self.depth > 0 || self.kind != In::File) => self.todo("@import inside a block"),
             Some(url) if !modified => {
                 let text = "Sass @import rules are deprecated and will be removed in Dart Sass 3.0.0.\n\nMore info \
                             and automated migrator: https://sass-lang.com/d/import";
                 self.notice(Deprecation::Import, start, end, What::Text(text));
-                Ok(Stmt::Import(url))
+                if self.in_control || self.kind != In::File {
+                    return self.disallowed(rule);
+                }
+                Ok(if self.depth > 0 { self.inline(url) } else { Stmt::Import(url) })
             }
             _ => Ok(Stmt::CssImport(text, self.span(start, self.at))),
         }
+    }
+
+    /// Parses the file that an `@import` in this block names.
+    fn inline(&mut self, url: u32) -> Stmt {
+        let mut file = Inline { path: NONE, body: Block { start: 0, len: 0 }, failed: None, notices: Vec::new() };
+        let here = *self.open.last().unwrap();
+        match self.files.find(self.v, here, url, true) {
+            Ok(path) => {
+                file.path = path;
+                // If it is open already, the program stops there.
+                if !self.open.contains(&path) {
+                    match self.other_file(path) {
+                        Ok((body, notices)) => (file.body, file.notices) = (body, notices),
+                        Err(mut e) => {
+                            if e.unsupported {
+                                e.message = format!("{}: {}", self.v.text(path), e.message);
+                            }
+                            file.failed = Some(e);
+                        }
+                    }
+                }
+            }
+            Err(e) => file.failed = Some(e),
+        }
+        self.ast.inlines.push(file);
+        Stmt::Inline(self.ast.inlines.len() as u32 - 1)
     }
 
     /// A quoted string whose text is used as it is, even `#{`.
