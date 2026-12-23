@@ -806,9 +806,6 @@ impl<'a> Parser<'_, 'a> {
 
     fn variable_ref(&mut self, sym: u32) -> R<u32> {
         let found = self.local(sym).map(|l| (l.slot, l.global));
-        if found.is_none_or(|f| f.1 != NONE) && self.star_builtin_variable(sym) {
-            return self.todo("a variable of sass:math used with `as *`");
-        }
         self.note_read(sym);
         let several = |p: &Self| {
             p.in_block || p.state(sym).is_some() || p.frame.locals.iter().filter(|l| l.sym == sym).count() > 1
@@ -824,11 +821,6 @@ impl<'a> Parser<'_, 'a> {
             }
         };
         Ok(self.push(e))
-    }
-
-    /// Whether a built-in module used with `as *` has a variable of this name.
-    pub(super) fn star_builtin_variable(&self, sym: u32) -> bool {
-        self.star_builtins.iter().any(|m| builtin_variable(m, self.v.text(sym)).is_some())
     }
 
     fn number(&mut self) -> R<u32> {
@@ -1244,7 +1236,7 @@ impl<'a> Parser<'_, 'a> {
         let args = self.arguments(Taker::Function)?;
         self.in_calc = was_calc;
         if let Some(function) = builtin.and_then(|module| builtin_function(module, self.v.text(sym))) {
-            let target = behaves_as(function)?;
+            let target = behaves_as(function);
             let sym = self.v.intern_static(target);
             let slot = self.no_function();
             let call = Call { quick: quick_for(target, &args), global: false, ..self.call_to(sym, sym, slot, args) };
@@ -1388,25 +1380,14 @@ impl<'a> Parser<'_, 'a> {
         let sym = self.v.symbol(text);
         let module = self.module;
         let slot = self.vars.slot(module, Member::Function, sym);
-        let (mut target, mut global) = ((text, sym), true);
-        let star = |m: &&'static str| builtin_function(m, self.v.text(sym));
-        if let Some(function) = self.star_builtins.iter().find_map(star) {
-            if self.stars {
-                return self.todo("a function of a built-in module used with `as *` next to others");
-            }
-            let name = behaves_as(function)?;
-            target = (name, self.v.intern_static(name));
-            global = false;
-        }
-        let mut call = Call { quick: quick_for(target.0, &args), ..self.call_to(name, target.1, slot, args) };
-        call.global = global;
-        if self.v.tell && call.global && successor(text).is_some() {
+        let mut call = Call { quick: quick_for(text, &args), ..self.call_to(name, sym, slot, args) };
+        if self.v.tell && successor(text).is_some() {
             call.fresh = true;
             call.then = std::mem::replace(&mut call.quick, Quick::No);
         }
         let call = self.push_call(call);
         self.may_be_local(call, Member::Function, sym);
-        self.note_in_sight(call, target.0);
+        self.note_in_sight(call, text);
         Ok(self.push(Expr::Call(call)))
     }
 

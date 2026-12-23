@@ -10,6 +10,7 @@ mod modules;
 mod results;
 mod slots;
 
+use crate::values::sass_modules::{builtin_functions, builtin_mixins, builtin_variables};
 use crate::values::*;
 pub use modules::{Config, Current, Given, Forward, Importing, Namespaces, NsRef, Passed, Used, VARIABLE};
 use modules::Modules;
@@ -216,10 +217,8 @@ impl Vars {
         self.modules.new_env(module)
     }
 
-    /// The namespaces of an environment, with the names of built-in modules,
-    /// and those that it uses with `as *`: built-in ones, and whether there are
-    /// others.
-    pub fn uses_of(&self, env: u32) -> (Namespaces, Vec<&'static str>, bool) {
+    /// The namespaces of an environment, with the names of built-in modules.
+    pub fn uses_of(&self, env: u32) -> Namespaces {
         self.modules.uses_of(env)
     }
 
@@ -269,8 +268,8 @@ impl Vars {
 
     /// The slot that an assignment in a block sets if there is no such variable
     /// here, but one that a file in the block forwards.
-    pub fn assigned_in_blocks(&self, sym: u32) -> Option<u32> {
-        self.modules.in_blocks(Member::Var, sym).map(|slot| self.modules.hidden(slot))
+    pub fn assigned_in_blocks(&self, sym: u32) -> R<Option<u32>> {
+        self.modules.in_blocks(Member::Var, sym).map(|slot| self.modules.settable(&self.slots, slot)).transpose()
     }
 
     /// The configuration for a file with `@forward`: `locals` and all others in
@@ -306,20 +305,29 @@ impl Vars {
         self.modules.uses(&self.slots, v, ns, module, at)
     }
 
-    /// Lets the running code use a built-in one.
-    pub fn use_built_in(&mut self, v: &mut Values, ns: u32, name: &'static str) -> R<()> {
-        self.modules.use_built_in(&self.slots, v, ns, name)
+    /// Lets the running code use a built-in one with a namespace.
+    pub fn use_built_in(&mut self, ns: u32, name: &'static str) {
+        self.modules.use_built_in(ns, name);
+    }
+
+    /// Makes the running module the built-in one of this name.
+    pub fn fill_built_in(&mut self, v: &mut Values, name: &str) {
+        self.modules.is_built_in();
+        let module = self.module();
+        for &(name, value) in builtin_variables(name) {
+            let slot = self.slots.of(module, Member::Var, v.intern_static(name));
+            self.slots.set(slot, V::Num(0, value));
+        }
+        let functions = builtin_functions(name).map(|f| (Member::Function, f));
+        for (member, (name, id)) in functions.chain(builtin_mixins(name).map(|m| (Member::Mixin, m))) {
+            let slot = self.slots.of(module, member, v.intern_static(name));
+            self.slots.define(member, slot, id);
+        }
     }
 
     /// The module that a namespace stands for in an environment.
     pub fn used_as(&self, v: &Values, env: u32, ns: u32) -> R<Used> {
         self.modules.used_as(v, env, ns)
-    }
-
-    /// What `has` finds in the built-in modules that an environment uses with
-    /// `as *`.
-    pub fn star_built_in<T>(&self, env: u32, has: impl Fn(&'static str) -> Option<T>) -> Option<T> {
-        self.modules.star_built_in(env, has)
     }
 
     /// The names of the members that users of a module see, with the value of

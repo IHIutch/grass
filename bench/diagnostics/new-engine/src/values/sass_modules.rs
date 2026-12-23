@@ -1,9 +1,10 @@
 //! What the built-in `sass:` modules hold.
 
-use super::{unsupported, R};
+use super::builtins::BUILTINS;
+use super::{BUILTIN, MEMBER};
 
 /// The built-in modules with the names of their functions, each with that of
-/// the built-in function it behaves as. No name: not implemented.
+/// the built-in function it behaves as.
 const MODULES: [(&str, &[(&str, &str)]); 7] = [
     (
         "color",
@@ -180,13 +181,9 @@ pub fn member_name(function: u32) -> &'static str {
     MODULES[function as usize >> 8].1[function as usize & 0xff].0
 }
 
-/// The built-in function it behaves as, unless that is not implemented.
-pub fn behaves_as(function: u32) -> R<&'static str> {
-    let (module, functions) = MODULES[function as usize >> 8];
-    match functions[function as usize & 0xff] {
-        (name, "") => unsupported(format!("{module}.{name}()")),
-        (_, target) => Ok(target),
-    }
+/// The built-in function it behaves as.
+pub fn behaves_as(function: u32) -> &'static str {
+    MODULES[function as usize >> 8].1[function as usize & 0xff].1
 }
 
 const MIXINS: [&str; 3] = ["css", "load-css", "apply"];
@@ -204,29 +201,30 @@ pub fn builtin_module(name: &str) -> Option<&'static str> {
     MODULES.iter().map(|m| m.0).find(|m| *m == name)
 }
 
-/// The number of a built-in module, and the module of a number.
-pub fn module_number(name: &str) -> u32 {
-    MODULES.iter().position(|m| m.0 == name).expect("it is built in") as u32
+/// The functions of a built-in module with their tagged ids for `V::Func`.
+pub fn builtin_functions(module: &str) -> impl Iterator<Item = (&'static str, u32)> + '_ {
+    let functions = MODULES.iter().filter(move |m| m.0 == module).flat_map(|m| m.1);
+    functions.map(move |f| (f.0, tagged(builtin_function(module, f.0).expect("it has it"))))
 }
 
-pub fn module_called(number: u32) -> &'static str {
-    MODULES[number as usize].0
+fn tagged(function: u32) -> u32 {
+    match member_name(function) {
+        // The only one that is the same function as the global one.
+        name @ "ie-hex-str" => BUILTIN | BUILTINS.iter().position(|b| b.name == name).expect("it is global") as u32,
+        _ => MEMBER | function,
+    }
 }
 
-/// Everything in a built-in module with its number.
-pub fn builtin_functions(module: &'static str) -> impl Iterator<Item = (&'static str, u32)> {
-    let m = module_number(module);
-    MODULES[m as usize].1.iter().enumerate().map(move |(i, f)| (f.0, m << 8 | i as u32))
-}
-
-pub fn builtin_mixins(module: &'static str) -> impl Iterator<Item = (&'static str, u32)> {
-    MIXINS.iter().zip(0..).filter(move |_| module == "meta").map(|(name, i)| (*name, i))
+/// The same for mixins and `V::Mixin`.
+pub fn builtin_mixins(module: &str) -> impl Iterator<Item = (&'static str, u32)> {
+    let is_meta = module == "meta";
+    MIXINS.iter().zip(0..).filter(move |_| is_meta).map(|(name, i)| (*name, MEMBER | i))
 }
 
 /// The variables of `sass:math`. No other module has any.
 const VARIABLES: [(&str, f64); 7] = [
-    ("pi", std::f64::consts::PI),
     ("e", std::f64::consts::E),
+    ("pi", std::f64::consts::PI),
     ("epsilon", f64::EPSILON),
     ("max-safe-integer", 9007199254740991.0),
     ("min-safe-integer", -9007199254740991.0),
@@ -234,11 +232,10 @@ const VARIABLES: [(&str, f64); 7] = [
     ("min-number", 5e-324),
 ];
 
-pub fn builtin_variables(module: &str) -> impl Iterator<Item = &'static str> {
-    let all: &[(&str, f64)] = if module == "math" { &VARIABLES } else { &[] };
-    all.iter().map(|v| v.0)
+pub fn builtin_variables(module: &str) -> &'static [(&'static str, f64)] {
+    if module == "math" { &VARIABLES } else { &[] }
 }
 
 pub fn builtin_variable(module: &str, name: &str) -> Option<f64> {
-    VARIABLES.iter().find(|v| module == "math" && v.0 == name).map(|v| v.1)
+    builtin_variables(module).iter().find(|v| v.0 == name).map(|v| v.1)
 }

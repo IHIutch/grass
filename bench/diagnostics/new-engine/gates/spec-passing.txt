@@ -6593,6 +6593,12 @@ core_functions/color/whiteness.hrx::min
 core_functions/color/whiteness.hrx::named
 core_functions/general.hrx::as
 core_functions/general.hrx::error/set_variable
+core_functions/general.hrx::forward/as
+core_functions/general.hrx::forward/bare
+core_functions/general.hrx::forward/error/hide
+core_functions/general.hrx::forward/error/show
+core_functions/general.hrx::forward/hide
+core_functions/general.hrx::forward/show
 core_functions/general.hrx::global
 core_functions/global/color/alpha.hrx::root
 core_functions/global/color/blue.hrx::root
@@ -9843,6 +9849,7 @@ css/plain/import/sass_takes_precedence.hrx::root
 css/plain/import/scss_takes_precedence.hrx::root
 css/plain/import/url.hrx::escaped
 css/plain/import/whitespace.hrx::error/after_identifier/sass
+css/plain/import/whitespace.hrx::error/after_import/sass
 css/plain/import/whitespace.hrx::error/after_import_indented/sass
 css/plain/import/whitespace.hrx::error/media/before/sass
 css/plain/import/whitespace.hrx::error/supports/condition_function/before_paren/sass
@@ -10504,6 +10511,7 @@ directives/forward/error/syntax.hrx::within/function
 directives/forward/error/syntax.hrx::within/mixin
 directives/forward/error/syntax.hrx::within/style_rule
 directives/forward/error/with.hrx::conflict
+directives/forward/error/with.hrx::core_module
 directives/forward/error/with.hrx::invalid_expression/error
 directives/forward/error/with.hrx::invalid_expression/module_loaded_later
 directives/forward/error/with.hrx::invalid_expression/variable_defined_later
@@ -10613,6 +10621,7 @@ directives/forward/whitespace.hrx::hide/after_hide/sass
 directives/forward/whitespace.hrx::show/after_a/sass
 directives/forward/whitespace.hrx::show/after_comma/sass
 directives/forward/whitespace.hrx::show/after_show/sass
+directives/forward/with/core_module.hrx::indirect/forward
 directives/forward/with/core_module.hrx::indirect/use
 directives/forward/with/dash_insensitive.hrx::root
 directives/forward/with/default.hrx::root
@@ -10744,6 +10753,11 @@ directives/import/comment.hrx::modifier/no_args/after/loud
 directives/import/comment.hrx::modifier/no_args/after/silent
 directives/import/comment.hrx::modifier/no_args/before/loud
 directives/import/comment.hrx::modifier/no_args/before/silent
+directives/import/configuration/import_twice.hrx::no_change
+directives/import/configuration/import_twice.hrx::still_changes_in_same_file
+directives/import/configuration/import_twice.hrx::with_change
+directives/import/configuration/indirect.hrx::through_forward
+directives/import/configuration/indirect.hrx::through_import
 directives/import/configuration/midstream_definition.hrx::no_config
 directives/import/configuration/midstream_definition.hrx::with_config
 directives/import/configuration/nested.hrx::root
@@ -10761,6 +10775,8 @@ directives/import/css.hrx::sass/semicolon
 directives/import/css.hrx::unquoted
 directives/import/error/conflict.hrx::all
 directives/import/error/conflict.hrx::extension
+directives/import/error/conflict.hrx::import_only/no_extension
+directives/import/error/conflict.hrx::import_only/with_extension
 directives/import/error/conflict.hrx::index
 directives/import/error/conflict.hrx::partial
 directives/import/error/member.hrx::inaccessible/nested/function
@@ -10772,6 +10788,10 @@ directives/import/error/not_found.hrx::parent_relative
 directives/import/error/top_level_declaration.hrx::include
 directives/import/error/top_level_declaration.hrx::root
 directives/import/escaped.hrx::root
+directives/import/implicit_dependencies.hrx::forwarded_first/no_use
+directives/import/implicit_dependencies.hrx::forwarded_first/use_in_both
+directives/import/implicit_dependencies.hrx::forwarded_first/use_in_first
+directives/import/implicit_dependencies.hrx::forwarded_first/use_in_second
 directives/import/implicit_dependencies.hrx::no_forward/no_use
 directives/import/implicit_dependencies.hrx::no_forward/use_in_both
 directives/import/implicit_dependencies.hrx::no_forward/use_in_first
@@ -10783,7 +10803,13 @@ directives/import/load.hrx::index/dir_dot_scss
 directives/import/load.hrx::index/partial
 directives/import/load.hrx::index/sass
 directives/import/load.hrx::index/scss
+directives/import/load.hrx::precedence/import_only/before_index
+directives/import/load.hrx::precedence/import_only/explicit_extension
+directives/import/load.hrx::precedence/import_only/implicit_extension
+directives/import/load.hrx::precedence/import_only/index
 directives/import/load.hrx::precedence/import_only/index_after_normal
+directives/import/load.hrx::precedence/import_only/normal_before_partial
+directives/import/load.hrx::precedence/import_only/partial_before_normal
 directives/import/load.hrx::precedence/normal_before_index
 directives/import/load.hrx::precedence/sass_before_css
 directives/import/load.hrx::precedence/scss_before_css
@@ -11112,6 +11138,7 @@ directives/use/whitespace.hrx::before_url/scss
 directives/use/whitespace.hrx::before_variable_comma/sass
 directives/use/whitespace.hrx::before_variable_comma/scss
 directives/use/whitespace.hrx::error/before_keyword/sass
+directives/use/with/core_module.hrx::indirect/forward
 directives/use/with/core_module.hrx::indirect/use
 directives/use/with/dash_insensitive.hrx::root
 directives/use/with/distributed_vars.hrx::repeated
@@ -12234,6 +12261,7 @@ non_conformant/basic/38_expressions_in_at_directives.hrx::root
 non_conformant/basic/39_dash_match_attribute_selector.hrx::root
 non_conformant/basic/40_pseudo_class_identifier_starting_with_n.hrx::root
 non_conformant/basic/41_slashy_urls.hrx::root
+non_conformant/basic/42_css_imports.hrx::root
 non_conformant/basic/44_bem_selectors.hrx::root
 non_conformant/basic/49_interpolants_in_css_imports.hrx::root
 non_conformant/basic/50_wrapped_pseudo_selectors.hrx::root

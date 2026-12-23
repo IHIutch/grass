@@ -12,7 +12,6 @@
 use std::rc::Rc;
 
 use super::slots::{Member, Names, Slots};
-use crate::values::sass_modules::builtin_variables;
 use crate::values::*;
 
 /// Name lookups of what a module got from the `@forward`s of files that it
@@ -177,7 +176,6 @@ struct Env {
     uses: Vec<(u32, Used)>,
     /// Modules used with `as *`, and the rules that do.
     stars: Vec<(u32, Span)>,
-    star_built_ins: Vec<&'static str>,
     /// Members it forwards, under the names its users see, and which of the
     /// `rules` they come from. These are the places of the `@forward`s.
     forwarded: Vec<(Member, u32, u32)>,
@@ -212,6 +210,8 @@ struct Module {
     path: u32,
     env: u32,
     loading: bool,
+    /// Whether it is a built-in one, whose variables nobody can set.
+    pub built_in: bool,
     /// `Config::of` when it loaded.
     config_of: u32,
     /// Variables that `with` can set.
@@ -421,8 +421,10 @@ impl Modules {
         let both = |&(sym, own): &(u32, u32)| {
             slots.defined(Member::Var, own) && self.exported(slots, v, module, Member::Var, sym).is_some()
         };
-        let clash = slots.variables_of(self.now).find(both);
-        clash.map_or(Ok(()), |(sym, _)| both_define(v.text(sym)))
+        slots.variables_of(self.now).find(both).map_or(Ok(()), |(sym, _)| {
+            let name = v.text(sym);
+            error(format!("This module and the new module both define a variable named \"${name}\"."))
+        })
     }
 
     /// Others may supply other members now.
@@ -430,36 +432,22 @@ impl Modules {
         self.age += 1;
     }
 
-    pub fn use_built_in(&mut self, slots: &Slots, v: &mut Values, ns: u32, name: &'static str) -> R<()> {
-        let env = &mut self.envs[self.current.env as usize];
-        if ns != NONE {
-            env.uses.push((ns, Used::BuiltIn(name)));
-            return Ok(());
-        }
-        env.star_built_ins.push(name);
-        for variable in builtin_variables(name) {
-            let sym = v.intern_static(variable);
-            if slots.known(self.now, Member::Var, sym).is_some_and(|own| slots.defined(Member::Var, own)) {
-                return both_define(variable);
-            }
-        }
-        Ok(())
+    /// The running module is a built-in one.
+    pub fn is_built_in(&mut self) {
+        self.all[self.now as usize].built_in = true;
     }
 
-    pub fn star_built_in<T>(&self, env: u32, has: impl Fn(&'static str) -> Option<T>) -> Option<T> {
-        self.envs[env as usize].star_built_ins.iter().find_map(|name| has(name))
+    pub fn use_built_in(&mut self, ns: u32, name: &'static str) {
+        self.envs[self.current.env as usize].uses.push((ns, Used::BuiltIn(name)));
     }
 
-    /// The namespaces of an environment, with the names of built-in modules,
-    /// and those that it uses with `as *`: built-in ones, and whether there are
-    /// others.
-    pub fn uses_of(&self, env: u32) -> (Namespaces, Vec<&'static str>, bool) {
-        let env = &self.envs[env as usize];
-        let named = env.uses.iter().map(|&(ns, used)| match used {
+    /// The namespaces of an environment, with the names of built-in modules.
+    pub fn uses_of(&self, env: u32) -> Namespaces {
+        let named = self.envs[env as usize].uses.iter().map(|&(ns, used)| match used {
             Used::Module(_) => (ns, None),
             Used::BuiltIn(name) => (ns, Some(name)),
         });
-        (named.collect(), env.star_built_ins.clone(), !env.stars.is_empty())
+        named.collect()
     }
 
     // ---- imports of files that use modules ------------------------------
@@ -826,7 +814,16 @@ impl Modules {
             return error("Undefined variable.");
         };
         let slot = self.named(slots, v, r, Member::Var)?;
-        Ok(self.hidden(self.forwarded(module).names.get(0, Member::Var, r.sym).unwrap_or(slot)))
+        self.settable(slots, self.forwarded(module).names.get(0, Member::Var, r.sym).unwrap_or(slot))
+    }
+
+    /// The slot that an assignment to the variable of another module sets.
+    pub fn settable(&self, slots: &Slots, slot: u32) -> R<u32> {
+        let slot = self.hidden(slot);
+        if self.all[slots.variable_name(slot).0 as usize].built_in {
+            return error("Cannot modify built-in variable.");
+        }
+        Ok(slot)
     }
 
     /// What `ns` stands for in an environment.
@@ -899,12 +896,11 @@ impl Modules {
             // Dart Sass now remembers that the name is global.
             return unsupported("!global with a variable that a file forwards in a block");
         }
-        Ok(self.hidden(found))
+        self.settable(slots, found)
     }
 
-    /// The slot that an assignment to one of another module sets: that of the
-    /// variable it hides, if it hides one.
-    pub fn hidden(&self, slot: u32) -> u32 {
+    /// The variable that one of another module hides, or itself.
+    fn hidden(&self, slot: u32) -> u32 {
         std::iter::successors(Some(slot), |&slot| self.hides(slot)).last().unwrap_or(slot)
     }
 
@@ -924,10 +920,6 @@ fn identity(hiding: &[(u32, u32)], slots: &Slots, member: Member, slot: u32) -> 
         slot = h.1;
     }
     slots.variable_name(slot).0
-}
-
-fn both_define<T>(variable: &str) -> R<T> {
-    error(format!("This module and the new module both define a variable named \"${variable}\"."))
 }
 
 fn is_private(v: &Values, sym: u32) -> bool {

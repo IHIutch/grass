@@ -12,23 +12,6 @@ use crate::values::signatures;
 use crate::values::*;
 use crate::vars::{Config, Given, Member as Kind, Used};
 
-/// The value for a module of this number, which goes by this name.
-fn reference(module: Used, name: u32) -> V {
-    match module {
-        Used::Module(module) => V::Module(name, module),
-        Used::BuiltIn(builtin) => V::Module(name, MEMBER | module_number(builtin)),
-    }
-}
-
-/// The function of a built-in module: a tagged id for `V::Func`.
-fn member_function(function: u32) -> u32 {
-    match member_name(function) {
-        // The only one that is the same function as the global one.
-        name @ "ie-hex-str" => BUILTIN | BUILTINS.iter().position(|b| b.name == name).expect("it is global") as u32,
-        _ => MEMBER | function,
-    }
-}
-
 impl<'a> Engine<'a> {
     // ---- functions ------------------------------------------------------
 
@@ -90,7 +73,7 @@ impl<'a> Engine<'a> {
         }
         let module = found;
         if ask == Ask::GetMixin {
-            return match self.find_mixin(sym, module)? {
+            return match self.find(Kind::Mixin, sym, module)? {
                 Some(f) => {
                     self.take(f);
                     Ok(V::Mixin(f))
@@ -118,54 +101,38 @@ impl<'a> Engine<'a> {
             Ask::Variable => self.variable_exists(sym, module, false)?,
             Ask::LocalVariable => self.variable_exists(sym, module, true)?,
             Ask::Function => self.find_any_function(sym, module)?.is_some(),
-            _ => self.find_mixin(sym, module)?.is_some(),
+            _ => self.find(Kind::Mixin, sym, module)?.is_some(),
         }))
     }
 
     /// The module that an argument called `$module` stands for. `caller` is the
     /// function that got it, unless that is about modules anyway.
-    fn module_of(&mut self, v: V, caller: Option<&str>) -> R<Used> {
+    fn module_of(&mut self, v: V, caller: Option<&str>) -> R<u32> {
         let id = match v.k() {
-            K::Module(_, id) if id & MEMBER != 0 => return Ok(Used::BuiltIn(module_called(id & !MEMBER))),
-            K::Module(_, id) => return Ok(Used::Module(id)),
+            K::Module(_, id) => return Ok(id),
             K::Str(_, id) => id,
             _ => return error(format!("$module: {} is neither a string nor a module reference.", self.v.show(v))),
         };
         let call = caller.map_or("meta.get-module(%s)".to_owned(), |caller| format!("meta.{caller}(..., $module: %s)"));
         match self.v.meta_name(v, caller.unwrap_or("get-module"), &call) {
-            Some(_) => self.vars.used_as(&self.v, self.caller(), id),
+            Some(_) => match self.vars.used_as(&self.v, self.caller(), id)? {
+                Used::Module(module) => Ok(module),
+                Used::BuiltIn(name) => self.built_in(name),
+            },
             None => error(format!("There is no module with namespace \"{}\".", self.v.text(id))),
         }
     }
 
-    fn reference_to(&mut self, module: Used) -> V {
-        let name = match module {
-            Used::BuiltIn(name) => Some(name),
-            Used::Module(module) => default_namespace(self.v.text(self.vars.path_of(module))).ok(),
-        };
-        let name = name.map_or(NONE, |name| self.v.intern(name));
-        reference(module, name)
+    fn reference_to(&mut self, module: u32) -> V {
+        let name = default_namespace(self.v.text(self.vars.path_of(module)));
+        V::Module(name.map_or(NONE, |name| self.v.intern(name)), module)
     }
 
     /// A map of what users of a module see.
     fn members(&mut self, module: V, member: Kind) -> R<V> {
         self.vars.impure();
-        let members: Vec<(u32, V)> = match self.module_of(module, None)? {
-            Used::Module(module) => self.vars.members(&mut self.v, module, member),
-            Used::BuiltIn(module) => {
-                let members: Vec<(&str, V)> = match member {
-                    Kind::Var => {
-                        let value = |name| V::Num(0, builtin_variable(module, name).expect("it has one"));
-                        builtin_variables(module).map(|name| (name, value(name))).collect()
-                    }
-                    Kind::Function => {
-                        builtin_functions(module).map(|(name, f)| (name, V::Func(member_function(f)))).collect()
-                    }
-                    Kind::Mixin => builtin_mixins(module).map(|(name, f)| (name, V::Mixin(MEMBER | f))).collect(),
-                };
-                members.into_iter().map(|(name, v)| (self.v.intern(name), v)).collect()
-            }
-        };
+        let module = self.module_of(module, None)?;
+        let members = self.vars.members(&mut self.v, module, member);
         let entries: Vec<MapEntry> = members.iter().map(|&(name, v)| self.v.entry(V::Str(true, name), v)).collect();
         Ok(self.v.map(&entries))
     }
@@ -242,32 +209,13 @@ impl<'a> Engine<'a> {
     // does: in a module, or among what is in sight where that was called.
 
     /// The function of that name: a tagged id for `V::Func`.
-    fn find_any_function(&mut self, sym: u32, module: Option<Used>) -> R<Option<u32>> {
-        let found = self.find_function(sym, module)?;
+    fn find_any_function(&mut self, sym: u32, module: Option<u32>) -> R<Option<u32>> {
+        let found = self.find(Kind::Function, sym, module)?;
         let global = || {
             let built_in = global_function(sym).filter(|&f| !calc_only(f));
             built_in.or_else(|| self.hosted.find(sym)).filter(|_| module.is_none())
         };
         Ok(found.or_else(global))
-    }
-
-    /// The same without the global built-in ones.
-    fn find_function(&mut self, sym: u32, module: Option<Used>) -> R<Option<u32>> {
-        let own = self.find(Kind::Function, sym, module)?;
-        let name = self.v.text(sym);
-        match (own, self.find_built_in(module, |m| builtin_function(m, name))) {
-            (NONE, built_in) => Ok(built_in.map(member_function)),
-            (own, None) => Ok(Some(own)),
-            _ => unsupported("a function that a built-in module used with `as *` has too"),
-        }
-    }
-
-    /// The same for a mixin and `V::Mixin`.
-    fn find_mixin(&mut self, sym: u32, module: Option<Used>) -> R<Option<u32>> {
-        let own = self.find(Kind::Mixin, sym, module)?;
-        let name = self.v.text(sym);
-        let built_in = self.find_built_in(module, |m| builtin_mixin(m, name)).map(|f| MEMBER | f);
-        Ok(if own == NONE { built_in } else { Some(own) })
     }
 
     /// Where the caller of the built-in function that is running may have a
@@ -299,67 +247,46 @@ impl<'a> Engine<'a> {
     }
 
     /// `local` if local variables count too.
-    fn variable_exists(&mut self, sym: u32, module: Option<Used>, local: bool) -> R<bool> {
-        let own = match module {
-            Some(Used::Module(module)) => self.vars.has_variable(&self.v, module, sym),
-            Some(Used::BuiltIn(_)) => false,
-            None if local => match self.sight_of(sym) {
-                Some(sight) => !self.look(sight)?.is_undef(),
-                None => self.global_exists(sym)?,
+    fn variable_exists(&mut self, sym: u32, module: Option<u32>, local: bool) -> R<bool> {
+        match module {
+            Some(module) => Ok(self.vars.has_variable(&self.v, module, sym)),
+            None => match self.sight_of(sym).filter(|_| local) {
+                Some(sight) => Ok(!self.look(sight)?.is_undef()),
+                None => self.global_exists(sym),
             },
-            None => self.global_exists(sym)?,
-        };
-        let name = self.v.text(sym);
-        Ok(own || self.find_built_in(module, |m| builtin_variable(m, name)).is_some())
+        }
     }
 
-    /// The user function or mixin, or NONE.
-    fn find(&mut self, member: Kind, sym: u32, module: Option<Used>) -> R<u32> {
-        match module {
-            Some(Used::Module(module)) => Ok(self.vars.callable_of(&self.v, module, member, sym)),
-            Some(Used::BuiltIn(_)) => Ok(NONE),
+    /// The tagged id of a function or mixin of a module, or of one in sight.
+    fn find(&mut self, member: Kind, sym: u32, module: Option<u32>) -> R<Option<u32>> {
+        let found = match module {
+            Some(module) => self.vars.callable_of(&self.v, module, member, sym),
             None => {
                 let module = self.vars.module_of(self.caller());
                 let slot = self.vars.slot(module, member, sym);
                 if let Some(chain) = self.chain_of(member, sym) {
                     if let Some(id) = self.defined_in_block(member, chain, slot)? {
-                        return Ok(id);
+                        return Ok(Some(id));
                     }
                 }
-                self.vars.callable(&self.v, member, sym, slot)
+                self.vars.callable(&self.v, member, sym, slot)?
             }
-        }
-    }
-
-    /// What `has` finds in a built-in module, or in those used with `as *`.
-    fn find_built_in<T>(&self, module: Option<Used>, has: impl Fn(&'static str) -> Option<T>) -> Option<T> {
-        match module {
-            None => self.vars.star_built_in(self.caller(), has),
-            Some(Used::BuiltIn(name)) => has(name),
-            Some(Used::Module(_)) => None,
-        }
+        };
+        Ok(Some(found).filter(|&id| id != NONE))
     }
 
     // ---- mixins ---------------------------------------------------------
 
-    /// Runs the `@include` of a mixin that is not the stylesheet's own.
-    /// `module` is the built-in one that its namespace stands for, if it has
-    /// one.
+    /// Runs the `@include` of the mixin of a built-in module with this number,
+    /// if there is one.
     #[cold]
     #[inline(never)]
-    pub(super) fn include_built_in(&mut self, call: &Call, module: Option<&'static str>) -> R<()> {
-        let name = self.v.text(call.sym);
-        let known = match module {
-            Some(module) => builtin_mixin(module, name).is_some(),
-            None => self.vars.star_built_in(call.env, |m| builtin_mixin(m, name)).is_some(),
-        };
-        if !known {
-            return error("Undefined mixin.");
-        }
+    pub(super) fn include_built_in(&mut self, call: &Call, mixin: Option<u32>) -> R<()> {
+        let Some(mixin) = mixin else { return error("Undefined mixin.") };
         let list = self.arg_list_of(&call.args)?;
         let mark = self.run.contents.len();
         let content = self.pass_content(call.content);
-        self.run_built_in_mixin(name, list, content, call.span)?;
+        self.run_built_in_mixin(builtin_mixin_name(mixin), list, content, call.span)?;
         self.run.contents.truncate(mark);
         Ok(())
     }
@@ -402,7 +329,6 @@ impl<'a> Engine<'a> {
             let (url, with) = (of(0, "url").unwrap_or(V::Null), of(1, "with").unwrap_or(V::Null));
             self.load_named(url, with, "load-css", at)?
         };
-        let Used::Module(module) = module else { return Ok(()) };
         if !self.run.prefix.is_empty() && !self.sheet.is_empty_module(module) {
             return unsupported("load-css() within nested declarations");
         }
@@ -413,7 +339,7 @@ impl<'a> Engine<'a> {
     }
 
     /// Loads the module that `caller`, a function or mixin of `sass:meta`, wants.
-    fn load_named(&mut self, url: V, with: V, caller: &'static str, at: Span) -> R<Used> {
+    fn load_named(&mut self, url: V, with: V, caller: &'static str, at: Span) -> R<u32> {
         let (_, url) = string(&self.v, url, "url")?;
         let configured = !with.is_unset();
         let mut values: Vec<Given> = Vec::new();
@@ -447,7 +373,7 @@ impl<'a> Engine<'a> {
             if configured {
                 return error(format!("Built-in module {text} can't be configured."));
             }
-            return Ok(Used::BuiltIn(module));
+            return self.built_in(module);
         }
         let config = if configured { self.vars.configure(values, at) } else { Config::default() };
         self.enter(at, Member::Meta(caller))?;
@@ -460,7 +386,7 @@ impl<'a> Engine<'a> {
         self.run.frames.pop();
         match left.unused() {
             Some(sym) => error(format!("${} was not declared with !default in the @used module.", self.v.text(sym))),
-            None => Ok(Used::Module(module)),
+            None => Ok(module),
         }
     }
 }

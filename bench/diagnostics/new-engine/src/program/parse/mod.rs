@@ -207,9 +207,6 @@ pub struct Parser<'e, 'a> {
     /// Namespaces so far, with the name of the module if it is built in, and
     /// the rule each comes from.
     namespaces: Vec<(u32, Option<&'static str>, Span)>,
-    /// Modules used with `as *`: the built-in ones, and whether there are others.
-    star_builtins: Vec<&'static str>,
-    stars: bool,
     /// Variables that `!global` sets, and where it first does.
     deep_globals: Vec<(u32, Span)>,
     notices: Vec<Notice>,
@@ -238,8 +235,6 @@ struct Part<'a> {
     env: u32,
     own: Option<Own>,
     namespaces: Vec<(u32, Option<&'static str>, Span)>,
-    star_builtins: Vec<&'static str>,
-    stars: bool,
     flow_only: bool,
     shares_forwards: Option<u32>,
     /// How much there was of what only grows here.
@@ -261,7 +256,7 @@ impl<'e, 'a> Parser<'e, 'a> {
         env: u32,
         imported: bool,
     ) -> Self {
-        let (uses, star_builtins, stars) = vars.uses_of(env);
+        let uses = vars.uses_of(env);
         let module = vars.module_of(env);
         Parser {
             v,
@@ -311,8 +306,6 @@ impl<'e, 'a> Parser<'e, 'a> {
             in_declaration: false,
             in_css_function: false,
             namespaces: uses.into_iter().map(|(ns, module)| (ns, module, Span(0, 0))).collect(),
-            star_builtins,
-            stars,
             deep_globals: Vec::new(),
             notices: Vec::new(),
             late: Vec::new(),
@@ -376,7 +369,7 @@ impl<'e, 'a> Parser<'e, 'a> {
     fn has_own(&mut self) {
         self.env = self.vars.new_env(self.module);
         self.own = Some(Own { env: self.env, user: false, forwards: false });
-        (self.namespaces, self.star_builtins, self.stars) = Default::default();
+        self.namespaces.clear();
         // Its environment does not know that a block is around it.
         self.flow_only = true;
         self.shares_forwards = (self.open.len() > 1).then_some(self.frame.scope);
@@ -448,8 +441,6 @@ impl<'e, 'a> Parser<'e, 'a> {
             env: self.env,
             own: self.own.take(),
             namespaces: self.namespaces.clone(),
-            star_builtins: self.star_builtins.clone(),
-            stars: self.stars,
             flow_only: self.flow_only,
             shares_forwards: self.shares_forwards,
             tmp: self.tmp.len(),
@@ -496,7 +487,7 @@ impl<'e, 'a> Parser<'e, 'a> {
         let notices = std::mem::replace(&mut self.notices, part.notices);
         (self.late, self.after) = (part.late, part.after);
         (self.imported, self.env) = (part.imported, part.env);
-        (self.namespaces, self.star_builtins, self.stars) = (part.namespaces, part.star_builtins, part.stars);
+        self.namespaces = part.namespaces;
         (self.flow_only, self.shares_forwards) = (part.flow_only, part.shares_forwards);
         self.frame.outside = part.opened[2];
         let own = std::mem::replace(&mut self.own, part.own);

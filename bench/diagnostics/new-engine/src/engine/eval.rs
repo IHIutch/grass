@@ -14,7 +14,7 @@ use crate::sheet::{Map, Sheet};
 use crate::values::builtins::{self, Builtin, Does, BUILTINS};
 use crate::values::calc::{calc_symbol, CalcKind};
 use crate::values::signatures::{too_many, unknown_names};
-use crate::values::sass_modules::{behaves_as, builtin_mixin_name, builtin_module};
+use crate::values::sass_modules::{behaves_as, builtin_mixin, builtin_mixin_name, builtin_module};
 use crate::values::*;
 use crate::vars::{Config, Current, Forward, Given, Member as Kind, NsRef, Used, Vars};
 use crate::{Messages, Options};
@@ -485,7 +485,12 @@ impl<'a> Engine<'a> {
     fn use_module(&mut self, id: u32, at: Span) -> R<()> {
         let u = self.ast.uses[id as usize];
         if let Some(name) = self.v.text(u.url).strip_prefix("sass:").and_then(builtin_module) {
-            return self.vars.use_built_in(&mut self.v, u.name, name);
+            if u.name != NONE {
+                self.vars.use_built_in(u.name, name);
+                return Ok(());
+            }
+            let module = self.built_in(name)?;
+            return self.vars.use_module(&self.v, u.name, module, at);
         }
         let mut config = Config::default();
         if u.with_len > 0 {
@@ -515,8 +520,16 @@ impl<'a> Engine<'a> {
                 passed.set(self.given(at as u32)?);
             }
         }
+        let config = passed.take_config();
+        if let Some(name) = self.v.text(u.url).strip_prefix("sass:").and_then(builtin_module) {
+            if u.with_len > 0 {
+                return error_at("Built-in modules can't be configured.", Marks::at(at));
+            }
+            let module = self.built_in(name)?;
+            return self.vars.forward(&mut self.v, rule, module, &passed, config);
+        }
         self.enter(at, Member::Forward)?;
-        let (module, left, first) = self.load(self.run.file, u.url, passed.take_config(), false)?;
+        let (module, left, first) = self.load(self.run.file, u.url, config, false)?;
         if let Err(e) = self.vars.forward(&mut self.v, rule, module, &passed, left) {
             if e.marks.is_some() || e.message.starts_with("This variable was not declared") {
                 // It is not about what was loaded.
@@ -527,6 +540,24 @@ impl<'a> Engine<'a> {
         self.run.frames.pop();
         self.sheet.uses(module, first);
         Ok(())
+    }
+
+    /// A built-in module as one like any other. The parser needs none for its
+    /// members with a namespace.
+    #[cold]
+    pub(super) fn built_in(&mut self, name: &'static str) -> R<u32> {
+        let path = self.v.intern_static(name);
+        if let Some(module) = self.vars.loaded(path, &Config::default())? {
+            return Ok(module);
+        }
+        self.vars.enter_module(path, Config::default());
+        self.sheet.enter_module();
+        let module = self.vars.module();
+        self.vars.fill_built_in(&mut self.v, name);
+        self.ast.own_calculation = true;
+        self.sheet.leave_module();
+        self.vars.leave_module(&mut self.v);
+        Ok(module)
     }
 
     /// Evaluates what `extra[at..]` says that a `with` gives.
@@ -621,10 +652,11 @@ impl<'a> Engine<'a> {
                     self.vars.set(slot, v);
                     return Ok(false);
                 }
-                slot = self.vars.assigned(&self.v, slot)?;
-                if self.vars.read(slot).is_unset() {
+                let holder = self.vars.holder(&self.v, slot);
+                if self.vars.read(holder).is_unset() {
                     let v = self.operand(e)?;
                     let v = self.plain(v, e);
+                    slot = self.vars.assigned(&self.v, slot)?;
                     self.note_global(slot, e);
                     self.vars.set(slot, v);
                 }
@@ -788,7 +820,7 @@ impl<'a> Engine<'a> {
             Stmt::DefineLocal(slot, id) => self.define_local(slot, id)?,
             Stmt::SetNs(r, e, default) => {
                 let name = self.ast.ns_refs[r as usize];
-                if default && !matches!(self.vars.read(self.vars.named_assigned(&self.v, name)?).k(), K::Null) {
+                if default && !matches!(self.vars.read(self.vars.named(&self.v, name, Kind::Var)?).k(), K::Null) {
                     return Ok(false);
                 }
                 // Even if there is no such variable.
@@ -990,7 +1022,7 @@ impl<'a> Engine<'a> {
         let mut slot = self.local_in_sight(sight);
         if slot.is_none() && sight.global != NONE && self.vars.read(sight.global).is_undef() {
             let sym = self.vars.name_of(sight.global);
-            if let Some(slot) = self.vars.assigned_in_blocks(sym) {
+            if let Some(slot) = self.vars.assigned_in_blocks(sym)? {
                 self.note_global(slot, set.value);
                 self.vars.set(slot, v);
                 return Ok(());
@@ -1783,7 +1815,7 @@ impl<'a> Engine<'a> {
             // Only looked up once: a defined member stays where it is.
             let NsRef { env, ns, .. } = self.ast.ns_refs[call.slot as usize];
             if let Used::BuiltIn(module) = self.vars.used_as(&self.v, env, ns)? {
-                return self.include_built_in(&call, Some(module));
+                return self.include_built_in(&call, builtin_mixin(module, self.v.text(call.sym)));
             }
             call.slot = self.named(call.slot, Kind::Mixin)?;
             self.ast.calls[at].slot = call.slot;
@@ -1791,8 +1823,8 @@ impl<'a> Engine<'a> {
             call.whose = Whose::Global;
         }
         let id = self.callee(Kind::Mixin, &call)?;
-        if id == NONE {
-            return self.include_built_in(&call, None);
+        if id & MEMBER != 0 {
+            return self.include_built_in(&call, Some(id & !MEMBER).filter(|_| id != NONE));
         }
         if call.content != NONE && !self.ast.callables[id as usize].has_content {
             return self.misfit("Mixin doesn't accept a content block.", call.span, id);
@@ -2004,7 +2036,7 @@ impl<'a> Engine<'a> {
             return self.plain_call(name, &call.args, e);
         }
         let f = self.callee(Kind::Function, &call)?;
-        if f & (BUILTIN | PLAIN) == 0 {
+        if f & (BUILTIN | PLAIN | MEMBER) == 0 {
             let at = self.ast.expr_spans[e as usize];
             let runs = Member::Callable(self.ast.callables[f as usize].name);
             let on = self.origins.enter_function();
@@ -2012,6 +2044,14 @@ impl<'a> Engine<'a> {
             let result = self.run_function(f, base, args, at);
             self.origins.on = on;
             return result;
+        }
+        if f != NONE {
+            // One of a built-in module.
+            call.global = false;
+            call.fresh = false;
+            let index = self.index_of(f);
+            let v = self.call_builtin(index, &call, id, e)?;
+            return Ok(self.returned(v, e));
         }
         // Calculations and built-in functions, unless the name was defined.
         let builtin = call.sym.wrapping_sub(FIRST_NAME);
@@ -2268,15 +2308,16 @@ impl<'a> Engine<'a> {
         Ok(())
     }
 
+    /// The place in `BUILTINS` of a global function or one of a built-in module.
+    fn index_of(&mut self, f: u32) -> u32 {
+        if f & BUILTIN != 0 { f & !BUILTIN } else { self.v.intern_static(behaves_as(f & !MEMBER)) - FIRST_NAME }
+    }
+
     /// Calls a function value with collected arguments.
     pub(super) fn call_value(&mut self, f: u32, list: ArgList, at: Span) -> R<V> {
-        if f & BUILTIN != 0 {
-            let v = self.call_builtin_list(f & !BUILTIN, list, at, true, self.v.tell)?;
-            return Ok(self.plain_at(v, at));
-        }
-        if f & (PLAIN | MEMBER) == MEMBER {
-            let name = self.v.intern_static(behaves_as(f & !MEMBER)?);
-            let v = self.call_builtin_list(name - FIRST_NAME, list, at, false, false)?;
+        if f & BUILTIN != 0 || f & (PLAIN | MEMBER) == MEMBER {
+            let (index, global) = (self.index_of(f), f & BUILTIN != 0);
+            let v = self.call_builtin_list(index, list, at, global, global && self.v.tell)?;
             return Ok(self.plain_at(v, at));
         }
         if f & PLAIN != 0 {

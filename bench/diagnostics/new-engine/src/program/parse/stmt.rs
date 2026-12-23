@@ -901,12 +901,6 @@ impl<'a> Parser<'_, 'a> {
     fn assign(&mut self, sym: u32, value: u32, default: bool, global: bool) -> R<Stmt> {
         let module = self.module;
         if global || self.at_top() {
-            if self.star_builtin_variable(sym) {
-                if default && self.local(sym).is_some() {
-                    return self.todo("a local variable named like one of sass:math used with `as *`");
-                }
-                return Ok(Stmt::SetBuiltIn(value, default));
-            }
             let g = self.vars.slot(module, Member::Var, sym);
             if self.in_block && self.state(sym).is_none() {
                 self.waiting.push(Waiting { what: Name::Global, sym, slots: Vec::new(), all: Vec::new() });
@@ -1712,10 +1706,8 @@ impl<'a> Parser<'_, 'a> {
         let bare = url.is_some();
         if let Some(url) = url {
             if is_css_url(url) {
-                if url.contains(['"', '\\']) {
-                    return self.todo("this URL without quotes");
-                }
-                parts.push(self.v.intern(&format!("\"{url}\"")));
+                let text = V::Str(true, self.v.intern_static(url));
+                parts.push(self.v.intern(&self.v.show(text)));
             } else {
                 file = Some(self.v.intern_static(url));
             }
@@ -1838,25 +1830,34 @@ impl<'a> Parser<'_, 'a> {
         if !matches!(quote, b'"' | b'\'') {
             return self.err("Expected string.");
         }
-        let start = self.at + 1;
+        let mut start = self.at + 1;
+        let mut decoded = String::new();
         self.at = start;
         while self.peek() != quote {
             match self.peek() {
-                b'\\' => return self.todo("escapes in this string"),
+                b'\\' => {
+                    decoded.push_str(&self.src[start..self.at]);
+                    self.at = unescape_in_string(self.src, self.at, &mut decoded);
+                    start = self.at;
+                }
                 b'\n' | b'\r' | 0x0c => return self.unclosed(quote),
                 0 if self.at >= self.s.len() => return self.unclosed(quote),
                 _ => self.at += 1,
             }
         }
         self.at += 1;
-        Ok(self.v.intern_static(&self.src[start..self.at - 1]))
+        let last = &self.src[start..self.at - 1];
+        if decoded.is_empty() {
+            return Ok(self.v.intern_static(last));
+        }
+        Ok(self.v.intern(&(decoded + last)))
     }
 
     /// The URL of a module. Returns its path too.
     fn module_url(&mut self) -> R<(u32, &'a str)> {
         let start = self.at;
         let url = self.static_string()?;
-        let text = &self.src[start + 1..self.at - 1];
+        let text = self.v.text(url);
         let scheme = text.find([':', '/', '?', '#']).filter(|&i| text.as_bytes()[i] == b':').map(|i| &text[..i]);
         let wrong = scheme.and_then(|scheme| {
             let known = |c: char| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.');
@@ -1918,14 +1919,9 @@ impl<'a> Parser<'_, 'a> {
             None => None,
         };
         if let Some(own) = &mut self.own {
-            own.user |= builtin.is_none();
+            own.user |= builtin.is_none() || name == NONE;
         }
-        if name == NONE {
-            match builtin {
-                Some(m) => self.star_builtins.push(m),
-                None => self.stars = true,
-            }
-        } else {
+        if name != NONE {
             if let Some(other) = self.namespaces.iter().find(|n| n.0 == name) {
                 let message = format!("There's already a module with namespace \"{}\".", self.v.text(name));
                 let others = vec![(Place::Source(other.2), "original @use".to_owned())];
@@ -1993,12 +1989,6 @@ impl<'a> Parser<'_, 'a> {
 
     fn forward_rule(&mut self, rule: usize) -> R<Stmt> {
         let (url, _) = self.module_url()?;
-        if self.v.text(url).is_empty() {
-            return self.todo("an empty URL");
-        }
-        if self.v.text(url).starts_with("sass:") {
-            return self.todo("@forward of a built-in module");
-        }
         self.ws()?;
         let mut prefix = NONE;
         if self.scan_word("as") {

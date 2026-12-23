@@ -88,16 +88,14 @@ impl FileTree {
     fn resolve_partial(&self, path: &str, import: bool) -> R<Option<String>> {
         let at = path.rfind('/').map_or(0, |i| i + 1);
         let (dir, name) = path.split_at(at);
+        let exact = [".scss", ".sass", ".css"].iter().any(|e| name.ends_with(e));
         if import && self.import_only {
-            let stem = name.rsplit_once('.').filter(|p| matches!(p.1, "scss" | "sass" | "css")).map_or(name, |p| p.0);
-            for ext in ["scss", "sass", "css"] {
-                let at = |prefix| self.has(&format!("{dir}{prefix}{stem}.import.{ext}"));
-                if at("_") || at("") {
-                    return unsupported("import-only files");
-                }
+            let stem = if exact { name.rfind('.').unwrap() } else { name.len() };
+            let found = self.resolve_partial(&format!("{dir}{}.import{}", &name[..stem], &name[stem..]), false)?;
+            if found.is_some() {
+                return Ok(found);
             }
         }
-        let exact = [".scss", ".sass", ".css"].iter().any(|e| name.ends_with(e));
         let mut buf = String::with_capacity(path.len() + 8);
         let mut found: Vec<String> = Vec::new();
         for ext in if exact { &[""][..] } else { &[".sass", ".scss", ".css"] } {
@@ -173,9 +171,6 @@ impl<'a> Files<'a> {
     /// file `from`.
     pub fn find(&mut self, v: &mut Values<'a>, from: u32, url: u32, import: bool) -> R<u32> {
         let text = v.text(url);
-        if text.is_empty() {
-            return unsupported("an empty URL");
-        }
         let scheme = scheme(text);
         if scheme.is_some() || !self.host.importers.is_empty() {
             let normal = |c: char| c.is_ascii_alphanumeric() || "-._~:/?#[]@!$&'()*+,;=".contains(c);
@@ -191,7 +186,9 @@ impl<'a> Files<'a> {
             }
         } else if scheme.is_none() {
             let dir = file.rfind('/').map_or("", |i| if i == 0 { "/" } else { &file[..i] });
-            if let Some(found) = self.tree.resolve_in(dir, text, import)? {
+            // An empty URL is that of the file itself.
+            let found = if text.is_empty() { self.tree.resolve_partial(file, import) } else { self.tree.resolve_in(dir, text, import) };
+            if let Some(found) = found? {
                 return Ok(v.intern(&found));
             }
         }
@@ -304,6 +301,9 @@ fn url_of(path: &str) -> String {
 
 /// A relative URL seen from another URL, exactly as Dart does it.
 fn resolve_url(from: &str, url: &str) -> String {
+    if url.is_empty() {
+        return from.split('#').next().unwrap().to_owned();
+    }
     let start = scheme(from).map_or(0, |s| s.len() + 1);
     let root = match from[start..].strip_prefix("//") {
         Some(rest) => start + 2 + rest.find('/').unwrap_or(rest.len()),

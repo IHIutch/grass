@@ -99,9 +99,7 @@ fn maps_values_to_where_they_were_written() {
 fn refuses_what_it_does_not_support() {
     let cases = [
         // Loading files.
-        "@import 'x\\y.css';",
         "@use 'file:///x';",
-        "@forward 'sass:math';",
     ];
     let wrong: Vec<_> = cases
         .iter()
@@ -109,12 +107,6 @@ fn refuses_what_it_does_not_support() {
         .filter(|(_, result)| !result.as_ref().is_err_and(|e| e.starts_with("unsupported")))
         .collect();
     assert!(wrong.is_empty(), "{wrong:#?}");
-}
-
-#[test]
-fn refuses_other_syntaxes() {
-    let error = run(&[("b.scss", "@import 'a';"), ("a.import.scss", "a { b: c }")]).unwrap_err();
-    assert!(error.starts_with("unsupported"), "{error}");
 }
 
 #[test]
@@ -177,6 +169,8 @@ fn follows_dart_sass_in_rare_cases() {
             "@function f() { @return calc(1px + 2px) } a { b: f() } @supports (b: f()) { a { b: f() } }",
             "a {\n  b: 3px;\n}\n\n@supports (b: calc(1px + 2px)) {\n  a {\n    b: 3px;\n  }\n}\n",
         ),
+        // One member under two names, and a variable that nobody can set.
+        ("@use 'sass:math' as *; $pi: 3 !default; a { b: div(4, 2) $pi }", "a {\n  b: 2 3.1415926536;\n}\n"),
         // Something that prints nothing still splits the rule.
         ("a { b: c; d { } f: g }", "a {\n  b: c;\n}\na {\n  f: g;\n}\n"),
         ("@media print { @media (x) { a { b: c } } @foo; }", "@media print and (x) {\n  a {\n    b: c;\n  }\n}\n@media print {\n  @foo;\n}\n"),
