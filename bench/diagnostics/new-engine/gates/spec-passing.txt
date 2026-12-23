@@ -9860,6 +9860,8 @@ css/selector/attribute.hrx::scss/whitespace/after_lbracket
 css/selector/attribute.hrx::scss/whitespace/after_operator
 css/selector/attribute.hrx::scss/whitespace/after_val
 css/selector/attribute.hrx::scss/whitespace/before_operator
+css/selector/combinator/adjacent.hrx::function
+css/selector/combinator/adjacent.hrx::stylesheet
 css/selector/combinator/has.hrx::leading/multiple/direct
 css/selector/combinator/has.hrx::leading/multiple/parent
 css/selector/combinator/has.hrx::leading/single/child
@@ -9915,12 +9917,16 @@ css/selector/inline_comments.hrx::loud/comma_after
 css/selector/inline_comments.hrx::loud/comma_before
 css/selector/inline_comments.hrx::silent/comma_before
 css/selector/inline_comments.hrx::silent/with_comma_in_comment
+css/selector/parent.hrx::alone/first
 css/selector/parent.hrx::alone/second
 css/selector/parent.hrx::complex/complex_parent
 css/selector/parent.hrx::complex/simple_parent
 css/selector/parent.hrx::compound
+css/selector/parent.hrx::error/first_arg_suffix
+css/selector/parent.hrx::error/in_at_rule_suffix
 css/selector/parent.hrx::error/non_initial
 css/selector/parent.hrx::error/prefix
+css/selector/parent.hrx::in_at_rule
 css/selector/parent.hrx::in_one_complex
 css/selector/parent.hrx::multiple
 css/selector/parent.hrx::selector_pseudo/complex_parent/is
@@ -9940,7 +9946,11 @@ css/selector/placeholder.hrx::pseudoselectors/not/with_real
 css/selector/placeholder.hrx::pseudoselectors/where/nesting
 css/selector/placeholder.hrx::pseudoselectors/where/solo
 css/selector/placeholder.hrx::pseudoselectors/where/with_real
+css/selector/pseudoselector.hrx::an_plus_b/escape/even
+css/selector/pseudoselector.hrx::an_plus_b/escape/n
+css/selector/pseudoselector.hrx::an_plus_b/escape/odd
 css/selector/pseudoselector.hrx::nested/adjacent_combinators
+css/selector/pseudoselector.hrx::whitespace/sass/after_param
 css/selector/pseudoselector.hrx::whitespace/sass/before_param
 css/selector/pseudoselector.hrx::with_attribute/sass
 css/selector/reference_combinator.hrx::root
@@ -10681,6 +10691,7 @@ directives/import/nested.hrx::top_level_declaration/include/with_use_two_levels_
 directives/import/nested.hrx::top_level_declaration/include/without_use
 directives/import/nested.hrx::top_level_declaration/parent_selector
 directives/import/nested.hrx::with_comment
+directives/import/top_level_parent.hrx::top_level_parent
 directives/import/whitespace.hrx::after_comma/sass
 directives/import/whitespace.hrx::after_comma/scss
 directives/import/whitespace.hrx::before_comma/scss
@@ -11453,6 +11464,9 @@ libsass-closed-issues/issue_151.hrx::root
 libsass-closed-issues/issue_152.hrx::root
 libsass-closed-issues/issue_1526.hrx::root
 libsass-closed-issues/issue_1527/extend.hrx::root
+libsass-closed-issues/issue_1527/selector/first.hrx::root
+libsass-closed-issues/issue_1527/selector/last.hrx::root
+libsass-closed-issues/issue_1527/selector/only.hrx::root
 libsass-closed-issues/issue_1535.hrx::root
 libsass-closed-issues/issue_1537.hrx::root
 libsass-closed-issues/issue_154.hrx::root
@@ -11466,6 +11480,7 @@ libsass-closed-issues/issue_1557.hrx::root
 libsass-closed-issues/issue_1566.hrx::root
 libsass-closed-issues/issue_1567.hrx::root
 libsass-closed-issues/issue_1568.hrx::root
+libsass-closed-issues/issue_1569.hrx::root
 libsass-closed-issues/issue_1570.hrx::root
 libsass-closed-issues/issue_1574.hrx::root
 libsass-closed-issues/issue_1577.hrx::root
@@ -11488,6 +11503,8 @@ libsass-closed-issues/issue_1629.hrx::root
 libsass-closed-issues/issue_1632.hrx::root
 libsass-closed-issues/issue_1634.hrx::root
 libsass-closed-issues/issue_1640.hrx::root
+libsass-closed-issues/issue_1644/complex.hrx::root
+libsass-closed-issues/issue_1644/mixin-parent.hrx::root
 libsass-closed-issues/issue_1645.hrx::root
 libsass-closed-issues/issue_1647/directives.hrx::root
 libsass-closed-issues/issue_1647/selectors.hrx::root
@@ -11659,6 +11676,7 @@ libsass-closed-issues/issue_2243/scss.hrx::root
 libsass-closed-issues/issue_2260/inner-parent-no-compound.hrx::root
 libsass-closed-issues/issue_2260/inner-parent-with-compound.hrx::root
 libsass-closed-issues/issue_2260/no-parent-no-compound.hrx::root
+libsass-closed-issues/issue_2260/no-parent-with-compound.hrx::root
 libsass-closed-issues/issue_2260/outer-parent-no-compound.hrx::root
 libsass-closed-issues/issue_2260/outer-parent-with-compound.hrx::root
 libsass-closed-issues/issue_2261.hrx::root
@@ -11667,6 +11685,7 @@ libsass-closed-issues/issue_2291.hrx::root
 libsass-closed-issues/issue_2295/basic.hrx::root
 libsass-closed-issues/issue_2295/original.hrx::root
 libsass-closed-issues/issue_2303.hrx::root
+libsass-closed-issues/issue_2304.hrx::root
 libsass-closed-issues/issue_2307.hrx::root
 libsass-closed-issues/issue_2309.hrx::root
 libsass-closed-issues/issue_231.hrx::root
@@ -11701,6 +11720,7 @@ libsass-closed-issues/issue_2467.hrx::root
 libsass-closed-issues/issue_2468.hrx::root
 libsass-closed-issues/issue_2472.hrx::root
 libsass-closed-issues/issue_2480.hrx::root
+libsass-closed-issues/issue_2482.hrx::root
 libsass-closed-issues/issue_2509.hrx::root
 libsass-closed-issues/issue_254.hrx::root
 libsass-closed-issues/issue_2560.hrx::root
@@ -11909,11 +11929,15 @@ libsass/at-root/media.hrx::root
 libsass/at-root/nested.hrx::root
 libsass/at-root/with_without.hrx::root
 libsass/base-level-parent/imported/at-root-alone-itpl.hrx::root
+libsass/base-level-parent/imported/at-root-alone.hrx::root
 libsass/base-level-parent/imported/at-root-postfix-itpl.hrx::root
+libsass/base-level-parent/imported/at-root-postfix.hrx::root
 libsass/base-level-parent/imported/at-root-prefix-itpl.hrx::root
 libsass/base-level-parent/imported/at-root-prefix.hrx::root
 libsass/base-level-parent/imported/basic-alone-itpl.hrx::root
+libsass/base-level-parent/imported/basic-alone.hrx::root
 libsass/base-level-parent/imported/basic-postfix-itpl.hrx::root
+libsass/base-level-parent/imported/basic-postfix.hrx::root
 libsass/base-level-parent/imported/basic-prefix-itpl.hrx::root
 libsass/base-level-parent/imported/basic-prefix.hrx::root
 libsass/base-level-parent/nested/at-root-alone-itpl.hrx::root
@@ -11929,11 +11953,15 @@ libsass/base-level-parent/nested/basic-postfix.hrx::root
 libsass/base-level-parent/nested/basic-prefix-itpl.hrx::root
 libsass/base-level-parent/nested/basic-prefix.hrx::root
 libsass/base-level-parent/root/at-root-alone-itpl.hrx::root
+libsass/base-level-parent/root/at-root-alone.hrx::root
 libsass/base-level-parent/root/at-root-postfix-itpl.hrx::root
+libsass/base-level-parent/root/at-root-postfix.hrx::root
 libsass/base-level-parent/root/at-root-prefix-itpl.hrx::root
 libsass/base-level-parent/root/at-root-prefix.hrx::root
 libsass/base-level-parent/root/basic-alone-itpl.hrx::root
+libsass/base-level-parent/root/basic-alone.hrx::root
 libsass/base-level-parent/root/basic-postfix-itpl.hrx::root
+libsass/base-level-parent/root/basic-postfix.hrx::root
 libsass/base-level-parent/root/basic-prefix-itpl.hrx::root
 libsass/base-level-parent/root/basic-prefix.hrx::root
 libsass/basic/44_not_number_expression.hrx::root
@@ -11986,6 +12014,7 @@ libsass/multi-blocks.hrx::root
 libsass/parent-selector/basic.hrx::root
 libsass/parent-selector/inner-combinator.hrx::root
 libsass/parent-selector/inner-pseudo.hrx::root
+libsass/parent-selector/missing.hrx::root
 libsass/parent-selector/outer-combinator.hrx::root
 libsass/parent-selector/outer-pseudo.hrx::root
 libsass/placeholder-mediaquery.hrx::root

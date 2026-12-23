@@ -35,11 +35,6 @@ impl Indent {
     }
 }
 
-#[inline]
-pub(super) fn is_newline(c: u8) -> bool {
-    matches!(c, b'\n' | b'\r' | 0x0c)
-}
-
 impl<'a> Parser<'_, 'a> {
     /// Runs `f` where newlines are only white space, or where they are not.
     pub(super) fn with_line<T>(&mut self, line: bool, f: impl FnOnce(&mut Self) -> R<T>) -> R<T> {

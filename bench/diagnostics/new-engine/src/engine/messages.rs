@@ -8,7 +8,7 @@ use super::eval::*;
 use crate::program::*;
 use crate::sheet::{Bogus, Written};
 use crate::values::builtins::Builtin;
-use crate::values::deprecated::{successor, use_instead, Deprecation};
+use crate::values::deprecated::{adjacent_compounds, successor, use_instead, Deprecation};
 use crate::values::signatures;
 use crate::values::*;
 use crate::{restate, Messages};
@@ -89,18 +89,39 @@ impl Engine<'_> {
         if !self.v.tell || !self.said.seen.insert((path, start as u32, span.1 - span.0, id)) {
             return;
         }
-        if let Some(kind) = kind {
-            let count = &mut self.said.counts[kind as usize];
-            *count += 1;
-            if *count > self.said.limit {
-                return;
-            }
-        }
-        let title = kind.map_or("WARNING".to_owned(), |kind| format!("DEPRECATION WARNING [{}]", kind.name()));
+        let Some(title) = self.title(kind) else { return };
         let source = self.style.highlight(&self.v, &self.files.sources, &marks);
         let trace = self.style.trace(&self.v, &self.files.sources, &self.trace(Some(&marks.place)), "    ");
         let text = format!("{title}: {}\n\n{source}{trace}\n", text(self));
         self.said.texts.push(text);
+    }
+
+    /// What a warning starts with, or None if there were enough of its kind.
+    fn title(&mut self, kind: Option<Deprecation>) -> Option<String> {
+        let Some(kind) = kind else { return Some("WARNING".to_owned()) };
+        let count = &mut self.said.counts[kind as usize];
+        *count += 1;
+        (*count <= self.said.limit).then(|| format!("DEPRECATION WARNING [{}]", kind.name()))
+    }
+
+    /// Warns about white space missing in the selector `text` that was just
+    /// read, from the template `sel` of the statement `i`. Dart Sass says this
+    /// while it reads, each time and without the calls that led there.
+    #[cold]
+    pub(super) fn say_adjacent(&mut self, text: u32, sel: Tpl, i: u32) {
+        for (apart, place) in self.sheet.take_adjacent() {
+            let (kind, message) = adjacent_compounds(&apart);
+            let Some(title) = self.title(kind) else { continue };
+            let span = self.source_of(self.v.text(text), place, sel, i);
+            let source = self.style.highlight(&self.v, &self.files.sources, &Marks::at(span));
+            let (path, _, at) = self.files.sources.place(span.0);
+            let path = match self.v.text(path) {
+                "" => String::new(),
+                path => format!(" of {}", self.style.path(path)),
+            };
+            let (line, column) = (at.line + 1, at.column + 1);
+            self.said.texts.push(format!("{title} on line {line}, column {column}{path}: \n{message}\n{source}\n"));
+        }
     }
 
     /// Passes on what a built-in function had to say about its call.

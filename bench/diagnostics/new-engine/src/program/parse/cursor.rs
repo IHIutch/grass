@@ -1,6 +1,5 @@
 //! Characters, words, white space and comments.
 
-use super::indented::is_newline;
 use super::Parser;
 use crate::values::*;
 

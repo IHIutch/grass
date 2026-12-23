@@ -753,9 +753,9 @@ impl<'a> Engine<'a> {
                     self.extender(span)?;
                 }
                 let target = self.name_of(text)?;
-                self.sheet
-                    .extend(&mut self.v, target, optional, span)
-                    .map_err(|e| self.in_template(e, text, i))?;
+                let done = self.sheet.extend(&mut self.v, target, optional, span);
+                self.say_adjacent(target, text, i);
+                done.map_err(|e| self.in_template(e, text, i))?;
             }
             Stmt::Warn(e) | Stmt::Debug(e) => {
                 let v = self.operand(e)?;
@@ -1381,7 +1381,11 @@ impl<'a> Engine<'a> {
         if let Some(start) = self.sheet.maps().then(|| self.start_of_value(sel)).flatten() {
             self.sheet.comes_from(start, start);
         }
-        self.sheet.open_rule(&mut self.v, text, span).map_err(|e| self.in_selector(e, text, sel, i))?;
+        let opened = self.sheet.open_rule(&mut self.v, text, span);
+        if self.v.tell {
+            self.say_adjacent(text, sel, i);
+        }
+        opened.map_err(|e| self.in_selector(e, text, sel, i))?;
         let (node, base) = (self.sheet.rule_node(), self.run.base);
         let done = if self.v.tell { self.watched_rule(sel, text, body, i) } else { self.exec(body).map(|_| ()) };
         if let Err(e) = done {

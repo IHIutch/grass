@@ -1,7 +1,6 @@
 //! Expressions, and text with expressions in it.
 
 use super::cursor::*;
-use super::indented::is_newline;
 use super::{Local, LocalCallable, Name, Parser, Waiting, ANY};
 use crate::program::ast::*;
 use crate::values::sass_modules::{behaves_as, builtin_function, builtin_variable};

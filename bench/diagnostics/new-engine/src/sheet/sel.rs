@@ -107,6 +107,9 @@ pub struct Sels {
     places: Option<Vec<Spots>>,
     /// The text `&`, once that was parsed.
     bare: u32,
+    /// Compound selectors that were read without white space between them: how
+    /// to write them, and where they are in the text. Someone has to say so.
+    pub adjacent: Vec<(String, (usize, usize))>,
 }
 
 /// Where a complex selector is in a text, and the last compound and the last
@@ -138,6 +141,7 @@ impl Sels {
             parsed: Col::new(NONE),
             places: None,
             bare: NONE,
+            adjacent: Vec::new(),
         }
     }
 
@@ -275,16 +279,17 @@ impl<'s> P<'s> {
                 b'\n' => newline = true,
                 b' ' | b'\t' | b'\r' | 0x0c => {}
                 b'/' if self.s.get(self.at + 1) == Some(&b'*') => {
-                    self.at += 2;
-                    while self.at < self.s.len() && !self.s[self.at..].starts_with(b"*/") {
-                        self.at += 1;
-                    }
-                    self.at += 1;
+                    self.comment();
+                    continue;
                 }
                 _ => return newline,
             }
             self.at += 1;
         }
+    }
+    fn comment(&mut self) {
+        let end = self.text[self.at + 2..].find("*/");
+        self.at = end.map_or(self.s.len(), |end| self.at + end + 4);
     }
     /// Reads the characters of a name, or of one that `starts` here. Returns
     /// the name if it is not what the text says.
@@ -353,12 +358,20 @@ impl<'s> P<'s> {
     }
     /// Reads `letter` in either case.
     fn letter(&mut self, letter: u8) -> R<bool> {
-        if self.peek() == b'\\' {
-            return unsupported("an escape in the argument of :nth-child()");
+        let (next, end) = self.next_letter()?;
+        let found = next.eq_ignore_ascii_case(&(letter as char));
+        if found {
+            self.at = end;
         }
-        let found = self.peek().eq_ignore_ascii_case(&letter);
-        self.at += usize::from(found);
         Ok(found)
+    }
+    /// The next character, or the one an escape stands for, and where it ends.
+    fn next_letter(&self) -> R<(char, usize)> {
+        if self.peek() != b'\\' {
+            return Ok((self.peek() as char, self.at + 1));
+        }
+        let found = escaped(self.text, self.at);
+        found.map_or_else(|| error_in(self.text, self.at + 1, self.at + 1, "Expected escape sequence."), Ok)
     }
     fn word(&mut self, word: &str) -> R<()> {
         let start = self.at;
@@ -383,7 +396,7 @@ impl<'s> P<'s> {
     /// `even`, `3`, `-2n + 1` and so on, written without spaces to `out`.
     fn an_plus_b(&mut self, out: &mut String) -> R<()> {
         for word in ["even", "odd"] {
-            if self.peek().eq_ignore_ascii_case(&word.as_bytes()[0]) {
+            if self.next_letter()?.0.eq_ignore_ascii_case(&(word.as_bytes()[0] as char)) {
                 out.push_str(word);
                 return self.word(word);
             }
@@ -414,6 +427,54 @@ impl<'s> P<'s> {
             self.at += 1;
         }
         found
+    }
+    /// Reads an argument that has no meaning here, up to its end, as text that
+    /// is almost what was written.
+    fn raw_argument(&mut self, out: &mut String) -> R<()> {
+        let mut open = Vec::new();
+        let mut newline = false;
+        while self.at < self.s.len() {
+            let start = self.at;
+            let next = self.s.get(start + 1).copied().unwrap_or(0);
+            match self.s[start] {
+                // Runs of these shrink to the last one.
+                b' ' | b'\t' => {
+                    if newline || !is_space(next) {
+                        out.push(' ');
+                    }
+                    self.at += 1;
+                    continue;
+                }
+                c if is_newline(c) => {
+                    if start == 0 || !is_newline(self.s[start - 1]) {
+                        out.push('\n');
+                    }
+                    self.at += 1;
+                    newline = true;
+                    continue;
+                }
+                b'"' | b'\'' => _ = self.string()?,
+                b'/' if next == b'*' => self.comment(),
+                c @ (b'(' | b'[' | b'{') => {
+                    open.push(if c == b'(' { b')' } else { c + 2 });
+                    self.at += 1;
+                }
+                c @ (b')' | b']' | b'}') => match open.pop() {
+                    None => return Ok(()),
+                    Some(close) if close != c => return self.err(&format!("expected \"{}\".", close as char)),
+                    _ => self.at += 1,
+                },
+                b';' if open.is_empty() => return Ok(()),
+                b'u' | b'U' if self.s[start..].get(..4).is_some_and(|s| s.eq_ignore_ascii_case(b"url(")) => {
+                    return unsupported("url() in the argument of a pseudo-class");
+                }
+                _ if self.starts_ident() => _ = self.name(true)?,
+                _ => self.at += 1,
+            }
+            newline = false;
+            out.push_str(&self.text[start..self.at]);
+        }
+        open.pop().map_or(Ok(()), |close| self.err(&format!("expected \"{}\".", close as char)))
     }
     /// The contents of a quoted string.
     fn string(&mut self) -> R<String> {
@@ -583,6 +644,7 @@ impl Sels {
         }
         let s = v.text(text);
         let b = s.as_bytes();
+        let said = self.adjacent.len();
         // One plain class, the commonest interpolated selector.
         let sel = if b.len() > 1 && b[0] == b'.' && is_name_start(b[1]) && b[2..].iter().all(|&c| is_name(c)) {
             let id = self.simple_id(text, SimpleKind::Class, NONE);
@@ -608,7 +670,7 @@ impl Sels {
             }
             sel
         };
-        if !allow.plain {
+        if !allow.plain && self.adjacent.len() == said {
             self.parsed.set(text, sel);
         }
         Ok(sel)
@@ -630,7 +692,9 @@ impl Sels {
     pub fn places(&mut self, v: &mut Values, text: u32, plain: bool) -> R<Vec<Spots>> {
         self.places = Some(Vec::new());
         let text = v.text(text);
+        let said = self.adjacent.len();
         let done = self.selector_list(v, &mut P::new(text, Allow { parents: true, plain }));
+        self.adjacent.truncate(said);
         let places = self.places.take().unwrap_or_default();
         done.map(|_| places)
     }
@@ -687,6 +751,7 @@ impl Sels {
         // here and store at the end.
         let mut tokens = self.pool.pop().unwrap_or_default();
         loop {
+            let (end, last) = (p.at, p.last.0);
             p.space();
             match p.peek() {
                 c @ (b'>' | b'+' | b'~') => {
@@ -698,10 +763,15 @@ impl Sels {
                 _ if p.starts_ident() => {}
                 _ => break,
             }
-            if tokens.last().is_some_and(|&t| t < COMB) {
+            let follows = tokens.last().is_some_and(|&t| t < COMB);
+            if follows {
                 tokens.push(DESC);
             }
+            let start = p.at;
             self.compound_selector(v, p, &mut tokens)?;
+            if follows && start == end && v.tell {
+                self.touches(v, &tokens, (last, p.at));
+            }
         }
         if tokens.last().is_none_or(|&t| p.allow.plain && t >= COMB) {
             return p.err("expected selector.");
@@ -711,6 +781,17 @@ impl Sels {
         tokens.clear();
         self.pool.push(tokens);
         Ok(self.close_complex(start, line_break))
+    }
+
+    /// Notes that no white space is between the last two compound selectors.
+    #[cold]
+    fn touches(&mut self, v: &Values, tokens: &[u32], place: (usize, usize)) {
+        let before = tokens.iter().rposition(|&t| t == DESC).unwrap();
+        let start = tokens[..before].iter().rposition(|&t| t >= COMB).map_or(0, |at| at + 1);
+        let two = self.build(&[(tokens[start..].to_vec(), false)]);
+        let mut text = Vec::new();
+        self.write_selector(v, &mut text, two, Layout::Shown);
+        self.adjacent.push((String::from_utf8(text).unwrap(), place));
     }
 
     fn compound_selector<'a>(&mut self, v: &mut Values<'a>, p: &mut P<'a>, tokens: &mut Vec<u32>) -> R<()> {
@@ -751,7 +832,7 @@ impl Sels {
                 }
                 b'[' => self.attribute_selector(v, p)?,
                 b':' => self.pseudo_selector(v, p)?,
-                _ if start == first => {
+                _ if start == first || c == b'*' => {
                     let any = c == b'*';
                     p.at += usize::from(any);
                     let name = if any || c == b'|' { None } else { p.ident()? };
@@ -768,9 +849,6 @@ impl Sels {
                         self.simple(v, &text, SimpleKind::Type, NONE)
                     }
                 }
-                b'*' => return unsupported("`*` right after another selector"),
-                b'|' => return p.err("expected selector."),
-                _ if is_name(c) || c == b'\\' => return unsupported("this selector"),
                 _ => break,
             };
             tokens.push(id);
@@ -870,28 +948,7 @@ impl Sels {
                 text.push_str(std::str::from_utf8(&buf).unwrap());
             }
         } else {
-            let mut depth = 0;
-            while p.at < p.s.len() && (depth > 0 || p.peek() != b')') {
-                match p.peek() {
-                    b'(' => depth += 1,
-                    b')' => depth -= 1,
-                    b'\\' | b'"' | b'\'' | b'\n' | b'\r' => {
-                        return unsupported("quotes or line breaks in pseudo-class arguments")
-                    }
-                    // Runs of spaces shrink to the last one.
-                    b' ' | b'\t' if p.s.get(p.at + 1).is_some_and(|&b| is_space(b)) => {
-                        p.at += 1;
-                        continue;
-                    }
-                    _ => {}
-                }
-                let from = p.at;
-                p.at += 1;
-                while p.at < p.s.len() && p.s[p.at] >= 0x80 {
-                    p.at += 1;
-                }
-                text.push_str(&p.text[from..p.at]);
-            }
+            p.raw_argument(&mut text)?;
             if !element {
                 text.truncate(text.trim_end().len());
             }
@@ -916,9 +973,6 @@ impl Sels {
     fn resolve<'a>(&mut self, v: &mut Values<'a>, sel: u32, parent: u32, implicit: bool) -> R<u32> {
         let info = self.lists[sel as usize];
         if parent == NONE {
-            if info.has_parent {
-                return unsupported("& at the top level");
-            }
             return Ok(sel);
         }
         if !info.has_parent && !implicit {

@@ -22,6 +22,7 @@ use std::borrow::Cow;
 
 use crate::files::Sources;
 use crate::values::builtins::OfSelectors;
+use crate::values::deprecated::adjacent_compounds;
 use crate::values::*;
 use extend::{Extends, Site};
 pub use map::Map;
@@ -152,7 +153,16 @@ impl Sheet {
                 return error_in(v.text(text), at, at + 1, "Top-level leading combinators aren't allowed in plain CSS.");
             }
         }
+        if self.at.outer_rule == NONE && !plain && self.sels.list_has_parent(parsed) {
+            self.sels.stands_alone(v, parsed, v.text(text), None)?;
+        }
         self.open_selector(v, parsed, span, plain)
+    }
+
+    /// Takes the places in the selector read last where white space is missing,
+    /// each with a text that has it.
+    pub fn take_adjacent(&mut self) -> Vec<(String, (usize, usize))> {
+        std::mem::take(&mut self.sels.adjacent)
     }
 
     /// Whether a rule stays in the one around it.
@@ -538,7 +548,9 @@ impl Sheet {
     /// Calls a function of `sass:selector`.
     #[cold]
     pub fn selector_function(&mut self, v: &mut Values, function: OfSelectors, a: &[V]) -> R<V> {
-        self.sels.call(v, &self.out, function, a)
+        let done = self.sels.call(v, &self.out, function, a);
+        self.take_adjacent().iter().for_each(|(apart, _)| v.said.push(adjacent_compounds(apart)));
+        done
     }
 
     /// The value of `&`.

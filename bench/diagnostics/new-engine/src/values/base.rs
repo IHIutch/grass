@@ -513,6 +513,10 @@ pub fn is_name(c: u8) -> bool {
 pub fn is_space(c: u8) -> bool {
     CLASS[c as usize] & 4 != 0
 }
+#[inline]
+pub fn is_newline(c: u8) -> bool {
+    matches!(c, b'\n' | b'\r' | 0x0c)
+}
 
 /// Whether a binary operator can start with this.
 #[inline]

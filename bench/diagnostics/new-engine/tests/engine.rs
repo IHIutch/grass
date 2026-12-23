@@ -189,6 +189,9 @@ fn follows_dart_sass_in_rare_cases() {
         ("a { b: if(sass(true): 1/2) if(true, 1/2, 3) }", "a {\n  b: 1/2 0.5;\n}\n"),
         ("a { b: 1 aNd 2; c: c(1/2=3 d); d: #abcde }", "a {\n  b: 2;\n  c: c(0.5=3 d);\n  d: #abcde;\n}\n"),
         ("$l: 1, 2; a { b: if(false, $l...) }", "a {\n  b: 2;\n}\n"),
+        // Only a suffix on the first `&` is wrong at the top level.
+        ("& &b { c: d }", "& &b {\n  c: d;\n}\n"),
+        (":foo(a\n   b  ) x*y { c: d }", ":foo(a\n   b) x* y {\n  c: d;\n}\n"),
         ("a { b: 1702531.44580078125 }", "a {\n  b: 1702531.4458007812;\n}\n"),
     ];
     gives(&cases);

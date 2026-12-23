@@ -11,6 +11,7 @@ use super::value::*;
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Deprecation {
     AbsPercent,
+    AdjacentCompounds,
     BogusCombinators,
     CallString,
     ColorFunctions,
@@ -39,6 +40,7 @@ impl Deprecation {
     pub fn name(self) -> &'static str {
         match self {
             Deprecation::AbsPercent => "abs-percent",
+            Deprecation::AdjacentCompounds => "adjacent-compounds",
             Deprecation::BogusCombinators => "bogus-combinators",
             Deprecation::CallString => "call-string",
             Deprecation::ColorFunctions => "color-functions",
@@ -84,6 +86,15 @@ pub fn use_instead(module: &str, name: &str) -> String {
         "Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.\nUse {module}.{name} \
          instead.\n\nMore info and automated migrator: https://sass-lang.com/d/import"
     )
+}
+
+/// Two selectors have no white space between them. `apart` has it.
+pub fn adjacent_compounds(apart: &str) -> (Option<Deprecation>, String) {
+    let text = format!(
+        "Adjacent compound selectors must be separated by whitespace. This will be an error in Dart Sass 2.0.0. \
+         Suggestion:\n\n{apart}\n\nMore info: https://sass-lang.com/d/adjacent-compounds"
+    );
+    (Some(Deprecation::AdjacentCompounds), text)
 }
 
 fn css_number(n: f64) -> String {

@@ -36,13 +36,8 @@ impl Sels {
             OfSelectors::Nest => {
                 let mut all = a.iter().map(|&v_| self.argument(v, v_, "", true)).collect::<R<Vec<_>>>()?.into_iter();
                 let first = all.next().unwrap();
-                if let Some(suffixed) = self.suffixed_parent(v, first) {
-                    let text = selector_text(v, a[0]).unwrap();
-                    let start = find_name(&text, suffixed);
-                    let place = own_text(text, (start, start + suffixed.len()));
-                    let message = "A top-level selector may not contain a parent selector with a suffix.";
-                    return error_at(message, Marks { place, label: None, others: Vec::new() });
-                }
+                let text = selector_text(v, a[0]).unwrap();
+                self.stands_alone(v, first, &text, Some(""))?;
                 let mut steps = vec![(first, first)];
                 for child in all {
                     let sel = self.resolve_selector(v, child, steps[steps.len() - 1].1, true);
@@ -107,12 +102,25 @@ impl Sels {
         Ok(sels)
     }
 
-    /// The first `&` with a suffix in a selector.
-    fn suffixed_parent<'a>(&self, v: &Values<'a>, sel: u32) -> Option<&'a str> {
+    /// Fails if a selector in no other one has a `&` that cannot stay. Its text
+    /// and the name of that are only for the message.
+    pub fn stands_alone(&self, v: &Values, sel: u32, text: &str, name: Option<&'static str>) -> R<()> {
+        let Some(parent) = self.first_parent(v, sel).filter(|&parent| parent != "&") else { return Ok(()) };
+        let start = find_name(text, parent);
+        let message = "A top-level selector may not contain a parent selector with a suffix.";
+        let place = Place::Text { name, text: text.to_owned(), start, end: start + parent.len() };
+        error_at(message, Marks { place, label: None, others: Vec::new() })
+    }
+
+    /// The first `&` in a selector, with its suffix.
+    fn first_parent<'a>(&self, v: &Values<'a>, sel: u32) -> Option<&'a str> {
         self.complexes_of(sel).iter().flat_map(|&c| self.tokens_of(c)).filter(|&&t| t < COMB).find_map(|&t| {
             let simple = self.simple_at(t);
-            let own = Some(v.text(simple.text)).filter(|&text| simple.kind == SimpleKind::Parent && text != "&");
-            own.or_else(|| if simple.inner == NONE { None } else { self.suffixed_parent(v, simple.inner) })
+            match simple.kind {
+                SimpleKind::Parent => Some(v.text(simple.text)),
+                _ if simple.inner != NONE => self.first_parent(v, simple.inner),
+                _ => None,
+            }
         })
     }
 
