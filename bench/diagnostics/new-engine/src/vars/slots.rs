@@ -103,9 +103,24 @@ impl Slots {
     /// Makes a name an alias of an existing slot.
     pub fn alias(&mut self, module: u32, member: Member, name: u32, slot: u32) {
         let key = Self::key(module, member, name);
-        if let Err(at) = self.find(key) {
-            self.insert(at, key, slot);
+        match self.find(key) {
+            Err(at) => self.insert(at, key, slot),
+            Ok(old) if old == slot => {}
+            Ok(_) => {
+                let mask = self.table.len() - 1;
+                let mut at = mix(key, 7) as usize & mask;
+                while self.table[at].0 != key {
+                    at = (at + 1) & mask;
+                }
+                self.table[at].1 = slot;
+            }
         }
+    }
+
+    /// The names and slots of the variables of a module.
+    pub fn variables_of(&self, module: u32) -> impl Iterator<Item = (u32, u32)> + '_ {
+        let all = self.globals.iter().enumerate();
+        all.filter(move |(_, g)| g.module == module).map(|(slot, g)| (g.name, slot as u32))
     }
 
     pub fn members_of(&self, module: u32) -> &[(Member, u32, u32)] {
@@ -177,6 +192,16 @@ impl Slots {
             Member::Var => unreachable!(),
             Member::Function => self.functions[slot as usize] = id,
             Member::Mixin => self.mixins[slot as usize] = id,
+        }
+    }
+
+    /// Takes out what a slot holds.
+    pub fn remove(&mut self, member: Member, slot: u32) {
+        match member {
+            Member::Var => {
+                self.set(slot, V::Undef);
+            }
+            _ => self.define(member, slot, NONE),
         }
     }
 

@@ -88,8 +88,8 @@ pub struct Call {
     /// The name as written, for plain CSS functions.
     pub name: u32,
     pub sym: u32,
-    /// The module of the file that contains the call.
-    pub module: u32,
+    /// The environment of the file that contains the call.
+    pub env: u32,
     /// Slot in the function or mixin table, or an `ns_refs` index.
     pub slot: u32,
     pub namespaced: bool,
@@ -144,8 +144,8 @@ pub struct Callable {
     /// How many slots before those of a content block are a `Sight::state`,
     /// which start out empty.
     pub states: u32,
-    #[allow(dead_code)]
-    pub module: u32,
+    /// The environment of its file.
+    pub env: u32,
     pub has_content: bool,
 }
 
@@ -262,7 +262,7 @@ pub enum Stmt {
     /// does not look if a module used with `as *` has a value: state and slot.
     RememberDefault(u32, u32),
     /// A block ends that may have had a variable of that name, in the second
-    /// slot. If so, it is no longer remembered.
+    /// slot. If so, it is no longer remembered. That is always so without one.
     Forget(u32, u32),
     /// Before an assignment with `!global`, if anyone wants to know: warns if
     /// there is no such variable. The slot, the `sights` that a `!default` looks
@@ -271,6 +271,9 @@ pub enum Stmt {
     SetNs(u32, u32, bool),
     /// An assignment to a variable of a built-in module, which fails. With `!default` it sees that there is a value and does nothing.
     SetBuiltIn(u32, bool),
+    /// A block ends that imported files with `@forward`. The slot says how much
+    /// was in sight before, if one of these `@import`s ran.
+    DropForwards(u32),
     /// Forget a slot left over from an earlier iteration.
     Clear(u32),
     /// Selector text and body.
@@ -319,6 +322,26 @@ pub struct Inline {
     /// What went wrong. That only counts if the `@import` runs.
     pub failed: Option<Box<Error>>,
     pub notices: Vec<Notice>,
+    /// Set if the file uses modules.
+    pub own: Option<Own>,
+    /// If it has `@forward`, the local variables in sight of it, a run of
+    /// (name, index into `sights`) in `extra`.
+    pub visible: Tpl,
+    /// And those of the same block after it, a run of (name, slot), which what
+    /// it forwards replaces.
+    pub here: Tpl,
+    /// The slot for `Stmt::DropForwards`.
+    pub before: u32,
+}
+
+/// An imported file that uses modules.
+#[derive(Clone, Copy)]
+pub struct Own {
+    /// Its environment.
+    pub env: u32,
+    /// Whether some of these are stylesheets.
+    pub user: bool,
+    pub forwards: bool,
 }
 
 /// Something in a file that Dart Sass warns about when the file starts to run.

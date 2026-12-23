@@ -24,7 +24,8 @@ struct Module {
     prints: bool,
     /// Whether one of these has an `@extend`.
     extends: bool,
-    /// Modules it uses or forwards, in order, each once.
+    /// Modules it uses or forwards, in order. Some come twice, which matters for
+    /// the comments before them.
     upstream: Vec<u32>,
     /// Its table in `comments`, or NONE.
     comments: u32,
@@ -37,11 +38,19 @@ struct Top {
     front: u32,
     /// Later imports, which go behind that one.
     late: Vec<u32>,
+    /// The modules that an imported file uses, if this is the root of one.
+    used: Option<Vec<u32>>,
+}
+
+/// What an imported file printed that uses modules, and these.
+pub struct Part {
+    pub nodes: Vec<u32>,
+    pub used: Vec<u32>,
 }
 
 impl Top {
     fn new(root: u32) -> Top {
-        Top { root, front: NONE, late: Vec::new() }
+        Top { root, front: NONE, late: Vec::new(), used: None }
     }
 }
 
@@ -126,19 +135,19 @@ impl Modules {
         }
     }
 
-    /// The running module prints to another root until `end_part`.
-    #[allow(dead_code)] // for imports of files that use modules
+    /// The running module prints to another root until `end_part`, because it
+    /// imports a file that uses modules.
     pub fn start_part(&mut self, root: u32) {
-        self.waiting.push((self.now, std::mem::replace(&mut self.top, Top::new(root))));
+        let top = Top { used: Some(Vec::new()), ..Top::new(root) };
+        self.waiting.push((self.now, std::mem::replace(&mut self.top, top)));
     }
 
-    /// Returns the nodes of the part.
-    #[allow(dead_code)] // for imports of files that use modules
-    pub fn end_part(&mut self, out: &mut Out) -> Vec<u32> {
+    pub fn end_part(&mut self, out: &mut Out) -> Part {
         self.end_top(out);
         let nodes = out.children(self.top.root).collect();
-        self.top = self.waiting.pop().expect("a module waits").1;
-        nodes
+        let top = self.waiting.pop().expect("a module waits").1;
+        let used = std::mem::replace(&mut self.top, top).used.expect("a part ends");
+        Part { nodes, used }
     }
 
     /// The comments so far stand before `module`, which just ran.
@@ -157,12 +166,11 @@ impl Modules {
         self.top.front = NONE;
     }
 
-    /// Notes that the running module uses `module`.
+    /// Notes that the running module uses `module`. If it is a file that it
+    /// imports, that does not count for the module as a whole.
     pub fn uses(&mut self, module: u32) {
-        let up = &mut self.all[self.now as usize].upstream;
-        if !up.contains(&module) {
-            up.push(module);
-        }
+        let up = self.top.used.as_mut().unwrap_or(&mut self.all[self.now as usize].upstream);
+        up.push(module);
     }
 
     /// Notes that the running module has an `@extend`.
@@ -219,7 +227,6 @@ impl Modules {
     }
 
     /// The same for several modules, without the comments before them.
-    #[allow(dead_code)] // for imports of files that use modules
     pub fn combined_all(&self, out: &Out, modules: &[u32]) -> Combined {
         let mut all = Combining::new(self, out);
         for &module in modules.iter().filter(|&&m| self.all[m as usize].prints) {

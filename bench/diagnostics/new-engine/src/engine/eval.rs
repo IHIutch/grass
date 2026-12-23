@@ -14,7 +14,7 @@ use crate::values::calc::CalcKind;
 use crate::values::signatures::{too_many, unknown_names};
 use crate::values::sass_modules::{behaves_as, builtin_function, builtin_mixin, builtin_module, builtin_variable};
 use crate::values::*;
-use crate::vars::{Config, Forward, Given, Member as Kind, NsRef, Used, Vars};
+use crate::vars::{Config, Current, Forward, Given, Member as Kind, NsRef, Used, Vars};
 use crate::{Messages, Options};
 
 /// A content block with the frame it was written in.
@@ -23,6 +23,7 @@ pub(super) struct Content {
     block: u32,
     base: usize,
     outer: u32,
+    sees: Current,
 }
 
 /// What a call or a load runs. A callable goes by its name.
@@ -70,12 +71,20 @@ pub(super) struct Run {
     pub loads: Vec<(u32, Span)>,
     /// The call of the built-in function now running.
     pub caller: u32,
-    /// Nested `@import`s now running.
-    pub importing: u32,
-    /// Files by path and module: statements and slots.
-    pub parsed: Vec<(u32, u32, Block, u32)>,
+    pub parsed: Vec<Parsed>,
     /// What to warn about in the file that is about to run.
     pub notices: Vec<Notice>,
+}
+
+/// A file that was parsed in an environment.
+#[derive(Clone, Copy)]
+pub(super) struct Parsed {
+    path: u32,
+    env: u32,
+    block: Block,
+    slots: u32,
+    /// Set if it is imported and uses modules.
+    own: Option<Own>,
 }
 
 pub struct Engine<'a> {
@@ -132,7 +141,6 @@ impl<'a> Engine<'a> {
                 loading: Vec::new(),
                 loads: Vec::new(),
                 caller: 0,
-                importing: 0,
                 parsed: Vec::new(),
                 notices: Vec::new(),
             },
@@ -199,7 +207,7 @@ impl<'a> Engine<'a> {
         let path = self.v.intern(entry);
         self.vars.enter_module(path, Config::default());
         self.run.loading.push((path, None));
-        self.run_file(path, 0)?;
+        self.run_file(path, false)?;
         self.sheet.finish(&mut self.v, &self.files.sources)
     }
 
@@ -213,22 +221,24 @@ impl<'a> Engine<'a> {
         Ok(())
     }
 
-    fn run_file(&mut self, id: u32, module: u32) -> R<()> {
-        let known = self.run.parsed.iter().find(|p| p.0 == id && p.1 == module);
-        let (block, slots) = match known {
-            Some(p) => (p.2, p.3),
+    fn run_file(&mut self, id: u32, imported: bool) -> R<()> {
+        let env = self.vars.env();
+        let known = self.run.parsed.iter().find(|p| p.path == id && p.env == env).copied();
+        let parsed = match known {
+            Some(parsed) => parsed,
             None => {
                 let file = self.files.open(&mut self.v, id)?;
-                let parser = Parser::new(&mut self.v, &mut self.ast, &mut self.vars, &mut self.files, file, module);
-                let (block, slots, notices) = parser.file().map_err(|mut e| {
+                let parser = Parser::new(&mut self.v, &mut self.ast, &mut self.vars, &mut self.files, file, env, imported);
+                let (block, slots, notices, own) = parser.file().map_err(|mut e| {
                     if e.unsupported {
                         e.message = format!("{}: {}", self.v.text(id), e.message);
                     }
                     e
                 })?;
-                self.run.parsed.push((id, module, block, slots));
+                let parsed = Parsed { path: id, env, block, slots, own };
+                self.run.parsed.push(parsed);
                 self.run.notices = notices;
-                (block, slots)
+                parsed
             }
         };
         if !self.run.notices.is_empty() {
@@ -238,13 +248,72 @@ impl<'a> Engine<'a> {
         let file = std::mem::replace(&mut self.run.file, id);
         let base = self.run.base;
         let new_base = self.run.stack.len();
-        self.run.stack.resize(new_base + slots as usize, V::Undef);
+        self.run.stack.resize(new_base + parsed.slots as usize, V::Undef);
         self.run.base = new_base;
-        self.exec(block)?;
+        match parsed.own {
+            Some(own) => self.import_with_modules(parsed.block, own, None)?,
+            None => _ = self.exec(parsed.block)?,
+        }
         self.run.stack.truncate(new_base);
         self.run.base = base;
         self.run.file = file;
         Ok(())
+    }
+
+    /// Runs an imported file that uses modules. `inline` is the `@import` if
+    /// that is in a block.
+    #[cold]
+    #[inline(never)]
+    fn import_with_modules(&mut self, block: Block, own: Own, inline: Option<u32>) -> R<()> {
+        let mut config = None;
+        if own.forwards {
+            let mut locals = Vec::new();
+            if let Some(id) = inline {
+                let visible = self.ast.inlines[id as usize].visible;
+                for i in (visible.start..visible.start + visible.len).step_by(2) {
+                    let (sym, sight) = (self.ast.extra[i as usize], self.ast.extra[i as usize + 1]);
+                    let (slot, _) = self.found_in_sight(sight);
+                    if slot != NONE {
+                        let value = self.local(slot);
+                        let origin = self.origins.of_local(self.run.base + slot as usize);
+                        locals.push(Given { sym, value, at: Span(0, 0), origin });
+                    }
+                }
+            }
+            let origins = &self.origins;
+            config = Some(self.vars.implicit_config(locals, |slot| origins.of_global(slot))?);
+        }
+        let before = self.vars.start_import(own.env, config);
+        if own.user {
+            self.sheet.start_part();
+        }
+        self.exec(block)?;
+        let part = own.user.then(|| self.sheet.end_part());
+        let forwarded = self.vars.end_import(own.env, before, inline.is_some());
+        if let (Some((count, names)), Some(id)) = (forwarded, inline) {
+            let Inline { here, visible, before, .. } = self.ast.inlines[id as usize];
+            if self.local(before).is_undef() {
+                self.set_local(before, V::Num(0, count as f64));
+            }
+            for i in (here.start as usize..(here.start + here.len) as usize).step_by(2) {
+                let (sym, slot) = (self.ast.extra[i], self.ast.extra[i + 1]);
+                if !names.contains(&sym) || self.local(slot).is_undef() {
+                    continue;
+                }
+                self.set_local(slot, V::Undef);
+                let outside = self.ast.parts(visible).chunks(2).find(|n| n[0] == sym).map(|n| n[1]);
+                let outside = outside.is_some_and(|sight| self.found_in_sight(sight).0 != NONE);
+                let global = self.vars.slot(self.vars.module(), Kind::Var, sym);
+                if outside || !self.vars.read(global).is_undef() {
+                    // Which one Dart Sass finds depends on what it looked at last.
+                    return unsupported("@import of a file that forwards a variable of the block and one around it");
+                }
+            }
+        }
+        match part {
+            Some(part) => self.sheet.print_part(&mut self.v, part).map_err(|e| self.at_load(e)),
+            None => Ok(()),
+        }
     }
 
     /// Finds the file for the last load, which is in the file `from`.
@@ -259,7 +328,7 @@ impl<'a> Engine<'a> {
     fn inline(&mut self, id: u32, at: Span) -> R<()> {
         self.enter(at, Member::Import)?;
         let file = &mut self.ast.inlines[id as usize];
-        let (path, body, failed) = (file.path, file.body, file.failed.clone());
+        let (path, body, own, failed) = (file.path, file.body, file.own, file.failed.clone());
         if path != NONE {
             self.starts_loading(path, "This file is already being loaded.")?;
         }
@@ -269,9 +338,10 @@ impl<'a> Engine<'a> {
         let notices = std::mem::take(&mut self.ast.inlines[id as usize].notices);
         self.say_notices(notices);
         let file = std::mem::replace(&mut self.run.file, path);
-        self.run.importing += 1;
-        self.exec(body)?;
-        self.run.importing -= 1;
+        match own {
+            Some(own) => self.import_with_modules(body, own, Some(id))?,
+            None => _ = self.exec(body)?,
+        }
         self.run.file = file;
         self.run.loading.pop();
         self.run.frames.pop();
@@ -283,9 +353,8 @@ impl<'a> Engine<'a> {
     fn use_module(&mut self, id: u32, at: Span) -> R<()> {
         let u = self.ast.uses[id as usize];
         if let Some(name) = self.v.text(u.url).strip_prefix("sass:").and_then(builtin_module) {
-            return self.vars.use_built_in(&mut self.v, u.name, name, self.run.importing > 0);
+            return self.vars.use_built_in(&mut self.v, u.name, name);
         }
-        self.not_imported()?;
         let mut config = Config::default();
         if u.with_len > 0 {
             let mut values = Vec::with_capacity(u.with_len as usize);
@@ -303,7 +372,6 @@ impl<'a> Engine<'a> {
     }
 
     fn forward_module(&mut self, id: u32, at: Span) -> R<()> {
-        self.not_imported()?;
         let u = self.ast.uses[id as usize];
         let names = self.ast.extra[u.names as usize..(u.names + u.names_len) as usize].to_vec();
         let rule = Forward { prefix: u.name, names: &names, show: u.show, hide: u.hide, at };
@@ -318,8 +386,8 @@ impl<'a> Engine<'a> {
         self.enter(at, Member::Forward)?;
         let (module, left, first) = self.load(self.run.file, u.url, passed.take_config(), false)?;
         if let Err(e) = self.vars.forward(&mut self.v, rule, module, &passed, left) {
-            if e.marks.is_some() {
-                // It knows its place, which is not in what was loaded.
+            if e.marks.is_some() || e.message.starts_with("This variable was not declared") {
+                // It is not about what was loaded.
                 self.run.frames.pop();
             }
             return Err(self.at_load(e));
@@ -336,13 +404,6 @@ impl<'a> Engine<'a> {
         let value = self.plain(v, e);
         let origin = if self.origins.on { self.origin_of(e) } else { NONE };
         Ok(Given { sym, value, at: Span(start, end), origin })
-    }
-
-    fn not_imported(&self) -> R<()> {
-        if self.run.importing > 0 {
-            return unsupported("@import of a file that uses modules");
-        }
-        Ok(())
     }
 
     /// Runs the module unless it ran before. Returns it, the configuration
@@ -378,7 +439,7 @@ impl<'a> Engine<'a> {
         self.vars.enter_module(id, config);
         self.sheet.enter_module();
         let module = self.vars.module();
-        self.run_file(id, module)?;
+        self.run_file(id, false)?;
         self.sheet.leave_module();
         self.run.loading.pop();
         self.run.loads.push((id, self.run.frames[self.run.frames.len() - 1].at));
@@ -457,6 +518,11 @@ impl<'a> Engine<'a> {
                     self.say_new_global(name, top, at);
                 }
             }
+            Stmt::DropForwards(slot) => {
+                if let K::Num(_, before) = self.local(slot).k() {
+                    self.vars.drop_forwards(before as usize);
+                }
+            }
             Stmt::Clear(slot) => self.set_local(slot, V::Undef),
             Stmt::Rule(sel, body, span) => self.style_rule(sel, body, span, i)?,
             Stmt::If(start, count) => {
@@ -531,9 +597,7 @@ impl<'a> Engine<'a> {
                 self.enter(self.ast.stmt_spans[i as usize], Member::Import)?;
                 let id = self.resolve(self.run.file, url, true)?;
                 self.starts_loading(id, "This file is already being loaded.")?;
-                self.run.importing += 1;
-                self.run_file(id, self.vars.module())?;
-                self.run.importing -= 1;
+                self.run_file(id, true)?;
                 self.run.loading.pop();
                 self.run.frames.pop();
             }
@@ -636,7 +700,7 @@ impl<'a> Engine<'a> {
         let v = self.plain(v, m.value);
         // Flow control at the top level sets globals that exist already.
         let existed = m.flow && !self.vars.read(m.global).is_undef();
-        if m.flow && !existed && !self.vars.variable(&self.v, m.global)?.is_undef() {
+        if m.flow && !existed && !matches!(self.vars.variable(&self.v, m.global), Ok(v) if v.is_undef()) {
             // It comes from a module used with `as *`. Dart Sass makes a local
             // or a global one, depending on what ran.
             return self.vars.must_remember_slot(m.global);
@@ -688,7 +752,7 @@ impl<'a> Engine<'a> {
                 }
             }
             Stmt::Forget(state, slot) => {
-                if !self.local(slot).is_undef() {
+                if slot == NONE || !self.local(slot).is_undef() {
                     self.remember(state, V::Undef);
                 }
             }
@@ -763,6 +827,14 @@ impl<'a> Engine<'a> {
             return Ok(());
         }
         let mut slot = self.local_in_sight(sight);
+        if slot.is_none() && sight.global != NONE && self.vars.read(sight.global).is_undef() {
+            let sym = self.vars.name_of(sight.global);
+            if let Some(slot) = self.vars.assigned_in_blocks(sym)? {
+                self.note_global(slot, set.value);
+                self.vars.set(slot, v);
+                return Ok(());
+            }
+        }
         if slot.is_none() && set.flow && sight.global != NONE {
             // Flow control at the top level sets globals that exist already.
             let remembered = sight.state != NONE && matches!(self.remembered(sight.state).k(), K::Bool(true));
@@ -774,7 +846,7 @@ impl<'a> Engine<'a> {
                 }
                 return Ok(());
             }
-            if sight.state == NONE && !self.vars.variable(&self.v, sight.global)?.is_undef() {
+            if sight.state == NONE && !matches!(self.vars.variable(&self.v, sight.global), Ok(v) if v.is_undef()) {
                 return self.vars.must_remember_slot(sight.global);
             }
         }
@@ -1381,15 +1453,15 @@ impl<'a> Engine<'a> {
         self.vars.price_of_a_name(call.sym);
         if call.namespaced {
             // Only looked up once: a defined member stays where it is.
-            let NsRef { module, ns, .. } = self.ast.ns_refs[call.slot as usize];
-            if let Used::BuiltIn(module) = self.vars.used_as(&self.v, module, ns)? {
+            let NsRef { env, ns, .. } = self.ast.ns_refs[call.slot as usize];
+            if let Used::BuiltIn(module) = self.vars.used_as(&self.v, env, ns)? {
                 return self.include_built_in(&call, Some(module));
             }
             call.slot = self.named(call.slot, Kind::Mixin)?;
             self.ast.calls[at].slot = call.slot;
             self.ast.calls[at].namespaced = false;
         }
-        let id = self.vars.callable(&self.v, Kind::Mixin, call.module, call.sym, call.slot)?;
+        let id = self.vars.callable(&self.v, Kind::Mixin, call.sym, call.slot)?;
         if id == NONE {
             return self.include_built_in(&call, None);
         }
@@ -1399,12 +1471,13 @@ impl<'a> Engine<'a> {
         let runs = Member::Callable(self.ast.callables[id as usize].name);
         let (base, _) = self.bind(id, &call.args, call.span, runs)?;
         let old_base = std::mem::replace(&mut self.run.base, base);
+        let sees = self.vars.go_to(self.ast.callables[id as usize].env, id)?;
         self.defaults(id, base, call.span)?;
         let keywords = self.keywords(id, base);
         let mark = self.run.contents.len();
         let mut content = NONE;
         if call.content != NONE {
-            self.run.contents.push(Content { block: call.content, base: old_base, outer: self.run.content });
+            self.run.contents.push(Content { block: call.content, base: old_base, outer: self.run.content, sees });
             content = mark as u32;
         }
         let old_content = std::mem::replace(&mut self.run.content, content);
@@ -1414,6 +1487,7 @@ impl<'a> Engine<'a> {
         self.check_keywords(keywords, call.span, id)?;
         self.run.content = old_content;
         self.run.contents.truncate(mark);
+        self.vars.back_to(sees);
         self.run.base = old_base;
         self.run.stack.truncate(base);
         self.run.frames.pop();
@@ -1439,6 +1513,8 @@ impl<'a> Engine<'a> {
         let keywords = self.keywords(c.block, base);
         self.run.stack.truncate(base);
         let old_base = std::mem::replace(&mut self.run.base, c.base);
+        let sees = self.vars.current();
+        self.vars.back_to(c.sees);
         for i in 0..decl.states {
             self.set_local(decl.slots - 1 - i, V::Undef);
         }
@@ -1459,6 +1535,7 @@ impl<'a> Engine<'a> {
         let old_content = std::mem::replace(&mut self.run.content, c.outer);
         self.exec(decl.body)?;
         self.check_keywords(keywords, span, c.block)?;
+        self.vars.back_to(sees);
         self.run.content = old_content;
         self.run.base = old_base;
         self.run.frames.pop();
@@ -1481,6 +1558,7 @@ impl<'a> Engine<'a> {
             self.vars.impure();
         }
         let old_base = std::mem::replace(&mut self.run.base, base);
+        let sees = self.vars.go_to(self.ast.callables[id as usize].env, id)?;
         self.defaults(id, base, at)?;
         let keywords = self.keywords(id, base);
         let returned = match self.exec(self.ast.callables[id as usize].body) {
@@ -1492,6 +1570,7 @@ impl<'a> Engine<'a> {
             return error_at("Function finished without @return.", Marks::at(whole));
         }
         self.check_keywords(keywords, at, id)?;
+        self.vars.back_to(sees);
         self.run.base = old_base;
         self.run.stack.truncate(base);
         self.run.frames.pop();
@@ -1505,7 +1584,7 @@ impl<'a> Engine<'a> {
         self.vars.price_of_a_name(call.sym);
         let quick = call.quick;
         if quick != Quick::No
-            && self.vars.callable(&self.v, Kind::Function, call.module, call.sym, call.slot)? == NONE
+            && self.vars.callable(&self.v, Kind::Function, call.sym, call.slot)? == NONE
         {
             let at = call.args.start as usize;
             let e_first = self.ast.extra[at];
@@ -1590,7 +1669,7 @@ impl<'a> Engine<'a> {
     /// The user function a call names, or NONE.
     #[inline(always)]
     fn function_of(&mut self, call: &Call) -> R<u32> {
-        self.vars.callable(&self.v, Kind::Function, call.module, call.sym, call.slot)
+        self.vars.callable(&self.v, Kind::Function, call.sym, call.slot)
     }
 
     /// The slot of `ns.name`.
@@ -1883,13 +1962,14 @@ impl<'a> Engine<'a> {
     }
 
     fn global_exists(&mut self, sym: u32) -> R<bool> {
-        let slot = self.vars.slot(self.caller(), Kind::Var, sym);
+        let module = self.vars.module_of(self.caller());
+        let slot = self.vars.slot(module, Kind::Var, sym);
         Ok(!self.vars.variable(&self.v, slot)?.is_undef())
     }
 
-    /// The module that called the built-in function now running.
+    /// The environment that called the built-in function now running.
     fn caller(&self) -> u32 {
-        self.ast.calls[self.run.caller as usize].module
+        self.ast.calls[self.run.caller as usize].env
     }
 
     /// `local` if local variables count too.
@@ -1913,9 +1993,9 @@ impl<'a> Engine<'a> {
             Some(module) => Ok(self.vars.callable_of(&self.v, module, member, sym)),
             None if ns.is_some() => Ok(NONE),
             None => {
-                let module = self.caller();
+                let module = self.vars.module_of(self.caller());
                 let slot = self.vars.slot(module, member, sym);
-                self.vars.callable(&self.v, member, module, sym, slot)
+                self.vars.callable(&self.v, member, sym, slot)
             }
         }
     }
@@ -1934,7 +2014,7 @@ impl<'a> Engine<'a> {
     fn find_built_in<T>(&self, ns: Option<u32>, has: impl Fn(&'static str) -> Option<T>) -> R<Option<T>> {
         let caller = self.caller();
         let Some(ns) = ns else {
-            return self.vars.star_built_in(caller, has);
+            return Ok(self.vars.star_built_in(caller, has));
         };
         Ok(match self.vars.used_as(&self.v, caller, ns)? {
             Used::BuiltIn(name) => has(name),

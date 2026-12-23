@@ -171,6 +171,11 @@ impl<'a> Files<'a> {
         Ok(v.intern(&path))
     }
 
+    /// Whether a file has this text anywhere.
+    pub fn mentions(&self, v: &Values, path: u32, what: &[u8]) -> bool {
+        self.tree.get(v.text(path)).windows(what.len()).any(|w| w == what)
+    }
+
     /// Loads a file that exists. Each module and each `@import` in a block gets
     /// a copy of its own.
     pub fn open(&mut self, v: &mut Values<'a>, path: u32) -> R<File<'a>> {

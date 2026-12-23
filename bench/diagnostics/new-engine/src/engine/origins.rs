@@ -50,6 +50,15 @@ impl Origins {
     }
 
     /// The origin of what the call at `place` collects.
+    /// The origin of what a place on the stack holds, or of a global variable.
+    /// NONE if these are not tracked.
+    pub fn of_local(&self, at: usize) -> u32 {
+        self.local.get(at).copied().unwrap_or(NONE)
+    }
+    pub fn of_global(&self, slot: u32) -> u32 {
+        self.global.get(slot as usize).copied().unwrap_or(NONE)
+    }
+
     pub fn of_place(&mut self, place: Span) -> u32 {
         self.places.push(place);
         PLACE | (self.places.len() as u32 - 1)

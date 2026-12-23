@@ -234,7 +234,6 @@ impl Out {
     // ---- in another place -----------------------------------------------
 
     /// Moves a node to the end of another parent.
-    #[allow(dead_code)] // for imports of files that use modules
     pub fn move_to(&mut self, parent: u32, id: u32) {
         let depth = self.depth_in(parent);
         self.nodes[id as usize].next = NONE;
@@ -243,7 +242,12 @@ impl Out {
         self.set_depth(id, depth);
     }
 
-    #[allow(dead_code)] // for imports of files that use modules
+    /// Takes a node out of its place, to get one below `root` later.
+    pub fn set_aside(&mut self, root: u32, id: u32) {
+        let n = &mut self.nodes[id as usize];
+        (n.next, n.parent) = (NONE, root);
+    }
+
     fn set_depth(&mut self, id: u32, depth: u8) {
         let n = self.nodes[id as usize];
         if n.depth == depth {

@@ -143,6 +143,11 @@ impl MediaTable {
             .is_some_and(|sources| self.lists[list as usize].iter().all(|q| sources.contains(&q.text)))
     }
 
+    /// Whether the lists of `outer` and one inside it can be merged.
+    pub fn merges(&mut self, v: &mut Values, outer: Media, list: u32) -> bool {
+        self.merge_media(v, outer.list, list, Vec::new()).is_some()
+    }
+
     /// Parses evaluated query text; returns an index into `lists`.
     fn parse_media<'a>(&mut self, v: &mut Values<'a>, text: u32) -> R<u32> {
         if let Some(&(_, id)) = self.by_text.iter().find(|m| m.0 == text) {

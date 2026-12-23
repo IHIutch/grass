@@ -24,7 +24,7 @@ use crate::values::*;
 use extend::{Extends, Site};
 pub use map::Map;
 use media::{Media, MediaTable};
-use modules::Modules;
+use modules::{Modules, Part};
 use out::{Kind, Out, ROOT};
 use sel::Sels;
 
@@ -238,12 +238,20 @@ impl Sheet {
     /// Adds a block, first climbing out of nodes that it cannot nest in: rules,
     /// and `@media` that `media` was merged from.
     fn add_block(&mut self, kind: Kind, a: u32, b: u32, media: Option<Media>, span: Span) -> R<u32> {
+        let parent = self.block_parent(|media_table, n| media.is_some_and(|m| media_table.merged_from(m, n)))?;
+        Ok(self.out.add(parent, kind, a, b, span))
+    }
+
+    /// The node for a new block, which climbs out of the `@media` lists that
+    /// `through` names.
+    #[inline(always)]
+    fn block_parent(&mut self, through: impl Fn(&MediaTable, u32) -> bool) -> R<u32> {
         let mut parent = self.at.parent;
         loop {
             let n = &self.out.nodes[parent as usize];
             let through = match n.kind {
                 Kind::Rule => true,
-                Kind::Media => media.is_some_and(|m| self.media.merged_from(m, n.b)),
+                Kind::Media => through(&self.media, n.b),
                 _ => false,
             };
             if !through {
@@ -261,7 +269,7 @@ impl Sheet {
                 self.out.copy(parent)
             };
         }
-        Ok(self.out.add(parent, kind, a, b, span))
+        Ok(parent)
     }
 
     /// Whether anything visible follows `node` in its parent.
@@ -416,6 +424,19 @@ impl Sheet {
         self.close();
         let next = self.out.nodes.len() as u32;
         self.modules.leave(&mut self.out, next);
+    }
+
+    /// What is printed until `end_part` belongs to a file that the running
+    /// module imports and that uses modules itself.
+    pub fn start_part(&mut self) {
+        let root = self.out.root();
+        self.modules.start_part(root);
+        self.enter(Place { parent: root, ..self.at });
+    }
+
+    pub fn end_part(&mut self) -> Part {
+        self.close();
+        self.modules.end_part(&mut self.out)
     }
 
     /// Notes that the running module uses or forwards `module`. The comments

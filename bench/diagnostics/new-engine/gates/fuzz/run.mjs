@@ -12,6 +12,7 @@ import {Worker} from 'node:worker_threads';
 import {random} from './random.mjs';
 import {extendModules, extendOneFile} from './extend.mjs';
 import {escapes, features, syntax} from './features.mjs';
+import {imports, importsCss} from './imports.mjs';
 import {placed} from './load.mjs';
 import {maps} from './maps.mjs';
 import {mistakes} from './mistakes.mjs';
@@ -20,7 +21,7 @@ import {globals, loops, scopes} from './state.mjs';
 import {colors, numbers} from './values.mjs';
 import {warnings} from './warnings.mjs';
 
-const areas = {extendOneFile, extendModules, nest, colors, numbers, loops, globals, scopes, placed, features, syntax, escapes, warnings, maps, mistakes};
+const areas = {extendOneFile, extendModules, nest, colors, numbers, loops, globals, scopes, placed, imports, importsCss, features, syntax, escapes, warnings, maps, mistakes};
 const [binary, seed, count = '1000', only, number] = process.argv.slice(2);
 if (!seed) throw new Error('usage: run.mjs ENGINE SEED [cases per area] [area] [case number]');
 const sass = process.env.SASS

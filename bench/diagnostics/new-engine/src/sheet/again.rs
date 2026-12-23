@@ -2,7 +2,7 @@
 //! what an `@import` brings along whose file uses modules.
 
 use super::extend::Changed;
-use super::modules::Combined;
+use super::modules::{Combined, Part};
 use super::out::Kind;
 use super::{Place, Sheet};
 use crate::values::*;
@@ -17,6 +17,49 @@ impl Sheet {
     /// Whether that is nothing.
     pub fn is_empty_module(&self, module: u32) -> bool {
         self.modules.combined(&self.out, module).nodes.is_empty()
+    }
+
+    /// Prints what an imported file and the modules it uses printed.
+    pub fn print_part(&mut self, v: &mut Values, part: Part) -> R<()> {
+        let all = self.modules.combined_all(&self.out, &part.used);
+        self.print_combined(v, all)?;
+        part.nodes.into_iter().try_for_each(|node| self.bring(v, node))
+    }
+
+    /// Moves a node of an imported file here.
+    fn bring(&mut self, v: &mut Values, node: u32) -> R<()> {
+        let n = self.out.nodes[node as usize];
+        let parent = match n.kind {
+            Kind::Root => unreachable!(),
+            Kind::Text | Kind::Comment | Kind::AtLeaf => self.at.parent,
+            Kind::Import => {
+                let root = self.modules.root();
+                if self.at.parent != root {
+                    self.at.parent
+                } else {
+                    let here = self.modules.takes_import(self.out.last_child(root));
+                    if here {
+                        self.out.move_to(root, node);
+                    } else {
+                        self.out.set_aside(root, node);
+                    }
+                    self.modules.import(node, !here);
+                    return Ok(());
+                }
+            }
+            // Dart Sass forgets these.
+            Kind::Keyframe => return Ok(()),
+            Kind::Media => {
+                let merged = match self.at.media {
+                    Some(outer) => self.media.merges(v, outer, n.b),
+                    None => true,
+                };
+                self.block_parent(|_, _| merged)?
+            }
+            Kind::Rule | Kind::Supports | Kind::At => self.block_parent(|_, _| false)?,
+        };
+        self.out.move_to(parent, node);
+        Ok(())
     }
 
     fn print_combined(&mut self, v: &mut Values, all: Combined) -> R<()> {

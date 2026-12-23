@@ -11,7 +11,7 @@ mod results;
 mod slots;
 
 use crate::values::*;
-pub use modules::{Config, Given, Forward, NsRef, Passed, Used, VARIABLE};
+pub use modules::{Config, Current, Given, Forward, Importing, Namespaces, NsRef, Passed, Used, VARIABLE};
 use modules::Modules;
 use results::Results;
 pub use results::Running;
@@ -75,6 +75,9 @@ impl Vars {
 
     #[cold]
     fn star_variable(&mut self, v: &Values, slot: u32) -> R<V> {
+        if self.modules.any_in_blocks() {
+            self.results.impure();
+        }
         let found = self.modules.star_variable(&self.slots, v, slot)?;
         Ok(found.map_or(V::Undef, |slot| self.read(slot)))
     }
@@ -118,27 +121,36 @@ impl Vars {
         self.must_remember(module, sym)
     }
 
+    /// The name of the variable of a slot.
+    pub fn name_of(&self, slot: u32) -> u32 {
+        self.slots.variable_name(slot).1
+    }
+
     // ---- functions and mixins -------------------------------------------
 
-    /// The id of the function or mixin `sym` of `module`, which has this slot
-    /// there. `as *` may supply it. NONE if nothing does.
+    /// The id of the function or mixin `sym`, which has this slot in the
+    /// running module. `as *` may supply it. NONE if nothing does.
     #[inline(always)]
-    pub fn callable(&mut self, v: &Values, member: Member, module: u32, sym: u32, slot: u32) -> R<u32> {
+    pub fn callable(&mut self, v: &Values, member: Member, sym: u32, slot: u32) -> R<u32> {
         let id = self.slots.callable(member, slot);
         if id == NONE && self.modules.any_stars() {
-            return self.star_callable(v, member, module, sym, slot);
+            return self.star_callable(v, member, sym, slot);
         }
         Ok(id)
     }
 
     #[cold]
-    fn star_callable(&mut self, v: &Values, member: Member, module: u32, sym: u32, slot: u32) -> R<u32> {
-        let found = self.modules.star(&self.slots, v, module, member, sym, slot)?;
+    fn star_callable(&mut self, v: &Values, member: Member, sym: u32, slot: u32) -> R<u32> {
+        if self.modules.any_in_blocks() {
+            self.results.impure();
+        }
+        let found = self.modules.star(&self.slots, v, member, sym, slot)?;
         Ok(found.map_or(NONE, |slot| self.slots.callable(member, slot)))
     }
 
     pub fn define(&mut self, member: Member, slot: u32, id: u32) {
         self.slots.define(member, slot, id);
+        self.modules.capture(id);
         if member == Member::Function {
             // Results may have used the old one.
             self.results.forget();
@@ -174,6 +186,88 @@ impl Vars {
         self.modules.now()
     }
 
+    pub fn module_of(&self, env: u32) -> u32 {
+        self.modules.module_of(env)
+    }
+
+    /// The environment of the running code: its namespaces and what else it
+    /// sees of other modules.
+    pub fn env(&self) -> u32 {
+        self.modules.env()
+    }
+
+    /// Makes an environment for a file that a module imports.
+    pub fn new_env(&mut self, module: u32) -> u32 {
+        self.modules.new_env(module)
+    }
+
+    /// The namespaces of an environment, with the names of built-in modules,
+    /// and those that it uses with `as *`: built-in ones, and whether there are
+    /// others.
+    pub fn uses_of(&self, env: u32) -> (Namespaces, Vec<&'static str>, bool) {
+        self.modules.uses_of(env)
+    }
+
+    /// The code that runs next belongs to a callable that was written in this
+    /// environment. Returns what to give to `back_to` when it ends.
+    #[inline(always)]
+    pub fn go_to(&mut self, env: u32, callable: u32) -> R<Current> {
+        self.modules.go_to(env, callable)
+    }
+
+    #[inline(always)]
+    pub fn back_to(&mut self, before: Current) {
+        self.modules.back_to(before);
+    }
+
+    #[inline(always)]
+    pub fn current(&self) -> Current {
+        self.modules.current()
+    }
+
+    // ---- imports of files that use modules ------------------------------
+
+    /// Starts to run such a file.
+    pub fn start_import(&mut self, env: u32, config: Option<Config>) -> Importing {
+        self.modules.start_import(env, config)
+    }
+
+    /// Ends it, and brings what it forwards in sight of the running code. For
+    /// an `@import` in a block that returns the variables among these, and what
+    /// to give to `drop_forwards` when the block ends.
+    pub fn end_import(&mut self, env: u32, before: Importing, in_block: bool) -> Option<(usize, Vec<u32>)> {
+        if !self.modules.end_import(env, before) {
+            return None;
+        }
+        self.results.impure();
+        self.results.forget();
+        if in_block {
+            return Some(self.modules.nest_forwards(env));
+        }
+        self.modules.import_forwards(&mut self.slots, env);
+        None
+    }
+
+    pub fn drop_forwards(&mut self, before: usize) {
+        self.modules.drop_forwards(before);
+    }
+
+    /// The slot that an assignment in a block sets if there is no such variable
+    /// here, but one that a file in the block forwards.
+    pub fn assigned_in_blocks(&self, sym: u32) -> R<Option<u32>> {
+        let found = self.modules.in_blocks(Member::Var, sym);
+        found.map_or(Ok(()), |slot| self.modules.check_hiding(slot))?;
+        Ok(found)
+    }
+
+    /// The configuration for a file with `@forward`: `locals` and all others in
+    /// sight. `origin` tells that of a slot.
+    pub fn implicit_config(&mut self, locals: Vec<Given>, origin: impl Fn(u32) -> u32) -> R<Config> {
+        self.modules.implicit_config(&self.slots, locals, origin)
+    }
+
+    // ---- loading --------------------------------------------------------
+
     /// The module of a path, if it was loaded before. That is an error if
     /// `config` asks for something else.
     pub fn loaded(&self, path: u32, config: &Config) -> R<Option<u32>> {
@@ -187,7 +281,7 @@ impl Vars {
 
     /// Ends the module. Returns the configuration that nothing used.
     pub fn leave_module(&mut self) -> Config {
-        self.modules.leave()
+        self.modules.leave(&self.slots)
     }
 
     /// Lets the running module use another one; `ns` is NONE for `as *`.
@@ -199,20 +293,20 @@ impl Vars {
         self.modules.uses(&self.slots, v, ns, module, at)
     }
 
-    /// Lets the running module use a built-in one. `imported` is whether a
-    /// file that it imports does.
-    pub fn use_built_in(&mut self, v: &mut Values, ns: u32, name: &'static str, imported: bool) -> R<()> {
-        self.modules.use_built_in(&self.slots, v, ns, name, imported)
+    /// Lets the running code use a built-in one.
+    pub fn use_built_in(&mut self, v: &mut Values, ns: u32, name: &'static str) -> R<()> {
+        self.modules.use_built_in(&self.slots, v, ns, name)
     }
 
-    /// The module that a namespace stands for in `module`.
-    pub fn used_as(&self, v: &Values, module: u32, ns: u32) -> R<Used> {
-        self.modules.used_as(v, module, ns)
+    /// The module that a namespace stands for in an environment.
+    pub fn used_as(&self, v: &Values, env: u32, ns: u32) -> R<Used> {
+        self.modules.used_as(v, env, ns)
     }
 
-    /// What `has` finds in the built-in modules that `module` uses with `as *`.
-    pub fn star_built_in<T>(&self, module: u32, has: impl Fn(&'static str) -> Option<T>) -> R<Option<T>> {
-        self.modules.star_built_in(module, has)
+    /// What `has` finds in the built-in modules that an environment uses with
+    /// `as *`.
+    pub fn star_built_in<T>(&self, env: u32, has: impl Fn(&'static str) -> Option<T>) -> Option<T> {
+        self.modules.star_built_in(env, has)
     }
 
     /// Whether users of `module` see such a variable.

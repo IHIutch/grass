@@ -12,7 +12,7 @@ use crate::vars::{Member, VARIABLE};
 impl<'a> Parser<'_, 'a> {
     // ---- scopes ---------------------------------------------------------
 
-    fn new_slot(&mut self) -> u32 {
+    pub(super) fn new_slot(&mut self) -> u32 {
         let slot = self.frame.next;
         self.frame.next += 1;
         self.frame.max = self.frame.max.max(self.frame.next);
@@ -102,7 +102,7 @@ impl<'a> Parser<'_, 'a> {
     }
 
     /// Adds a statement that is not in the source.
-    fn add_hidden(&mut self, stmt: Stmt) {
+    pub(super) fn add_hidden(&mut self, stmt: Stmt) {
         self.tmp.push(stmt);
         self.tmp_spans.push(Span(0, 0));
     }
@@ -196,9 +196,12 @@ impl<'a> Parser<'_, 'a> {
         let mark = self.frame.locals.len();
         let next = self.frame.next;
         self.frame.clears.push(Vec::new());
+        let forwarding = (self.frame.forwarding, self.frame.before_forwards.take());
         let block = f(self)?;
         let before = self.frame.clears.pop().unwrap();
         let mut after = Vec::new();
+        after.extend(self.frame.before_forwards.map(Stmt::DropForwards));
+        (self.frame.forwarding, self.frame.before_forwards) = forwarding;
         for i in mark..self.frame.locals.len() {
             let Local { sym, slot, .. } = self.frame.locals[i];
             after.extend(self.state(sym).map(|state| Stmt::Forget(state, slot)));
@@ -259,6 +262,9 @@ impl<'a> Parser<'_, 'a> {
                             continue;
                         }
                         let slot = self.vars.slot(self.module, Member::Var, sym);
+                        if self.module != 0 {
+                            self.vars.allow_config(self.module, sym);
+                        }
                         self.add_hidden(Stmt::DefaultGlobal(slot, null, true));
                     }
                     break;
@@ -647,11 +653,10 @@ impl<'a> Parser<'_, 'a> {
                     self.check_hidden(sym)?;
                 }
             }
-            if !self.at_top() {
-                if !self.deep_globals.contains(&sym) {
-                    self.deep_globals.push(sym);
-                }
-            } else if default && module != 0 {
+            if global && !self.deep_globals.contains(&sym) {
+                self.deep_globals.push(sym);
+            }
+            if self.at_top() && default && module != 0 {
                 self.vars.allow_config(self.module, sym);
             }
             let state = self.state(sym);
@@ -687,7 +692,10 @@ impl<'a> Parser<'_, 'a> {
                 if global == NONE {
                     return Ok(if default { Stmt::DefaultLocal(slot, value) } else { Stmt::SetLocal(slot, value) });
                 }
-                if scope == declared_in && self.frame.locals.iter().filter(|l| l.sym == sym).count() == 1 {
+                if scope == declared_in
+                    && !self.frame.forwarding
+                    && self.frame.locals.iter().filter(|l| l.sym == sym).count() == 1
+                {
                     self.note_read(sym);
                     return Ok(self.set_maybe(slot, global, value, default));
                 }
@@ -702,7 +710,7 @@ impl<'a> Parser<'_, 'a> {
             }
         }
         self.note_read(sym);
-        if self.state(sym).is_none() && self.local(sym).is_none() {
+        if self.state(sym).is_none() && self.local(sym).is_none() && !self.frame.forwarding {
             if !default && !self.flow_only {
                 let slot = self.declare(sym, NONE);
                 return Ok(Stmt::SetLocal(slot, value));
@@ -842,9 +850,10 @@ impl<'a> Parser<'_, 'a> {
                 Stmt::Extend(text, optional)
             }
             "import" => return self.import_rule(rule),
-            "use" | "forward" if self.top > 0 => return self.todo("@import of a file that uses modules in a block"),
-            "use" => self.use_rule(rule)?,
-            "forward" => self.forward_rule(rule)?,
+            "use" | "forward" => {
+                self.uses_modules()?;
+                if name == "use" { self.use_rule(rule)? } else { self.forward_rule(rule)? }
+            }
             "at-root" => {
                 if self.peek() == b'(' {
                     let query = self.at_root_query()?;
@@ -944,7 +953,7 @@ impl<'a> Parser<'_, 'a> {
                 body: Block { start: 0, len: 0 },
                 slots: 0,
                 states: 0,
-                module: self.module,
+                env: self.env,
                 has_content: false,
             };
             let mut first = 0;
@@ -1161,7 +1170,7 @@ impl<'a> Parser<'_, 'a> {
             body: Block { start: 0, len: 0 },
             slots: 0,
             states: 0,
-            module: self.module,
+            env: self.env,
             has_content: false,
         };
         let outer = std::mem::take(&mut self.frame);
@@ -1244,28 +1253,78 @@ impl<'a> Parser<'_, 'a> {
 
     /// Parses the file that an `@import` in this block names.
     fn inline(&mut self, url: u32) -> Stmt {
-        let mut file = Inline { path: NONE, body: Block { start: 0, len: 0 }, failed: None, notices: Vec::new() };
-        let here = *self.open.last().unwrap();
-        match self.files.find(self.v, here, url, true) {
-            Ok(path) => {
-                file.path = path;
-                // If it is open already, the program stops there.
-                if !self.open.contains(&path) {
-                    match self.other_file(path) {
-                        Ok((body, notices)) => (file.body, file.notices) = (body, notices),
-                        Err(mut e) => {
-                            if e.unsupported {
-                                e.message = format!("{}: {}", self.v.text(path), e.message);
-                            }
-                            file.failed = Some(e);
-                        }
-                    }
-                }
-            }
-            Err(e) => file.failed = Some(e),
+        let mut file = Inline {
+            path: NONE,
+            body: Block { start: 0, len: 0 },
+            failed: None,
+            notices: Vec::new(),
+            own: None,
+            visible: NO_TPL,
+            here: NO_TPL,
+            before: NONE,
+        };
+        if let Err(e) = self.inline_file(url, &mut file) {
+            file.failed = Some(e);
         }
         self.ast.inlines.push(file);
         Stmt::Inline(self.ast.inlines.len() as u32 - 1)
+    }
+
+    fn inline_file(&mut self, url: u32, file: &mut Inline) -> R<()> {
+        let here = *self.open.last().unwrap();
+        let path = self.files.find(self.v, here, url, true)?;
+        file.path = path;
+        if self.open.contains(&path) {
+            // The program stops there.
+            return Ok(());
+        }
+        if self.files.mentions(self.v, path, b"@forward") {
+            let mut syms: Vec<u32> = self.frame.locals.iter().map(|l| l.sym).collect();
+            syms.sort_unstable();
+            syms.dedup();
+            let mut visible = Vec::new();
+            for sym in syms {
+                self.note_read(sym);
+                visible.extend([sym, self.sight(sym)]);
+            }
+            file.visible = self.tpl(&visible);
+        }
+        (file.body, file.notices, file.own) = self.other_file(path).map_err(|mut e| {
+            if e.unsupported {
+                e.message = format!("{}: {}", self.v.text(path), e.message);
+            }
+            e
+        })?;
+        if file.own.is_some_and(|own| own.forwards) {
+            self.block_forwards(file)?;
+        }
+        Ok(())
+    }
+
+    /// Names in the rest of this block may be those that the file forwards.
+    fn block_forwards(&mut self, file: &mut Inline) -> R<()> {
+        let scope = self.frame.scope;
+        if !self.frame.loops.is_empty() {
+            return self.todo("@import of a file with @forward in a loop");
+        }
+        self.frame.forwarding = true;
+        if self.frame.before_forwards.is_none() {
+            self.frame.next = self.frame.max;
+            let slot = self.new_slot();
+            self.frame.clears.last_mut().unwrap().push(Stmt::Clear(slot));
+            self.frame.before_forwards = Some(slot);
+        }
+        file.before = self.frame.before_forwards.unwrap();
+        let mut here = Vec::new();
+        for i in 0..self.frame.locals.len() {
+            let l = &self.frame.locals[i];
+            if l.scope == scope {
+                here.extend([l.sym, l.slot]);
+                self.frame.locals[i].global = self.vars.slot(self.module, Member::Var, l.sym);
+            }
+        }
+        file.here = self.tpl(&here);
+        Ok(())
     }
 
     /// A quoted string whose text is used as it is, even `#{`.
@@ -1363,6 +1422,9 @@ impl<'a> Parser<'_, 'a> {
             },
             None => None,
         };
+        if let Some(own) = &mut self.own {
+            own.user |= builtin.is_none();
+        }
         if name == NONE {
             match builtin {
                 Some(m) => self.star_builtins.push(m),
@@ -1480,6 +1542,9 @@ impl<'a> Parser<'_, 'a> {
             return self.err_from("@forward rules must be written before any other rules.", rule);
         }
         self.end_statement()?;
+        if let Some(own) = &mut self.own {
+            (own.user, own.forwards) = (true, true);
+        }
         self.ast.uses.push(Use {
             url,
             name: prefix,

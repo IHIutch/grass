@@ -82,6 +82,14 @@ function otherMessage(ours, theirs) {
   return at < 0 && a.length === b.length ? null : at < 0 ? [undefined, b[a.length]] : [a[at], b[at]];
 }
 
+// Errors as they are compared. If several members clash, either may be named.
+// One error of Dart Sass is about a bug of its own, which hides its place.
+function sameError(ours, theirs) {
+  const text = error => plain(error.text).replace(/( both define a \w+ named )\S+/, '$1');
+  if (theirs.text.includes('BUG: This should include a source span')) return text(ours).split('\n')[0] === text(theirs).split('\n')[0];
+  return text(ours) === text(theirs);
+}
+
 // Capitals mean that something is wrong.
 function judge(ours, theirs, messages = true) {
   if (ours.status === 'refused') return 'refused';
@@ -90,7 +98,7 @@ function judge(ours, theirs, messages = true) {
   if (theirs.text.startsWith('Error: Bad state')) return 'crash of Dart Sass';
   if (ours.status !== theirs.status) return ours.status === 'css' ? 'ACCEPTS' : 'REJECTS';
   const css = ours.status === 'css';
-  if (css ? rounded(ours.text) !== rounded(theirs.text) : plain(ours.text) !== plain(theirs.text)) return css ? 'DIFFERENT CSS' : 'OTHER ERROR';
+  if (!(css ? rounded(ours.text) === rounded(theirs.text) : sameError(ours, theirs))) return css ? 'DIFFERENT CSS' : 'OTHER ERROR';
   if (messages && otherMessage(ours, theirs)) return 'OTHER WARNINGS';
   if (messages && css && difference(ours.map, theirs.map)) return 'OTHER MAP';
   return css ? 'same' : 'same error';

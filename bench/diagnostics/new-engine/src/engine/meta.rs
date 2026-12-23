@@ -20,7 +20,7 @@ impl<'a> Engine<'a> {
         let name = self.v.text(call.sym);
         let known = match module {
             Some(module) => builtin_mixin(module, name),
-            None => self.vars.star_built_in(call.module, |m| builtin_mixin(m, name).then_some(()))?.is_some(),
+            None => self.vars.star_built_in(call.env, |m| builtin_mixin(m, name).then_some(())).is_some(),
         };
         if !known {
             return error("Undefined mixin.");
@@ -92,10 +92,9 @@ impl<'a> Engine<'a> {
         // The module knows nothing about where it is loaded.
         let from = self.files.sources.find(at.0).0;
         let prefix = std::mem::take(&mut self.run.prefix);
-        let importing = std::mem::take(&mut self.run.importing);
         let content = std::mem::replace(&mut self.run.content, NONE);
         let (module, left, _) = self.load(from, url, config, true)?;
-        (self.run.prefix, self.run.importing, self.run.content) = (prefix, importing, content);
+        (self.run.prefix, self.run.content) = (prefix, content);
         if !self.run.prefix.is_empty() && !self.sheet.is_empty_module(module) {
             return unsupported("load-css() within nested declarations");
         }

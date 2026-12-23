@@ -41,6 +41,11 @@ struct Frame {
     reads: Vec<u32>,
     /// Locals that hid another until their scope ended.
     hid: Vec<u32>,
+    /// Whether a block around this point imports a file with `@forward`, so
+    /// that names may mean something from there.
+    forwarding: bool,
+    /// The slot of the innermost block for `Stmt::DropForwards`, if it does.
+    before_forwards: Option<u32>,
     /// Variables that `!global` set in sight of a local of that name.
     passed: Vec<u32>,
     /// How many locals existed where the innermost content block starts.
@@ -78,6 +83,13 @@ pub struct Parser<'e, 'a> {
     src: &'a str,
     pub at: usize,
     module: u32,
+    env: u32,
+    /// Whether this file is imported.
+    imported: bool,
+    /// Set for an imported file that uses modules.
+    own: Option<Own>,
+    /// This turned out too late.
+    again: bool,
     /// The files that are being parsed, each in a block of the one before it.
     open: Vec<u32>,
     /// Offset of this file in the text of the whole program.
@@ -107,6 +119,8 @@ pub struct Parser<'e, 'a> {
     /// Statements to add after the next one.
     after: Vec<Stmt>,
     tmp: Vec<Stmt>,
+    /// Where those of this file start.
+    tmp_start: usize,
     tmp_spans: Vec<Span>,
     /// Where the last operand of an expression ended.
     operand_end: usize,
@@ -125,7 +139,7 @@ pub struct Parser<'e, 'a> {
     /// Modules used with `as *`: the built-in ones, and whether there are others.
     star_builtins: Vec<&'static str>,
     stars: bool,
-    /// Variables that `!global` sets below the top level.
+    /// Variables that `!global` sets.
     deep_globals: Vec<u32>,
     notices: Vec<Notice>,
     /// Those about the operators of an expression, which Dart Sass finds only
@@ -147,12 +161,20 @@ struct Part<'a> {
     notices: Vec<Notice>,
     late: Vec<Notice>,
     after: Vec<Stmt>,
+    imported: bool,
+    env: u32,
+    own: Option<Own>,
+    namespaces: Vec<(u32, Option<&'static str>, Span)>,
+    star_builtins: Vec<&'static str>,
+    stars: bool,
+    flow_only: bool,
     /// How much there was of what only grows here.
     tmp: usize,
     locals: usize,
     next: u32,
     scope: u32,
     opened: [usize; 3],
+    forwarding: (bool, Option<u32>),
 }
 
 impl<'e, 'a> Parser<'e, 'a> {
@@ -162,8 +184,11 @@ impl<'e, 'a> Parser<'e, 'a> {
         vars: &'e mut Vars,
         files: &'e mut Files<'a>,
         file: File<'a>,
-        module: u32,
+        env: u32,
+        imported: bool,
     ) -> Self {
+        let (uses, star_builtins, stars) = vars.uses_of(env);
+        let module = vars.module_of(env);
         Parser {
             v,
             ast,
@@ -173,6 +198,10 @@ impl<'e, 'a> Parser<'e, 'a> {
             src: file.text,
             at: 0,
             module,
+            env,
+            imported,
+            own: None,
+            again: false,
             open: vec![file.path],
             base: file.base,
             frame: Frame::default(),
@@ -189,6 +218,7 @@ impl<'e, 'a> Parser<'e, 'a> {
             has_content: false,
             after: Vec::new(),
             tmp: Vec::with_capacity(64),
+            tmp_start: 0,
             tmp_spans: Vec::with_capacity(64),
             operand_end: 0,
             matched: (0, 0),
@@ -197,9 +227,9 @@ impl<'e, 'a> Parser<'e, 'a> {
             top: 0,
             seen_non_use: false,
             in_declaration: false,
-            namespaces: Vec::new(),
-            star_builtins: Vec::new(),
-            stars: false,
+            namespaces: uses.into_iter().map(|(ns, module)| (ns, module, Span(0, 0))).collect(),
+            star_builtins,
+            stars,
             deep_globals: Vec::new(),
             notices: Vec::new(),
             late: Vec::new(),
@@ -215,20 +245,72 @@ impl<'e, 'a> Parser<'e, 'a> {
         }
     }
 
-    /// Parses the file. Returns its statements, the slots they need and what
-    /// to warn about.
-    pub fn file(mut self) -> R<(Block, u32, Vec<Notice>)> {
+    /// Parses the file. Returns its statements, the slots they need, what to
+    /// warn about, and whether it is an imported file that uses modules.
+    pub fn file(mut self) -> R<(Block, u32, Vec<Notice>, Option<Own>)> {
         self.start_file();
+        self.known_states();
+        let mut block = self.statements(true);
+        if std::mem::take(&mut self.again) {
+            self.frame = Frame::default();
+            (self.tmp, self.tmp_spans, self.after) = Default::default();
+            (self.notices, self.late, self.deep_globals) = Default::default();
+            (self.depth, self.flow_only, self.seen_non_use) = (0, true, false);
+            self.start_file();
+            self.has_own();
+            block = self.statements(true);
+        }
+        Ok((block?, self.frame.max, self.notices, self.own))
+    }
+
+    fn known_states(&mut self) {
+        self.frame.states.clear();
         for (module, sym) in self.vars.remembered.clone() {
-            if module == self.module {
-                // No variable has a name like this.
-                let name = format!("${}", self.v.text(sym));
-                let slot = self.vars.slot(module, Member::Var, self.v.intern(&name));
-                self.frame.states.push((sym, slot | REMEMBERED));
+            if module != self.module {
+                continue;
+            }
+            if self.depth > 0 {
+                self.frame.next = self.frame.max;
+                let slot = self.new_slot();
+                self.frame.clears.last_mut().unwrap().push(Stmt::Clear(slot));
+                self.frame.states.push((sym, slot));
+                continue;
+            }
+            // No variable has a name like this.
+            let name = match self.own {
+                Some(own) => format!("${}${}", own.env, self.v.text(sym)),
+                None => format!("${}", self.v.text(sym)),
+            };
+            let state = self.vars.slot(module, Member::Var, self.v.intern(&name)) | REMEMBERED;
+            self.frame.states.push((sym, state));
+            if self.own.is_some() {
+                self.add_hidden(Stmt::Forget(state, NONE));
             }
         }
-        let block = self.statements(true)?;
-        Ok((block, self.frame.max, self.notices))
+    }
+
+    /// The file, which is imported, has namespaces of its own.
+    fn has_own(&mut self) {
+        self.env = self.vars.new_env(self.module);
+        self.own = Some(Own { env: self.env, user: false, forwards: false });
+        (self.namespaces, self.star_builtins, self.stars) = Default::default();
+        // Its environment does not know that a block is around it.
+        self.flow_only = true;
+        self.frame.outside = self.frame.locals.len();
+        self.known_states();
+    }
+
+    /// At a `@use` or `@forward`.
+    fn uses_modules(&mut self) -> R<()> {
+        if self.imported && self.own.is_none() {
+            if self.tmp.len() > self.tmp_start {
+                // What came before may have looked at the wrong ones.
+                self.again = true;
+                return self.err("");
+            }
+            self.has_own();
+        }
+        Ok(())
     }
 
     fn start_file(&mut self) {
@@ -242,8 +324,17 @@ impl<'e, 'a> Parser<'e, 'a> {
     }
 
     /// Parses another file as a part of the block that is being parsed.
-    fn other_file(&mut self, path: u32) -> R<(Block, Vec<Notice>)> {
+    fn other_file(&mut self, path: u32) -> R<(Block, Vec<Notice>, Option<Own>)> {
         let file = self.files.open(self.v, path)?;
+        let done = self.parse_other(path, file, false);
+        if std::mem::take(&mut self.again) {
+            return self.parse_other(path, file, true);
+        }
+        done
+    }
+
+    /// `own` if the file is known to use modules.
+    fn parse_other(&mut self, path: u32, file: File<'a>, own: bool) -> R<(Block, Vec<Notice>, Option<Own>)> {
         let part = Part {
             s: std::mem::replace(&mut self.s, file.text.as_bytes()),
             src: std::mem::replace(&mut self.src, file.text),
@@ -264,11 +355,19 @@ impl<'e, 'a> Parser<'e, 'a> {
             notices: std::mem::take(&mut self.notices),
             late: std::mem::take(&mut self.late),
             after: std::mem::take(&mut self.after),
+            imported: std::mem::replace(&mut self.imported, true),
+            env: self.env,
+            own: self.own.take(),
+            namespaces: self.namespaces.clone(),
+            star_builtins: self.star_builtins.clone(),
+            stars: self.stars,
+            flow_only: self.flow_only,
             tmp: self.tmp.len(),
             locals: self.frame.locals.len(),
             next: self.frame.next,
             scope: self.frame.scope,
             opened: [self.frame.clears.len(), self.frame.loops.len(), self.frame.outside],
+            forwarding: (self.frame.forwarding, self.frame.before_forwards),
         };
         (self.declares, self.extends, self.in_control, self.has_content) = (false, false, false, false);
         (self.seen_non_use, self.in_declaration) = (false, false);
@@ -276,7 +375,12 @@ impl<'e, 'a> Parser<'e, 'a> {
         self.start_file();
         self.matched = (0, 0);
         let states = self.frame.states.clone();
+        if own {
+            self.has_own();
+        }
+        let start = std::mem::replace(&mut self.tmp_start, self.tmp.len());
         let block = self.statements(true);
+        self.tmp_start = start;
         self.open.pop();
         (self.s, self.src, self.at, self.base, self.kind, self.top) =
             (part.s, part.src, part.at, part.base, part.kind, part.top);
@@ -286,6 +390,14 @@ impl<'e, 'a> Parser<'e, 'a> {
         self.deep_globals = part.deep_globals;
         let notices = std::mem::replace(&mut self.notices, part.notices);
         (self.late, self.after) = (part.late, part.after);
+        (self.imported, self.env) = (part.imported, part.env);
+        (self.namespaces, self.star_builtins, self.stars) = (part.namespaces, part.star_builtins, part.stars);
+        self.flow_only = part.flow_only;
+        self.frame.outside = part.opened[2];
+        let own = std::mem::replace(&mut self.own, part.own);
+        if own.is_some() {
+            self.frame.states = states.clone();
+        }
         if block.is_err() {
             // It may have stopped anywhere.
             self.depth = part.depth;
@@ -295,8 +407,8 @@ impl<'e, 'a> Parser<'e, 'a> {
             (self.frame.next, self.frame.scope, self.frame.states) = (part.next, part.scope, states);
             self.frame.clears.truncate(part.opened[0]);
             self.frame.loops.truncate(part.opened[1]);
-            self.frame.outside = part.opened[2];
+            (self.frame.forwarding, self.frame.before_forwards) = part.forwarding;
         }
-        Ok((block?, notices))
+        Ok((block?, notices, own))
     }
 }

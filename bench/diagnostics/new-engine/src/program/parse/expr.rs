@@ -1521,7 +1521,7 @@ impl<'a> Parser<'_, 'a> {
     }
 
     pub(super) fn ns_ref(&mut self, ns: u32, sym: u32) -> u32 {
-        self.ast.ns_refs.push(NsRef { module: self.module, ns, sym });
+        self.ast.ns_refs.push(NsRef { env: self.env, ns, sym });
         self.ast.ns_refs.len() as u32 - 1
     }
 
@@ -1529,7 +1529,7 @@ impl<'a> Parser<'_, 'a> {
         Call {
             name,
             sym,
-            module: self.module,
+            env: self.env,
             slot,
             namespaced: false,
             args,

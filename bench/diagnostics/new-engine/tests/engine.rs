@@ -168,8 +168,6 @@ fn refuses_other_syntaxes() {
     }
     let error = run(&[("b.scss", "@import 'a';"), ("a.import.scss", "a { b: c }")]).unwrap_err();
     assert!(error.starts_with("unsupported"), "{error}");
-    let error = run(&[("b.scss", "@import 'a';"), ("a.scss", "@use 'c';"), ("c.scss", "a { b: c }")]).unwrap_err();
-    assert!(error.starts_with("unsupported"), "{error}");
 }
 
 /// The fast path for numeric loops gives what the interpreter gives. The
@@ -493,11 +491,27 @@ fn finds_members_of_built_in_modules() {
 
 /// A file with uses of its own doesn't share them with the one that imports
 /// it, which the engine can't tell apart.
+/// Such a file has namespaces of its own, and what it forwards is in sight
+/// where it is imported.
 #[test]
-fn refuses_modules_mixed_by_an_import() {
-    let user = "@use 'sass:map'; @import 'b'; a { b: function-exists(get, map) }";
+fn imports_files_that_use_modules() {
+    let lib = "$color: blue !default; @function double($n) { @return $n * 2; } .lib { color: $color; }";
+    let old = "@use 'sass:map'; @use 'c-lib'; @forward 'c-lib'; .old { color: c-lib.$color; width: map.get((w: 1px), w); }";
+    let import = |source| run(&[("a.scss", source), ("_c-lib.scss", lib), ("_c-old.scss", old)]);
+    let css = ".lib {\n  color: blue;\n}\n\n.old {\n  color: blue;\n  width: 1px;\n}\n\n.a {\n  color: blue;\n  width: 4px;\n}\n";
+    let user = "$color: red; @import 'c-old'; .a { color: $color; width: double(2px); }";
+    assert_eq!(import(user).unwrap(), css);
+    // The variables in sight replace the defaults of what loads by `@forward`.
+    let first = run(&[("a.scss", user), ("_c-lib.scss", lib), ("_c-old.scss", "@forward 'c-lib';")]).unwrap();
+    assert_eq!(first, ".lib {\n  color: red;\n}\n\n.a {\n  color: red;\n  width: 4px;\n}\n");
+    // In a block that holds until the block ends.
+    let css = ".s .lib {\n  color: blue;\n}\n.s .old {\n  color: blue;\n  width: 1px;\n}\n.s {\n  a: 4;\n  c: green;\n}\n\n.t {\n  a: double(2);\n}\n";
+    let user = ".s { $color: red; @import 'c-old'; a: double(2); $color: green; c: $color; } .t { a: double(2); }";
+    assert_eq!(import(user).unwrap(), css);
+    // Neither file sees the namespaces of the other.
+    let user = "@use 'sass:map'; @import 'b'; a { b: function-exists(get, map); c: function-exists(nth, list) }";
     let error = run(&[("a.scss", user), ("b.scss", "@use 'sass:list'; c { d: list.nth(1, 1) }")]).unwrap_err();
-    assert!(error.starts_with("unsupported"), "{error}");
+    assert!(error.contains("There is no module with the namespace \"list\"."), "{error}");
 }
 
 #[test]
