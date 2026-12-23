@@ -28,10 +28,31 @@ pub fn fuzzy_round(n: f64) -> f64 {
     }
 }
 
+/// How to write a value.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Form {
+    Css,
+    /// As compressed CSS. Only for the final value of a declaration, because
+    /// text that the program goes on with is never compressed.
+    Short,
+    /// As Sass source, with everything there is to know.
+    Inspect,
+}
+
+pub fn write_number(out: &mut Vec<u8>, n: f64, form: Form) {
+    match form {
+        Form::Css => write_f64(out, n),
+        Form::Short => write_short(out, n),
+        Form::Inspect => write_exact(out, n),
+    }
+}
+
 /// Writes a number as `inspect()` does: with every digit it needs.
 pub fn write_exact(out: &mut Vec<u8>, n: f64) {
-    if !n.is_finite() || n.fract() == 0.0 {
+    if !n.is_finite() || n == 0.0 {
         write_f64(out, n);
+    } else if fuzzy_eq(n, n.round()) {
+        write_f64(out, n.round() + 0.0);
     } else {
         put(out, shortest(n).as_bytes());
     }
@@ -57,6 +78,10 @@ fn shortest(n: f64) -> String {
 pub fn write_f64(out: &mut Vec<u8>, n: f64) {
     if !n.is_finite() {
         out.extend_from_slice(if n.is_nan() { b"NaN" } else if n < 0.0 { b"-Infinity" } else { b"Infinity" });
+        return;
+    }
+    if n == 0.0 {
+        out.extend_from_slice(if n.is_sign_negative() { b"-0" } else { b"0" });
         return;
     }
     let start = out.len();
@@ -105,7 +130,7 @@ pub fn write_f64(out: &mut Vec<u8>, n: f64) {
 /// Writes a number as compressed CSS. Dart Sass takes off the zero before the
 /// point of a positive number with fewer than ten decimals, and of any number
 /// that it had to round.
-pub fn write_short(out: &mut Vec<u8>, n: f64) {
+fn write_short(out: &mut Vec<u8>, n: f64) {
     let start = out.len();
     write_f64(out, n);
     let sign = usize::from(n < 0.0);

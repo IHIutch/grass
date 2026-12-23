@@ -166,9 +166,8 @@ impl<'a> Files<'a> {
     }
 
     /// The path of the file that `@import "url"` or `@use "url"` names in the
-    /// file `from`, and whether the URL led there from anywhere: then
-    /// `Sources::asked` gets it once the program loads the file.
-    pub fn find(&mut self, v: &mut Values<'a>, from: u32, url: u32, import: bool) -> R<(u32, bool)> {
+    /// file `from`.
+    pub fn find(&mut self, v: &mut Values<'a>, from: u32, url: u32, import: bool) -> R<u32> {
         let text = v.text(url);
         if text.is_empty() {
             return unsupported("an empty URL");
@@ -184,17 +183,17 @@ impl<'a> Files<'a> {
         if let (None, Some(importer)) = (scheme, self.importer_of(from)) {
             let resolved = resolve_url(&url_of(file), text);
             if let Some(found) = self.ask(v, importer, &resolved, import, file)? {
-                return Ok((found, false));
+                return Ok(found);
             }
         } else if scheme.is_none() {
             let dir = file.rfind('/').map_or("", |i| if i == 0 { "/" } else { &file[..i] });
             if let Some(found) = self.tree.resolve_in(dir, text, import)? {
-                return Ok((v.intern(&found), false));
+                return Ok(v.intern(&found));
             }
         }
         for importer in 0..self.host.importers.len() {
             if let Some(found) = self.ask(v, importer, text, import, file)? {
-                return Ok((found, true));
+                return Ok(found);
             }
         }
         if scheme == Some("file") {
@@ -202,7 +201,7 @@ impl<'a> Files<'a> {
         }
         for dir in self.load_paths.iter().filter(|_| scheme.is_none()) {
             if let Some(found) = self.tree.resolve_in(dir, text, import)? {
-                return Ok((v.intern(&found), true));
+                return Ok(v.intern(&found));
             }
         }
         error("Can't find stylesheet to import.")
@@ -359,9 +358,6 @@ fn data_url(text: &str) -> String {
 #[derive(Default)]
 pub struct Sources<'a> {
     all: Vec<Source<'a>>,
-    /// The URLs that were not relative to the file they were in, and the paths
-    /// of what they led to: string ids.
-    pub asked: Vec<(u32, u32)>,
 }
 
 /// A line and a column, both from zero. Columns count UTF-16 units.
@@ -573,15 +569,6 @@ impl<'a> Sources<'a> {
         let start = self.all.last().map_or(0, |s| s.start + s.text.len() as u32 + 1);
         self.all.push(Source { lines: OnceCell::new(), ascii: OnceCell::new(), start, path, text });
         start
-    }
-
-    /// What the trace of a message calls a file: the shortest URL that led to
-    /// it, with the name that it really has.
-    pub(crate) fn asked_for(&self, v: &Values, path: u32) -> Option<String> {
-        let urls = self.asked.iter().filter(|a| a.1 == path).map(|a| v.text(a.0));
-        let url = urls.min_by_key(|url| url.len() - scheme(url).map_or(0, |s| s.len() + 1))?;
-        let file = v.text(path);
-        Some(resolve_url(url, file.rsplit(['/', ':']).next().unwrap()))
     }
 
     /// The file that holds an offset.

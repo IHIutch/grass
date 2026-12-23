@@ -814,7 +814,7 @@ impl Modules {
     pub fn used_as(&self, v: &Values, env: u32, ns: u32) -> R<Used> {
         match self.envs[env as usize].uses.iter().find(|u| u.0 == ns) {
             Some(u) => Ok(u.1),
-            None => error(format!("There is no module with the namespace \"{}\".", v.text(ns))),
+            None => error(format!("There is no module with namespace \"{}\".", v.text(ns))),
         }
     }
 

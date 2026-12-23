@@ -1,12 +1,17 @@
 # A new engine, to see how fast a correct compile can be
 
-A research prototype for plans 007, 009, 010 and 011. It will not ship as it is. It
-shares no code with Grass and compiles ten unmodified projects to the same bytes,
-warnings and source maps as Dart Sass 1.101.0.
+A Sass compiler of its own, written for plans 007 and 009 to 012. It will not ship as
+it is. It shares no code with Grass and compiles ten unmodified projects to the same
+bytes, warnings and source maps as **Dart Sass 1.109.0**. What Dart Sass does is what
+counts as correct. Grass is only here to show how fast the engine is: it follows Dart Sass
+1.101.0, so its CSS differs in places.
+
+Plans 007 to 011 followed Dart Sass 1.101.0 as well. Their results below are as they
+were then.
 
 ## Recommendation
 
-**Finish this engine as the replacement for Grass's compiler.** Seven projects that
+**Finish this engine.** Seven projects that
 nobody had tuned it for did not break the design, and after one round of tuning
 every project is at least three times as fast as with Grass:
 
@@ -34,9 +39,9 @@ every project is at least three times as fast as with Grass:
 - **The work it used to skip is cheap.** Positions, warnings and source maps
   (plan 009) cost 6 to 8% more instructions for CSS only. The seven hardest parts of
   the language (plan 010) cost 3 to 4%, and less after tuning.
-- **What is missing does not touch the core.** The engine passes 6,951 of the 13,888
-  cases of sass-spec, the shared test suite of Sass, and refuses the other 6,937. It
-  has to pass all of them before it can replace anything. Three quarters of the rest
+- **What is missing does not touch the core.** At the end of plan 011 the engine passed
+  6,951 of the 13,888 cases of sass-spec, the shared test suite of Sass, and refused the
+  other 6,937. It has to pass all of them before anyone can use it. Three quarters of the rest
   are [color functions](#what-is-left-for-sass-spec), and the largest group after
   that builds on the `@extend` that is already there. A rough estimate for all of it
   is 24 to 29 hours of an agent's work.
@@ -771,22 +776,21 @@ so that it does not guess:
 
 ## Checks
 
-- **Bootstrap**: identical to Grass after each of its imports. The whole output
-  (273,592 bytes) is also identical to Dart Sass 1.101.0.
-- **Bulma**: identical to Grass and Dart Sass (763,884 bytes).
-- **Changed settings**, one at a time: 48 of 48 for Bootstrap and 30 of 30 for
-  Bulma are identical to both.
-  So are ten for each of the seven projects of plan 011.
+Every check compares with Dart Sass 1.109.0.
+
+- **Bootstrap** (276,927 bytes) and **Bulma** (763,799 bytes) are identical.
+- **Changed settings**, one at a time: 48 of 48 for Bootstrap, 30 of 30 for Bulma and ten
+  for each of the seven projects of plan 011 are identical.
 - **CSS, messages and source maps** of all ten projects are those of Dart Sass.
 - **Compressed CSS** of the ten projects, with its source map, is that of Dart
   Sass.
-- **sass-spec**: 6,951 of 13,888 cases pass, 5,330 with the expected CSS and
-  1,621 with the expected error text (one of them points to another place). 6,937 are
+- **sass-spec** of Dart Sass 1.109.0: 7,125 of 14,497 cases pass, 5,460 with the expected
+  CSS and 1,665 with the expected error text. 7,372 are
   refused, which counts as a failure. None gives wrong CSS, accepts invalid input or
   rejects valid input.
   `gates/spec-passing.txt` names those that pass, and losing one fails the check.
-- **Random stylesheets**, against Dart Sass: CSS, every message and every mapping.
-  The last full run made 60,000 cases, 2,000 for each of 30 areas, from a new seed;
+- **Random stylesheets**: CSS, every message and every mapping. This check is not part
+  of `gates/all.sh`. The last full run, against Dart Sass 1.101.0, made 60,000 cases, 2,000 for each of 30 areas, from a new seed;
   59,590 are distinct. No CSS or mapping is wrong. Dart Sass compiles 47,084 of the
   cases, the engine refuses 2,546, and in 1,349 Dart Sass ran out of time, most of them
   with `@extend`. Nine differ: six in the text of an error, one in a warning, and two
@@ -818,22 +822,6 @@ that `1in` and `96px` did not count as the same key of a map, and that whoever f
 file could get the wrong one of a member that this file replaces.
 The generators are part of the repository.
 
-## Where Grass differs from Dart Sass
-
-Found on the way, and not fixed here:
-
-- `a { b: c; d { } f: g }` gives one `a` rule. Dart Sass gives two.
-- `.nav > %btn, %btn { ... }` with `.d { @extend %btn }` gives `.nav > .d, .d`.
-  Dart Sass gives `.d`. Grass also prints some selectors twice when a rule names
-  one twice.
-- `@extend .zz; @extend .zz;` in one rule hides the error that `.zz` does not exist.
-- `inspect()` prints ten decimals. Dart Sass prints all.
-- `adjust-color()` and `change-color()` lose the HSL form of a color when they
-  change an RGB channel, and colors outside the RGB range are clamped in `mix()`.
-- `0.1 + 0.2 > 0.3` is true. In Dart Sass it is false, as the two are equal.
-- `x:is(.a, .e) { @extend .c }`, used from another module on
-  `.c + x.a { @extend .c }`, also prints `.c + x.a + x.a`.
-
 ## Run it again
 
 Measured on an Apple M1 Pro with macOS 15.6.1. The scripts
@@ -844,8 +832,9 @@ checks while something is being timed.
 ```sh
 cd bench/diagnostics/new-engine
 corpus=/path/to/bench/real-world/.cache
-gates/all.sh $corpus /path/to/sass-spec/spec   # builds, then every check (1.5 min)
+gates/all.sh $corpus target/sass-spec/spec     # builds, fetches sass-spec, then every check (1 min)
 gates/fuzz.sh 7 1000                           # random stylesheets from seed 7 (1 min)
+./check.sh                                     # builds what the timings use (1 min)
 node gates/times.mjs $corpus                   # the ten projects in three modes (70 s)
 gates/time.sh $corpus                          # the table of plan 007 (20 s)
 ./target/release/compare time --mode map --root $corpus/bulma --entry bulma.scss
@@ -867,4 +856,4 @@ entry is `public/sass/grafana.dark.scss`, with `--load-path public/sass`.
 | [src/engine/messages.rs](src/engine/messages.rs) | Warnings and `@debug` |
 | [src/report.rs](src/report.rs) | Draws the marked source and the stack trace |
 | [gates/fuzz](gates/fuzz) | Makes random stylesheets and compares them with Dart Sass |
-| [harness](harness) | Compares and times the two engines |
+| [harness](harness) | Runs the engine for the checks, and times it against Grass |

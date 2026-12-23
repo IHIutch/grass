@@ -138,9 +138,13 @@ impl<'a> Parser<'_, 'a> {
 
     /// All statements of a file.
     pub(super) fn lines(&mut self) -> R<()> {
-        if matches!(self.peek(), b' ' | b'\t') {
-            return self.err_at("Indenting at the beginning of the document is illegal.", 0, self.at);
+        let blank = |c: &&u8| matches!(c, b' ' | b'\t') || is_newline(**c);
+        let first = self.at + self.s[self.at..].iter().take_while(blank).count();
+        let line = self.s[..first].iter().rposition(|&c| is_newline(c)).map_or(self.at, |i| i + 1);
+        if first > line && first < self.s.len() {
+            return self.err_at("Indenting at the beginning of the document is illegal.", line, first);
         }
+        self.at = first;
         while self.at < self.s.len() {
             self.line_statement()?;
             self.read_indentation()?;

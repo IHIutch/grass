@@ -6,7 +6,6 @@ use super::calc::CalcKind;
 use super::color::*;
 use super::number::*;
 use super::ops::*;
-use super::text::Form;
 use super::value::*;
 
 pub type F = for<'a> fn(&mut Values<'a>, &[V]) -> R<V>;
@@ -379,25 +378,17 @@ pub static BUILTINS: &[Builtin] = &[
         let n = color(e, a[0], "color")?.hwb()[2];
         percentage(e, n, "blackness", "hwb")
     }),
-    f("alpha", COLOR, 1, |e, a| {
-        if let K::Str(false, id) = a[0].k() {
-            let s = e.text(id);
-            let name = s.trim_start_matches(|c: char| c.is_ascii_alphabetic());
-            if name.len() < s.len() && name.trim_start().starts_with('=') {
-                let text = format!("alpha({s})");
-                return Ok(e.str(false, &text));
-            }
+    rest("alpha", COLOR, 0, alpha),
+    f("opacity", COLOR, 1, |e, a| {
+        if matches!(a[0].k(), K::Num(..)) || e.global && is_special(e, a[0]) {
+            return filter(e, "opacity", a);
         }
-        e.say_global("color", "alpha");
-        Ok(V::Num(0, color(e, a[0], "color")?.alpha))
-    }),
-    f("opacity", COLOR, 1, |e, a| match a[0].k() {
-        K::Num(..) => css_call(e, "opacity", a),
-        _ if is_special(e, a[0]) => css_call(e, "opacity", a),
-        _ => {
+        if e.global {
             e.say_global("color", "opacity");
-            Ok(V::Num(0, color(e, a[0], "color")?.alpha))
+        } else {
+            e.say_opacity("color.opacity");
         }
+        Ok(V::Num(0, color(e, a[0], "color")?.alpha))
     }),
     f("mix", &["color1", "color2", "weight", "method"], 2, |e, a| {
         if !a[3].is_unset() {
@@ -584,7 +575,7 @@ pub static BUILTINS: &[Builtin] = &[
         let Some(i) = names.iter().position(|n| *n == name) else {
             let mut color = Vec::new();
             if space == c.space {
-                c.write(&mut color, true);
+                c.write(&mut color, Form::Inspect);
             } else {
                 c.to(space).write_converted(&mut color);
             }
@@ -598,10 +589,6 @@ pub static BUILTINS: &[Builtin] = &[
             // In this order, as Dart Sass rounds.
             _ => V::Num(PERCENT, v * 100.0 / 100.0),
         })
-    }),
-    f("color.alpha", COLOR, 1, |e, a| match a[0].k() {
-        K::Color(c) => Ok(V::Num(0, e.color_at(c).alpha)),
-        _ => unsupported("color.alpha() without a color"),
     }),
     f("color.grayscale", COLOR, 1, |e, a| match a[0].k() {
         K::Color(_) => named(e, "grayscale", a),
@@ -641,12 +628,6 @@ pub fn string(e: &Values, v: V, name: &str) -> R<(bool, u32)> {
         K::Str(q, id) => Ok((q, id)),
         _ => error(format!("${name}: {} is not a string.", e.show(v))),
     }
-}
-
-/// A name argument as variables and functions go by it.
-pub fn name_of(e: &mut Values, v: V) -> R<u32> {
-    let (_, id) = string(e, v, "name")?;
-    Ok(e.symbol_of(id))
 }
 
 fn color(e: &Values, v: V, name: &str) -> R<Color> {
@@ -887,7 +868,8 @@ fn rounding(e: &mut Values, a: &[V], op: fn(f64) -> f64) -> R<V> {
     if !n.is_finite() {
         return unsupported("rounding a number that isn't finite");
     }
-    Ok(V::Num(u, op(n)))
+    // Never -0.
+    Ok(V::Num(u, op(n) + 0.0))
 }
 
 // ---- colors ---------------------------------------------------------------
@@ -936,7 +918,8 @@ fn unit_or_percent(e: &Values, v: V, name: &str, max: f64) -> R<f64> {
 }
 
 fn clamp(n: f64, max: f64) -> f64 {
-    if n.is_nan() { 0.0 } else { n.clamp(0.0, max) }
+    // Neither NaN nor -0.
+    if n > 0.0 { n.min(max) } else { 0.0 }
 }
 
 /// Fails unless a list separates its items as CSS functions do.
@@ -1140,6 +1123,43 @@ fn of_hundred(n: f64) -> f64 {
     n * 100.0 / 100.0
 }
 
+/// A filter of CSS that has the name of a function for colors.
+fn filter(e: &mut Values, name: &str, args: &[V]) -> R<V> {
+    let result = css_call(e, name, args)?;
+    if !e.global {
+        let passing = match args[0].k() {
+            K::Num(..) => format!("Passing a number ({}) to color.{name}()", e.show(args[0])),
+            _ => format!("Using color.{name}() for a Microsoft filter"),
+        };
+        e.say_filter(&passing, result);
+    }
+    Ok(result)
+}
+
+fn alpha(e: &mut Values, a: &[V]) -> R<V> {
+    let a = &a[..given(a)];
+    // Such as `opacity=50`.
+    let microsoft = |e: &Values, v: V| {
+        let K::Str(false, id) = v.k() else { return false };
+        let text = e.text(id);
+        let after = text.trim_start_matches(|c: char| c.is_ascii_alphabetic());
+        after.len() < text.len() && after.trim_start().starts_with('=')
+    };
+    if !a.is_empty() && a.iter().all(|&v| microsoft(e, v)) {
+        return filter(e, "alpha", a);
+    }
+    match a {
+        [v] => {
+            e.say_opacity(if e.global { "alpha" } else { "color.alpha" });
+            Ok(V::Num(0, color(e, *v, "color")?.alpha))
+        }
+        [] if e.global => error("Missing argument $color."),
+        [] => error("() isn't a valid CSS value."),
+        // The message of the module counts them as one list.
+        _ => error(format!("Only 1 argument allowed, but {} were passed.", if e.global { a.len() } else { 1 })),
+    }
+}
+
 fn with_alpha(e: &mut Values, c: &Color, alpha: f64) -> V {
     let [r, g, b] = c.rgb();
     e.color(Color::from_rgb(r, g, b, clamp(alpha, 1.0)))
@@ -1175,7 +1195,7 @@ fn mix_colors(a: &Color, b: &Color, weight: f64) -> Color {
     let w2 = 1.0 - w1;
     let (x, y) = (a.rgb(), b.rgb());
     let ch = |i: usize| x[i] * w1 + y[i] * w2;
-    Color::from_rgb(ch(0), ch(1), ch(2), (a.alpha * weight + b.alpha * (1.0 - weight)).clamp(0.0, 1.0))
+    Color::from_rgb(ch(0), ch(1), ch(2), clamp(a.alpha * weight + b.alpha * (1.0 - weight), 1.0))
 }
 
 /// Adds to saturation (1) or lightness (2). The result is an HSL color.
@@ -1184,7 +1204,7 @@ fn shift(e: &mut Values, a: &[V], i: usize, sign: f64, function: &str) -> R<V> {
     let amount = bounded(e, a[1], "amount", 0.0, 100.0, None)?;
     let mut hsl = c.to(Space::Hsl);
     e.say_adjusts(function, UPDATE[4 + i], hsl.ch[i], amount * sign, 100.0);
-    hsl.ch[i] = (hsl.ch[i] + amount * sign).clamp(0.0, 100.0);
+    hsl.ch[i] = clamp(hsl.ch[i] + amount * sign, 100.0);
     Ok(e.color(hsl.to(c.space)))
 }
 
@@ -1192,7 +1212,7 @@ fn fade(e: &mut Values, a: &[V], sign: f64, function: &str) -> R<V> {
     let c = color(e, a[0], "color")?;
     let amount = bounded(e, a[1], "amount", 0.0, 1.0, Some(""))?;
     e.say_adjusts(function, "alpha", c.alpha, amount * sign, 1.0);
-    Ok(e.color(Color { alpha: (c.alpha + amount * sign).clamp(0.0, 1.0), format: NONE, ..c }))
+    Ok(e.color(Color { alpha: clamp(c.alpha + amount * sign, 1.0), format: NONE, ..c }))
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -1289,7 +1309,7 @@ fn update(e: &mut Values, a: &[V], how: Update) -> R<V> {
         (Some(p), Update::Scale) if p > 0.0 => if now >= max { now } else { now + (max - now) * p },
         (Some(p), Update::Scale) => if now <= 0.0 { now } else { now + now * p },
     };
-    let alpha = apply(c.alpha, p[9], 1.0, (true, true)).clamp(0.0, 1.0);
+    let alpha = clamp(apply(c.alpha, p[9], 1.0, (true, true)), 1.0);
     let result = if rgb {
         let now = c.rgb();
         let [red, green, blue] = [0, 1, 2].map(|i| apply(now[i], p[i + 1], 255.0, (true, true)));

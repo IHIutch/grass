@@ -366,7 +366,7 @@ impl<'a> Parser<'_, 'a> {
                 0 if self.at >= self.s.len() => {
                     if !top {
                         let nested = self.in_declaration;
-                        return self.err(if nested { "Expected identifier." } else { "expected \"}\"." });
+                        return self.err(if nested { "Expected identifier." } else { "expected end of rule." });
                     }
                     self.end_of_file()?;
                     break;
@@ -531,11 +531,11 @@ impl<'a> Parser<'_, 'a> {
         }
         let start = self.at;
         let sel = if self.declares { self.raw_selector_after_name()? } else { self.raw_selector()? };
+        if sel.len == 0 {
+            return self.no_selector();
+        }
         if self.indent.on {
             return self.indented_rule(sel, start);
-        }
-        if sel.len == 0 {
-            return self.err("expected \"}\".");
         }
         if self.peek() != b'{' {
             // Old property hacks such as `*width: 1px` also come here.
@@ -546,6 +546,17 @@ impl<'a> Parser<'_, 'a> {
         }
         let (body, span) = self.block_with_span(Some(true))?;
         Ok(Stmt::Rule(sel, body, span))
+    }
+
+    /// Fails because what comes next is no selector.
+    #[cold]
+    fn no_selector<T>(&mut self) -> R<T> {
+        let start = self.at;
+        self.raw_value(Raw::AtRule)?;
+        if self.at == start {
+            return self.err("expected end of rule.");
+        }
+        self.err_from("unrecognized syntax", start)
     }
 
     fn indented_rule(&mut self, sel: Tpl, start: usize) -> R<Stmt> {
@@ -588,7 +599,7 @@ impl<'a> Parser<'_, 'a> {
             if self.peek() == b'#' {
                 self.at = start;
             } else {
-                plain = Some(name);
+                plain = Some(&self.src[start..self.at]);
             }
         }
         if !self.declares {
@@ -600,7 +611,7 @@ impl<'a> Parser<'_, 'a> {
                 let id = self.v.intern_static(name);
                 self.tpl(&[id])
             }
-            None => self.interp_ident()?,
+            None => self.interp_ident(false)?,
         };
         let name_end = self.at;
         if self.in_declaration {
@@ -739,7 +750,7 @@ impl<'a> Parser<'_, 'a> {
             indents = false;
             match c {
                 0 if self.at >= self.s.len() => break,
-                b';' if brackets.is_empty() && matches!(of, Raw::Property | Raw::AtRule) => break,
+                b';' if brackets.is_empty() && matches!(of, Raw::Property | Raw::AtRule | Raw::Filter) => break,
                 b':' if brackets.is_empty() && of == Raw::BeforeColon => break,
                 b'{' if of == Raw::AtRule => break,
                 b'(' | b'[' | b'{' => {
@@ -760,13 +771,7 @@ impl<'a> Parser<'_, 'a> {
                         let e = self.interpolation()?;
                         parts.push(e);
                         from = self.at;
-                        self.at += name_len(&self.s[from..]);
-                        if self.peek() == b'\\' {
-                            self.at = from;
-                            let name = self.escaped_name(false)?;
-                            parts.push(name);
-                            from = self.at;
-                        }
+                        self.skip_name()?;
                     }
                 }
                 b'"' | b'\'' => {
@@ -780,38 +785,17 @@ impl<'a> Parser<'_, 'a> {
                     self.comment()?;
                     from = self.at;
                 }
-                b'\\' => {
-                    self.part(&mut parts, from, self.at);
-                    let mut text = String::new();
-                    self.escape(&mut text, true)?;
-                    parts.push(self.v.intern(&text));
-                    from = self.at;
-                }
                 _ if self.starts_ident() => {
                     let start = self.at;
-                    self.at += name_len(&self.s[start..]);
-                    if self.peek() == b'\\' {
+                    let name = self.ident()?;
+                    let written = &self.src[start..self.at];
+                    if self.peek() == b'(' && matches!(name, "url" | "url-prefix") {
                         self.part(&mut parts, from, start);
-                        self.at = start;
-                        let name = self.escaped_name(true)?;
-                        parts.push(name);
+                        from = if self.url_contents(written, &mut parts)? { self.at } else { start };
+                    } else if of == Raw::Filter && name != written {
+                        self.part(&mut parts, from, start);
+                        parts.push(self.v.intern(name));
                         from = self.at;
-                    }
-                    if self.peek() == b'(' && c == b'u' {
-                        let name = if from == self.at { self.v.text(parts[parts.len() - 1]) } else { &self.src[start..self.at] };
-                        if matches!(name, "url" | "url-prefix") {
-                            if from == self.at {
-                                parts.pop();
-                            } else {
-                                self.part(&mut parts, from, start);
-                            }
-                            from = self.at;
-                            if !self.url_contents(name, &mut parts)? {
-                                parts.push(self.v.intern(name));
-                            } else {
-                                from = self.at;
-                            }
-                        }
                     }
                 }
                 _ => self.at += 1,
@@ -1118,8 +1102,8 @@ impl<'a> Parser<'_, 'a> {
                     let start = self.at;
                     let bare = self.peek() == b'{' || self.indent.on && self.at_line_end();
                     let sel = if bare { NO_TPL } else { self.raw_selector()? };
-                    if sel.len == 0 && self.peek() != b'{' && !self.indent.on {
-                        return self.err("expected \"}\".");
+                    if sel.len == 0 && !bare {
+                        return self.no_selector();
                     }
                     let end = self.at;
                     let (body, span) = self.block_with_span((sel.len > 0).then_some(true))?;
@@ -1465,6 +1449,7 @@ impl<'a> Parser<'_, 'a> {
         let start = self.at;
         self.expect(b'(')?;
         let mut params: Vec<Param> = Vec::new();
+        let mut spans: Vec<Span> = Vec::new();
         loop {
             self.ws()?;
             if self.peek() != b'$' {
@@ -1474,8 +1459,6 @@ impl<'a> Parser<'_, 'a> {
             self.at += 1;
             let name = self.ident()?;
             let sym = self.v.symbol(name);
-            let mut end = self.at;
-            let duplicate = params.iter().any(|p| p.sym == sym);
             self.ws()?;
             let mut default = NONE;
             if self.peek() == b':' {
@@ -1483,27 +1466,28 @@ impl<'a> Parser<'_, 'a> {
                 self.ws()?;
                 default = self.space_expression()?;
                 self.ws()?;
-                end = self.at;
-            }
-            if duplicate {
-                return self.err_at("Duplicate parameter.", param, end);
-            }
-            if default != NONE {
             } else if self.peek() == b'.' {
                 for _ in 0..3 {
                     self.expect(b'.')?;
                 }
-                self.ws()?;
-                self.declare(sym, NONE);
                 decl.rest = true;
+                self.ws()?;
                 if self.peek() == b',' {
                     self.at += 1;
                     self.ws()?;
                 }
-                break;
+            }
+            let span = self.span(param, self.at);
+            if let Some(i) = params.iter().position(|p| p.sym == sym) {
+                let second = vec![(Place::Source(span), "second".to_owned())];
+                return error_at("Duplicate parameter.", Marks::with(spans[i], "first", second));
             }
             self.declare(sym, NONE);
+            if decl.rest {
+                break;
+            }
             params.push(Param { sym, default });
+            spans.push(span);
             if self.peek() != b',' {
                 break;
             }
@@ -1655,7 +1639,7 @@ impl<'a> Parser<'_, 'a> {
             } else {
                 file = Some(self.v.intern_static(url));
             }
-        } else if matches!(self.peek(), b'u' | b'U') {
+        } else if self.letter_at(0, "u") {
             let url = self.url()?;
             parts.push(url);
         } else {
@@ -1687,7 +1671,6 @@ impl<'a> Parser<'_, 'a> {
             path: NONE,
             body: Block { start: 0, len: 0 },
             failed: None,
-            asked: NONE,
             notices: Vec::new(),
             own: None,
             visible: NO_TPL,
@@ -1704,9 +1687,8 @@ impl<'a> Parser<'_, 'a> {
 
     fn inline_file(&mut self, url: u32, file: &mut Inline) -> R<()> {
         let here = *self.open.last().unwrap();
-        let (path, asked) = self.files.find(self.v, here, url, true)?;
+        let path = self.files.find(self.v, here, url, true)?;
         file.path = path;
-        file.asked = if asked { url } else { NONE };
         if self.open.contains(&path) {
             // The program stops there.
             return Ok(());

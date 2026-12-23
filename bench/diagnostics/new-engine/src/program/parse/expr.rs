@@ -20,6 +20,9 @@ pub(super) enum Raw {
     Parens,
     /// The same up to a colon.
     BeforeColon,
+    /// The arguments of a filter. It is an expression, so its names are written
+    /// in their usual form.
+    Filter,
 }
 
 /// What `raw_text` reads.
@@ -77,11 +80,17 @@ impl<'a> Parser<'_, 'a> {
         Ok(e | EXPR)
     }
 
-    pub(super) fn interp_ident(&mut self) -> R<Tpl> {
+    /// A name that may have interpolation. It keeps escapes as they are
+    /// written, except in an expression, where a program can look at them.
+    pub(super) fn interp_ident(&mut self, expression: bool) -> R<Tpl> {
         let mut parts = self.vec();
         loop {
             let from = self.at;
-            self.at += name_len(&self.s[from..]);
+            if expression {
+                self.at += name_len(&self.s[from..]);
+            } else {
+                self.skip_name()?;
+            }
             if self.peek() == b'\\' {
                 self.at = from;
                 let name = self.escaped_name(parts.is_empty())?;
@@ -858,7 +867,7 @@ impl<'a> Parser<'_, 'a> {
             if !self.starts_interp_ident() {
                 return self.no_ident();
             }
-            let t = self.interp_ident()?;
+            let t = self.interp_ident(true)?;
             let hash = self.v.intern_static("#");
             let mut parts = self.vec();
             parts.push(hash);
@@ -873,7 +882,7 @@ impl<'a> Parser<'_, 'a> {
             // Letters after the digits make it a name, as in `#fade-in`.
             self.at = start + 1;
             let digit = self.peek().is_ascii_digit();
-            let t = self.interp_ident()?;
+            let t = self.interp_ident(true)?;
             let color = match self.ast.parts(t) {
                 &[part] if part & EXPR == 0 => {
                     let name = self.v.text(part);
@@ -1079,6 +1088,11 @@ impl<'a> Parser<'_, 'a> {
                     }
                 }
                 match text {
+                    // A hack for old browsers, unlike other names with a zero.
+                    "\u{fffd}" if self.src[start..].starts_with("\\0") => {
+                        let v = self.v.str(false, "\\0 ");
+                        return Ok(self.lit(v));
+                    }
                     "u" | "U" if c == b'+' && escaped == NONE => return self.todo("unicode ranges"),
                     "not" => {
                         self.ws_all()?;
@@ -1096,7 +1110,7 @@ impl<'a> Parser<'_, 'a> {
             }
             self.at = start;
         }
-        let name = self.interp_ident()?;
+        let name = self.interp_ident(true)?;
         if self.peek() == b'.' && self.peek_at(1) != b'.' {
             return self.err_from("Interpolation isn't allowed in namespaces.", start);
         }
@@ -1484,7 +1498,7 @@ impl<'a> Parser<'_, 'a> {
         }
         self.expect(b'(')?;
         let mut parts = vec![self.v.intern(&self.src[start..self.at])];
-        self.any_value(&mut parts)?;
+        parts.append(&mut self.raw_value(Raw::Filter)?);
         self.expect(b')')?;
         parts.push(self.v.intern(")"));
         let t = self.tpl_of(parts);

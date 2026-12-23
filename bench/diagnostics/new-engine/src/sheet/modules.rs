@@ -26,11 +26,10 @@ struct Module {
     prints: bool,
     /// Whether one of these has an `@extend`.
     extends: bool,
-    /// Modules it uses or forwards, in order. Some come twice, which matters for
-    /// the comments before them.
+    /// Modules it uses or forwards, in order. Some come twice.
     upstream: Vec<u32>,
-    /// Its table in `comments`, or NONE.
-    comments: u32,
+    /// The comments before each of them that was new.
+    comments: Vec<(u32, Vec<u32>)>,
 }
 
 /// The root that is being printed to.
@@ -50,6 +49,12 @@ pub struct Part {
     pub used: Vec<u32>,
 }
 
+impl Module {
+    fn new(root: u32) -> Module {
+        Module { root, prints: false, extends: false, upstream: Vec::new(), comments: Vec::new() }
+    }
+}
+
 impl Top {
     fn new(root: u32) -> Top {
         Top { root, front: NONE, late: Vec::new(), used: None }
@@ -63,9 +68,6 @@ pub struct Modules {
     /// Output nodes from this one on belong to this module.
     marks: Vec<(u32, u32)>,
     top: Top,
-    /// Comments that stand before a module. One table is shared with every
-    /// module that starts to load after it was created.
-    comments: Vec<Vec<(u32, Vec<u32>)>>,
     /// Modules that wait while another one loads, and their roots.
     waiting: Vec<(u32, Top)>,
 }
@@ -82,11 +84,10 @@ impl Modules {
     /// With the module of the entry file, which is module 0.
     pub fn new() -> Self {
         Modules {
-            all: vec![Module { root: ROOT, prints: false, extends: false, upstream: Vec::new(), comments: NONE }],
+            all: vec![Module::new(ROOT)],
             now: 0,
             marks: vec![(0, 0)],
             top: Top::new(ROOT),
-            comments: Vec::new(),
             waiting: Vec::new(),
         }
     }
@@ -104,9 +105,7 @@ impl Modules {
     /// Starts the next module, which prints to this root.
     pub fn enter(&mut self, root: u32) {
         let module = self.all.len() as u32;
-        // It goes on with the table of the one that loads it.
-        let comments = self.all[self.now as usize].comments;
-        self.all.push(Module { root, prints: false, extends: false, upstream: Vec::new(), comments });
+        self.all.push(Module::new(root));
         self.mark(root, module);
         let top = std::mem::replace(&mut self.top, Top::new(root));
         self.waiting.push((std::mem::replace(&mut self.now, module), top));
@@ -119,8 +118,7 @@ impl Modules {
             self.all[self.now as usize].upstream.iter().any(|&up| has(&self.all[up as usize]))
         };
         let m = &self.all[self.now as usize];
-        let comments = self.comments.get(m.comments as usize).is_some_and(|c| !c.is_empty());
-        let prints = out.nodes[m.root as usize].first != NONE || comments || any(|m| m.prints);
+        let prints = out.nodes[m.root as usize].first != NONE || !m.comments.is_empty() || any(|m| m.prints);
         let extends = m.extends || any(|m| m.extends);
         let m = &mut self.all[self.now as usize];
         (m.prints, m.extends) = (prints, extends);
@@ -162,13 +160,7 @@ impl Modules {
         if out.nodes[root as usize].first == NONE || !self.all[module as usize].prints {
             return;
         }
-        let m = &mut self.all[self.now as usize];
-        if m.comments == NONE {
-            m.comments = self.comments.len() as u32;
-            self.comments.push(Vec::new());
-        }
-        let comments = out.take_children(root);
-        self.comments[m.comments as usize].push((module, comments));
+        self.all[self.now as usize].comments.push((module, out.take_children(root)));
         self.top.front = NONE;
     }
 
@@ -225,7 +217,7 @@ impl Modules {
         self.all.len()
     }
 
-    /// The CSS of a module and of those it uses. Comments can come up twice.
+    /// The CSS of a module and of those it uses.
     pub fn combined(&self, out: &Out, module: u32) -> Combined {
         let mut all = Combining::new(self, out);
         all.visit(module);
@@ -267,9 +259,8 @@ impl<'m> Combining<'m> {
             return;
         }
         let m = &self.modules.all[module as usize];
-        let comments = self.modules.comments.get(m.comments as usize);
-        for &up in m.upstream.iter().filter(|&&up| self.modules.all[up as usize].prints) {
-            for (_, comments) in comments.into_iter().flatten().filter(|c| c.0 == up) {
+        for (i, &up) in m.upstream.iter().enumerate().filter(|(_, up)| self.modules.all[**up as usize].prints) {
+            if let Some((_, comments)) = m.comments.iter().find(|c| c.0 == up && !m.upstream[..i].contains(&up)) {
                 if self.rest.is_empty() { &mut self.front } else { &mut self.rest }.extend(comments);
             }
             self.visit(up);

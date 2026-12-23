@@ -43,6 +43,7 @@ impl ArgList {
     /// Adds a map of keyword arguments, which is the value `whole`.
     pub fn spread_map(&mut self, v: &mut Values, map: Map, whole: V, origin: u32) -> R<()> {
         for e in map.entries() {
+            v.say_keyword(e.key);
             let K::Str(_, key) = e.key.k() else {
                 let (key, map) = (v.show(e.key), v.show(whole));
                 return error(format!(

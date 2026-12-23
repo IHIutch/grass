@@ -19,7 +19,7 @@ fn css(source: &str) -> String {
     run(&[("a.scss", source)]).unwrap()
 }
 
-/// Compares the CSS of each source with what Dart Sass 1.101.0 prints.
+/// Compares the CSS of each source with what Dart Sass 1.109.0 prints.
 fn gives(cases: &[(&str, &str)]) {
     for (source, expected) in cases {
         assert_eq!(run(&[("a.scss", source)]).as_deref(), Ok(*expected), "{source}");
@@ -183,10 +183,9 @@ fn numeric_loops_write_every_variable_back() {
     assert_eq!(css(&format!("{source} a {{ b: f(3); c: f(0) }}")), "a {\n  b: 3;\n  c: 7px;\n}\n");
 }
 
-/// Each result was checked against Dart Sass 1.101.0. Grass differs in all
-/// but the last two.
+/// Each result was checked against Dart Sass 1.109.0.
 #[test]
-fn follows_dart_sass_where_grass_does_not() {
+fn follows_dart_sass_in_rare_cases() {
     // It merges three equal `@extend`s and then misses one.
     let twice = "@use 'b'; x { @extend .a; @extend .a }";
     let error = run(&[("a.scss", twice), ("b.scss", "@use 'c'; x { @extend .a }"), ("c.scss", ".a { b: c }")]).unwrap_err();
@@ -233,7 +232,7 @@ fn keeps_known_bugs_fixed() {
         ("a { b: (1/2/3 4); c: (1/2 4); d: 1, +7/2 }", "a {\n  b: 0.1666666667 4;\n  c: 1/2 4;\n  d: 1, 3.5;\n}\n"),
         // A call divides, but may then be a side of another `/`.
         ("@function one() { @return 1 } a { b: 1/one()/2 }", "a {\n  b: 1/2;\n}\n"),
-        ("a { b: adjust-color(blue, $red: 10%) }", "a {\n  b: rgb(25.5, 0, 255);\n}\n"),
+        ("a { b: adjust-color(blue, $red: 10%) }", "a {\n  b: rgb(10%, 0%, 100%);\n}\n"),
         ("@if false { a { b: calc(1px+2px) } }", ""),
         // The remainder is never -0.
         ("@use 'sass:math'; a { b: math.div(1, -4 % 0.5) }", "a {\n  b: calc(infinity);\n}\n"),
@@ -334,7 +333,7 @@ fn loads_css_in_a_block() {
     assert_eq!(extended.unwrap(), expected);
     // What is wrong in a file matters only if it is loaded.
     let broken = |source| run(&[("a.scss", source), ("b.scss", "a { b: c")]);
-    assert!(broken("@media print { @import 'b'; }").unwrap_err().contains("expected \"}\"."));
+    assert!(broken("@media print { @import 'b'; }").unwrap_err().contains("expected end of rule."));
     assert_eq!(broken("@media print { @media screen { @import 'b'; } }").unwrap(), "");
     let part = |source| run(&[("a.scss", source), ("b.scss", "$g: 1 !global; @if false { $h: 1 !global; }")]).unwrap();
     assert_eq!(
@@ -472,7 +471,7 @@ fn finds_members_of_built_in_modules() {
         ("@use 'sass:map'; a { b: call(get-function(get, $module: map), (c: d), c) inspect(get-function(get, $module: map)) }", "a {\n  b: d get-function(\"get\");\n}\n"),
         ("@use 'sass:list'; a { b: get-function(nth, $module: list) == get-function(nth) }", "a {\n  b: false;\n}\n"),
         // The global functions count with any module, but only as they are written.
-        ("@use 'sass:list'; a { b: function-exists(map-get, list) function-exists(map_get, list) function-exists(map_get) }", "a {\n  b: true false false;\n}\n"),
+        ("@use 'sass:list'; a { b: function-exists(map-get, list) function-exists(map_get, list) function-exists(map_get) }", "a {\n  b: false false true;\n}\n"),
     ]);
     rejects(&[
         "a { b: function-exists(get, map) }",
@@ -505,7 +504,7 @@ fn imports_files_that_use_modules() {
     // Neither file sees the namespaces of the other.
     let user = "@use 'sass:map'; @import 'b'; a { b: function-exists(get, map); c: function-exists(nth, list) }";
     let error = run(&[("a.scss", user), ("b.scss", "@use 'sass:list'; c { d: list.nth(1, 1) }")]).unwrap_err();
-    assert!(error.contains("There is no module with the namespace \"list\"."), "{error}");
+    assert!(error.contains("There is no module with namespace \"list\"."), "{error}");
 }
 
 /// Dart Sass drops a selector if another one covers it, but not if that is less
@@ -676,7 +675,7 @@ fn prints_compressed_css() {
     let source = "/* gone */\n/*! kept */\n$list: 0.50px, 1.0px;\n.a > .b,\n.c { margin: $list; color: #ff0000; background: rgba(0, 0, 0, 0.5); }\n\
                   @media screen and (min-width: 1px), print { .d { color: hsl(120, 50%, 50%); } }";
     let css = "/*! kept */.a>.b,.c{margin:.5px,1px;color:red;background:rgba(0,0,0,.5)}\
-               @media screen and (min-width: 1px),print{.d{color:hsl(120,50%,50%)}}\n";
+               @media screen and (min-width: 1px),print{.d{color:rgb(25%,75%,25%)}}\n";
     assert_eq!(run(source).0, css);
     // Text that the stylesheet goes on with is as usual.
     let source = "$list: 0.5, #ff0000; a { b: \"#{$list}\"; c: foo($list); d: 0.0000000001 -0.5 }";

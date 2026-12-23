@@ -19,7 +19,6 @@ mod print;
 mod sel;
 
 use std::borrow::Cow;
-use std::collections::HashSet;
 
 use crate::files::Sources;
 use crate::values::builtins::OfSelectors;
@@ -80,12 +79,18 @@ impl Sheet {
         }
     }
 
-    /// Where a step is. A rule starts at its `{` here.
-    pub fn place_of(&self, step: Step) -> Span {
+    /// Where a step is, and the block of the `@media` around it. A rule starts
+    /// at its `{` here.
+    pub fn place_of(&self, step: Step) -> (Span, Option<Span>) {
         match step {
-            Step::Extend(i) => self.extends.span(i),
-            Step::Rule(node) => self.out.nodes[node as usize].span,
+            Step::Extend(i) => self.extends.place(i),
+            Step::Rule(node) => (self.out.nodes[node as usize].span, self.out.media(node).map(|n| n.span)),
         }
+    }
+
+    /// What an `@extend` extends.
+    pub fn target<'a>(&self, v: &Values<'a>, extend: u32) -> &'a str {
+        self.extends.target(v, &self.sels, extend)
     }
 
     /// Whether to say where things come from.
@@ -119,15 +124,6 @@ impl Sheet {
             self.out.change(&changed);
         }
         if self.modules.count() > 1 {
-            // The same comments can stand before a module several times.
-            let mut seen = HashSet::new();
-            for node in &mut all.nodes {
-                if self.out.nodes[*node as usize].kind == Kind::Comment && !seen.insert(*node) {
-                    let n = self.out.nodes[*node as usize];
-                    let again = self.out.add_aside(ROOT, n.kind, n.a, n.b, n.span);
-                    *node = again;
-                }
-            }
             self.out.arrange(&all.nodes);
         }
         print::print(v, &self.sels, &self.media, &self.out, sources)
@@ -268,17 +264,17 @@ impl Sheet {
         for part in whole.split(',') {
             let part = part.trim();
             let lower = part.to_ascii_lowercase();
-            if lower == "from" || lower == "to" {
-                names.push(lower);
-            } else if let Some(n) = part.strip_suffix('%') {
-                if n.is_empty() || !n.bytes().all(|b| b.is_ascii_digit() || b == b'.') {
-                    return unsupported(format!("the keyframe selector {part}"));
-                }
-                names.push(part.to_owned());
-            } else {
-                let at = part.as_ptr() as usize - whole.as_ptr() as usize;
-                return error_in(whole, at, at, "Expected \"to\" or \"from\".");
+            let word = part.trim_start_matches('-').bytes().next().is_some_and(|c| is_name_start(c) || c == b'\\');
+            let wrong = match &lower[..] {
+                "from" | "to" => None,
+                _ if word => Some((0, "Expected \"to\" or \"from\".")),
+                _ => wrong_percentage(part.as_bytes()),
+            };
+            if let Some((at, message)) = wrong {
+                let at = part.as_ptr() as usize - whole.as_ptr() as usize + at;
+                return error_in(whole, at, at, message);
             }
+            names.push(lower);
         }
         let text = v.intern(&names.join(", "));
         let node = self.add_block(v, Kind::Keyframe, text, 0, None, span)?;
@@ -289,9 +285,9 @@ impl Sheet {
     /// Opens `@media`. Reports whether its queries can match inside those
     /// around it; if not, there is no block.
     pub fn open_media(&mut self, v: &mut Values, query: u32, span: Span) -> R<bool> {
-        let Some(media) = self.media.nested(v, query, self.at.media)? else { return Ok(false) };
+        let Some(media) = self.media.nested(v, query, self.at.media, span)? else { return Ok(false) };
         let text = self.media.text(media.list);
-        let node = self.add_block(v, Kind::Media, text, media.list, Some(media), span)?;
+        let node = self.add_block(v, Kind::Media, text, media.list, Some(media), media.block)?;
         self.enter_below_rule(node);
         self.at.media = Some(media);
         Ok(true)
@@ -480,7 +476,7 @@ impl Sheet {
         if node == NONE || self.at.rule == NONE {
             return error("@extend may only be used within style rules.");
         }
-        let media = self.at.media.map_or(NONE, |m| self.media.text(m.list));
+        let media = self.at.media.map(|m| (self.media.text(m.list), m.block));
         let site = Site { node, media, module: self.modules.now(), span };
         let before = self.extends.len();
         self.modules.extends();
@@ -574,6 +570,32 @@ impl Place {
             in_keyframes: false,
             in_at_rule: false,
         }
+    }
+}
+
+/// Where text is not a percentage, and what is wrong there.
+fn wrong_percentage(s: &[u8]) -> Option<(usize, &'static str)> {
+    let digits = |from: usize| from + s[from..].iter().take_while(|c| c.is_ascii_digit()).count();
+    let sign = |at: usize| at + usize::from(matches!(s.get(at), Some(b'+' | b'-')));
+    let mut at = usize::from(s.first() == Some(&b'+'));
+    if !matches!(s.get(at), Some(b'0'..=b'9' | b'.')) {
+        return Some((at, "Expected number."));
+    }
+    at = digits(at);
+    if s.get(at) == Some(&b'.') {
+        at = digits(at + 1);
+    }
+    if matches!(s.get(at), Some(b'e' | b'E')) {
+        let from = sign(at + 1);
+        at = digits(from);
+        if at == from {
+            return Some((at, "Expected digit."));
+        }
+    }
+    match &s[at..] {
+        b"%" => None,
+        [b'%', ..] => Some((at + 1, "expected no more input.")),
+        _ => Some((at, "expected \"%\".")),
     }
 }
 

@@ -11,7 +11,7 @@ use crate::host::Host;
 use crate::program::*;
 use crate::report::Style;
 use crate::sheet::{Map, Sheet};
-use crate::values::builtins::{self, calc_only, name_of, string, Ask, Builtin, Does, BUILTINS};
+use crate::values::builtins::{self, calc_only, string, Ask, Builtin, Does, BUILTINS};
 use crate::values::calc::CalcKind;
 use crate::values::signatures::{too_many, unknown_names};
 use crate::values::sass_modules::{behaves_as, builtin_function, builtin_mixin, builtin_mixin_name, builtin_module, builtin_variable};
@@ -203,45 +203,98 @@ impl<'a> Engine<'a> {
         }
     }
 
-    /// Finds the places of a clash between an `@extend` and a rule.
+    /// Finds the places of a clash between an `@extend` and what it extends.
     #[cold]
     fn place_clash(&self, mut e: Box<Error>, clash: Clash) -> Box<Error> {
-        let place = |step| {
-            let span = self.sheet.place_of(step);
-            // A rule starts at its block there.
-            let rule = |(_, s): &(Span, &Stmt)| matches!(s, Stmt::Rule(_, _, block) | Stmt::AtRoot(_, _, block) if *block == span);
-            let stmts = self.ast.stmt_spans.iter().copied().zip(&self.ast.stmts);
-            stmts.into_iter().find(rule).map_or(span, |(mut whole, stmt)| {
-                if let Stmt::AtRoot(..) = stmt {
-                    // Its selector is what matters.
-                    let text = &self.files.sources.text(whole)["@at-root".len()..];
-                    whole.0 += "@at-root".len() as u32 + space(text) as u32;
-                }
-                let shorter = self.ast.collapsed.iter().find(|c| c.0 == span.0);
-                Span(whole.0, span.0 - shorter.map_or(0, |c| c.1))
-            })
-        };
-        let from = place(clash.from);
         e.clash = None;
-        match clash.part {
-            None => {
-                e.marks = Some(Marks::at(place(clash.about)));
-                e.from = Some(from);
-            }
-            Some(part) => {
-                let text = self.files.sources.text(from);
-                if text.contains("#{") || text.contains("/*") {
-                    e.unsupported = true;
-                    e.message = "the place of an error in this selector".to_owned();
-                    return e;
-                }
-                let (start, _, end) = selector_part(text, part as usize);
-                let other = Span(from.0 + start as u32, from.0 + end as u32);
-                let others = vec![(Place::Source(other), "target selector".to_owned())];
-                e.marks = Some(Marks::with(place(clash.about), "", others));
-            }
+        e.marks = self.clash_marks(clash);
+        if e.marks.is_none() {
+            e.unsupported = true;
+            e.message = "the places of an error about @extend and @media".to_owned();
         }
         e
+    }
+
+    fn clash_marks(&self, clash: Clash) -> Option<Marks> {
+        let place = |step| self.sheet.place_of(step);
+        let (about, media) = place(Step::Extend(clash.about));
+        let media = self.last_query(media?)?;
+        let (label, others) = match clash.against {
+            Against::Extend(first) => {
+                let (first, its_media) = place(Step::Extend(first));
+                let its_media = self.last_query(its_media?)?;
+                let others = [(media, "second extension @media"), (first, "first extension"), (its_media, "first extension @media")];
+                ("second extension", others.to_vec())
+            }
+            Against::Rule(node, known) => {
+                let (block, mut around) = place(Step::Rule(node));
+                let selector = self.extended(block, known.map(|k| k.0), self.sheet.target(&self.v, clash.about))?;
+                let mut others = vec![(media, "extension @media"), (selector, "extended selector")];
+                if let Some((part, by)) = known {
+                    around = place(Step::Extend(by)).1;
+                    let (start, text) = self.before_block(block)?;
+                    let (from, to, _) = selector_part(text, part as usize);
+                    others.push((Span(start + from as u32, start + to as u32), "target selector"));
+                }
+                if let Some(around) = around {
+                    others.push((self.last_query(around)?, "extended selector @media"));
+                }
+                ("extension", others)
+            }
+        };
+        let others = others.into_iter().map(|(span, label)| (Place::Source(span), label.to_owned())).collect();
+        Some(Marks::with(about, label, others))
+    }
+
+    /// Where the statement with this block starts, and its text up to there.
+    /// None if that has comments or interpolation, which hide places.
+    fn before_block(&self, block: Span) -> Option<(u32, &str)> {
+        let has = |s: &Stmt| matches!(s, Stmt::Rule(_, _, b) | Stmt::AtRoot(_, _, b) | Stmt::Media(_, _, b) if *b == block);
+        let i = self.ast.stmts.iter().position(has)?;
+        let start = self.ast.stmt_spans[i].0;
+        let shorter = self.ast.collapsed.iter().find(|c| c.0 == block.0);
+        let text = self.files.sources.text(Span(start, block.0 - shorter.map_or(0, |c| c.1)));
+        let skip = match self.ast.stmts[i] {
+            Stmt::Rule(..) => 0,
+            Stmt::AtRoot(..) => "@at-root".len(),
+            _ => "@media".len(),
+        };
+        let plain = !["#{", "/*", "//"].iter().any(|s| text.contains(s));
+        plain.then(|| (start + skip as u32, &text[skip..]))
+    }
+
+    /// Where the last query is of the `@media` with this block.
+    fn last_query(&self, block: Span) -> Option<Span> {
+        let (start, text) = self.before_block(block)?;
+        let mut depth = 0;
+        let mut queries = text.rsplit(|c| {
+            depth += i32::from(c == ')') - i32::from(c == '(');
+            c == ',' && depth == 0
+        });
+        let last = queries.next()?.trim();
+        let from = start + (last.as_ptr() as usize - text.as_ptr() as usize) as u32;
+        Some(Span(from, from + last.len() as u32))
+    }
+
+    /// Where the compound selector is, in the rule with this block, that an
+    /// `@extend` of `target` changes. `part` says which selector in the list it
+    /// is in, if that is known.
+    fn extended(&self, block: Span, part: Option<u32>, target: &str) -> Option<Span> {
+        let (mut start, mut text) = self.before_block(block)?;
+        if let Some(part) = part {
+            let (from, to, _) = selector_part(text, part as usize);
+            (start, text) = (start + from as u32, &text[from..to]);
+        }
+        let mut depth = 0;
+        let compounds = text.split(|c: char| {
+            depth += i32::from(matches!(c, '(' | '[')) - i32::from(matches!(c, ')' | ']'));
+            depth == 0 && matches!(c, ' ' | '\t' | '\n' | '\r' | ',' | '>' | '+' | '~')
+        });
+        let compounds: Vec<&str> = compounds.filter(|c| !c.is_empty()).collect();
+        let has = |c: &&&str| c.match_indices(target).any(|(i, _)| !c[i + target.len()..].bytes().next().is_some_and(is_name));
+        let found = if let [only] = compounds[..] { only } else { compounds.iter().find(has)? };
+        let from = start + (found.as_ptr() as usize - text.as_ptr() as usize) as u32;
+        Some(Span(from, from + found.len() as u32))
     }
 
     /// A variable that must be among `remembered`, so the compile has to start
@@ -384,11 +437,7 @@ impl<'a> Engine<'a> {
     /// Finds the file for the last load, which is in the file `from`.
     fn resolve(&mut self, from: u32, url: u32, import: bool) -> R<u32> {
         let found = self.files.find(&mut self.v, from, url, import);
-        let (path, asked) = found.map_err(|e| self.at_load(e))?;
-        if asked {
-            self.files.sources.asked.push((url, path));
-        }
-        Ok(path)
+        found.map_err(|e| self.at_load(e))
     }
 
     /// Runs the file of an `@import` in a block, which is a part of that.
@@ -398,9 +447,6 @@ impl<'a> Engine<'a> {
         self.enter(at, Member::Import)?;
         let file = &mut self.ast.inlines[id as usize];
         let (path, body, own, failed) = (file.path, file.body, file.own, file.failed.clone());
-        if file.asked != NONE {
-            self.files.sources.asked.push((file.asked, path));
-        }
         if path != NONE {
             self.starts_loading(path, "This file is already being loaded.")?;
         }
@@ -1321,6 +1367,9 @@ impl<'a> Engine<'a> {
             self.sheet.open_keyframe(&mut self.v, text, span).map_err(|e| self.in_template(e, sel, i))?;
             return self.inside(body);
         }
+        if let Some(start) = self.sheet.maps().then(|| self.start_of_value(sel)).flatten() {
+            self.sheet.comes_from(start, start);
+        }
         self.sheet.open_rule(&mut self.v, text, span).map_err(|e| self.in_template(e, sel, i))?;
         if self.v.tell {
             return self.watched_rule(sel, text, body, i);
@@ -1465,7 +1514,9 @@ impl<'a> Engine<'a> {
                 self.say_slashes(rest, args.rest);
             }
             let origin = if self.origins.on { self.origin_of(args.rest) } else { NONE };
-            list.spread(&mut self.v, rest, origin).map_err(|e| located(e, self.ast.outer_span(args.rest)))?;
+            let span = self.ast.outer_span(args.rest);
+            list.spread(&mut self.v, rest, origin).map_err(|e| located(e, span))?;
+            self.pass_on(span);
             if args.keyword_rest != NONE {
                 let map = self.expr(args.keyword_rest)?;
                 let span = self.ast.outer_span(args.keyword_rest);
@@ -1934,10 +1985,35 @@ impl<'a> Engine<'a> {
             };
             return Ok(V::Bool(accepts));
         }
-        let sym = name_of(&mut self.v, a[0])?;
         let (_, name) = string(&self.v, a[0], "name")?;
+        let function = match ask {
+            Ask::LocalVariable => "variable-exists",
+            Ask::Variable => "global-variable-exists",
+            Ask::Function => "function-exists",
+            Ask::Mixin => "mixin-exists",
+            Ask::GetFunction => "get-function",
+            _ => "get-mixin",
+        };
         let module = a.get(if ask == Ask::GetFunction { 2 } else { 1 }).filter(|v| !v.is_unset());
-        let module = module.map(|&v| string(&self.v, v, "module")).transpose()?.map(|s| s.1);
+        let of_module = |engine: &mut Self| {
+            let Some(&v) = module else { return Ok(None) };
+            let K::Str(_, id) = v.k() else {
+                return error(format!("$module: {} is neither a string nor a module reference.", engine.v.show(v)));
+            };
+            let call = format!("meta.{function}(..., $module: %s)");
+            let (caller, call) = if ask == Ask::GetMixin { ("get-module", "meta.get-module(%s)") } else { (function, &call[..]) };
+            match engine.v.meta_name(v, caller, call) {
+                Some(_) => Ok(Some(id)),
+                None => error(format!("There is no module with namespace \"{}\".", engine.v.text(id))),
+            }
+        };
+        // In the order that Dart Sass looks at them, which it warns in.
+        let mut found = if ask == Ask::GetFunction { of_module(self)? } else { None };
+        let sym = self.v.meta_name(a[0], function, &format!("meta.{function}(%s)")).unwrap_or(0);
+        if ask != Ask::GetFunction {
+            found = of_module(self)?;
+        }
+        let module = found;
         if ask == Ask::GetMixin {
             return match self.find_mixin(sym, module)? {
                 Some(f) => {
@@ -1968,12 +2044,10 @@ impl<'a> Engine<'a> {
         Ok(V::Bool(match ask {
             Ask::Variable => self.variable_exists(sym, module, false)?,
             Ask::LocalVariable => self.variable_exists(sym, module, true)?,
-            // The global functions count whatever `$module` is, but only under
-            // their exact name.
             Ask::Function => {
                 self.find_function(sym, module)?.is_some()
-                    || global_function(name).is_some_and(|f| !calc_only(f))
-                    || self.hosted.find(name).is_some()
+                    || module.is_none()
+                        && (global_function(sym).is_some_and(|f| !calc_only(f)) || self.hosted.find(sym).is_some())
             }
             _ => self.find_mixin(sym, module)?.is_some(),
         }))

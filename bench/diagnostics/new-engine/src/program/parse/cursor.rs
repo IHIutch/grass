@@ -168,24 +168,52 @@ impl<'a> Parser<'_, 'a> {
 
     /// Adds the escape that comes next. See `unescape`.
     pub(super) fn escape(&mut self, text: &mut String, starts: bool) -> R<()> {
-        let from = self.at;
-        match unescape(self.src, from, starts, text) {
-            Ok(end) => self.at = end,
-            Err((end, message)) => {
-                self.at = end;
-                return if message.starts_with("Expected") { self.err(message) } else { self.err_from(message, from) };
+        match unescape(self.src, self.at, starts, text) {
+            Some(end) => self.at = end,
+            None => {
+                self.at += 1;
+                return self.err("Expected escape sequence.");
             }
         }
         Ok(())
     }
 
+    /// Skips the rest of a name.
+    pub(super) fn skip_name(&mut self) -> R<()> {
+        loop {
+            self.at += name_len(&self.s[self.at..]);
+            if self.peek() != b'\\' {
+                return Ok(());
+            }
+            self.escape(&mut String::new(), false)?;
+        }
+    }
+
+    /// Where `word` in any case ends that starts at `at`, if it is there.
+    fn word_end(&self, mut at: usize, word: &str) -> Option<usize> {
+        for wanted in word.bytes() {
+            let c = *self.s.get(at)?;
+            let (c, end) = if c == b'\\' { escaped(self.src, at)? } else { (c as char, at + 1) };
+            if !c.eq_ignore_ascii_case(&(wanted as char)) {
+                return None;
+            }
+            at = end;
+        }
+        Some(at)
+    }
+
+    /// Whether the character after the next `n` is that letter.
+    pub(super) fn letter_at(&self, n: usize, letter: &str) -> bool {
+        self.word_end(self.at + n, letter).is_some()
+    }
+
     /// Takes a word in any case, or fails where it should start.
     pub(super) fn expect_word(&mut self, word: &str) -> R<()> {
         let start = self.at;
-        if !self.s[start..].get(..word.len()).is_some_and(|w| w.eq_ignore_ascii_case(word.as_bytes())) {
+        let Some(end) = self.word_end(start, word) else {
             return self.err(&format!("Expected \"{word}\"."));
-        }
-        self.at += word.len();
+        };
+        self.at = end;
         if is_name(self.peek()) || self.peek() == b'\\' {
             return self.err_at(&format!("Expected \"{word}\""), start, start);
         }
@@ -198,7 +226,7 @@ impl<'a> Parser<'_, 'a> {
             b'.' => self.peek_at(1) != b'.',
             b'!' => {
                 let next = self.peek_at(1);
-                matches!(next, b'i' | b'I') || is_space(next) || self.at + 1 >= self.s.len()
+                self.letter_at(1, "i") || is_space(next) || self.at + 1 >= self.s.len()
             }
             b'(' | b'/' | b'[' | b'\'' | b'"' | b'#' | b'+' | b'-' | b'\\' | b'$' | b'&' | b'%' => true,
             c => is_name_start(c) || c.is_ascii_digit(),
@@ -214,13 +242,10 @@ impl<'a> Parser<'_, 'a> {
 
     /// Scans a word in any case.
     pub(super) fn scan_word(&mut self, word: &str) -> bool {
-        let found = self.s[self.at..].get(..word.len()).is_some_and(|w| w.eq_ignore_ascii_case(word.as_bytes()))
-            && !is_name(self.peek_at(word.len()))
-            && self.peek_at(word.len()) != b'#';
-        if found {
-            self.at += word.len();
-        }
-        found
+        let next = |end: &usize| self.s.get(*end).copied().unwrap_or(0);
+        let end = self.word_end(self.at, word).filter(|end| !is_name(next(end)) && !matches!(next(end), b'#' | b'\\'));
+        self.at = end.unwrap_or(self.at);
+        end.is_some()
     }
 }
 

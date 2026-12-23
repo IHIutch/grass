@@ -1,11 +1,12 @@
-//! Compares the new engine with Grass in one process: same allocator, files
-//! preloaded in memory, one fresh compile per call.
+//! Runs the new engine for the scripts in `gates/`, and times it against Grass
+//! in one process: same allocator, files preloaded in memory, one fresh compile
+//! per call. Grass only shows how fast the engine is. It follows an earlier
+//! version of Dart Sass, so its output may differ.
 //!
-//! compare <mode> --root DIR --entry FILE [--entry-text FILE] [--append FILE] [options]
+//! compare <mode> --root DIR --entry FILE [--entry-text FILE] [options]
 //!
 //! Modes:
 //!   time   alternate the engines; report median, p95 and instructions
-//!   check  compile once with each and compare bytes
 //!   css    print one engine's CSS (--a), and its messages to stderr
 //!   map    print the source map of one engine (--a): the files, then the
 //!          mappings
@@ -285,8 +286,7 @@ fn main() {
     }
     let (mut a, mut b) = ("grass".to_owned(), "new".to_owned());
     let (mut rounds, mut warmups) = (60usize, 6usize);
-    let (mut root, mut entry, mut entry_text, mut append) = (None, None, None, Vec::new());
-    let mut replace: Vec<(String, String)> = Vec::new();
+    let (mut root, mut entry, mut entry_text) = (None, None, None);
     let mut load_paths = Vec::new();
     let mut mode_of_compile = Mode::Quiet;
     let (mut host, mut compressed) = (false, false);
@@ -300,16 +300,10 @@ fn main() {
             "--root" => root = Some(value),
             "--entry" => entry = Some(value),
             "--entry-text" => entry_text = Some(value),
-            "--append" => append.push(value),
             "--mode" => mode_of_compile = parse_mode(&value),
             "--host" => host = value == "yes",
             "--compressed" => compressed = value == "yes",
             "--load-path" => load_paths.push(value),
-            // file=replacement file: compile with one file's content changed
-            "--replace" => {
-                let (file, with) = value.split_once('=').expect("file=with");
-                replace.push((file.to_owned(), with.to_owned()));
-            }
             _ => panic!("unknown flag {flag}"),
         }
     }
@@ -334,16 +328,8 @@ fn main() {
         std::process::exit(i32::from(!spec::run(&root, input, &filter, &a)));
     }
     load(&root, &mut input);
-    for (file, with) in replace {
-        add(&mut input, &root.join(file), std::fs::read(with).unwrap());
-    }
-    if entry_text.is_some() || !append.is_empty() {
-        let mut text = std::fs::read(entry_text.as_deref().map_or(entry.as_path(), Path::new)).unwrap();
-        for file in append {
-            text.push(b'\n');
-            text.extend(std::fs::read(file).unwrap());
-        }
-        add(&mut input, &entry, text);
+    if let Some(text) = entry_text {
+        add(&mut input, &entry, std::fs::read(text).unwrap());
     }
 
     match mode.as_str() {
@@ -362,26 +348,6 @@ fn main() {
             input.mode = Mode::Map;
             let map = input.answer(&a).map.expect("a map");
             println!("{}", map());
-        }
-        "check" => {
-            let (ra, rb) = (input.compile(&a), input.compile(&b));
-            match (ra, rb) {
-                (Ok(x), Ok(y)) if x == y => {
-                    println!("same {} bytes, hash {:016x}", x.len(), hash(&x));
-                }
-                (Ok(x), Ok(y)) => {
-                    println!("DIFFERENT {} vs {} bytes, {}", x.len(), y.len(), first_difference(&x, &y));
-                    std::process::exit(1);
-                }
-                (Err(x), Err(y)) => {
-                    println!("both fail\n{a}: {}\n{b}: {}", x.lines().next().unwrap_or(""), y);
-                    std::process::exit(3);
-                }
-                (x, y) => {
-                    println!("one fails\n{a}: {:?}\n{b}: {:?}", x.map(|s| s.len()), y.map(|s| s.len()));
-                    std::process::exit(2);
-                }
-            }
         }
         "peak" => {
             let before = peak_footprint();

@@ -104,10 +104,13 @@ impl Out {
         self.push(Kind::Root, NONE, 0, 0, 0, Span(0, 0))
     }
 
-    /// Whether a node is a root.
-    #[inline(always)]
-    pub fn is_root(&self, node: u32) -> bool {
-        self.nodes[node as usize].kind == Kind::Root
+    /// The `@media` around a node.
+    pub fn media(&self, node: u32) -> Option<&Node> {
+        let mut n = &self.nodes[node as usize];
+        while !matches!(n.kind, Kind::Media | Kind::Root) {
+            n = &self.nodes[n.parent as usize];
+        }
+        (n.kind == Kind::Media).then_some(n)
     }
 
     pub fn add(&mut self, parent: u32, kind: Kind, a: u32, b: u32, span: Span) -> u32 {

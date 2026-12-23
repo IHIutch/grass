@@ -173,10 +173,6 @@ pub fn misfit(function: &str, count: usize, names: &[&str]) -> Option<Misfit> {
     let without = |message: &str| Some(Misfit { message: message.to_owned(), declaration: None });
     // Dart Sass finds these only in the function itself.
     match (function, count) {
-        ("alpha", 0) if names.is_empty() => return without("Missing argument $color."),
-        ("alpha", 2..) => return without(&too_many(1, count, false)),
-        ("color.alpha", 2..) => return without(&too_many(1, 1, false).replace("was", "were")),
-        ("color.alpha", 0) if names.is_empty() => return without("() isn't a valid CSS value."),
         ("map-merge" | "map.set", 1) if names.is_empty() => return without("Expected $args to contain a key."),
         ("map.set", 2) if names.is_empty() => return without("Expected $args to contain a value."),
         ("list.slash", 0 | 1) => return without("At least two elements are required."),

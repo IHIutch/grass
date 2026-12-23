@@ -3,7 +3,9 @@
 //! They leave it in `Values::said` for the engine, which knows who called.
 
 use super::number::*;
+use super::base::*;
 use super::sass_modules;
+use super::text::{identifier, resolved};
 use super::value::*;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -11,12 +13,15 @@ pub enum Deprecation {
     AbsPercent,
     BogusCombinators,
     ColorFunctions,
+    ColorModuleCompat,
+    ColorOpacity,
     DuplicateVarFlags,
     Elseif,
     FunctionUnits,
     GlobalBuiltin,
     IfFunction,
     Import,
+    MetaEscape,
     MisplacedRest,
     MozDocument,
     NewGlobal,
@@ -33,12 +38,15 @@ impl Deprecation {
             Deprecation::AbsPercent => "abs-percent",
             Deprecation::BogusCombinators => "bogus-combinators",
             Deprecation::ColorFunctions => "color-functions",
+            Deprecation::ColorModuleCompat => "color-module-compat",
+            Deprecation::ColorOpacity => "color-opacity",
             Deprecation::DuplicateVarFlags => "duplicate-var-flags",
             Deprecation::Elseif => "elseif",
             Deprecation::FunctionUnits => "function-units",
             Deprecation::GlobalBuiltin => "global-builtin",
             Deprecation::IfFunction => "if-function",
             Deprecation::Import => "import",
+            Deprecation::MetaEscape => "meta-escape",
             Deprecation::MisplacedRest => "misplaced-rest",
             Deprecation::MozDocument => "moz-document",
             Deprecation::NewGlobal => "new-global",
@@ -111,6 +119,80 @@ impl Values<'_> {
         self.say(Deprecation::FunctionUnits, text);
     }
 
+    /// The name that `v` stands for in a function of `sass:meta`, or None if it
+    /// is not written the way every name can be. `call` shows what to write
+    /// instead, with `%s` for the name.
+    pub fn meta_name(&mut self, v: V, function: &str, call: &str) -> Option<u32> {
+        let K::Str(quoted, id) = v.k() else { return None };
+        let text = self.text(id);
+        if text.bytes().all(is_name) && text.is_ascii() && text.bytes().next().is_some_and(is_name_start) {
+            return Some(self.symbol_of(id));
+        }
+        let name = resolved(text);
+        let usual = name.as_deref().and_then(identifier);
+        let same = usual.as_deref() == Some(text);
+        let shown = self.show(v);
+        let more = "More info: https://sass-lang.com/d/meta-escape";
+        let warning = if quoted && name.is_some() && !text.contains('\\') || !quoted && same {
+            None
+        } else if quoted {
+            Some(match identifier(text) {
+                Some(name) => format!(
+                    "meta.{function}() will interpret the\nquoted string {shown} as the semantic value of an \
+                     identifier\nin Dart Sass 3.0.0. For forwards-compatibility, use an unquoted string \
+                     instead:\n\nSuggestion: {})\n\n{more}",
+                    call.replace("%s", &name)
+                ),
+                None => format!(
+                    "meta.{function}() will throw an error for\nthe string {shown} in Dart Sass 3.0.0 because it \
+                     can't represent\nthe value of a valid CSS identifier.\n\n{more}"
+                ),
+            })
+        } else {
+            Some(match &usual {
+                Some(name) => format!(
+                    "meta.{function}() will interpret the\nunquoted string `{shown}` as its value with escapes \
+                     resolved in Dart Sass 3.0.0. For forwards-compatibility, use an unquoted string in canonical \
+                     form instead:\n\nSuggestion: {}\n\n{more}",
+                    call.replace("%s", name)
+                ),
+                None => format!(
+                    "meta.{function}() will throw an error or\nthe unquoted string `{shown}` in Dart Sass 3.0.0 \
+                     because it\nisn't a valid CSS identifier.\n\n{more}"
+                ),
+            })
+        };
+        if let Some(warning) = warning.filter(|_| self.tell) {
+            self.say(Deprecation::MetaEscape, warning);
+        }
+        same.then(|| self.symbol_of(id))
+    }
+
+    /// A key of a map that is passed as keyword arguments.
+    pub fn say_keyword(&mut self, v: V) {
+        let (true, K::Str(quoted, id)) = (self.tell, v.k()) else { return };
+        let text = self.text(id);
+        let (name, shown) = (resolved(text), self.show(v));
+        let text = if quoted {
+            if name.is_some() && !text.contains('\\') {
+                return;
+            }
+            let Some(name) = identifier(text) else { return };
+            format!(
+                "Function calls will interpret the quoted\nstring {shown} as the semantic value of an argument name in \
+                 Dart\nSass 3.0.0. For forwards-compatibility, use an unquoted string instead:\n\nSuggestion: {name}: ..."
+            )
+        } else {
+            let Some(name) = name.as_deref().and_then(identifier).filter(|name| name != text) else { return };
+            format!(
+                "Function calls will interpret the unquoted\nstring `{shown}` as its value with escapes resolved in \
+                 Dart Sass\n3.0.0. For forwards-compatibility, use an unquoted string in canonical \
+                 form\ninstead:\n\nSuggestion: {name}: ..."
+            )
+        };
+        self.say(Deprecation::MetaEscape, text + "\n\nMore info: https://sass-lang.com/d/meta-escape");
+    }
+
     /// A number that should have no unit.
     pub fn say_unitless(&mut self, v: V, name: &str) {
         if let (true, K::Num(unit @ 1.., _)) = (self.tell, self.unslash(v).k()) {
@@ -167,6 +249,25 @@ impl Values<'_> {
                  {space})\n\nMore info: https://sass-lang.com/d/color-functions"
             );
             self.say(Deprecation::ColorFunctions, text);
+        }
+    }
+
+    /// `alpha()` or `opacity()`, called as `function`.
+    pub fn say_opacity(&mut self, function: &str) {
+        if self.tell {
+            let text = format!(
+                "{function}() is deprecated. Suggestion:\n\ncolor.channel($color, \"alpha\")\n\nMore info: \
+                 https://sass-lang.com/d/color-opacity"
+            );
+            self.say(Deprecation::ColorOpacity, text);
+        }
+    }
+
+    /// A function of `sass:color` whose result is a filter of CSS.
+    pub fn say_filter(&mut self, passing: &str, result: V) {
+        if self.tell {
+            let text = format!("{passing} is deprecated.\n\nRecommendation: {}", self.show(result));
+            self.say(Deprecation::ColorModuleCompat, text);
         }
     }
 

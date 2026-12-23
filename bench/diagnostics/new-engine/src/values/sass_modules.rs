@@ -29,8 +29,8 @@ const MODULES: [(&str, &[(&str, &str)]); 7] = [
             ("fade-in", ""),
             ("transparentize", ""),
             ("fade-out", ""),
-            ("alpha", "color.alpha"),
-            ("opacity", "color.alpha"),
+            ("alpha", "alpha"),
+            ("opacity", "opacity"),
             ("space", ""),
             ("to-space", ""),
             ("is-legacy", ""),
@@ -125,6 +125,8 @@ const MODULES: [(&str, &[(&str, &str)]); 7] = [
             ("module-mixins", ""),
             ("get-function", "get-function"),
             ("get-mixin", "get-mixin"),
+            ("get-module", ""),
+            ("load", ""),
             ("call", "call"),
         ],
     ),
@@ -187,7 +189,7 @@ pub fn behaves_as(function: u32) -> R<&'static str> {
     }
 }
 
-const MIXINS: [&str; 2] = ["load-css", "apply"];
+const MIXINS: [&str; 3] = ["load-css", "apply", "css"];
 
 /// The number of a mixin of a built-in module.
 pub fn builtin_mixin(module: &str, name: &str) -> Option<u32> {

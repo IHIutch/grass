@@ -10,9 +10,9 @@ import {promisify} from 'node:util';
 import {decode, difference, read} from './fuzz/map.mjs';
 
 const corpus = fs.realpathSync(process.argv[2]);
-const binary = fileURLToPath(new URL('../target/release/compare', import.meta.url));
+const binary = fileURLToPath(new URL('../target/spec/compare', import.meta.url));
 const directory = process.env.SASS
-  ?? execSync(`npx -y -p sass@1.101.0 -c 'dirname "$(realpath "$(which sass)")"'`, {encoding: 'utf8'}).trim();
+  ?? execSync(`npx -y -p sass@1.109.0 -c 'dirname "$(realpath "$(which sass)")"'`, {encoding: 'utf8'}).trim();
 const sass = createRequire(import.meta.url)(directory);
 const only = process.argv.slice(3);
 const projects = fs.readFileSync(new URL('projects.txt', import.meta.url), 'utf8').trim().split('\n')

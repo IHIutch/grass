@@ -35,6 +35,9 @@ impl<'a> Engine<'a> {
 
     /// Runs `load-css()` or `apply()` with collected arguments.
     pub(super) fn run_built_in_mixin(&mut self, name: &str, mut list: ArgList, content: u32, at: Span) -> R<()> {
+        if name == "css" {
+            return unsupported("meta.css()");
+        }
         let names: Vec<&str> = list.named.iter().map(|n| self.v.text(n.0)).collect();
         let (whole, misfit) = signatures::mixin_misfit(name, list.pos.len(), &names);
         let declaration = || {
@@ -77,12 +80,16 @@ impl<'a> Engine<'a> {
             let origin = if self.origins.on { self.origins.of_place(at) } else { NONE };
             for entry in the_map(&self.v, with, "with")?.entries() {
                 let (_, key) = string(&self.v, entry.key, "with key")?;
-                let sym = self.v.symbol_of(key);
-                let name = self.v.text(sym);
+                let sym = self.v.meta_name(entry.key, "load-css", "meta.load-css(..., $with: (%s: ...))");
+                self.pass_on(at);
+                let name = self.v.text(key);
+                let Some(sym) = sym else {
+                    return error(format!("${name} was not declared with !default in the @used module."));
+                };
                 if values.iter().any(|given| given.sym == sym) {
                     return error(format!("The variable ${name} was configured twice."));
                 }
-                if name.starts_with('-') && !values.iter().any(|given| self.v.text(given.sym).starts_with('-')) {
+                if name.starts_with(['-', '_']) && !values.iter().any(|given| self.v.text(given.sym).starts_with('-')) {
                     let text = format!(
                         "Configuring private variables (such as ${name}) is deprecated.\nThis will be an error in \
                          Dart Sass 2.0.0."

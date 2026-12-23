@@ -51,8 +51,6 @@ pub struct Error {
     pub in_trace: bool,
     /// For the place once it is known: its label, and the others.
     pub others: Option<(&'static str, Vec<(Place, String)>)>,
-    /// The rule that the message is also about.
-    pub from: Option<Span>,
     /// How to find the places of a clash between an `@extend` and a rule.
     pub clash: Option<Clash>,
 }
@@ -71,11 +69,18 @@ pub enum Step {
 pub struct Clash {
     /// None if the program had ended.
     pub at: Option<Step>,
-    /// What the message is about, and the other place in it.
-    pub about: Step,
-    pub from: Step,
-    /// If that is a selector in the list of the rule, which one.
-    pub part: Option<u32>,
+    /// The number of the `@extend` that the message is about.
+    pub about: u32,
+    pub against: Against,
+}
+
+#[derive(Clone, Copy)]
+pub enum Against {
+    /// An earlier `@extend` of the same selector.
+    Extend(u32),
+    /// A rule, by its number in the output. If it is known which selector in
+    /// its list it is, that is here with the `@extend` that uses it.
+    Rule(u32, Option<(u32, u32)>),
 }
 
 pub type R<T> = Result<T, Box<Error>>;
@@ -90,7 +95,6 @@ pub fn error<T>(message: impl Into<String>) -> R<T> {
         thrown: false,
         in_trace: false,
         others: None,
-        from: None,
         clash: None,
     }))
 }

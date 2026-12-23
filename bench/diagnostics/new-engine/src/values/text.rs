@@ -6,17 +6,6 @@ use super::number::*;
 use super::sass_modules::{builtin_mixin_name, member_name};
 use super::value::*;
 
-/// How to write a value.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Form {
-    Css,
-    /// As compressed CSS. Only for the final value of a declaration, because
-    /// text that the program goes on with is never compressed.
-    Short,
-    /// As Sass source, with everything there is to know.
-    Inspect,
-}
-
 impl<'a> Values<'a> {
     pub fn is_blank(&self, v: V) -> bool {
         match v.k() {
@@ -56,7 +45,7 @@ impl<'a> Values<'a> {
         match v.k() {
             K::Num(u, n) if u < UNIT_COMPLEX && n.is_finite() => {
                 write_number(out, n, form);
-                put(out, self.text(u).as_bytes());
+                self.write_unit(out, u);
             }
             K::Str(quoted, id) => {
                 let s = self.text(id);
@@ -71,12 +60,10 @@ impl<'a> Values<'a> {
                 if color.ch.iter().chain([&color.alpha]).any(|n| !n.is_finite()) {
                     return unsupported("a color with an infinite channel");
                 }
-                if form == Form::Short {
-                    color.write_short(out);
-                } else if color.format < FORMAT_FN {
+                if color.format < FORMAT_FN && form != Form::Short {
                     put(out, self.text(color.format).as_bytes());
                 } else {
-                    color.write(out, inspect);
+                    color.write(out, form);
                 }
             }
             K::Null | K::Undef => {
@@ -245,11 +232,11 @@ impl<'a> Values<'a> {
         let [times, by]: [&[u8]; 2] = if form == Form::Short { [b"*1", b"/1"] } else { [b" * 1", b" / 1"] };
         for (i, &u) in num.iter().enumerate() {
             put(out, if finite && i == 0 { b"" } else { times });
-            self.write_unit(out, u);
+            put(out, self.text(u).as_bytes());
         }
         for &u in &den {
             put(out, by);
-            self.write_unit(out, u);
+            put(out, self.text(u).as_bytes());
         }
     }
 
@@ -385,14 +372,6 @@ pub fn plain_text(s: &[u8]) -> bool {
     s[i..].iter().all(|b| (b' '..0x80).contains(b))
 }
 
-fn write_number(out: &mut Vec<u8>, n: f64, form: Form) {
-    match form {
-        Form::Css => write_f64(out, n),
-        Form::Short => write_short(out, n),
-        Form::Inspect => write_exact(out, n),
-    }
-}
-
 pub fn write_unquoted(out: &mut Vec<u8>, s: &str, form: Form) {
     // Private-use characters need escapes; newlines collapse to a space.
     if plain_text(s.as_bytes()) {
@@ -417,6 +396,56 @@ pub fn write_unquoted(out: &mut Vec<u8>, s: &str, form: Form) {
             }
         }
     }
+}
+
+/// The name whose characters are `text`, with escapes where it needs them.
+pub fn identifier(text: &str) -> Option<String> {
+    let mut out = Vec::new();
+    let mut chars = text.chars().peekable();
+    let dashes = text.bytes().take(2).take_while(|&c| c == b'-').count();
+    if text == "-" {
+        return Some("\\2d ".to_owned());
+    }
+    out.extend(chars.by_ref().take(dashes).map(|c| c as u8));
+    let mut starts = dashes < 2;
+    if starts && chars.peek().is_none() {
+        return None;
+    }
+    for c in chars {
+        let plain = !c.is_ascii() || if starts { is_name_start(c as u8) } else { is_name(c as u8) };
+        if c == '\0' {
+            return None;
+        } else if is_private_use(c) || c.is_ascii_control() || starts && c.is_ascii_digit() {
+            write_escape(&mut out, c);
+            out.push(b' ');
+        } else {
+            put(&mut out, if plain { "" } else { "\\" }.as_bytes());
+            put(&mut out, c.encode_utf8(&mut [0; 4]).as_bytes());
+        }
+        starts = false;
+    }
+    String::from_utf8(out).ok()
+}
+
+/// The characters of a name that is all of `text`.
+pub fn resolved(text: &str) -> Option<String> {
+    let mut out = String::new();
+    let mut at = 0;
+    while let Some(&c) = text.as_bytes().get(at) {
+        let starts = matches!(&out[..], "" | "-");
+        if c == b'\\' {
+            let (c, end) = escaped(text, at)?;
+            out.push(c);
+            at = end;
+        } else if is_name(c) && !(starts && c.is_ascii_digit()) {
+            let c = text[at..].chars().next().unwrap();
+            out.push(c);
+            at += c.len_utf8();
+        } else {
+            return None;
+        }
+    }
+    (!matches!(text, "" | "-")).then_some(out)
 }
 
 fn is_private_use(c: char) -> bool {
@@ -468,23 +497,29 @@ pub fn selector_part(list: &str, n: usize) -> (usize, usize, usize) {
     (start, start + part.trim_end().len(), start + part.len())
 }
 
+/// The character that the escape at `at` of `s` stands for, and where it ends.
+/// None if a line ends there, which nothing can escape.
+pub fn escaped(s: &str, at: usize) -> Option<(char, usize)> {
+    let rest = &s[at + 1..];
+    let digits = rest.bytes().take(6).take_while(u8::is_ascii_hexdigit).count();
+    if digits > 0 {
+        let value = u32::from_str_radix(&rest[..digits], 16).unwrap();
+        let end = at + 1 + digits;
+        let end = end + usize::from(s.as_bytes().get(end).is_some_and(|&c| is_space(c)));
+        return Some((char::from_u32(value).filter(|&c| c != '\0').unwrap_or('\u{fffd}'), end));
+    }
+    match rest.chars().next() {
+        None => Some(('\u{fffd}', s.len())),
+        Some('\n' | '\r' | '\x0c') => None,
+        Some(c) => Some((c, at + 1 + c.len_utf8())),
+    }
+}
+
 /// Adds the escape at `at` of `s`. A character that a name may hold is written
 /// as itself, or if it `starts` one, a character that may do that. Others keep
-/// a backslash. Returns where the escape ends, or what is wrong where.
-pub fn unescape(s: &str, at: usize, starts: bool, text: &mut String) -> Result<usize, (usize, &'static str)> {
-    let mut end = at + 1;
-    let digits = s.as_bytes()[end..].iter().take(6).take_while(|c| c.is_ascii_hexdigit()).count();
-    let c = if digits > 0 {
-        let value = u32::from_str_radix(&s[end..end + digits], 16).unwrap();
-        end += digits;
-        end += usize::from(s.as_bytes().get(end).is_some_and(|&c| is_space(c)));
-        char::from_u32(value).ok_or((end, "Invalid Unicode code point."))?
-    } else {
-        let c = s[end..].chars().next().filter(|c| !matches!(c, '\n' | '\r' | '\x0c'));
-        let c = c.ok_or((end, "Expected escape sequence."))?;
-        end += c.len_utf8();
-        c
-    };
+/// a backslash. Returns where the escape ends, if it is one.
+pub fn unescape(s: &str, at: usize, starts: bool, text: &mut String) -> Option<usize> {
+    let (c, end) = escaped(s, at)?;
     let fits = |c: u8| if starts { is_name_start(c) } else { is_name(c) };
     if !c.is_ascii() || fits(c as u8) {
         text.push(c);
@@ -494,28 +529,18 @@ pub fn unescape(s: &str, at: usize, starts: bool, text: &mut String) -> Result<u
         text.push('\\');
         text.push(c);
     }
-    Ok(end)
+    Some(end)
 }
 
 /// Adds what the escape at `at` of `s` stands for in a quoted string. Returns
 /// where it ends.
 pub fn unescape_in_string(s: &str, at: usize, text: &mut String) -> usize {
-    let b = s.as_bytes();
-    let from = at + 1;
-    let digits = b[from..].iter().take(6).take_while(|c| c.is_ascii_hexdigit()).count();
-    if digits > 0 {
-        let n = u32::from_str_radix(&s[from..from + digits], 16).unwrap();
-        text.push(char::from_u32(n).filter(|&c| c != '\0').unwrap_or('\u{fffd}'));
-        let end = from + digits;
-        return end + usize::from(b.get(end).is_some_and(|&c| is_space(c)));
-    }
-    match s[from..].chars().next() {
-        Some('\r') if b.get(from + 1) == Some(&b'\n') => from + 2,
-        Some('\n' | '\r' | '\x0c') => from + 1,
-        Some(c) => {
+    match escaped(s, at) {
+        Some((c, end)) => {
             text.push(c);
-            from + c.len_utf8()
+            end
         }
-        None => from,
+        None if s[at + 1..].starts_with("\r\n") => at + 3,
+        None => at + 2,
     }
 }

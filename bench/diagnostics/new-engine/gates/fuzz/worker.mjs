@@ -30,9 +30,9 @@ function start() {
   return {child, ask: request => new Promise(resolve => { waiting = resolve; child.stdin.write(request); })};
 }
 
-async function run(which, files, mode = 'quiet') {
+async function run(files, mode = 'quiet') {
   engine ??= start();
-  const parts = [`${which} ${mode} ${Object.keys(files).length}\n`];
+  const parts = [`${mode} ${Object.keys(files).length}\n`];
   for (const [name, text] of Object.entries(files)) {
     parts.push(`${path.join(dir, name)} ${Buffer.byteLength(text)}\n${text}`);
   }
@@ -94,7 +94,7 @@ function sameError(ours, theirs) {
 }
 
 // Capitals mean that something is wrong.
-function judge(ours, theirs, messages = true) {
+function judge(ours, theirs) {
   if (ours.status === 'refused') return 'refused';
   if (ours.status === 'panic') return 'PANIC';
   if (ours.status === 'hangs') return 'HANGS';
@@ -102,8 +102,8 @@ function judge(ours, theirs, messages = true) {
   if (ours.status !== theirs.status) return ours.status === 'css' ? 'ACCEPTS' : 'REJECTS';
   const css = ours.status === 'css';
   if (!(css ? rounded(ours.text) === rounded(theirs.text) : sameError(ours, theirs))) return css ? 'DIFFERENT CSS' : 'OTHER ERROR';
-  if (messages && otherMessage(ours, theirs)) return 'OTHER WARNINGS';
-  if (messages && css && difference(ours.map, theirs.map)) return 'OTHER MAP';
+  if (otherMessage(ours, theirs)) return 'OTHER WARNINGS';
+  if (css && difference(ours.map, theirs.map)) return 'OTHER MAP';
   return css ? 'same' : 'same error';
 }
 
@@ -125,7 +125,7 @@ function problem(ours, theirs) {
 
 const problemOf = async files => {
   const theirs = dart(files);
-  return problem(await run('new', files, 'all'), theirs);
+  return problem(await run(files, 'all'), theirs);
 };
 
 // Everything that can be taken out of a stylesheet: blocks, their braces, and
@@ -175,8 +175,7 @@ parentPort.on('message', async ({files, smaller}) => {
     await shrink(files);
     return parentPort.postMessage({done: true});
   }
-  const theirs = dart(files), ours = await run('new', files, 'all'), kind = judge(ours, theirs);
-  const grass = /^[A-Z]/.test(kind) ? judge(await run('grass', files), theirs, false) : undefined;
-  parentPort.postMessage({done: true, kind, problem: problem(ours, theirs), valid: theirs.status === 'css', ours, theirs, grass,
+  const theirs = dart(files), ours = await run(files, 'all'), kind = judge(ours, theirs);
+  parentPort.postMessage({done: true, kind, problem: problem(ours, theirs), valid: theirs.status === 'css', ours, theirs,
     other: kind === 'OTHER WARNINGS' ? otherMessage(ours, theirs) : kind === 'OTHER MAP' ? difference(ours.map, theirs.map) : undefined});
 });

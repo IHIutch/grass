@@ -3,7 +3,7 @@
 //! tree of this engine leaves out what that takes, so this reads the source
 //! again. It only sees expressions that the parser accepted.
 
-use crate::values::{is_name, is_name_start, is_space, write_exact, Color};
+use crate::values::{is_name, is_name_start, is_space, write_exact, Color, Form};
 
 #[derive(Clone)]
 enum Part {
@@ -562,7 +562,7 @@ impl<'s> Reader<'s> {
         let wide: String = if digits.len() == 4 { digits.chars().flat_map(|c| [c, c]).collect() } else { digits.to_owned() };
         let value = u32::from_str_radix(&wide, 16).unwrap();
         let mut out = Vec::new();
-        Color::from_hex(value >> 8, f64::from(value & 255) / 255.0).write(&mut out, true);
+        Color::from_hex(value >> 8, f64::from(value & 255) / 255.0).write(&mut out, Form::Inspect);
         Atom(String::from_utf8(out).unwrap())
     }
 

@@ -1,10 +1,9 @@
 //! Compares the engine with what sass-spec expects of Dart Sass. The score is
-//! how many cases pass: the expected CSS with the expected warnings, or an
-//! error that is not a refusal where one is expected. Refusals count as
-//! failures.
+//! how many cases pass: the expected CSS or error, with the expected warnings.
+//! Refusals count as failures.
 //!
-//! It also finds what must never happen, whatever the score: wrong CSS,
-//! accepting invalid input or rejecting valid input.
+//! It also finds what must never happen, whatever the score: anything wrong
+//! that is not a refusal.
 
 mod cases;
 
@@ -58,16 +57,12 @@ fn first_line(text: &str) -> String {
     text.lines().next().unwrap_or("").to_owned()
 }
 
-/// The one case where Dart Sass 1.101.0 leaves out a blank line that Grass
-/// prints. The expected CSS doesn't show it, because sass-spec ignores them.
-const GRASS_KEEPS_BLANK_LINES: &str = "css/custom_properties/indentation";
-
 fn judge(input: &Input, cases: &Cases, root: &Path, case: &Path) -> Outcome {
     let paths = [root.to_str().unwrap().to_owned()];
     let entry = case.to_str().unwrap();
-    let run = |engine| std::panic::catch_unwind(AssertUnwindSafe(|| input.compile_entry(engine, entry, &paths)));
+    let run = || std::panic::catch_unwind(AssertUnwindSafe(|| input.compile_entry("new", entry, &paths)));
     let mut messages = String::new();
-    let ours = run("new").map(|answer| {
+    let ours = run().map(|answer| {
         messages = answer.messages.iter().flat_map(|m| [m, "\n"]).collect();
         answer.css
     });
@@ -84,16 +79,12 @@ fn judge(input: &Input, cases: &Cases, root: &Path, case: &Path) -> Outcome {
             outcome(false, "PANIC", text.unwrap_or_default())
         }
         (Ok(Err(e)), _) if e.starts_with("unsupported") => outcome(false, "refused", first_line(&e)),
-        (Ok(Ok(css)), Some(wanted)) if normalize(&css) == normalize(wanted) => match run("grass").map(|g| g.css) {
-            _ if warned(cases.expected(case, "warning").unwrap_or("")).is_some() => {
-                outcome(false, "OTHER WARNINGS", warned(cases.expected(case, "warning").unwrap_or("")).unwrap())
+        (Ok(Ok(css)), Some(wanted)) if normalize(&css) == normalize(wanted) => {
+            match warned(cases.expected(case, "warning").unwrap_or("")) {
+                Some(other) => outcome(false, "OTHER WARNINGS", other),
+                None => outcome(true, "same CSS", String::new()),
             }
-            // Where Grass gives the expected CSS, its blank lines count too.
-            Ok(Ok(g)) if g != css && normalize(&g) == normalize(wanted) && !entry.contains(GRASS_KEEPS_BLANK_LINES) => {
-                outcome(true, "DIFFERENT BLANK LINES", crate::first_difference(&g, &css))
-            }
-            _ => outcome(true, "same CSS", String::new()),
-        },
+        }
         (Ok(Ok(css)), Some(wanted)) => {
             outcome(false, "DIFFERENT CSS", crate::first_difference(&normalize(wanted), &normalize(&css)))
         }
@@ -110,10 +101,8 @@ fn judge(input: &Input, cases: &Cases, root: &Path, case: &Path) -> Outcome {
                 outcome(false, "OTHER WARNINGS", other)
             } else if e == wanted {
                 outcome(true, "same error", first_line(&e))
-            } else if first_line(&e) == first_line(wanted) {
-                outcome(true, "same error elsewhere", format!("\n--- wanted\n{wanted}\n--- got\n{e}"))
             } else {
-                outcome(true, "other error", format!("\n--- wanted\n{wanted}\n--- got\n{e}"))
+                outcome(false, "OTHER ERROR", format!("\n--- wanted\n{wanted}\n--- got\n{e}"))
             }
         }
     };

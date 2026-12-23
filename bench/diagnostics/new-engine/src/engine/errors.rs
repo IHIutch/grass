@@ -231,7 +231,7 @@ impl<'a> Engine<'a> {
         let params = self.files.sources.text(self.ast.callables[id as usize].params_span);
         let end = |p: &str| p.bytes().position(|c| !is_name(c)).unwrap_or(p.len());
         let mut names = params.split('$').skip(1).map(|p| &p[..end(p)]);
-        names.find(|name| name.replace('_', "-") == self.v.text(sym)).unwrap_or("")
+        names.find(|name| name.replace('_', "-") == self.v.text(sym)).unwrap_or(self.v.text(sym))
     }
 
     /// Places the error of a built-in function at its call. Arguments that do

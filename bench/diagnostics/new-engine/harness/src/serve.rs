@@ -1,14 +1,13 @@
 //! Compiles small stylesheets for the fuzzers in `gates/fuzz/`, which keep
 //! one process running because starting one per case is slow.
 //!
-//! A request is `<engine> <mode> <number of files>\n` and then, for each file,
+//! A request is `<mode> <number of files>\n` and then, for each file,
 //! `<path> <bytes>\n` and its text. The first file is the entry. The answer is
 //! `<status> <bytes>\n` and the messages, each with a zero byte after it,
 //! then the map in the mode `all`, with a zero
 //! byte after it, and then the CSS or the error. The status is one of css, error, refused and
-//! panic. Both engines of a comparison have the host in host.rs, for which there
-//! are the files whose names start with `host:`. A file named
-//! `style:compressed` asks for compressed CSS.
+//! panic. The host in host.rs has the files whose names start with `host:`. A
+//! file named `style:compressed` asks for compressed CSS.
 
 use std::{
     io::{BufRead, Write},
@@ -25,8 +24,7 @@ fn line(from: &mut impl BufRead) -> Option<String> {
 }
 
 fn answer(from: &mut impl BufRead, request: &str) -> (&'static str, String) {
-    let mut words = request.split(' ');
-    let [engine, mode, count] = [(); 3].map(|()| words.next().unwrap());
+    let (mode, count) = request.split_once(' ').unwrap();
     let mut input = Input {
         mode: crate::parse_mode(mode),
         grass: MemFs::default(),
@@ -44,17 +42,16 @@ fn answer(from: &mut impl BufRead, request: &str) -> (&'static str, String) {
         from.read_exact(&mut text).unwrap();
         input.compressed |= path.ends_with("/style:compressed");
         add(&mut input, Path::new(path), text);
-        input.grass.dirs.extend(Path::new(path).parent().map(Path::to_owned));
         if input.entry.is_empty() {
             path.clone_into(&mut input.entry);
         }
     }
     let both = |input: &mut Input| {
-        let answer = input.answer(engine);
+        let answer = input.answer("new");
         if input.mode == Mode::All {
             // The map may not change the rest.
             input.mode = Mode::Verbose;
-            let other = input.answer(engine);
+            let other = input.answer("new");
             assert!(answer.css == other.css && answer.messages == other.messages, "the map changes the output");
         }
         answer

@@ -2,7 +2,6 @@
 
 use super::base::*;
 use super::number::*;
-use super::text::Form;
 use super::value::*;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

@@ -1,5 +1,5 @@
-//! The cases of sass-spec that Grass is checked on: those of
-//! `run-sass-specs.py` in the root of the repository, under the same names.
+//! The cases of sass-spec: those of `run-sass-specs.py` in the root of the
+//! repository, under the same names.
 
 use std::{
     collections::HashMap,
@@ -75,9 +75,6 @@ impl Cases {
             let body = &text[*start..end];
             let body = if i + 1 < parts.len() { body.strip_suffix('\n').unwrap_or(body) } else { body };
             let path = dir.join(name);
-            for parent in path.ancestors().skip(1).take_while(|p| p.starts_with(&dir)) {
-                input.grass.dirs.insert(parent.to_path_buf());
-            }
             if is_expected(&path) {
                 self.texts.insert(path.clone(), body.to_owned());
             }

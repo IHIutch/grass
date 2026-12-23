@@ -33,6 +33,9 @@ pub struct Media {
     pub list: u32,
     /// Index in `MediaTable::sources`, or NONE if nothing was merged.
     sources: u32,
+    /// The block of the `@media` that these are from: the outermost if they
+    /// were merged.
+    pub block: Span,
 }
 
 enum Merged {
@@ -118,9 +121,9 @@ impl Query {
 impl MediaTable {
     /// What applies in `@media` with this query text inside `outer`. None if
     /// nothing can match.
-    pub fn nested<'a>(&mut self, v: &mut Values<'a>, text: u32, outer: Option<Media>) -> R<Option<Media>> {
+    pub fn nested<'a>(&mut self, v: &mut Values<'a>, text: u32, outer: Option<Media>, block: Span) -> R<Option<Media>> {
         let list = self.parse_media(v, text)?;
-        let alone = Media { list, sources: NONE };
+        let alone = Media { list, sources: NONE, block };
         let Some(outer) = outer else { return Ok(Some(alone)) };
         let before = self.sources.get(outer.sources as usize).cloned().unwrap_or_default();
         Ok(match self.merge_media(v, outer.list, list, before) {
@@ -128,7 +131,7 @@ impl MediaTable {
             Some((NONE, _)) => None,
             Some((list, sources)) => {
                 self.sources.push(sources);
-                Some(Media { list, sources: self.sources.len() as u32 - 1 })
+                Some(Media { list, sources: self.sources.len() as u32 - 1, block: outer.block })
             }
         })
     }
@@ -234,7 +237,10 @@ impl MediaTable {
                     if b[i] == b'\\' {
                         let first = matches!(&word[..], "" | "-");
                         let end = unescape(s, i, first, &mut word);
-                        i = end.or_else(|_| unsupported("a media query that interpolation makes invalid"))?;
+                        i = match end {
+                            Some(end) => end,
+                            None => return unsupported("a media query that interpolation makes invalid"),
+                        };
                         continue;
                     }
                     let from = i;

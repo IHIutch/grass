@@ -191,6 +191,17 @@ impl Engine<'_> {
         at + (i + space(&rest[i..])) as u32
     }
 
+    /// Where the first value in a selector starts, if one is all there is at
+    /// both ends. To Dart Sass the rule starts there, not at the `#{`.
+    pub(super) fn start_of_value(&self, sel: Tpl) -> Option<u32> {
+        let parts = self.ast.parts(sel);
+        let place = |part: u32| (part & EXPR != 0).then(|| self.ast.outer_span(part & !EXPR));
+        let (first, last) = (place(*parts.first()?)?, place(*parts.last()?)?);
+        let after = self.files.sources.after(last.1);
+        let after = after[space(after)..].strip_prefix('}')?;
+        after.starts_with(['{', '\n', '\r']).then_some(first.0)
+    }
+
     /// What the compile must track if it has to run again for that.
     pub fn missed(&self) -> bool {
         self.origins.missed && self.origins.track != Track::All

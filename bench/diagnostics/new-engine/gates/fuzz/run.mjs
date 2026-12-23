@@ -34,7 +34,7 @@ areas.alsoIndented = alsoIndented(Object.values(areas).filter(area => area !== i
 const [binary, seed, count = '1000', only, number] = process.argv.slice(2);
 if (!seed) throw new Error('usage: run.mjs ENGINE SEED [cases per area] [area] [case number]');
 const sass = process.env.SASS
-  ?? execSync(`npx -y -p sass@1.101.0 -c 'dirname "$(realpath "$(which sass)")"'`, {encoding: 'utf8'}).trim();
+  ?? execSync(`npx -y -p sass@1.109.0 -c 'dirname "$(realpath "$(which sass)")"'`, {encoding: 'utf8'}).trim();
 const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fuzz-')));
 process.on('exit', () => fs.rmSync(base, {recursive: true, force: true}));
 
@@ -138,7 +138,7 @@ async function work(runner) {
     }
     seen.wrong.push({
       problem: result.problem, small: small !== files,
-      text: `${area} ${index}: ${result.kind} (Grass: ${result.grass})\n${print(small)}`
+      text: `${area} ${index}: ${result.kind}\n${print(small)}`
         + (answers.other ? `Dart Sass: ${answers.other[0]}\nengine:    ${answers.other[1]}\n`
           : `Dart Sass: ${show(answers.theirs)}\nengine:    ${show(answers.ours)}\n`),
     });

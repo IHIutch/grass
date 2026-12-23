@@ -27,7 +27,7 @@ impl<'a> Parser<'_, 'a> {
 
     /// Adds a name with interpolation. Returns it if it has none.
     fn name(&mut self, parts: &mut Vec<u32>) -> R<Option<&'a str>> {
-        let t = self.interp_ident()?;
+        let t = self.interp_ident(false)?;
         let name = self.ast.parts(t);
         parts.extend_from_slice(name);
         Ok((t.len == 1 && name[0] & EXPR == 0).then(|| self.v.text(name[0])))
@@ -530,7 +530,7 @@ impl<'a> Parser<'_, 'a> {
     }
 
     /// Anything up to a closing bracket.
-    pub(super) fn any_value(&mut self, parts: &mut Vec<u32>) -> R<()> {
+    fn any_value(&mut self, parts: &mut Vec<u32>) -> R<()> {
         let mut value = self.raw_value(Raw::Parens)?;
         parts.append(&mut value);
         self.pool.push(value);

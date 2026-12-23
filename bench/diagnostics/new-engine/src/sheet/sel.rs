@@ -276,11 +276,8 @@ impl P<'_> {
         loop {
             let first = starts && matches!(&name[..], "" | "-");
             match unescape(self.text, self.at, first, &mut name) {
-                Ok(end) => self.at = end,
-                Err((end, message)) => {
-                    let from = if message.starts_with("Expected") { end } else { self.at };
-                    return error_in(self.text, from, end, message);
-                }
+                Some(end) => self.at = end,
+                None => return error_in(self.text, self.at + 1, self.at + 1, "Expected escape sequence."),
             }
             let from = self.at;
             while is_name(self.peek()) {
@@ -719,19 +716,17 @@ impl Sels {
             p.at += 1;
             p.space();
             let quote = p.peek();
-            if quote == b'"' || quote == b'\'' {
-                let value = p.string()?;
-                let mut q = P { text: &value, s: value.as_bytes(), at: 0 };
-                let identifier = q.ident().is_ok() && q.at == value.len();
-                if identifier && !value.starts_with("--") {
-                    put(&mut out, value.as_bytes());
-                } else {
-                    write_quoted(&mut out, &value, Form::Css);
-                }
+            let value = if quote == b'"' || quote == b'\'' {
+                p.string()?
             } else {
                 let start = p.at;
-                let value = p.ident()?;
-                out.extend_from_slice(value.as_deref().unwrap_or(&p.text[start..p.at]).as_bytes());
+                p.ident()?;
+                resolved(&p.text[start..p.at]).expect("it is a name")
+            };
+            if identifier(&value).as_ref() == Some(&value) && !value.starts_with("--") {
+                put(&mut out, value.as_bytes());
+            } else {
+                write_quoted(&mut out, &value, Form::Css);
             }
             p.space();
             if p.peek().is_ascii_alphabetic() {

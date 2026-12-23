@@ -636,9 +636,15 @@ impl<'a> Values<'a> {
         a == b || a == 0 || b == 0 || self.unit_factor(a, b).is_some()
     }
 
+    /// Writes a simple unit behind a number, whose exponent it must not be.
     pub fn write_unit(&self, out: &mut Vec<u8>, unit: u32) {
-        if unit < UNIT_COMPLEX {
-            put(out, self.strs.get(unit).as_bytes());
+        let name = self.strs.get(unit).as_bytes();
+        match name {
+            [b'e' | b'E', b'0'..=b'9', ..] | [b'e' | b'E', b'-', b'0'..=b'9', ..] => {
+                put(out, b"\\65 ");
+                put(out, &name[1..]);
+            }
+            _ => put(out, name),
         }
     }
 

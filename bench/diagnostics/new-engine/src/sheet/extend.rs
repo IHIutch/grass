@@ -55,8 +55,8 @@ struct Extend {
     module: u32,
     target: u32,
     optional: bool,
-    /// Text of the media queries around it, or NONE.
-    media: u32,
+    /// Text of the media queries around it, and their block.
+    media: Option<(u32, Span)>,
     span: Span,
 }
 
@@ -213,7 +213,8 @@ struct Contents {
 #[derive(Clone, Copy)]
 enum Changing {
     Rule(u32),
-    Extender(u32),
+    /// The `@extend` that uses it comes with it.
+    Extender(u32, u32),
 }
 
 /// Extensions reach the rules of their own module and of the modules it uses,
@@ -1685,17 +1686,15 @@ impl<'a> Extender<'_, 'a> {
 
     #[cold]
     fn media_clash<T>(&mut self, ext: Ext) -> R<T> {
-        let about = Step::Extend(ext.by);
-        let (from, part) = match self.changing {
-            Changing::Rule(node) if self.step == Some(Step::Rule(node)) => (about, None),
-            Changing::Rule(node) => (Step::Rule(node), None),
-            Changing::Extender(_) if !self.exact => return self.uncertain(),
-            Changing::Extender(me) => {
+        let against = match self.changing {
+            Changing::Rule(node) => Against::Rule(node, None),
+            Changing::Extender(..) if !self.exact => return self.uncertain(),
+            Changing::Extender(me, by) => {
                 let (node, part) = self.born[me as usize];
-                (Step::Rule(node), Some(part))
+                Against::Rule(node, Some((part, by)))
             }
         };
-        let clash = Clash { at: self.step, about, from, part };
+        let clash = Clash { at: self.step, about: ext.by, against };
         error("You may not @extend selectors across media queries.").map_err(|e| with_clash(e, clash))
     }
 
@@ -1703,16 +1702,7 @@ impl<'a> Extender<'_, 'a> {
         self.step = Some(Step::Rule(node));
         self.changing = Changing::Rule(node);
         let mut selector = self.top_list(node)?;
-        let mut media = NONE;
-        let mut at = self.out.nodes[node as usize].parent;
-        while !self.out.is_root(at) {
-            let up = &self.out.nodes[at as usize];
-            if up.kind == Kind::Media {
-                media = up.a;
-                break;
-            }
-            at = up.parent;
-        }
+        let media = self.out.media(node).map_or(NONE, |n| n.a);
         let mut changed = false;
         if !self.store.extensions.is_empty() {
             if let Some(extended) = self.extend_list(&selector, New::All, media)? {
@@ -1729,7 +1719,7 @@ impl<'a> Extender<'_, 'a> {
     /// it forgets one that counts as optional, and with it the rules behind it.
     fn merge(at: Option<Step>, origins: &mut Vec<(u32, u32)>, old: Ext, new: Ext) -> R<Ext> {
         if old.media != NONE && new.media != NONE && old.media != new.media {
-            let clash = Clash { at, about: Step::Extend(new.by), from: Step::Extend(old.by), part: None };
+            let clash = Clash { at, about: new.by, against: Against::Extend(old.by) };
             return error("You may not @extend the same selector from within different media queries.")
                 .map_err(|e| with_clash(e, clash));
         }
@@ -1796,7 +1786,7 @@ impl<'a> Extender<'_, 'a> {
         let mut new: Vec<Ext> = Vec::new();
         for &extender in extenders {
             let origin = self.new_origin(extend.optional, by);
-            let ext = Ext { extender, media: extend.media, optional: extend.optional, origin, by, itself: false };
+            let ext = Ext { extender, media: extend.media.map_or(NONE, |m| m.0), optional: extend.optional, origin, by, itself: false };
             if let Some(i) = self.extension_of(target, extender) {
                 let old = &mut self.store.sources(target)[i];
                 *old = Self::merge(self.step, &mut self.origins, *old, ext)?;
@@ -1855,7 +1845,7 @@ impl<'a> Extender<'_, 'a> {
     fn extend_extensions(&mut self, list: Vec<(u32, Ext)>, new: New) -> R<Vec<(u32, Ext)>> {
         let mut more = Vec::new();
         for (of, ext) in list {
-            self.changing = Changing::Extender(ext.extender.me);
+            self.changing = Changing::Extender(ext.extender.me, ext.by);
             let Some(selectors) = self.extend_complex(ext.extender, new, ext.media)? else {
                 continue;
             };
@@ -2071,8 +2061,8 @@ fn merge_runs(one: &[u32], two: &[u32]) -> Option<Tokens> {
 pub struct Site {
     /// Node of the rule around it.
     pub node: u32,
-    /// Text of the media queries around it, or NONE.
-    pub media: u32,
+    /// Text of the media queries around it, and their block.
+    pub media: Option<(u32, Span)>,
     pub module: u32,
     pub span: Span,
 }
@@ -2101,8 +2091,13 @@ impl Extends {
         self.all.len() as u32
     }
 
-    pub fn span(&self, i: u32) -> Span {
-        self.all[i as usize].span
+    pub fn place(&self, i: u32) -> (Span, Option<Span>) {
+        let Extend { span, media, .. } = self.all[i as usize];
+        (span, media.map(|m| m.1))
+    }
+
+    pub fn target<'a>(&self, v: &Values<'a>, sels: &Sels, i: u32) -> &'a str {
+        sels.simple_text(v, self.all[i as usize].target)
     }
 
     /// Notes that the rule `node` is nested in the rule `parent`.

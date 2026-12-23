@@ -186,16 +186,13 @@ impl Style {
 
     /// The places in `trace` with what each is in, one per line.
     pub fn trace(&self, v: &Values, sources: &Sources, trace: &[(Place, String)], indent: &str) -> String {
-        // One place alone is in the entry, or came up after the program ended.
-        // Then Dart Sass shows what the file really is.
-        let name = |path| sources.asked_for(v, path).filter(|_| trace.len() > 1);
         let places: Vec<String> = trace
             .iter()
             .map(|(place, _)| {
                 let (path, at) = match place {
                     Place::Source(span) => {
                         let (path, _, at) = sources.place(span.0);
-                        (name(path).unwrap_or_else(|| self.path(v.text(path))), at)
+                        (self.path(v.text(path)), at)
                     }
                     Place::Text { name, text, start, .. } => (name.unwrap_or("-").to_owned(), Lines::new(text).at(*start)),
                 };
@@ -219,13 +216,6 @@ impl Style {
     /// An error with all that is known about where it comes from.
     pub fn error(&self, v: &Values, sources: &Sources, error: &Error, trace: &[(Place, String)]) -> String {
         let mut out = "Error: ".to_owned();
-        if let Some(span) = error.from {
-            let (path, _, at) = sources.place(span.0);
-            let path = self.path(v.text(path));
-            out.push_str(&format!("From line {}, column {} of {path}: \n", at.line + 1, at.column + 1));
-            out.push_str(&self.highlight(v, sources, &Marks::at(span)));
-            out.push('\n');
-        }
         // A list of files.
         let lines = error.message.split('\n').map(|line| match line.strip_prefix("  /") {
             Some(path) => format!("  {}", self.path(&format!("/{path}"))),

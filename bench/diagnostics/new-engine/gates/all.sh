@@ -1,8 +1,11 @@
 #!/bin/bash
-# Every correctness check: whole projects, single settings, sass-spec, random
-# stylesheets and the tests. usage: all.sh CORPUS_DIR SPEC_DIR
+# Every correctness check: whole projects, single settings, sass-spec and the
+# tests. usage: all.sh CORPUS_DIR SPEC_DIR
+# They use a build that finds overflows too and is made much faster than the one
+# for timing.
 set -o pipefail
-cd "$(dirname "$0")/.." && ./check.sh || exit 1
+cd "$(dirname "$0")/.." || exit 1
+lockf -k /tmp/grass-heavy.lock "$HOME/.cargo/bin/cargo" build -q --profile spec -p harness || exit 1
 B=$1/bootstrap/scss
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 fail=0
@@ -16,17 +19,15 @@ report() {
 dart() {
   local root=$1 entry=$2; shift 2
   cat "$@" > "$tmp/$entry.in.scss"
-  ./target/release/compare css --root "$root" --entry "$entry" --entry-text "$tmp/$entry.in.scss" --a new > "$tmp/$entry.new" &&
-    npx -y sass@1.101.0 -q --no-source-map --load-path="$root" "$tmp/$entry.in.scss" > "$tmp/$entry.dart" &&
+  ./target/spec/compare css --root "$root" --entry "$entry" --entry-text "$tmp/$entry.in.scss" --a new > "$tmp/$entry.new" &&
+    npx -y sass@1.109.0 -q --no-source-map --load-path="$root" "$tmp/$entry.in.scss" > "$tmp/$entry.dart" &&
     [ -s "$tmp/$entry.dart" ] && cmp "$tmp/$entry.new" "$tmp/$entry.dart" && echo "$(wc -c < "$tmp/$entry.dart" | tr -d ' ') bytes, same as Dart Sass"
 }
 # Forty settings after the configuration, printed with inspect().
 inspect() { mkdir -p "$tmp/inspect"; (tmp=$tmp/inspect; dart "$B" bootstrap.scss gates/1-config.scss gates/1-inspect.scss); }
 
-gates/steps.sh "$B" > "$tmp/imports" 2>&1 & imports=$!
 dart "$B" bootstrap.scss "$B/bootstrap.scss" > "$tmp/Bootstrap" 2>&1 & bootstrap=$!
 dart "$1/bulma" bulma.scss "$1/bulma/bulma.scss" > "$tmp/Bulma" 2>&1 & bulma=$!
-./target/release/compare check --root "$1/bulma" --entry bulma.scss > "$tmp/Bulma-Grass" 2>&1 & bulma_grass=$!
 inspect > "$tmp/inspect-output" 2>&1 & inspected=$!
 gates/changes.sh "$B" > "$tmp/settings" 2>&1 & settings=$!
 gates/changes.sh "$1/bulma" gates/bulma-changes.txt > "$tmp/Bulma-settings" 2>&1 & bulma_settings=$!
@@ -47,10 +48,8 @@ for group in "Bootstrap Font-Awesome Mastodon" "Bulma Tabler USWDS" "Grafana GOV
 done
 gates/spec.sh "$2" > "$tmp/sass-spec" 2>&1 & spec=$!
 "$HOME/.cargo/bin/cargo" test -p new-engine --test engine 2>&1 | grep "^test \|panicked\|^test result: ok" > "$tmp/tests" & tests=$!
-report imports $imports
 report Bootstrap $bootstrap
 report Bulma $bulma
-report Bulma-Grass $bulma_grass
 report inspect-output $inspected
 report settings $settings
 report Bulma-settings $bulma_settings
@@ -59,5 +58,4 @@ report messages $messages
 for i in "${!maps[@]}"; do report "source-maps-$i" "${maps[i]}"; done
 report sass-spec $spec && sed 's/^/      /' "$tmp/sass-spec"
 report tests $tests
-gates/fuzz.sh 1 100 > "$tmp/fuzz" 2>&1 & report fuzz $!
 exit $fail

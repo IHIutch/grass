@@ -352,8 +352,6 @@ pub enum Stmt {
 /// A file that an `@import` in a block loads. It was parsed there, because its
 /// variables are those of the block.
 pub struct Inline {
-    /// Its URL if `Files::find` says to note that, or NONE.
-    pub asked: u32,
     /// The path, or NONE if there is no such file.
     pub path: u32,
     pub body: Block,
