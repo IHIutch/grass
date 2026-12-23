@@ -8,3 +8,8 @@ Mastodon mastodon app/javascript/styles/application.scss app/javascript/styles
 USWDS uswds packages/uswds/_index.scss packages
 Vuetify vuetify packages/vuetify/src/styles/main.sass packages/vuetify/src/styles
 Quasar quasar ui/src/css/index.sass ui/src/css
+AdminLTE adminlte src/scss/adminlte.scss node_modules
+Video.js video.js src/css/video-js.scss node_modules
+Reveal.js reveal.js css/reveal.scss .
+Minimal-Mistakes minimal-mistakes entry.scss _sass
+Just-the-Docs just-the-docs entry.scss _sass

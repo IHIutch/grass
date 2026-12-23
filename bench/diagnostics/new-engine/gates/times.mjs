@@ -1,7 +1,7 @@
 // Times every project of projects.txt against Grass: CSS only, with warnings,
 // and with warnings and a source map. Prints a table for the README. Nothing
 // else may run at the same time.
-// usage: times.mjs CORPUS_DIR [rounds] [project...]
+// usage: times.mjs CORPUS_DIR, as corpus.sh makes it, [rounds] [project...]
 import {execFileSync} from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';

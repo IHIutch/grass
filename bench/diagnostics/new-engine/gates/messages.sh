@@ -1,7 +1,7 @@
 #!/bin/bash
 # Compares every warning and @debug of the projects in projects.txt with Dart
 # Sass, with and without its limit on repeated ones.
-# usage: messages.sh CORPUS_DIR [project...]
+# usage: messages.sh CORPUS_DIR, as corpus.sh makes it, [project...]
 cd "$(dirname "$0")/.." || exit 1
 corpus=$1; shift
 engine=$PWD/target/spec/compare tmp=$(mktemp -d)

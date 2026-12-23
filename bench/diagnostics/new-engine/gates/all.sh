@@ -9,8 +9,9 @@ lockf -k /tmp/grass-heavy.lock "$HOME/.cargo/bin/cargo" build -q --profile spec 
 B=$1/bootstrap/scss
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 fail=0
+gates/corpus.sh "$1" "$tmp/corpus" && set -- "$tmp/corpus" "$2" || exit 1
 # All projects of projects.txt.
-done="Bootstrap Bulma Grafana Tabler Font-Awesome GOV.UK Mastodon USWDS Vuetify Quasar"
+done="Bootstrap Bulma Grafana Tabler Font-Awesome GOV.UK Mastodon USWDS Vuetify Quasar AdminLTE Video.js Reveal.js Minimal-Mistakes Just-the-Docs"
 # Prints the last lines of a check, and all that matters if it fails.
 report() {
   if wait "$2"; then echo "ok    $1: $(tail -1 "$tmp/$1")"; else echo "FAILS $1"; tail -20 "$tmp/$1"; fail=1; fi
@@ -43,7 +44,8 @@ others() {
 }
 others "$1" > "$tmp/other-settings" 2>&1 & other_settings=$!
 maps=()
-for group in "Bootstrap Font-Awesome Mastodon" "Bulma Tabler USWDS" "Grafana GOV.UK" "Vuetify Quasar"; do
+for group in "Bootstrap Font-Awesome Mastodon" "Bulma Tabler USWDS" "Grafana GOV.UK" "Vuetify Quasar" \
+  "AdminLTE Video.js Reveal.js Minimal-Mistakes Just-the-Docs"; do
   node gates/maps.mjs "$1" $group > "$tmp/source-maps-${#maps[@]}" 2>&1 & maps+=($!)
 done
 gates/spec.sh "$2" > "$tmp/sass-spec" 2>&1 & spec=$!

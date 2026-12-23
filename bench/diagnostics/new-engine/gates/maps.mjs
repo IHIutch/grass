@@ -1,6 +1,6 @@
 // Compares the CSS and source maps of the projects in projects.txt with Dart
 // Sass, printed normally and compressed.
-// usage: maps.mjs CORPUS_DIR [project...]
+// usage: maps.mjs CORPUS_DIR, as corpus.sh makes it, [project...]
 import {execFile, execSync} from 'node:child_process';
 import {createRequire} from 'node:module';
 import fs from 'node:fs';
@@ -9,7 +9,7 @@ import {fileURLToPath} from 'node:url';
 import {promisify} from 'node:util';
 import {decode, difference, read} from './fuzz/map.mjs';
 
-const corpus = fs.realpathSync(process.argv[2]);
+const corpus = process.argv[2];
 const binary = fileURLToPath(new URL('../target/spec/compare', import.meta.url));
 const directory = process.env.SASS
   ?? execSync(`npx -y -p sass@1.109.0 -c 'dirname "$(realpath "$(which sass)")"'`, {encoding: 'utf8'}).trim();
@@ -19,7 +19,7 @@ const projects = fs.readFileSync(new URL('projects.txt', import.meta.url), 'utf8
   .map(line => line.split(' ')).filter(([name]) => !only.length || only.includes(name));
 let failed = projects.length === 0;
 for (const [name, folder, entry, load, style] of projects.flatMap(p => [[...p, 'expanded'], [...p, 'compressed']])) {
-  const root = path.join(corpus, folder);
+  const root = fs.realpathSync(path.join(corpus, folder));
   const ask = async what => (await promisify(execFile)(binary, [what, '--root', root, '--entry', entry, '--load-path', load,
     '--a', 'new', '--compressed', style === 'compressed' ? 'yes' : 'no'], {maxBuffer: 1 << 28})).stdout.replace(/\n$/, '');
   const asked = Promise.all(['map', 'css'].map(ask));
