@@ -2,6 +2,7 @@
 //! of a plain CSS `@import`. All of it becomes a template in the form that
 //! Sass prints.
 
+use super::expr::Raw;
 use super::Parser;
 use crate::program::ast::*;
 use crate::values::builtins::BUILTINS;
@@ -368,9 +369,10 @@ impl<'a> Parser<'_, 'a> {
         }
         let open = self.v.intern_static("(");
         parts.insert(0, open);
-        let from = self.at;
-        self.any_value(&mut parts)?;
-        if self.src[from..self.at].contains(':') {
+        let mut value = self.raw_value(Raw::BeforeColon)?;
+        parts.append(&mut value);
+        self.pool.push(value);
+        if self.peek() == b':' {
             return self.todo("this @supports condition");
         }
         self.expect(b')')?;
@@ -507,15 +509,9 @@ impl<'a> Parser<'_, 'a> {
 
     /// Anything up to a closing bracket.
     pub(super) fn any_value(&mut self, parts: &mut Vec<u32>) -> R<()> {
-        let from = self.at;
-        let mut value = self.raw_value(true)?;
+        let mut value = self.raw_value(Raw::Parens)?;
         parts.append(&mut value);
         self.pool.push(value);
-        let text = &self.src[from..self.at];
-        // Dart Sass drops the comments and rewrites the escapes.
-        if text.contains("//") || text.contains('\\') {
-            return self.todo("this text in parentheses");
-        }
         Ok(())
     }
 }

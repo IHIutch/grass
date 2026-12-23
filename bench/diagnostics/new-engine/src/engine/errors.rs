@@ -106,6 +106,11 @@ impl<'a> Engine<'a> {
                 pieces.push(Piece { end: done, source, expr: Some(span) });
             }
         }
+        if pieces.is_empty() {
+            let here = whole.0 + at as u32;
+            e.marks = Some(Marks::at(Span(here, here)));
+            return e;
+        }
         let piece = |offset: usize| pieces.iter().position(|p| offset < p.end).unwrap_or(pieces.len() - 1);
         let (from, to) = (piece(start), piece(end));
         let offset = |i: usize, offset: usize| {
@@ -122,8 +127,15 @@ impl<'a> Engine<'a> {
         // Dart Sass shows the text too where its parser stopped.
         let show = start == end && a.expr.is_some();
         let text = e.marks.take().map(|marks| marks.place).filter(|_| show);
+        let after = space(&self.files.sources.text(whole)[at..]);
         e.marks = Some(match text {
-            Some(text) => Marks::with(span, "", vec![(text, "error in interpolated output".to_owned())]),
+            Some(mut text) => {
+                if let Place::Text { text, .. } = &mut text {
+                    // The space before the block belongs to it.
+                    text.push_str(&self.files.sources.text(whole)[at..at + after]);
+                }
+                Marks::with(span, "", vec![(text, "error in interpolated output".to_owned())])
+            }
             None => Marks::at(span),
         });
         e

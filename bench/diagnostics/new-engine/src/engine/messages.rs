@@ -6,6 +6,7 @@ use std::collections::HashSet;
 
 use super::eval::*;
 use crate::program::*;
+use crate::sheet::{Bogus, Written};
 use crate::values::builtins::Builtin;
 use crate::values::deprecated::{successor, use_instead, Deprecation};
 use crate::values::signatures;
@@ -248,5 +249,113 @@ impl Engine<'_> {
                  here, use '{instead}'."
             )
         });
+    }
+
+    /// Where the parts of the selector of an open rule were written.
+    #[cold]
+    pub(super) fn places_of(&mut self, rule: u32) -> R<Vec<Span>> {
+        self.sheet.watch();
+        let (parent, parts) = self.sheet.written_parts(rule)?;
+        let Some(open) = self.run.rules.iter().rfind(|r| r.node == rule).copied() else {
+            return unsupported("a warning about a selector of another rule");
+        };
+        let tpl = &self.ast.extra[open.sel.start as usize..(open.sel.start + open.sel.len) as usize];
+        if open.base != self.run.base && tpl.iter().any(|&part| part & EXPR != 0) {
+            return unsupported("a warning about a selector with interpolation around another call");
+        }
+        let text = self.v.text(open.text).to_owned();
+        let own = self.sheet.selector_places(&mut self.v, open.text)?;
+        let own: Vec<Span> = own.into_iter().map(|(start, end)| {
+            let e = error_in::<()>(&text, start, end, "").unwrap_err();
+            let tell = self.v.tell;
+            let e = self.in_template(e, open.sel, open.stmt);
+            self.v.tell = tell;
+            match e.marks {
+                Some(Marks { place: Place::Source(span), .. }) => span,
+                _ => Span(0, 0),
+            }
+        }).collect();
+        let parents = match parent {
+            Some(parent) if parts.iter().any(|p| matches!(p, Written::Parent(_))) => self.places_of(parent)?,
+            _ => Vec::new(),
+        };
+        Ok(parts.into_iter().map(|part| match part {
+            Written::Own(i) => own[i],
+            Written::Parent(i) => parents[i],
+        }).collect())
+    }
+
+    /// What tells a message about a selector from others. Dart Sass repeats
+    /// these messages for the next rule, except those about a single place that
+    /// white space follows, because it cannot compare the other places. `now`
+    /// tells the rules apart.
+    fn says_again(&self, marks: &Marks, text: &str, now: usize) -> u64 {
+        match marks.place {
+            Place::Source(span) if marks.others.is_empty() && self.files.sources.after(span.1).starts_with([' ', '\t', '\n', '\r']) => {
+                hash_bytes(text.as_bytes())
+            }
+            _ if marks.others.is_empty() => hash_bytes(format!("{now} {text}").as_bytes()),
+            _ => self.said.seen.len() as u64,
+        }
+    }
+
+    /// Warns about combinators in wrong places in the selector of a rule that
+    /// ends. `places` are those of its parts.
+    #[cold]
+    pub(super) fn say_bogus(&mut self, rule: u32, places: &[Span]) -> R<()> {
+        let Some((first, comments)) = self.sheet.first_in(rule) else { return Ok(()) };
+        let now = self.said.seen.len();
+        for (i, text, bogus) in self.sheet.bogus_parts(&self.v, rule)? {
+            let error = "This will be an error in Dart Sass 2.0.0.\n\nMore info: https://sass-lang.com/d/bogus-combinators";
+            let (start, end) = (text.starts_with(['>', '+', '~']), text.trim_end().ends_with(['>', '+', '~']));
+            let mut marks = Marks::at(places[i]);
+            let text = if bogus == Bogus::Useless {
+                format!("The selector \"{text}\" is invalid CSS. It will be omitted from the generated CSS.\n{error}")
+            } else if start {
+                format!("The selector \"{text}\" is invalid CSS.\n{error}")
+            } else {
+                debug_assert!(end);
+                let hint = if comments { "\n(try converting to a //-style comment)" } else { "" };
+                let other = (Place::Source(self.statement_at(first)), format!("this is not a style rule{hint}"));
+                marks = Marks::with(places[i], "invalid selector", vec![other]);
+                format!(
+                    "The selector \"{text}\" is only valid for nesting and shouldn't\nhave children other than style \
+                     rules. It will be omitted from the generated CSS.\n{error}"
+                )
+            };
+            let id = self.says_again(&marks, &text, now);
+            self.say(Some(Deprecation::BogusCombinators), marks, id, |_| text);
+        }
+        Ok(())
+    }
+
+    /// The declaration whose value ends there, or the same place if there is
+    /// none.
+    fn statement_at(&self, span: Span) -> Span {
+        let is = |s: &Stmt| match s {
+            Stmt::Decl(d) | Stmt::CustomDecl(d) | Stmt::NestedDecl(d, _) => self.ast.decls[*d as usize].span == span,
+            _ => false,
+        };
+        self.ast.stmts.iter().position(is).map_or(span, |i| self.ast.stmt_spans[i])
+    }
+
+    /// Warns about the selector around the `@extend` at `at` if it cannot
+    /// extend anything.
+    #[cold]
+    pub(super) fn extender(&mut self, at: Span) -> R<()> {
+        let Some(rule) = self.sheet.bogus_rule() else { return Ok(()) };
+        let places = self.places_of(rule)?;
+        let now = self.said.seen.len();
+        for (i, text, bogus) in self.sheet.bogus_extenders(&self.v, rule) {
+            let how = if bogus == Bogus::Useless { "can't" } else { "shouldn't" };
+            let marks = Marks::with(places[i], "invalid selector", vec![(Place::Source(at), "@extend rule".to_owned())]);
+            let text = format!(
+                "The selector \"{text}\" is invalid CSS and {how} be an extender.\nThis will be an error in Dart Sass \
+                 2.0.0.\n\nMore info: https://sass-lang.com/d/bogus-combinators"
+            );
+            let id = self.says_again(&marks, &text, now);
+            self.say(Some(Deprecation::BogusCombinators), marks, id, |_| text);
+        }
+        Ok(())
     }
 }

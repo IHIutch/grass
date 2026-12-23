@@ -552,7 +552,8 @@ impl<'a> Parser<'_, 'a> {
         while is_space(self.peek()) {
             self.at += 1;
         }
-        if self.peek() != b':' || self.peek_at(1) == b':' && !self.in_declaration {
+        let custom = self.s[start..].starts_with(b"--");
+        if self.peek() != b':' || self.peek_at(1) == b':' && !self.in_declaration && !custom {
             if self.peek() == b'/' && matches!(self.peek_at(1), b'/' | b'*') {
                 return self.todo("a comment after a property name or in a selector");
             }
@@ -560,12 +561,12 @@ impl<'a> Parser<'_, 'a> {
             return self.style_rule();
         }
         self.at += 1;
-        if self.s[start..].starts_with(b"--") {
+        if custom {
             if self.peek() == b'{' {
                 return self.err("expected \";\".");
             }
             let from = self.at;
-            let parts = self.raw_value(false)?;
+            let parts = self.raw_value(Raw::Property)?;
             let value = self.tpl_of(parts);
             let value = self.push(Expr::Text(false, value));
             self.is_at(value, from, self.at);
@@ -632,17 +633,44 @@ impl<'a> Parser<'_, 'a> {
         false
     }
 
-    /// Tokens as written: the value of a custom property, or anything in
-    /// parentheses.
-    pub(super) fn raw_value(&mut self, in_parens: bool) -> R<Vec<u32>> {
+    /// Tokens as written, but with one space for several, one newline for
+    /// several, and escapes as Dart Sass writes them.
+    pub(super) fn raw_value(&mut self, of: Raw) -> R<Vec<u32>> {
         let mut parts = self.vec();
         let mut from = self.at;
         let mut brackets: Vec<u8> = Vec::new();
+        // Whether only spaces came since a newline, which stay.
+        let mut indents = false;
         loop {
-            match self.peek() {
+            let c = self.peek();
+            if matches!(c, b' ' | b'\t') {
+                if !indents && is_space(self.peek_at(1)) {
+                    self.part(&mut parts, from, self.at);
+                    from = self.at + 1;
+                }
+                self.at += 1;
+                continue;
+            }
+            if matches!(c, b'\n' | b'\r' | 0x0c) {
+                let again = self.at > 0 && matches!(self.s[self.at - 1], b'\n' | b'\r' | 0x0c);
+                if again || c != b'\n' {
+                    self.part(&mut parts, from, self.at);
+                    from = self.at + 1;
+                    if !again {
+                        self.word(&mut parts, "\n");
+                    }
+                }
+                self.at += 1;
+                indents = true;
+                continue;
+            }
+            indents = false;
+            match c {
                 0 if self.at >= self.s.len() => break,
-                b';' if brackets.is_empty() && !in_parens => break,
-                c @ (b'(' | b'[' | b'{') => {
+                b';' if brackets.is_empty() && matches!(of, Raw::Property | Raw::AtRule) => break,
+                b':' if brackets.is_empty() && of == Raw::BeforeColon => break,
+                b'{' if of == Raw::AtRule => break,
+                b'(' | b'[' | b'{' => {
                     brackets.push(match c {
                         b'(' => b')',
                         b'[' => b']',
@@ -651,41 +679,69 @@ impl<'a> Parser<'_, 'a> {
                     self.at += 1;
                 }
                 b')' | b']' | b'}' => {
-                    if brackets.is_empty() {
-                        break;
-                    }
-                    let closing = brackets.pop().unwrap();
+                    let Some(closing) = brackets.pop() else { break };
                     self.expect(closing)?;
                 }
                 b'#' if self.peek_at(1) == b'{' => {
-                    self.part(&mut parts, from, self.at);
-                    let e = self.interpolation()?;
-                    parts.push(e);
-                    from = self.at;
+                    while self.peek() == b'#' && self.peek_at(1) == b'{' {
+                        self.part(&mut parts, from, self.at);
+                        let e = self.interpolation()?;
+                        parts.push(e);
+                        from = self.at;
+                        self.at += name_len(&self.s[from..]);
+                        if self.peek() == b'\\' {
+                            self.at = from;
+                            let name = self.escaped_name(false)?;
+                            parts.push(name);
+                            from = self.at;
+                        }
+                    }
                 }
                 b'"' | b'\'' => {
                     self.part(&mut parts, from, self.at);
                     self.raw_string(&mut parts)?;
                     from = self.at;
                 }
-                b' ' | b'\t' if is_space(self.peek_at(1)) => {
-                    // Runs of spaces shrink to the last one.
+                b'/' if self.peek_at(1) == b'*' => self.comment()?,
+                b'/' if self.peek_at(1) == b'/' && of != Raw::Property => {
                     self.part(&mut parts, from, self.at);
-                    self.at += 1;
+                    self.comment()?;
                     from = self.at;
                 }
-                b'\n' => {
-                    // Empty lines go, but the indentation stays.
+                b'\\' => {
                     self.part(&mut parts, from, self.at);
-                    from = self.at + usize::from(self.s[self.at - 1] == b'\n');
-                    self.at += 1;
-                    while matches!(self.peek(), b' ' | b'\t') {
-                        self.at += 1;
+                    let mut text = String::new();
+                    self.escape(&mut text, true)?;
+                    parts.push(self.v.intern(&text));
+                    from = self.at;
+                }
+                _ if self.starts_ident() => {
+                    let start = self.at;
+                    self.at += name_len(&self.s[start..]);
+                    if self.peek() == b'\\' {
+                        self.part(&mut parts, from, start);
+                        self.at = start;
+                        let name = self.escaped_name(true)?;
+                        parts.push(name);
+                        from = self.at;
+                    }
+                    if self.peek() == b'(' && c == b'u' {
+                        let name = if from == self.at { self.v.text(parts[parts.len() - 1]) } else { &self.src[start..self.at] };
+                        if matches!(name, "url" | "url-prefix") {
+                            if from == self.at {
+                                parts.pop();
+                            } else {
+                                self.part(&mut parts, from, start);
+                            }
+                            from = self.at;
+                            if !self.url_contents(name, &mut parts)? {
+                                parts.push(self.v.intern(name));
+                            } else {
+                                from = self.at;
+                            }
+                        }
                     }
                 }
-                b'\r' if !in_parens => return self.todo("a custom property over several lines"),
-                b'/' if self.peek_at(1) == b'*' => self.comment()?,
-                b'\\' => self.at += 2,
                 _ => self.at += 1,
             }
         }
@@ -999,12 +1055,16 @@ impl<'a> Parser<'_, 'a> {
                 if name != lower && known.split_whitespace().any(|k| k == lower) {
                     return self.todo("at-rule names in capitals");
                 }
-                if unvendor(&lower) == "document" {
-                    return self.todo("@document");
+                if name == "-moz-document" {
+                    let text = self.v.intern("@-moz-document");
+                    return self.document(rule, text);
                 }
-                let text = self.v.intern_static(&self.src[start - 1..start + name.len()]);
+                let text = self.v.intern(&format!("@{name}"));
                 let name = self.tpl(&[text]);
                 let value = if self.peek() == b'!' { NO_TPL } else { self.raw_at_rule()? };
+                if value.len == 0 && self.at < self.s.len() && !matches!(self.peek(), b'!' | b';' | b'{' | b'}') {
+                    return self.err("Expected token.");
+                }
                 let (mut body, mut span) = (None, self.span(rule, self.at));
                 if self.peek() == b'{' {
                     let (block, inside) = self.block_with_span(Some(false))?;
@@ -1017,6 +1077,81 @@ impl<'a> Parser<'_, 'a> {
             }
         };
         self.add(stmt, rule);
+        Ok(())
+    }
+
+    /// The rest of a `@-moz-document`, the only at-rule whose value Dart Sass
+    /// reads as what it is.
+    fn document(&mut self, rule: usize, name: u32) -> R<()> {
+        let mut parts = self.vec();
+        let mut warns = false;
+        loop {
+            if self.peek() == b'#' {
+                self.at += 1;
+                if self.peek() != b'{' {
+                    return self.err("expected \"{\".");
+                }
+                self.at -= 1;
+                let e = self.interpolation()?;
+                parts.push(e);
+                warns = true;
+            } else {
+                let start = self.at;
+                let function = self.ident()?;
+                match function {
+                    "url" | "url-prefix" | "domain" => {
+                        let first = parts.len();
+                        if !self.url_contents(function, &mut parts)? {
+                            self.expect(b'(')?;
+                            self.ws()?;
+                            parts.push(self.v.intern(function));
+                            self.word(&mut parts, "(");
+                            self.string_as_written(&mut parts)?;
+                        }
+                        let empty = |parts: &[u32]| {
+                            let text: Vec<_> = parts.iter().map(|&p| if p & EXPR == 0 { self.v.text(p) } else { "$" }).collect();
+                            matches!(text.concat().as_str(), "url-prefix()" | "url-prefix('')" | "url-prefix(\"\")")
+                        };
+                        warns |= !empty(&parts[first..]);
+                    }
+                    "regexp" => {
+                        self.word(&mut parts, "regexp(");
+                        self.expect(b'(')?;
+                        self.string_as_written(&mut parts)?;
+                        warns = true;
+                    }
+                    _ => return self.err_from("Invalid function name.", start),
+                }
+            }
+            self.ws()?;
+            if self.peek() != b',' {
+                break;
+            }
+            let from = self.at;
+            self.at += 1;
+            self.ws()?;
+            self.part(&mut parts, from, self.at);
+        }
+        let name = self.tpl(&[name]);
+        let value = self.tpl_of(parts);
+        let (body, span) = self.block_with_span(Some(false))?;
+        if warns {
+            let text = "@-moz-document is deprecated and support will be removed in Dart Sass 2.0.0.\n\nFor details, see https://sass-lang.com/d/moz-document.";
+            self.notice(Deprecation::MozDocument, rule, self.at, What::Text(text));
+        }
+        self.ast.at_rules.push(AtRule { name, value, body: Some(body), span });
+        self.add(Stmt::At(self.ast.at_rules.len() as u32 - 1), rule);
+        Ok(())
+    }
+
+    /// The string that must come here, and the parenthesis after it.
+    fn string_as_written(&mut self, parts: &mut Vec<u32>) -> R<()> {
+        if !matches!(self.peek(), b'"' | b'\'') {
+            return self.err("Expected string.");
+        }
+        self.raw_string(parts)?;
+        self.expect(b')')?;
+        self.word(parts, ")");
         Ok(())
     }
 

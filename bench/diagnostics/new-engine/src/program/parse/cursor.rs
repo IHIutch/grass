@@ -129,24 +129,43 @@ impl<'a> Parser<'_, 'a> {
             return self.no_ident();
         }
         let start = self.at;
-        self.name_rest()?;
-        Ok(&self.src[start..self.at])
+        self.at += name_len(&self.s[start..]);
+        if self.peek() != b'\\' {
+            return Ok(&self.src[start..self.at]);
+        }
+        self.at = start;
+        let id = self.escaped_name(true)?;
+        Ok(self.v.text(id))
     }
 
-    #[inline]
-    pub(super) fn name_rest(&mut self) -> R<()> {
+    /// The rest of a name that has escapes. `starts` if none of it came before.
+    #[cold]
+    #[inline(never)]
+    pub(super) fn escaped_name(&mut self, starts: bool) -> R<u32> {
+        let mut text = String::new();
         loop {
-            self.at += name_len(&self.s[self.at..]);
+            let n = name_len(&self.s[self.at..]);
+            text.push_str(&self.src[self.at..self.at + n]);
+            self.at += n;
             if self.peek() != b'\\' {
-                return Ok(());
+                return Ok(self.v.intern(&text));
             }
-            let next = self.peek_at(1);
-            // An escape a name does not need is dropped from it.
-            if is_name(next) || is_space(next) || next == 0 {
-                return self.todo("this escape in an identifier");
-            }
-            self.at += 2;
+            let first = starts && text.len() == n && (n == 0 || text == "-");
+            self.escape(&mut text, first)?;
         }
+    }
+
+    /// Adds the escape that comes next. See `unescape`.
+    pub(super) fn escape(&mut self, text: &mut String, starts: bool) -> R<()> {
+        let from = self.at;
+        match unescape(self.src, from, starts, text) {
+            Ok(end) => self.at = end,
+            Err((end, message)) => {
+                self.at = end;
+                return if message.starts_with("Expected") { self.err(message) } else { self.err_from(message, from) };
+            }
+        }
+        Ok(())
     }
 
     /// Takes a word in any case, or fails where it should start.

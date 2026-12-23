@@ -8,12 +8,17 @@ use crate::values::deprecated::{successor, Deprecation};
 use crate::values::*;
 use crate::vars::{Member, NsRef};
 
-/// What a piece of raw text is for.
+/// What `raw_value` reads.
 #[derive(Clone, Copy, PartialEq)]
-enum Raw {
-    Any,
-    Selector,
+pub(super) enum Raw {
+    /// The value of a custom property, up to a semicolon. It keeps `//`.
+    Property,
+    /// What stands between an unknown at-rule and its block.
     AtRule,
+    /// Anything in parentheses.
+    Parens,
+    /// The same up to a colon.
+    BeforeColon,
 }
 
 impl<'a> Parser<'_, 'a> {
@@ -60,19 +65,22 @@ impl<'a> Parser<'_, 'a> {
 
     pub(super) fn interp_ident(&mut self) -> R<Tpl> {
         let mut parts = self.vec();
-        let mut from = self.at;
         loop {
-            self.name_rest()?;
-            if self.peek() == b'#' && self.peek_at(1) == b'{' {
-                self.part(&mut parts, from, self.at);
-                let e = self.interpolation()?;
-                parts.push(e);
-                from = self.at;
+            let from = self.at;
+            self.at += name_len(&self.s[from..]);
+            if self.peek() == b'\\' {
+                self.at = from;
+                let name = self.escaped_name(parts.is_empty())?;
+                parts.push(name);
             } else {
+                self.part(&mut parts, from, self.at);
+            }
+            if self.peek() != b'#' || self.peek_at(1) != b'{' {
                 break;
             }
+            let e = self.interpolation()?;
+            parts.push(e);
         }
-        self.part(&mut parts, from, self.at);
         if parts.is_empty() {
             return self.no_ident();
         }
@@ -81,18 +89,18 @@ impl<'a> Parser<'_, 'a> {
 
     /// Text up to `{`, `;` or `}`, with interpolation. Trims the end.
     pub(super) fn raw_until_block(&mut self) -> R<Tpl> {
-        self.raw_text(Raw::Any)
+        self.raw_text(false)
     }
 
-    /// The same for the value of an unknown at-rule, where one space stands for
-    /// several.
+    /// The value of an unknown at-rule.
     pub(super) fn raw_at_rule(&mut self) -> R<Tpl> {
-        self.raw_text(Raw::AtRule)
+        let parts = self.raw_value(Raw::AtRule)?;
+        Ok(self.tpl_of(parts))
     }
 
     /// The same, but it also ends at `!`.
     pub(super) fn raw_selector(&mut self) -> R<Tpl> {
-        self.raw_text(Raw::Selector)
+        self.raw_text(true)
     }
 
     /// The selector of a rule that could also have been a declaration. Dart
@@ -109,11 +117,11 @@ impl<'a> Parser<'_, 'a> {
             return self.raw_selector();
         }
         self.s = &whole[..end];
-        let parts = self.raw_parts(Raw::Selector);
+        let parts = self.raw_parts(true);
         self.s = whole;
         let mut parts = parts?;
         self.at = next;
-        let mut rest = self.raw_parts(Raw::Selector)?;
+        let mut rest = self.raw_parts(true)?;
         if !rest.is_empty() {
             self.word(&mut parts, " ");
             parts.append(&mut rest);
@@ -146,12 +154,12 @@ impl<'a> Parser<'_, 'a> {
         }
     }
 
-    fn raw_text(&mut self, what: Raw) -> R<Tpl> {
-        let parts = self.raw_parts(what)?;
+    fn raw_text(&mut self, selector: bool) -> R<Tpl> {
+        let parts = self.raw_parts(selector)?;
         Ok(self.tpl_of(parts))
     }
 
-    fn raw_parts(&mut self, what: Raw) -> R<Vec<u32>> {
+    fn raw_parts(&mut self, selector: bool) -> R<Vec<u32>> {
         let mut parts = self.vec();
         let mut from = self.at;
         let mut brackets = 0;
@@ -160,13 +168,8 @@ impl<'a> Parser<'_, 'a> {
         loop {
             match self.peek() {
                 0 if self.at >= self.s.len() => break,
-                b'{' | b'}' | b';' if brackets == 0 || what == Raw::Selector => break,
-                b'!' if what == Raw::Selector => break,
-                c @ (b' ' | b'\t' | b'\n') if what == Raw::AtRule && self.is_dropped(self.at, c) => {
-                    self.part(&mut parts, from, self.at);
-                    self.at += 1;
-                    from = self.at;
-                }
+                b'{' | b'}' | b';' if brackets == 0 || selector => break,
+                b'!' if selector => break,
                 c @ (b'(' | b'[') => {
                     brackets += 1;
                     kinds = kinds << 1 | u64::from(c == b'[');
@@ -203,11 +206,8 @@ impl<'a> Parser<'_, 'a> {
                 b'\\' => self.at += 2,
                 _ => {
                     self.at += 1;
-                    let more = |at: usize, c: u8| {
-                        !(stops_raw(c) || what == Raw::AtRule && self.is_dropped(at, c))
-                    };
                     let mut at = self.at;
-                    while at < self.s.len() && more(at, self.s[at]) {
+                    while at < self.s.len() && !stops_raw(self.s[at]) {
                         at += 1;
                     }
                     self.at = at;
@@ -215,7 +215,7 @@ impl<'a> Parser<'_, 'a> {
             }
         }
         // Only a block may follow a selector, which then says what is wrong.
-        if brackets > 0 && !(what == Raw::Selector && self.peek() != b'{') {
+        if brackets > 0 && !(selector && self.peek() != b'{') {
             return self.todo("unbalanced brackets");
         }
         let mut to = self.at;
@@ -228,23 +228,6 @@ impl<'a> Parser<'_, 'a> {
             parts.pop();
         }
         Ok(parts)
-    }
-
-    /// Whether the value of an at-rule leaves out the white space `c` at `at`:
-    /// empty lines, and all but one of several spaces.
-    fn is_dropped(&self, at: usize, c: u8) -> bool {
-        match c {
-            b'\n' => at > 0 && self.s[at - 1] == b'\n',
-            b' ' | b'\t' => self.blank_before_blank(at),
-            _ => false,
-        }
-    }
-
-    /// Whether more white space follows the space at `at`, which does not
-    /// indent a line.
-    fn blank_before_blank(&self, at: usize) -> bool {
-        let before = self.s[..at].iter().rev().find(|c| !matches!(c, b' ' | b'\t'));
-        self.s.get(at + 1).is_some_and(|&next| is_space(next)) && !matches!(before, Some(b'\n' | b'\r' | 0x0c))
     }
 
     /// A string copied as written, quotes and escapes included.
@@ -815,13 +798,25 @@ impl<'a> Parser<'_, 'a> {
         } else if self.starts_ident() && !(self.peek() == b'-' && self.peek_at(1) == b'-') {
             // A unit stops before `-` and a digit, as in `1px-2px`.
             let from = self.at;
-            while is_name(self.peek()) && !(self.peek() == b'-' && (self.peek_at(1).is_ascii_digit() || self.peek_at(1) == b'.')) {
-                self.at += 1;
+            let mut text = String::new();
+            loop {
+                let start = self.at;
+                while is_name(self.peek()) && !(self.peek() == b'-' && (self.peek_at(1).is_ascii_digit() || self.peek_at(1) == b'.')) {
+                    self.at += 1;
+                }
+                if self.peek() != b'\\' {
+                    if text.is_empty() {
+                        unit = self.v.intern_static(&self.src[from..self.at]);
+                    } else {
+                        text.push_str(&self.src[start..self.at]);
+                        unit = self.v.intern(&text);
+                    }
+                    break;
+                }
+                text.push_str(&self.src[start..self.at]);
+                let first = text.is_empty() || text == "-";
+                self.escape(&mut text, first)?;
             }
-            if self.peek() == b'\\' {
-                return self.todo("escapes in units");
-            }
-            unit = self.v.intern_static(&self.src[from..self.at]);
         }
         Ok(self.lit(V::Num(unit, n)))
     }
@@ -845,7 +840,7 @@ impl<'a> Parser<'_, 'a> {
         while self.peek().is_ascii_hexdigit() {
             self.at += 1;
         }
-        if is_name(self.peek()) || self.peek() == b'#' && self.peek_at(1) == b'{' {
+        if is_name(self.peek()) || self.peek() == b'\\' || self.peek() == b'#' && self.peek_at(1) == b'{' {
             // Letters after the digits make it a name, as in `#fade-in`.
             self.at = start + 1;
             if self.peek().is_ascii_digit() {
@@ -922,26 +917,7 @@ impl<'a> Parser<'_, 'a> {
                 b'\\' => {
                     let d = decoded.get_or_insert_with(String::new);
                     d.push_str(&self.src[from..self.at]);
-                    self.at += 1;
-                    let next = self.peek();
-                    if matches!(next, b'\n' | b'\r' | 0x0c) {
-                        self.at += 1 + usize::from(next == b'\r' && self.peek_at(1) == b'\n');
-                    } else if next.is_ascii_hexdigit() {
-                        let start = self.at;
-                        while self.at - start < 6 && self.peek().is_ascii_hexdigit() {
-                            self.at += 1;
-                        }
-                        let n = u32::from_str_radix(&self.src[start..self.at], 16).unwrap();
-                        if is_space(self.peek()) {
-                            self.at += 1;
-                        }
-                        d.push(char::from_u32(n).filter(|&c| c != '\0').unwrap_or('\u{fffd}'));
-                    } else {
-                        let c = self.src[self.at..].chars().next();
-                        let Some(c) = c else { return self.unclosed(quote) };
-                        d.push(c);
-                        self.at += c.len_utf8();
-                    }
+                    self.at = unescape_in_string(self.src, self.at, d);
                     from = self.at;
                 }
                 _ => self.at += 1,
@@ -1036,13 +1012,14 @@ impl<'a> Parser<'_, 'a> {
         if self.peek() != b'#' {
             // The common case: a plain word.
             self.at += name_len(&self.s[start..]);
+            let mut escaped = NONE;
             if self.peek() == b'\\' {
                 self.at = start;
-                return self.escaped_word();
+                escaped = self.escaped_name(true)?;
             }
             let c = self.peek();
             if c != b'#' || self.peek_at(1) != b'{' {
-                let text = &self.src[start..self.at];
+                let text = if escaped == NONE { &self.src[start..self.at] } else { self.v.text(escaped) };
                 if c == b':' && unvendor(text).eq_ignore_ascii_case("progid") {
                     return self.progid(text);
                 }
@@ -1051,13 +1028,13 @@ impl<'a> Parser<'_, 'a> {
                 }
                 // A name with a meaning of its own is no namespace.
                 if c == b'.' && self.peek_at(1) != b'.' && !matches!(text, "null" | "true" | "false" | "not") {
-                    let id = self.v.intern_static(text);
+                    let id = self.v.intern(text);
                     if self.v.named_color(id).is_none() {
-                        return self.namespaced(text);
+                        return self.namespaced(id, start);
                     }
                 }
                 match text {
-                    "u" | "U" if c == b'+' => return self.todo("unicode ranges"),
+                    "u" | "U" if c == b'+' && escaped == NONE => return self.todo("unicode ranges"),
                     "not" => {
                         self.ws()?;
                         let e = self.unary()?;
@@ -1068,7 +1045,7 @@ impl<'a> Parser<'_, 'a> {
                     "false" => return Ok(self.lit(V::Bool(false))),
                     _ => {}
                 }
-                let id = self.v.intern_static(text);
+                let id = if escaped == NONE { self.v.intern_static(text) } else { escaped };
                 let v = self.v.named_color(id).unwrap_or(V::Str(false, id));
                 return Ok(self.lit(v));
             }
@@ -1089,9 +1066,8 @@ impl<'a> Parser<'_, 'a> {
         Ok(self.push(Expr::Text(false, name)))
     }
 
-    fn namespaced(&mut self, ns: &'a str) -> R<u32> {
-        let start = self.at - ns.len();
-        let ns = self.v.intern_static(ns);
+    /// After the name of a namespace, which is at `start`.
+    fn namespaced(&mut self, ns: u32, start: usize) -> R<u32> {
         let builtin = self.namespace(ns).flatten();
         self.at += 1;
         if self.peek() == b'$' {
@@ -1132,59 +1108,6 @@ impl<'a> Parser<'_, 'a> {
         let call = Call { whose: Whose::Namespace, ..self.call_to(sym, sym, slot, args) };
         let call = self.push_call(call);
         Ok(self.push(Expr::Call(call)))
-    }
-
-    /// A word with escapes. A character that a name may hold is written as
-    /// itself, others keep a backslash.
-    fn escaped_word(&mut self) -> R<u32> {
-        let mut text = String::new();
-        loop {
-            let n = name_len(&self.s[self.at..]);
-            text.push_str(&self.src[self.at..self.at + n]);
-            self.at += n;
-            if self.peek() != b'\\' {
-                break;
-            }
-            let start = self.at;
-            self.at += 1;
-            let digits = self.s[self.at..].iter().take(6).take_while(|c| c.is_ascii_hexdigit()).count();
-            let c = if digits > 0 {
-                let value = u32::from_str_radix(&self.src[self.at..self.at + digits], 16).unwrap();
-                self.at += digits;
-                if self.s[self.at..].starts_with(b"\r\n") {
-                    return self.todo("this line break after an escape");
-                }
-                self.at += usize::from(is_space(self.peek()));
-                match char::from_u32(value) {
-                    Some(c) => c,
-                    None => return self.err_from("Invalid Unicode code point.", start),
-                }
-            } else {
-                match self.src[self.at..].chars().next() {
-                    None | Some('\n' | '\r' | '\x0c') => return self.err("Expected escape sequence."),
-                    Some(c) => {
-                        self.at += c.len_utf8();
-                        c
-                    }
-                }
-            };
-            // A digit cannot start a name.
-            let start = text.is_empty() || text == "-";
-            if c == '_' || c == '-' || c.is_ascii_alphabetic() || !c.is_ascii() || c.is_ascii_digit() && !start {
-                text.push(c);
-            } else if c.is_ascii_control() || c.is_ascii_digit() {
-                text.push_str(&format!("\\{:x} ", c as u32));
-            } else {
-                text.push('\\');
-                text.push(c);
-            }
-        }
-        if matches!(self.peek(), b'(' | b'.' | b'#') || self.peek() == b'+' || matches!(&text[..], "not" | "null" | "true" | "false") {
-            return self.todo("this escape in an identifier");
-        }
-        let id = self.v.intern(&text);
-        let v = self.v.named_color(id).unwrap_or(V::Str(false, id));
-        Ok(self.lit(v))
     }
 
     /// The call may name one of the functions or mixins of the open blocks.
@@ -1350,6 +1273,9 @@ impl<'a> Parser<'_, 'a> {
     /// Sass's `if()`. It evaluates only the branch it needs.
     fn if_function(&mut self) -> R<u32> {
         let back = self.at;
+        if !self.src[..back].ends_with("if") {
+            return self.todo("this spelling of if()");
+        }
         if self.s[self.at + 1..].trim_ascii_start().starts_with(b"sass(") {
             self.at += 1;
             return self.if_clauses();
@@ -1440,37 +1366,51 @@ impl<'a> Parser<'_, 'a> {
 
     /// `url(...)` with an unquoted address.
     fn plain_url(&mut self, name: &'a str) -> R<Option<u32>> {
-        let back = self.at;
+        let mut parts = self.vec();
+        if !self.url_contents(name, &mut parts)? {
+            self.pool.push(parts);
+            return Ok(None);
+        }
+        let t = self.tpl_of(parts);
+        Ok(Some(self.push(Expr::Text(false, t))))
+    }
+
+    /// Adds `name(...)` if this is a URL without quotes. Otherwise it reads
+    /// nothing.
+    pub(super) fn url_contents(&mut self, name: &str, parts: &mut Vec<u32>) -> R<bool> {
+        if self.peek() != b'(' {
+            return Ok(false);
+        }
+        let (back, before) = (self.at, parts.len());
         self.at += 1;
         while is_space(self.peek()) {
             self.at += 1;
         }
-        let open = format!("{name}(");
-        let mut parts = vec![self.v.intern(&open)];
+        parts.push(self.v.intern(&format!("{name}(")));
         let mut from = self.at;
         loop {
             match self.peek() {
                 b'#' if self.peek_at(1) == b'{' => {
-                    self.part(&mut parts, from, self.at);
+                    self.part(parts, from, self.at);
                     let e = self.interpolation()?;
                     parts.push(e);
                     from = self.at;
                 }
-                b'!' | b'%' | b'&' | b'#' | b'*'..=b'~' => {
-                    if self.peek() == b'\\' {
-                        return self.todo("escapes in url()");
-                    }
-                    self.at += 1;
+                b'\\' => {
+                    self.part(parts, from, self.at);
+                    let mut text = String::new();
+                    self.escape(&mut text, false)?;
+                    parts.push(self.v.intern(&text));
+                    from = self.at;
                 }
-                c if c >= 0x80 => self.at += 1,
+                b'!' | b'%' | b'&' | b'#' | b'*'..=b'~' | 0x80.. => self.at += 1,
                 b')' => {
                     self.at += 1;
-                    self.part(&mut parts, from, self.at);
-                    let t = self.tpl_of(parts);
-                    return Ok(Some(self.push(Expr::Text(false, t))));
+                    self.part(parts, from, self.at);
+                    return Ok(true);
                 }
                 c if is_space(c) => {
-                    self.part(&mut parts, from, self.at);
+                    self.part(parts, from, self.at);
                     while is_space(self.peek()) {
                         self.at += 1;
                     }
@@ -1483,12 +1423,13 @@ impl<'a> Parser<'_, 'a> {
             }
         }
         self.at = back;
-        Ok(None)
+        parts.truncate(before);
+        Ok(false)
     }
 
     /// A filter for old versions of Internet Explorer, `progid:A.B(c=1)`.
     fn progid(&mut self, name: &'a str) -> R<u32> {
-        if name != "progid" {
+        if name != "progid" || !self.src[..self.at].ends_with(name) {
             return self.todo("this spelling of progid:");
         }
         let start = self.at - name.len();

@@ -69,10 +69,11 @@ function dart(files) {
 }
 
 // Paths without their directory, which the two show in different ways. Dart
-// Sass draws a snippet inside a message with Unicode even in ASCII.
+// Sass draws a snippet inside a message with Unicode even in ASCII. The last
+// digits of sines and the like depend on the JavaScript engine.
 const glyphs = {'╷': ',', '│': '|', '╵': "'", '┌': '+', '└': '+', '─': '-'};
 const plain = text => text.replace(/[^\s"(]*\/([^\/\s]+\.s?css)/g, '$1').replace(/[╷│╵┌└─]/g, c => glyphs[c])
-  .replace(/^( *\d* *\| )[,'/\\](?=[ -])/gm, '$1+').replace(/^((?:  )?  \S+ \d+:\d+) +/gm, '$1  ').trim();
+  .replace(/\d+\.\d{11,}/g, n => (+n).toPrecision(13)).replace(/^( *\d* *\| )[,'/\\](?=[ -])/gm, '$1+').replace(/^((?:  )?  \S+ \d+:\d+) +/gm, '$1  ').trim();
 
 // Written in JavaScript, Dart Sass rounds the digits of large integers.
 const rounded = css => css.replace(/\d{17,}/g, digits => String(+digits));

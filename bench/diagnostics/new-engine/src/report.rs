@@ -108,6 +108,9 @@ impl Style {
         // Each file with its name and text; other texts are files too.
         let mut files: Vec<(Option<String>, Option<u32>, Lines)> = Vec::new();
         let mut highlights = Vec::new();
+        // Whether a place has such line ends in it. Dart Sass only then prints
+        // its lines without them.
+        let mut crlf = Vec::new();
         let places = std::iter::once((&marks.place, marks.label.clone(), true));
         let others = marks.others.iter().map(|(place, label)| (place, Some(label.clone()), false));
         for (place, label, primary) in places.chain(others) {
@@ -135,6 +138,7 @@ impl Style {
                     last -= 1;
                 }
             }
+            crlf.push(text[start..end].contains("\r\n"));
             highlights.push(Highlight { file, start: all.at(start), end: all.at(last), label, primary });
         }
         let mut lines: Vec<Line> = Vec::new();
@@ -148,7 +152,10 @@ impl Style {
                     if lines[first..].last().is_some_and(|l| number <= l.number) {
                         continue;
                     }
-                    let mut text = all.line(number).strip_suffix('\r').unwrap_or(all.line(number));
+                    let mut text = all.line(number);
+                    if crlf[h] {
+                        text = text.strip_suffix('\r').unwrap_or(text);
+                    }
                     if start == end && start.column == 0 && number + 1 == all.len() && number > 0 {
                         // Dart Sass takes this for the end of the file.
                         text = "";

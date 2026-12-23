@@ -467,3 +467,55 @@ pub fn selector_part(list: &str, n: usize) -> (usize, usize, usize) {
     let start = part.as_ptr() as usize - list.as_ptr() as usize;
     (start, start + part.trim_end().len(), start + part.len())
 }
+
+/// Adds the escape at `at` of `s`. A character that a name may hold is written
+/// as itself, or if it `starts` one, a character that may do that. Others keep
+/// a backslash. Returns where the escape ends, or what is wrong where.
+pub fn unescape(s: &str, at: usize, starts: bool, text: &mut String) -> Result<usize, (usize, &'static str)> {
+    let mut end = at + 1;
+    let digits = s.as_bytes()[end..].iter().take(6).take_while(|c| c.is_ascii_hexdigit()).count();
+    let c = if digits > 0 {
+        let value = u32::from_str_radix(&s[end..end + digits], 16).unwrap();
+        end += digits;
+        end += usize::from(s.as_bytes().get(end).is_some_and(|&c| is_space(c)));
+        char::from_u32(value).ok_or((end, "Invalid Unicode code point."))?
+    } else {
+        let c = s[end..].chars().next().filter(|c| !matches!(c, '\n' | '\r' | '\x0c'));
+        let c = c.ok_or((end, "Expected escape sequence."))?;
+        end += c.len_utf8();
+        c
+    };
+    let fits = |c: u8| if starts { is_name_start(c) } else { is_name(c) };
+    if !c.is_ascii() || fits(c as u8) {
+        text.push(c);
+    } else if c.is_ascii_control() || starts && c.is_ascii_digit() {
+        text.push_str(&format!("\\{:x} ", c as u32));
+    } else {
+        text.push('\\');
+        text.push(c);
+    }
+    Ok(end)
+}
+
+/// Adds what the escape at `at` of `s` stands for in a quoted string. Returns
+/// where it ends.
+pub fn unescape_in_string(s: &str, at: usize, text: &mut String) -> usize {
+    let b = s.as_bytes();
+    let from = at + 1;
+    let digits = b[from..].iter().take(6).take_while(|c| c.is_ascii_hexdigit()).count();
+    if digits > 0 {
+        let n = u32::from_str_radix(&s[from..from + digits], 16).unwrap();
+        text.push(char::from_u32(n).filter(|&c| c != '\0').unwrap_or('\u{fffd}'));
+        let end = from + digits;
+        return end + usize::from(b.get(end).is_some_and(|&c| is_space(c)));
+    }
+    match s[from..].chars().next() {
+        Some('\r') if b.get(from + 1) == Some(&b'\n') => from + 2,
+        Some('\n' | '\r' | '\x0c') => from + 1,
+        Some(c) => {
+            text.push(c);
+            from + c.len_utf8()
+        }
+        None => from,
+    }
+}

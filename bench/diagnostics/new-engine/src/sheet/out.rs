@@ -4,7 +4,7 @@
 //! Selectors stay as ids until the end, when every `@extend` is known.
 
 use super::extend::Changed;
-use super::map::Mark;
+use super::map::{mark_lines, Mark};
 use crate::values::*;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -66,6 +66,10 @@ pub struct Out {
     pub map: Option<Origins>,
     /// Whether the CSS is compressed. Then nothing is ever indented.
     pub short: bool,
+    /// Whether to note where the first of several declarations comes from: a
+    /// node and that.
+    pub watched: bool,
+    pub first: Vec<(u32, Span)>,
 }
 
 /// Offsets in the program.
@@ -88,6 +92,8 @@ impl Out {
             invalid: Vec::new(),
             map: maps.then(Origins::default),
             short,
+            watched: false,
+            first: Vec::new(),
         };
         out.root();
         out
@@ -342,6 +348,9 @@ impl Out {
             last
         } else {
             let node = self.add(parent, Kind::Text, here, here, span);
+            if self.watched {
+                self.first.push((node, span));
+            }
             if let Some(map) = &mut self.map {
                 map.nodes[node as usize] = [map.marks.len() as u32; 2];
             }
@@ -364,7 +373,26 @@ impl Out {
             map.marks.push(Mark { at: out.len() as u32, source: value });
             map.nodes[node as usize][1] += 2;
         }
-        put(out, value);
+        if colon.len() == 1 && !self.short && value.contains(&b'\n') {
+            // A custom property. Its lines come without the indentation.
+            let from = out.len();
+            for (i, line) in value.split(|&b| b == b'\n').enumerate() {
+                if i > 0 {
+                    out.push(b'\n');
+                }
+                if i > 0 && !line.is_empty() {
+                    indent(out, n.depth as usize);
+                }
+                out.extend_from_slice(line);
+            }
+            if let Some(map) = &mut self.map {
+                let before = map.marks.len();
+                mark_lines(&mut map.marks, out, from);
+                map.nodes[node as usize][1] += (map.marks.len() - before) as u32;
+            }
+        } else {
+            put(out, value);
+        }
         if !self.short {
             out.push(b';');
         }

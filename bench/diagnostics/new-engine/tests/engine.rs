@@ -104,11 +104,8 @@ fn refuses_what_it_does_not_support() {
         "@forward 'sass:math';",
         // Statements.
         "a { *width: 1px }",
-        "a { --x:; }",
-        "a { --x: 1\n2; }",
         "@#{media} print { a { b: c } }",
         "@IF true { a { b: c } }",
-        "@-moz-document url(x) { a { b: c } }",
         // Selectors.
         "a|b { c: d }",
         // Errors that Dart Sass reports only if the code runs.
@@ -117,8 +114,6 @@ fn refuses_what_it_does_not_support() {
         "a { b: if(media(print): 1; else: 2) }",
         "a { b: if(sass(true): 1) }",
         "a { b: U+26 }",
-        "a { b: round(up, 1.5, 1) }",
-        "a { b: calc(1px + hypot(3, 4)) }",
         "a { b: CALC(1px + 2px) }",
         "a { b: var(--x,) }",
         "a { b: element(#c) }",
@@ -132,7 +127,6 @@ fn refuses_what_it_does_not_support() {
         "a { b: rgb(none 0 0) }",
         "@use 'sass:list'; a { b: rgb(list.slash(1 2 3, none)) }",
         "a { b: round($number: 1.5) }",
-        "a { b: rgb(from red r g b) }",
         "a { b: mix(red, blue, $method: oklch) }",
         "a { b: selector-append('a', 'b') }",
         "a { b: is-superselector('a', 'b') }",

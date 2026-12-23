@@ -6,6 +6,8 @@ cd "$(dirname "$0")/.." && ./check.sh || exit 1
 B=$1/bootstrap/scss
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 fail=0
+# The projects of projects.txt that the engine compiles.
+done="Bootstrap Bulma Grafana Tabler Font-Awesome GOV.UK Mastodon"
 # Prints the last lines of a check, and all that matters if it fails.
 report() {
   if wait "$2"; then echo "ok    $1: $(tail -1 "$tmp/$1")"; else echo "FAILS $1"; tail -20 "$tmp/$1"; fail=1; fi
@@ -28,8 +30,11 @@ dart "$1/bulma" bulma.scss "$1/bulma/bulma.scss" > "$tmp/Bulma" 2>&1 & bulma=$!
 inspect > "$tmp/inspect-output" 2>&1 & inspected=$!
 gates/changes.sh "$B" > "$tmp/settings" 2>&1 & settings=$!
 gates/changes.sh "$1/bulma" gates/bulma-changes.txt > "$tmp/Bulma-settings" 2>&1 & bulma_settings=$!
-gates/messages.sh "$1" > "$tmp/messages" 2>&1 & messages=$!
-node gates/maps.mjs "$1" > "$tmp/source-maps" 2>&1 & maps=$!
+gates/messages.sh "$1" $done > "$tmp/messages" 2>&1 & messages=$!
+maps=()
+for group in "Bootstrap Font-Awesome Mastodon" "Bulma Tabler" "Grafana GOV.UK"; do
+  node gates/maps.mjs "$1" $group > "$tmp/source-maps-${#maps[@]}" 2>&1 & maps+=($!)
+done
 gates/spec.sh "$2" > "$tmp/sass-spec" 2>&1 & spec=$!
 "$HOME/.cargo/bin/cargo" test -p new-engine --test engine 2>&1 | grep "^test \|panicked\|^test result: ok" > "$tmp/tests" & tests=$!
 report imports $imports
@@ -40,7 +45,7 @@ report inspect-output $inspected
 report settings $settings
 report Bulma-settings $bulma_settings
 report messages $messages
-report source-maps $maps
+for i in "${!maps[@]}"; do report "source-maps-$i" "${maps[i]}"; done
 report sass-spec $spec && sed 's/^/      /' "$tmp/sass-spec"
 report tests $tests
 gates/fuzz.sh 1 100 > "$tmp/fuzz" 2>&1 & report fuzz $!

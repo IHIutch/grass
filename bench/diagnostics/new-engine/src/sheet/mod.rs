@@ -26,6 +26,7 @@ pub use map::Map;
 use media::{Media, MediaTable};
 use modules::{Modules, Part};
 use out::{Kind, Out, ROOT};
+pub use sel::{Bogus, Written};
 use sel::Sels;
 
 /// Where in the stylesheet the program is.
@@ -150,6 +151,75 @@ impl Sheet {
         }
         self.enter(Place { parent: node, rule, rule_node: node, outer_rule: rule, outer_node: node, ..self.at });
         if self.stop == Some(Step::Rule(node)) { error("") } else { Ok(()) }
+    }
+
+    /// The node of the rule being printed. None if its combinators are fine.
+    #[inline(always)]
+    pub fn bogus_rule(&self) -> Option<u32> {
+        let rule = self.at.rule;
+        (rule != NONE && self.sels.bogus(rule).1 != Bogus::No).then_some(self.at.rule_node)
+    }
+
+    /// The parts of its selector that have combinators in wrong places, each
+    /// with its number, its text and what is wrong. Nothing if the rule would
+    /// not be printed anyway.
+    #[cold]
+    pub fn bogus_parts(&self, v: &Values, rule: u32) -> R<Vec<(usize, String, Bogus)>> {
+        let sel = self.out.nodes[rule as usize].a;
+        if self.extends.change(&self.sels, sel, self.modules.now()) {
+            // Dart Sass shows it as it is by now.
+            return unsupported("a warning about a selector that an @extend changes");
+        }
+        if self.sels.bogus(sel).0 {
+            return Ok(Vec::new());
+        }
+        Ok(self.sels.bogus_parts(v, sel))
+    }
+
+    /// Where the first thing in a rule comes from, or None if it has nothing,
+    /// and whether it holds nothing but comments.
+    #[cold]
+    pub fn first_in(&self, rule: u32) -> Option<(Span, bool)> {
+        let first = self.out.children(rule).next()?;
+        let known = self.out.first.iter().find(|f| f.0 == first);
+        let span = known.map_or(self.out.nodes[first as usize].span, |f| f.1);
+        let comment = |n: u32| self.out.nodes[n as usize].kind == Kind::Comment;
+        Some((span, self.out.children(rule).all(comment)))
+    }
+
+    /// The same for an `@extend` in the rule, whether that is printed or not.
+    #[cold]
+    pub fn bogus_extenders(&self, v: &Values, rule: u32) -> Vec<(usize, String, Bogus)> {
+        self.sels.bogus_parts(v, self.out.nodes[rule as usize].a)
+    }
+
+    /// The node of the rule being printed.
+    pub fn rule_node(&self) -> u32 {
+        self.at.rule_node
+    }
+
+    /// From now on `first_in` has to know.
+    pub fn watch(&mut self) {
+        self.out.watched = true;
+    }
+
+    /// Where the parts of a selector text are.
+    pub fn selector_places(&mut self, v: &mut Values, text: u32) -> R<Vec<(usize, usize)>> {
+        self.sels.places(v, text)
+    }
+
+    /// For each part of the selector of a rule, the part that was written for
+    /// it: of the rule itself, or of the other one that this returns.
+    #[cold]
+    pub fn written_parts(&self, rule: u32) -> R<(Option<u32>, Vec<Written>)> {
+        let count = |sel| self.sels.complexes_of(sel).len();
+        match self.extends.around(rule) {
+            Some((selector, parent, implicit)) => {
+                let parents = count(self.out.nodes[parent as usize].a);
+                Ok((Some(parent), self.sels.written_parts(selector, parents, implicit)?))
+            }
+            None => Ok((None, (0..count(self.out.nodes[rule as usize].a)).map(Written::Own).collect())),
+        }
     }
 
     /// Closes a style rule. An empty line follows the outermost ones.

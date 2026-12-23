@@ -9,6 +9,7 @@ use super::value::*;
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Deprecation {
     AbsPercent,
+    BogusCombinators,
     ColorFunctions,
     DuplicateVarFlags,
     Elseif,
@@ -17,6 +18,7 @@ pub enum Deprecation {
     IfFunction,
     Import,
     MisplacedRest,
+    MozDocument,
     NewGlobal,
     SlashDiv,
     StrictUnary,
@@ -29,6 +31,7 @@ impl Deprecation {
     pub fn name(self) -> &'static str {
         match self {
             Deprecation::AbsPercent => "abs-percent",
+            Deprecation::BogusCombinators => "bogus-combinators",
             Deprecation::ColorFunctions => "color-functions",
             Deprecation::DuplicateVarFlags => "duplicate-var-flags",
             Deprecation::Elseif => "elseif",
@@ -37,6 +40,7 @@ impl Deprecation {
             Deprecation::IfFunction => "if-function",
             Deprecation::Import => "import",
             Deprecation::MisplacedRest => "misplaced-rest",
+            Deprecation::MozDocument => "moz-document",
             Deprecation::NewGlobal => "new-global",
             Deprecation::SlashDiv => "slash-div",
             Deprecation::StrictUnary => "strict-unary",

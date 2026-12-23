@@ -118,12 +118,16 @@ export function escapes({below, rarely, pick, times}) {
   const names = times(3, name), one = () => pick(names);
   const simple = () => pick([one, () => `.${one()}`, () => `#${one()}`, () => `.x:${one()}`, () => `.x:not(.${one()})`,
     () => `x[${one()}]`, () => `x[y=${one()}]`, () => `%${one()}`, () => `.x::${one()}`])();
-  const value = () => pick([one, () => `#${one()}`, () => `#{'${one()}'}`, () => `##{${one()}}`, () => `"${one()}"`, () => `str-length(${one()})`])();
+  const value = () => pick([one, () => `#${one()}`, () => `#{'${one()}'}`, () => `##{${one()}}`, () => `"${one()}"`, () => `str-length(${one()})`,
+    () => `1${one()}`, () => `1x${one()} + 2`, () => `url(${one()})`, () => `f(${one()})`, () => `"a" + ${one()}`])();
   const block = depth => `{${times(1 + below(2), () => {
-    const kind = below(depth > 1 ? 2 : 5);
+    const kind = below(depth > 1 ? 4 : 7);
     if (kind < 2) return `p: ${value()};`;
-    if (kind === 2) return `&${pick(['', '-', '.'])}${one()} ${block(depth + 1)}`;
-    return kind === 3 ? `@extend ${pick(['.', '%'])}${one()} !optional;` : `${simple()} ${block(depth + 1)}`;
+    if (kind === 2) return `--${one()}: ${pick(['', 'x '])}${one()}${pick(['', '#{1}'])}${one()};`;
+    if (kind === 3) return `@foo ${one()} ${one()};`;
+    if (kind === 4) return `&${pick(['', '-', '.'])}${one()} ${block(depth + 1)}`;
+    return kind === 5 ? `@extend ${pick(['.', '%'])}${one()} !optional;` : `${simple()} ${block(depth + 1)}`;
   }).join(' ')}}`;
-  return {'a.scss': times(1 + below(3), () => `${simple()}${rarely(3) ? ` ${simple()}` : ''} ${block(0)}\n`).join('')};
+  const media = () => `@media ${one()} and (${one()}: ${one()}) { a { b: c } }\n`;
+  return {'a.scss': times(1 + below(3), () => rarely(5) ? media() : `${simple()}${rarely(3) ? ` ${simple()}` : ''} ${block(0)}\n`).join('')};
 }

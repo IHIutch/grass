@@ -265,6 +265,16 @@ fn adjacent_combinators(tokens: &[u32]) -> bool {
     tokens.windows(2).any(|w| is_comb(w[0]) && is_comb(w[1]))
 }
 
+/// Drops the descendant combinators next to others.
+fn without_spare_spaces(tokens: Tokens) -> Tokens {
+    let other = |i: usize| tokens.get(i).is_some_and(|&t| is_comb(t));
+    let spare = |i: usize| tokens[i] == DESC && (other(i.wrapping_sub(1)) || other(i + 1));
+    if (0..tokens.len()).any(spare) {
+        return (0..tokens.len()).filter(|&i| !spare(i)).map(|i| tokens[i]).collect();
+    }
+    tokens
+}
+
 /// How many items `paths` gives for these choices.
 fn size<T>(choices: &[Vec<T>]) -> usize {
     choices.iter().fold(choices.len(), |n, choice| n.saturating_mul(choice.len()))
@@ -647,11 +657,7 @@ impl<'a> Extender<'_, 'a> {
                 }
                 let mut nested = Vec::with_capacity(parents.len());
                 for p in parents {
-                    let mut tokens = p.tokens.clone();
-                    if !is_comb(own[0]) {
-                        tokens.push(DESC);
-                    }
-                    tokens.extend_from_slice(own);
+                    let tokens = without_spare_spaces([&p.tokens[..], &[DESC], own].concat());
                     nested.push(Written { tokens, line_break: c.line_break || p.line_break, me: self.next(me) });
                 }
                 all.push(nested);
@@ -698,7 +704,10 @@ impl<'a> Extender<'_, 'a> {
                 };
                 results = results.iter().flat_map(|r| ways.iter().map(|w| follow(r, w))).collect();
             }
-            results.iter_mut().for_each(|r| r.me = self.next(r.me));
+            for r in &mut results {
+                r.tokens = without_spare_spaces(std::mem::take(&mut r.tokens));
+                r.me = self.next(r.me);
+            }
             all.push(results);
         }
         // The first result of each, then the second of each, and so on.
@@ -869,8 +878,15 @@ impl<'a> Extender<'_, 'a> {
             // The last compound, with the combinators after it.
             let trail = complex.iter().rev().take_while(|&&t| is_comb(t)).count();
             let target = complex.split_off(complex.len().saturating_sub(trail + 1));
-            if complex.is_empty() {
-                prefixes.iter_mut().for_each(|p| p.extend_from_slice(&target));
+            if complex.iter().all(|&t| is_comb(t)) {
+                // Only the combinators that it starts with are left.
+                for p in &mut prefixes {
+                    if !complex.is_empty() && p.last() == Some(&DESC) {
+                        p.pop();
+                    }
+                    p.extend_from_slice(&complex);
+                    p.extend_from_slice(&target);
+                }
                 continue;
             }
             let mut next = Vec::new();
@@ -2033,12 +2049,29 @@ impl Extends {
         self.nested.push(Nested { node, selector, parent, implicit });
     }
 
+    /// The rule that `node` is nested in, if any: what was written, the node of
+    /// the other one, and whether it goes before a selector without `&`.
+    pub fn around(&self, node: u32) -> Option<(u32, u32, bool)> {
+        let i = self.nested.binary_search_by_key(&node, |n| n.node).ok()?;
+        let Nested { selector, parent, implicit, .. } = self.nested[i];
+        Some((selector, parent, implicit))
+    }
+
     /// When a step was, as the number of the next node.
     pub fn when(&self, step: Step) -> u32 {
         match step {
             Step::Extend(i) => self.all[i as usize].at,
             Step::Rule(node) => node,
         }
+    }
+
+    /// Whether an `@extend` so far has a target in this selector.
+    pub fn change(&self, sels: &Sels, sel: u32, module: u32) -> bool {
+        let most = self.all.iter().map(|e| sels.simple_at(e.target).same as usize + 1).max().unwrap_or(0);
+        let mut targets = vec![false; most];
+        let own = self.all.iter().filter(|e| e.module == module);
+        own.for_each(|e| targets[sels.simple_at(e.target).same as usize] = true);
+        mentions(sels, sel, &targets, &mut vec![0; sel as usize + 1])
     }
 
     pub fn add(&mut self, v: &mut Values, sels: &mut Sels, out: &Out, text: u32, optional: bool, site: Site) -> R<()> {

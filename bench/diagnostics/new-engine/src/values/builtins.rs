@@ -86,22 +86,22 @@ pub static BUILTINS: &[Builtin] = &[
         }
         rounding(e, a, f64::abs)
     })),
-    calc("hypot", CalcKind::Other, None),
-    calc("sin", CalcKind::Other, None),
-    calc("cos", CalcKind::Other, None),
-    calc("tan", CalcKind::Other, None),
-    calc("asin", CalcKind::Other, None),
-    calc("acos", CalcKind::Other, None),
-    calc("atan", CalcKind::Other, None),
-    calc("atan2", CalcKind::Other, None),
-    calc("sqrt", CalcKind::Other, None),
-    calc("exp", CalcKind::Other, None),
-    calc("sign", CalcKind::Other, None),
-    calc("mod", CalcKind::Other, None),
-    calc("rem", CalcKind::Other, None),
-    calc("pow", CalcKind::Other, None),
-    calc("log", CalcKind::Other, None),
-    calc("calc-size", CalcKind::Other, None),
+    calc("hypot", CalcKind::Hypot, None),
+    calc("sin", CalcKind::Sin, None),
+    calc("cos", CalcKind::Cos, None),
+    calc("tan", CalcKind::Tan, None),
+    calc("asin", CalcKind::Asin, None),
+    calc("acos", CalcKind::Acos, None),
+    calc("atan", CalcKind::Atan, None),
+    calc("atan2", CalcKind::Atan2, None),
+    calc("sqrt", CalcKind::Sqrt, None),
+    calc("exp", CalcKind::Exp, None),
+    calc("sign", CalcKind::Sign, None),
+    calc("mod", CalcKind::Mod, None),
+    calc("rem", CalcKind::Rem, None),
+    calc("pow", CalcKind::Pow, None),
+    calc("log", CalcKind::Log, None),
+    calc("calc-size", CalcKind::CalcSize, None),
     // Numbers.
     f("percentage", NUMBER, 1, |e, a| {
         let (u, n) = e.number(a[0], "$number: ")?;
@@ -839,8 +839,24 @@ fn channels(e: &mut Values, v: V, name: &str) -> R<Result<Vec<V>, V>> {
         return error("$channels: Color component list may not be empty.");
     }
     let mut out = list.items().to_vec();
-    if out.iter().chain(&alpha).any(|&v| matches!(v.k(), K::Str(false, id) if e.text(id).contains('/') || ["none", "from"].iter().any(|w| e.text(id).eq_ignore_ascii_case(w)))) {
-        return unsupported(format!("this form of {name}()"));
+    if let (None, K::Str(false, id)) = (alpha, out[out.len() - 1].k()) {
+        // `3/var(--x)` is text by now.
+        let mut texts = e.text(id).split('/');
+        if let (Some(third), Some(last)) = (texts.next(), texts.next()) {
+            if texts.next().is_some() {
+                return css(e);
+            }
+            let third = number_or_text(e, third);
+            alpha = Some(number_or_text(e, last));
+            *out.last_mut().unwrap() = third;
+        }
+    }
+    let is_word = |e: &Values, v: V, word: &str| matches!(v.k(), K::Str(false, id) if e.text(id).eq_ignore_ascii_case(word));
+    if is_word(e, out[0], "from") {
+        return css(e);
+    }
+    if out.iter().chain(&alpha).any(|&v| is_word(e, v, "none")) {
+        return unsupported(format!("a color with a missing channel in {name}()"));
     }
     let hsl = name.starts_with("hsl");
     for (i, &item) in out.iter().enumerate() {
@@ -851,7 +867,7 @@ fn channels(e: &mut Values, v: V, name: &str) -> R<Result<Vec<V>, V>> {
         }
     }
     if out.len() != 3 {
-        if out.iter().any(|&v| is_special(e, v)) {
+        if out.iter().chain(&alpha).any(|&v| is_special(e, v)) {
             return css(e);
         }
         let space = if hsl { "hsl" } else { "rgb" };
@@ -868,7 +884,35 @@ fn channels(e: &mut Values, v: V, name: &str) -> R<Result<Vec<V>, V>> {
     } else {
         out.extend(alpha);
     }
-    Ok(Ok(out.into_iter().map(|v| e.unslash(v)).collect()))
+    Ok(Ok(out))
+}
+
+/// The number that is all of `text`, or `text` itself.
+fn number_or_text<'a>(e: &mut Values<'a>, text: &'a str) -> V {
+    let b = text.as_bytes();
+    let digits = |from: usize| b[from..].iter().take_while(|c| c.is_ascii_digit()).count();
+    let whole = usize::from(matches!(b.first(), Some(b'+' | b'-')));
+    let mut end = whole + digits(whole);
+    let mut found = end > whole;
+    if b.get(end) == Some(&b'.') && digits(end + 1) > 0 {
+        end += 1 + digits(end + 1);
+        found = true;
+    }
+    if matches!(b.get(end), Some(b'e' | b'E')) {
+        let sign = end + 1 + usize::from(matches!(b.get(end + 1), Some(b'+' | b'-')));
+        if digits(sign.min(b.len())) > 0 {
+            end = sign + digits(sign);
+        }
+    }
+    let unit = &text[end..];
+    let name = unit.trim_start_matches('-');
+    let is_unit = unit.is_empty()
+        || unit == "%"
+        || unit.bytes().all(is_name) && unit.len() - name.len() < 2 && name.bytes().next().is_some_and(is_name_start);
+    match text[..end].trim_start_matches('+').parse() {
+        Ok(n) if found && is_unit => V::Num(if unit.is_empty() { 0 } else { e.intern(unit) }, n),
+        _ => V::Str(false, e.intern(text)),
+    }
 }
 
 fn given(a: &[V]) -> usize {

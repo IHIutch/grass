@@ -1,6 +1,6 @@
-// Compares the source maps of the three projects with Dart Sass, and their
-// compressed CSS with its map.
-// usage: maps.mjs CORPUS_DIR
+// Compares the CSS and source maps of the projects in projects.txt with Dart
+// Sass, printed normally and compressed.
+// usage: maps.mjs CORPUS_DIR [project...]
 import {execFile, execSync} from 'node:child_process';
 import {createRequire} from 'node:module';
 import fs from 'node:fs';
@@ -14,12 +14,10 @@ const binary = fileURLToPath(new URL('../target/release/compare', import.meta.ur
 const directory = process.env.SASS
   ?? execSync(`npx -y -p sass@1.101.0 -c 'dirname "$(realpath "$(which sass)")"'`, {encoding: 'utf8'}).trim();
 const sass = createRequire(import.meta.url)(directory);
-const projects = [
-  ['Bootstrap', 'bootstrap/scss', 'bootstrap.scss', '.'],
-  ['Bulma', 'bulma', 'bulma.scss', '.'],
-  ['Grafana', 'grafana', 'public/sass/grafana.dark.scss', 'public/sass'],
-];
-let failed = false;
+const only = process.argv.slice(3);
+const projects = fs.readFileSync(new URL('projects.txt', import.meta.url), 'utf8').trim().split('\n')
+  .map(line => line.split(' ')).filter(([name]) => !only.length || only.includes(name));
+let failed = projects.length === 0;
 for (const [name, folder, entry, load, style] of projects.flatMap(p => [[...p, 'expanded'], [...p, 'compressed']])) {
   const root = path.join(corpus, folder);
   const ask = async what => (await promisify(execFile)(binary, [what, '--root', root, '--entry', entry, '--load-path', load,
@@ -38,5 +36,5 @@ for (const [name, folder, entry, load, style] of projects.flatMap(p => [[...p, '
   console.log(other ? `${name}, ${style}: Dart Sass maps ${other[0]}\n  the engine ${other[1]}`
     : `${name}, ${style}: ${decode(...ours).length} mappings, the same`);
 }
-if (!failed) console.log('the source maps and compressed CSS of three projects are those of Dart Sass');
+if (!failed) console.log(`the CSS and source maps of ${projects.length} projects are those of Dart Sass`);
 process.exit(failed ? 1 : 0);

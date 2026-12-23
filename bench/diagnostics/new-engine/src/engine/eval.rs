@@ -83,6 +83,20 @@ pub(super) struct Run {
     pub notices: Vec<Notice>,
     /// Where the frames of files start that a function or mixin value needs.
     pub kept: Vec<usize>,
+    /// The open style rules, if messages are wanted.
+    pub rules: Vec<OpenRule>,
+}
+
+/// A style rule for warnings about its selector.
+#[derive(Clone, Copy)]
+pub(super) struct OpenRule {
+    pub node: u32,
+    /// The statement, its selector and what that gave.
+    pub stmt: u32,
+    pub sel: Tpl,
+    pub text: u32,
+    /// The frame that it runs in.
+    pub base: usize,
 }
 
 /// A file that was parsed in an environment.
@@ -158,6 +172,7 @@ impl<'a> Engine<'a> {
                 parsed: Vec::new(),
                 notices: Vec::new(),
                 kept: Vec::new(),
+                rules: Vec::new(),
             },
             style: &options.style,
             said: Said::new(options.messages),
@@ -676,8 +691,11 @@ impl<'a> Engine<'a> {
             }
             Stmt::Comment(id) => self.comment(id)?,
             Stmt::Extend(text, optional) => {
-                let target = self.name_of(text)?;
                 let span = self.ast.stmt_spans[i as usize];
+                if self.v.tell {
+                    self.extender(span)?;
+                }
+                let target = self.name_of(text)?;
                 self.sheet
                     .extend(&mut self.v, target, optional, span)
                     .map_err(|e| self.in_template(e, text, i))?;
@@ -1201,20 +1219,18 @@ impl<'a> Engine<'a> {
             Err(e) => return self.unprintable(e, d, mark, name_end),
         };
         if let Some(blank) = direct {
-            if blank {
-                let custom = self.run.prefix.is_empty() && self.v.drafted(mark..).starts_with(b"--");
+            if blank && !self.prints_blank(mark) {
                 self.v.cut_draft(mark);
-                return if custom { unsupported("an empty custom property") } else { Ok(()) };
+                return Ok(());
             }
             self.declaration_from(d.value, i);
             self.print_declaration(mark, name_end, b": ", d.span);
             return Ok(());
         }
         let v = self.expr(d.value)?;
-        if self.v.is_blank(v) && self.v.as_map(v).is_none_or(|m| m.len != 0) {
-            let custom = self.run.prefix.is_empty() && self.v.drafted(mark..).starts_with(b"--");
+        if self.v.is_blank(v) && self.v.as_map(v).is_none_or(|m| m.len != 0) && !self.prints_blank(mark) {
             self.v.cut_draft(mark);
-            return if custom { unsupported("an empty custom property") } else { Ok(()) };
+            return Ok(());
         }
         if let Err(e) = self.v.draft_value(v, form, true) {
             return self.unprintable(e, d, mark, name_end);
@@ -1222,6 +1238,17 @@ impl<'a> Engine<'a> {
         self.declaration_from(d.value, i);
         self.print_declaration(mark, name_end, b": ", d.span);
         Ok(())
+    }
+
+    /// Whether the declaration whose name sits in the scratch text after `mark`
+    /// is printed without a value. Only custom properties are.
+    #[cold]
+    fn prints_blank(&self, mark: usize) -> bool {
+        if self.run.prefix.is_empty() {
+            self.v.drafted(mark..).starts_with(b"--")
+        } else {
+            self.run.prefix.starts_with("--")
+        }
     }
 
     /// Says where the declaration `i` and its value `e` come from.
@@ -1241,7 +1268,7 @@ impl<'a> Engine<'a> {
     fn custom_declaration(&mut self, id: u32, i: u32) -> R<()> {
         self.check_declaration()?;
         if !self.run.prefix.is_empty() {
-            return unsupported("a custom property in a content block within nested declarations");
+            return error("Declarations whose names begin with \"--\" may not be nested.");
         }
         let d = self.ast.decls[id as usize];
         let Expr::Text(_, value) = self.ast.exprs[d.value as usize] else { unreachable!() };
@@ -1250,21 +1277,16 @@ impl<'a> Engine<'a> {
         let name_end = self.v.draft();
         self.append_template(value, As::Raw)?;
         let text = self.v.drafted(name_end..);
-        if text.is_empty() {
-            return unsupported("an empty custom property");
-        }
         if text.contains(&b'\n') {
-            if self.form != Form::Short {
-                return unsupported("a custom property over several lines");
-            }
-            let mut lines = std::str::from_utf8(text).unwrap().split('\n');
-            let mut folded = lines.next().unwrap().to_owned();
-            for line in lines {
-                folded.push(' ');
-                folded.push_str(line.trim_start_matches([' ', '\t', '\r', '\x0c']));
-            }
+            let text = std::str::from_utf8(text).unwrap();
+            let text = if self.form == Form::Short {
+                fold(text)
+            } else {
+                let start = self.ast.stmt_spans[i as usize].0;
+                unindent(text, self.files.sources.place(start).2.column)
+            };
             self.v.cut_draft(name_end);
-            self.v.draft_bytes(folded.as_bytes());
+            self.v.draft_bytes(text.as_bytes());
         }
         self.declaration_from(d.value, i);
         self.print_declaration(mark, name_end, b":", d.span);
@@ -1300,7 +1322,27 @@ impl<'a> Engine<'a> {
             return self.inside(body);
         }
         self.sheet.open_rule(&mut self.v, text, span).map_err(|e| self.in_template(e, sel, i))?;
+        if self.v.tell {
+            return self.watched_rule(sel, text, body, i);
+        }
         self.exec(body)?;
+        self.sheet.close_rule();
+        Ok(())
+    }
+
+    /// Runs the body of a rule that was opened, and warns about its selector.
+    fn watched_rule(&mut self, sel: Tpl, text: u32, body: Block, i: u32) -> R<()> {
+        let node = self.sheet.rule_node();
+        self.run.rules.push(OpenRule { node, stmt: i, sel, text, base: self.run.base });
+        let places = match self.sheet.bogus_rule() {
+            Some(rule) => Some((rule, self.places_of(rule)?)),
+            None => None,
+        };
+        self.exec(body)?;
+        if let Some((rule, places)) = places {
+            self.say_bogus(rule, &places)?;
+        }
+        self.run.rules.pop();
         self.sheet.close_rule();
         Ok(())
     }
@@ -2293,9 +2335,6 @@ impl<'a> Engine<'a> {
             let what = if args.named_len > 0 { "Keyword" } else { "Rest" };
             return error(format!("{what} arguments can't be used with calculations."));
         }
-        if kind == CalcKind::Other {
-            return unsupported(format!("{}()", self.v.text(name)));
-        }
         if args.len == 0 {
             return error("Missing argument.");
         }
@@ -2303,7 +2342,7 @@ impl<'a> Engine<'a> {
         let mut values = Vec::with_capacity(args.len as usize);
         for i in 0..args.len {
             let v = self.calc_operand(self.ast.extra[(args.start + i) as usize], legacy)?;
-            values.push(self.v.calc_simplify(v)?);
+            values.push(if kind == CalcKind::Pow { v } else { self.v.calc_simplify(v)? });
         }
         self.v.calculate(kind, name, &values).map(Some).map_err(|e| self.calculation_failed(e, args, &values))
     }
@@ -2378,7 +2417,8 @@ impl<'a> Engine<'a> {
                     _ => V::Str(false, id),
                 },
                 K::List(_) => return unsupported("a list in a calculation"),
-                _ => self.ast.lits[l as usize],
+                K::Num(..) => return Ok(self.ast.lits[l as usize]),
+                _ => return error_at("This expression can't be used in a calculation.", Marks::at(self.ast.expr_spans[e as usize])),
             },
             Expr::Local(_)
             | Expr::Maybe(..)
@@ -2586,4 +2626,46 @@ impl<'a> Engine<'a> {
         let v = self.expr(e)?;
         Ok(self.v.unslash(v))
     }
+}
+
+/// The value of a custom property on one line, as compressed CSS has it.
+fn fold(text: &str) -> String {
+    let mut lines = text.split('\n');
+    let mut folded = lines.next().unwrap().to_owned();
+    let mut lines = lines.map(|line| line.trim_start_matches([' ', '\t', '\r', '\x0c'])).peekable();
+    while let Some(line) = lines.next() {
+        // Empty lines are white space before the next one.
+        if !line.is_empty() || lines.peek().is_none() {
+            folded.push(' ');
+            folded.push_str(line);
+        }
+    }
+    folded
+}
+
+/// The value of a custom property without the indentation that its lines have
+/// in common, which is at most `column`. The space after its last line that
+/// has any text becomes one space.
+fn unindent(text: &str, column: usize) -> String {
+    let blank = |line: &str| line.bytes().all(|b| matches!(b, b' ' | b'\t'));
+    let (mut lines, mut ends) = (text.split('\n').collect::<Vec<_>>(), "");
+    while lines.len() > 1 && blank(lines[lines.len() - 1]) {
+        (lines, ends) = (lines[..lines.len() - 1].to_vec(), " ");
+    }
+    let indentation = |line: &&str| line.len() - line.trim_start_matches([' ', '\t']).len();
+    let least = lines[1..].iter().filter(|line| !blank(line)).map(indentation).min();
+    let Some(least) = least else {
+        // Dart Sass keeps a space that belongs to an escape.
+        let text = lines[0].trim_end_matches([' ', '\t', '\r', '\x0c']);
+        let escaped = text.ends_with('\\') && text.len() < lines[0].len();
+        return format!("{} ", &lines[0][..text.len() + usize::from(escaped)]);
+    };
+    let mut out = lines[0].to_owned();
+    for line in &lines[1..] {
+        out.push('\n');
+        if !blank(line) {
+            out.push_str(&line[least.min(column)..]);
+        }
+    }
+    out + ends
 }
