@@ -1,0 +1,36 @@
+// Times every project of projects.txt against Grass: CSS only, with warnings,
+// and with warnings and a source map. Prints a table for the README. Nothing
+// else may run at the same time.
+// usage: times.mjs CORPUS_DIR [rounds] [project...]
+import {execFileSync} from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import {fileURLToPath} from 'node:url';
+
+const [corpus, rounds = '60', ...only] = process.argv.slice(2);
+const binary = fileURLToPath(new URL('../target/release/compare', import.meta.url));
+const projects = fs.readFileSync(new URL('projects.txt', import.meta.url), 'utf8').trim().split('\n')
+  .map(line => line.split(' ')).filter(([name]) => !only.length || only.includes(name));
+const run = (what, [, folder, entry, load], ...rest) => execFileSync('lockf', ['-k', '/tmp/grass-heavy.lock', binary, what,
+  '--root', path.join(corpus, folder), '--entry', entry, '--load-path', load, ...rest], {encoding: 'utf8'});
+const median = list => {
+  const sorted = [...list].sort((a, b) => a - b), half = sorted.length >> 1;
+  return sorted.length % 2 ? sorted[half] : (sorted[half - 1] + sorted[half]) / 2;
+};
+
+console.log('| | | Grass | New engine | Faster | p95 | M instructions | Memory (MiB) |\n|---|---|---:|---:|---:|---:|---:|---:|');
+for (const [mode, title] of [['quiet', 'CSS only'], ['messages', 'with warnings'], ['map', 'with warnings and map']]) {
+  const ratios = [];
+  projects.forEach((project, i) => {
+    const text = run('time', project, '--rounds', rounds, '--mode', mode);
+    const row = name => text.match(new RegExp(`^${name} +median +([\\d.]+) ms +p95 +([\\d.]+) ms .*? ([\\d.]+) M instr`, 'm')).slice(1).map(Number);
+    const [grass, ours] = [row('grass'), row('new')];
+    const [a, b] = ['grass', 'new'].map(engine => run('peak', project, '--a', engine, '--mode', mode).match(/grew ([\d.]+)/)[1]);
+    const ratio = grass[0] / ours[0];
+    ratios.push(ratio);
+    const note = text.includes('output same') ? '' : ' (other CSS)';
+    console.log(`| ${i ? '' : title} | ${project[0]}${note} | ${grass[0].toFixed(2)} ms | ${ours[0].toFixed(2)} ms | ${ratio.toFixed(2)}× | ${
+      grass[1].toFixed(2)} → ${ours[1].toFixed(2)} | ${grass[2].toFixed(1)} → ${ours[2].toFixed(1)} | ${(+a).toFixed(1)} → ${(+b).toFixed(1)} |`);
+  });
+  console.log(`| | **median** | | | **${median(ratios).toFixed(2)}×** | | | |`);
+}

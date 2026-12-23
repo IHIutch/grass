@@ -18,6 +18,50 @@ It is far from complete. It passes 5,488 of the 13,888 cases of sass-spec, the
 shared test suite of Sass, and refuses the other 8,400. The
 [recommendation](#recommendation) is to go on.
 
+## Seven projects nobody tuned it for
+
+Plan 011 adds Tabler, Font Awesome, GOV.UK, Mastodon, USWDS, Vuetify and Quasar.
+These are their times at `7fa14cb6`, the first commit that compiles all of them,
+before any work on their speed. Bootstrap, Bulma and Grafana are from the same run
+of `gates/times.mjs`: 60 rounds, no profile-guided build on either side. Grass
+gives the same CSS for all ten.
+
+| | | Grass | New engine | Faster | p95 | M instructions | Memory (MiB) |
+|---|---|---:|---:|---:|---:|---:|---:|
+| CSS only | Bootstrap | 17.14 ms | 3.86 ms | 4.44× | 17.42 → 3.95 | 227.5 → 50.7 | 11.3 → 3.8 |
+| | Bulma | 41.54 ms | 9.62 ms | 4.32× | 41.91 → 9.86 | 558.2 → 142.4 | 17.9 → 9.0 |
+| | Grafana | 3.25 ms | 0.90 ms | 3.62× | 3.30 → 0.92 | 44.9 → 12.6 | 4.4 → 1.8 |
+| | Tabler | 30.04 ms | 7.85 ms | 3.83× | 30.35 → 8.00 | 381.6 → 101.1 | 22.8 → 8.1 |
+| | Font-Awesome | 5.03 ms | 2.22 ms | 2.26× | 5.12 → 2.35 | 74.9 → 34.9 | 8.0 → 3.6 |
+| | GOV.UK | 9.25 ms | 2.20 ms | 4.20× | 9.49 → 2.29 | 126.9 → 25.6 | 7.7 → 2.3 |
+| | Mastodon | 10.56 ms | 2.93 ms | 3.61× | 10.76 → 3.06 | 134.7 → 36.1 | 11.6 → 4.1 |
+| | USWDS | 69.20 ms | 44.12 ms | 1.57× | 70.95 → 45.30 | 905.3 → 425.3 | 41.4 → 24.5 |
+| | Vuetify | 19.60 ms | 4.32 ms | 4.54× | 20.14 → 4.62 | 260.8 → 72.1 | 11.6 → 4.6 |
+| | Quasar | 15.52 ms | 7.22 ms | 2.15× | 16.04 → 7.47 | 215.9 → 120.7 | 10.9 → 4.2 |
+| | **median** | | | **3.72×** | | | |
+| with warnings | Bootstrap | 17.26 ms | 4.16 ms | 4.15× | 18.79 → 4.47 | 228.2 → 53.8 | 11.5 → 3.8 |
+| | Bulma | 41.60 ms | 9.66 ms | 4.31× | 42.37 → 9.93 | 558.2 → 142.9 | 17.9 → 9.0 |
+| | Grafana | 3.26 ms | 0.96 ms | 3.39× | 3.44 → 1.02 | 45.0 → 13.1 | 4.4 → 1.8 |
+| | Tabler | 30.12 ms | 8.03 ms | 3.75× | 30.37 → 8.17 | 382.1 → 103.0 | 22.9 → 8.1 |
+| | Font-Awesome | 5.02 ms | 2.23 ms | 2.25× | 5.14 → 2.30 | 74.9 → 35.2 | 8.0 → 3.6 |
+| | GOV.UK | 9.23 ms | 2.21 ms | 4.18× | 9.43 → 2.31 | 127.0 → 25.7 | 7.7 → 2.3 |
+| | Mastodon | 10.56 ms | 2.98 ms | 3.54× | 10.71 → 3.08 | 134.7 → 36.8 | 11.6 → 4.1 |
+| | USWDS | 69.35 ms | 44.30 ms | 1.57× | 71.44 → 45.57 | 906.5 → 427.8 | 41.4 → 24.7 |
+| | Vuetify | 19.61 ms | 4.35 ms | 4.51× | 20.44 → 4.66 | 260.8 → 72.3 | 11.6 → 4.6 |
+| | Quasar | 15.55 ms | 7.26 ms | 2.14× | 16.59 → 7.73 | 216.1 → 121.2 | 11.1 → 4.2 |
+| | **median** | | | **3.65×** | | | |
+| with warnings and map | Bootstrap | 19.40 ms | 4.86 ms | 3.99× | 19.59 → 4.96 | 261.3 → 61.7 | 12.0 → 4.3 |
+| | Bulma | 48.80 ms | 10.92 ms | 4.47× | 49.49 → 11.15 | 671.7 → 159.8 | 18.3 → 9.8 |
+| | Grafana | 3.63 ms | 1.19 ms | 3.06× | 3.89 → 1.28 | 50.7 → 15.8 | 5.1 → 2.1 |
+| | Tabler | 34.11 ms | 9.54 ms | 3.58× | 35.16 → 9.69 | 442.2 → 119.4 | 23.2 → 8.4 |
+| | Font-Awesome | 5.45 ms | 2.49 ms | 2.19× | 6.09 → 2.77 | 81.7 → 38.6 | 8.3 → 3.8 |
+| | GOV.UK | 10.68 ms | 2.72 ms | 3.92× | 11.16 → 2.96 | 146.1 → 30.7 | 8.1 → 2.6 |
+| | Mastodon | 11.90 ms | 3.75 ms | 3.17× | 12.27 → 3.84 | 155.0 → 45.4 | 12.2 → 4.5 |
+| | USWDS | 81.59 ms | 47.17 ms | 1.73× | 89.88 → 48.81 | 1086.8 → 456.6 | 41.7 → 25.7 |
+| | Vuetify | 22.46 ms | 5.23 ms | 4.30× | 22.79 → 5.43 | 307.8 → 84.1 | 11.8 → 5.1 |
+| | Quasar | 17.54 ms | 7.83 ms | 2.24× | 17.73 → 7.94 | 246.9 → 127.5 | 11.2 → 4.5 |
+| | **median** | | | **3.37×** | | | |
+
 ## What plan 010 adds
 
 The results are [below](#what-plan-010-showed).
