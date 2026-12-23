@@ -1,13 +1,170 @@
 Bootstrap bootstrap/scss bootstrap.scss .
+  from . as: % @import "bootstrap";
+  $primary: #7a1fa2;
+  $secondary: hsl(200, 35%, 42%);
+  $danger: tomato;
+  $light: #112233;
+  $dark: rgb(250, 240, 230);
+  $body-color: #333;
+  $body-bg: rgba(10, 20, 30, .5);
+  $min-contrast-ratio: 7;
+  $link-color: #0a5;
+  $theme-colors: ("brand": #ff6600, "calm": #336699, "danger": #cc0011, "dark": #000, "light": #fefefe, "primary": #123456, "secondary": #654321, "success": #0a0, "info": #0aa, "warning": #aa0);
+  $grid-breakpoints: (xs: 0, sm: 500px, md: 700px, lg: 900px, xl: 1100px, xxl: 1500px);
+  $grid-breakpoints: (xs: 0, sm: 36em, md: 48em, lg: 62em, xl: 75em, xxl: 87.5em);
+  $container-max-widths: (sm: 510px, md: 690px, lg: 930px);
+  $grid-columns: 7;
+  $grid-gutter-width: 13px;
+  $grid-row-columns: 9;
+  $spacer: 1.3rem;
+  $spacer: 17px;
+  $spacers: (0: 0, 1: 3px, 2: 7px, big: 4rem, bigger: 8.123456789rem);
+  $enable-shadows: true;
+  $enable-gradients: true;
+  $enable-rounded: false;
+  $enable-cssgrid: true;
+  $enable-negative-margins: true;
+  $enable-transitions: false;
+  $enable-rfs: false;
+  $enable-dark-mode: false;
+  $enable-important-utilities: false;
+  $enable-reduced-motion: false;
+  $enable-smooth-scroll: false;
+  $enable-grid-classes: false;
+  $enable-container-classes: false;
+  $enable-validation-icons: false;
+  $enable-button-pointers: false;
+  $enable-caret: false;
+  $color-mode-type: media-query;
+  $prefix: "";
+  $prefix: my-app-;
+  $font-size-base: .9375rem;
+  $font-size-root: 15px;
+  $line-height-base: 1.625;
+  $font-family-sans-serif: "Inter", 'Fira Sans', sans-serif;
+  $border-width: 2px;
+  $border-radius: 0;
+  $border-color: null;
+  $input-btn-padding-y: .5em;
+  $breadcrumb-divider: quote(">");
+  $rfs-base-value: 1rem;
 Bulma bulma bulma.scss .
+  from . as: @use "sass" with (%);
+  $primary: #8a4d76
+  $primary: hsl(10, 90%, 45%)
+  $link: purple
+  $danger: rgb(200, 30, 60)
+  $scheme-main: #111
+  $text: #333
+  $scheme-h: 100
+  $scheme-s: 40%
+  $dark-l: 30%
+  $black: hsl(0, 0%, 0%)
+  $white: #fafafa
+  $gap: 64px
+  $tablet: 700px
+  $desktop: 1000px
+  $widescreen-enabled: false
+  $fullhd-enabled: false
+  $variable-columns: false
+  $rtl: true
+  $class-prefix: "my-"
+  $cssvars-prefix: "b-"
+  $helpers-prefix: "has-"
+  $variables-host: ".theme"
+  $radius: 3px
+  $radius-small: 0
+  $family-primary: ("Nunito", sans-serif)
+  $custom-colors: ("brand": #663399, "pair": (#123456, #ffffff))
+  $custom-colors: ("three": (red, white, pink), "four": (blue, white, lightblue, navy))
+  $spacing-values: ("0": 0, "1": 1rem, "auto": auto)
+  $size-1: 5rem
+  $primary: teal, $link: orange, $gap: 10px
 Grafana grafana public/sass/grafana.dark.scss public/sass
 Tabler tabler core/scss/tabler.scss .
+  from . as: %; @import "core/scss/tabler";
+  $primary: #7a1fa2
+  $prefix: "my-"
+  $enable-dark-mode: false
+  $body-bg: #fdf6e3
+  $font-size-base: 1rem
+  $border-radius: 0
+  $grid-breakpoints: (xs: 0, sm: 500px, md: 800px, lg: 1100px, xl: 1400px)
+  $spacer: 1.25rem
+  $theme-colors: ("primary": #0054a6, "brand": hotpink)
+  $enable-shadows: false
 Font-Awesome font-awesome scss/fontawesome.scss .
+  from scss as: @use "variables" with (%); @use "fontawesome";
+  $css-prefix: "icon"
+  $style: 400
+  $family: ("My Icons", sans-serif)
+  $icon-property: --glyph
+  $fw-width: 1.5em
+  $border-padding: .25em
+  $size-scale-base: 20
+  $sizes: ("small": 12, "huge": 64)
+  $li-width: 3em
+  $stack-z-index: 2, $inverse: #111
 GOV.UK govuk-frontend packages/govuk-frontend/src/govuk/index.scss packages/govuk-frontend/src
+  from packages/govuk-frontend/src/govuk as: @use "index" with (%);
+  $govuk-assets-path: "/static/"
+  $govuk-global-styles: true
+  $govuk-font-family: (arial, sans-serif)
+  $govuk-page-width: 1200px
+  $govuk-gutter: 24px
+  $govuk-border-width: 6px
+  $govuk-output-custom-properties: false
+  $govuk-root-font-size: 10px
+  $govuk-functional-colours: (brand: #7a1fa2)
+  $govuk-include-default-font-face: false
 Mastodon mastodon app/javascript/styles/application.scss app/javascript/styles
+  from app/javascript/styles as: @use "mastodon/variables" as v %; @use "application";
+  with ($font-sans-serif: "Inter")
+  with ($font-display: system-ui, $font-monospace: monospace)
+  ; v.$no-gap-breakpoint: 1000px
+  ; v.$mobile-menu-breakpoint: 50em
+  ; v.$mobile-breakpoint: 40rem
+  ; v.$no-columns-breakpoint: 700px + 20px
+  ; v.$cjk-langs: ja, "ko"
+  ; v.$vertical-lr-langs: mn-Mong, mn
+  ; v.$backdrop-blur-filter: blur(4px)
+  ; v.$media-modal-media-max-height: 100vh
 USWDS uswds packages/uswds/_index.scss packages
+  from packages as: @use "uswds-core" with (%); @forward "uswds";
+  $theme-color-primary-family: "red-warm"
+  $theme-image-path: "/img"
+  $theme-respect-user-font-size: false
+  $theme-utility-breakpoints: ("card": true, "tablet": false)
+  $theme-focus-color: "red-50v"
+  $theme-column-gap-lg: 4
+  $theme-font-type-sans: "public-sans"
+  $utilities-use-important: true
+  $theme-body-background-color: "base-lightest"
+  $output-these-utilities: ("margin", "color")
 Vuetify vuetify packages/vuetify/src/styles/main.sass packages/vuetify/src/styles
+  from packages/vuetify/src/styles as: @use "main" with (%);
+  $color-pack: false
+  $reset: false
+  $utilities: false
+  $body-font-family: (Georgia, serif)
+  $spacer: 5px
+  $spacers-steps: 6
+  $grid-breakpoints: ("md": 900px)
+  $rounded: ("xl": 40px, "tiny": 1px)
+  $heading-font-family: serif
+  $border-radius-root: .5rem
 Quasar quasar ui/src/css/index.sass ui/src/css
+  from ui/src/css as: %; @import "index";
+  $primary: #7a1fa2
+  $space-base: 20px
+  $breakpoint-sm: 900px
+  $flex-cols: 6
+  $body-font-size: 1rem
+  $negative: hsl(10, 90%, 45%)
+  $h1: (size: 4rem, line-height: 1.1, letter-spacing: normal, weight: 700)
+  $flex-gutter-md: 1.5em
+  $animate-duration: 1s
+  $generic-border-radius: 0
 AdminLTE adminlte src/scss/adminlte.scss node_modules
 Video.js video.js src/css/video-js.scss node_modules
 Reveal.js reveal.js css/reveal.scss .

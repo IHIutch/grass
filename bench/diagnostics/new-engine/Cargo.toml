@@ -34,5 +34,5 @@ strip = false
 # For the `spec` mode: panics can be caught and overflows are found.
 [profile.spec]
 inherits = "dev"
-opt-level = 1
+opt-level = 2
 debug = 1

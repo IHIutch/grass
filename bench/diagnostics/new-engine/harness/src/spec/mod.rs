@@ -5,7 +5,7 @@
 //! It also finds what must never happen, whatever the score: anything wrong
 //! that is not a refusal.
 
-mod cases;
+pub mod cases;
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -58,9 +58,7 @@ fn first_line(text: &str) -> String {
 }
 
 fn judge(input: &Input, cases: &Cases, root: &Path, case: &Path) -> Outcome {
-    let paths = [root.to_str().unwrap().to_owned()];
-    let entry = case.to_str().unwrap();
-    let run = || std::panic::catch_unwind(AssertUnwindSafe(|| input.compile_entry("new", entry, &paths)));
+    let run = || std::panic::catch_unwind(AssertUnwindSafe(|| input.answer_of(case, case.parent().unwrap())));
     let mut messages = String::new();
     let ours = run().map(|answer| {
         messages = answer.messages.iter().flat_map(|m| [m, "\n"]).collect();
@@ -117,6 +115,7 @@ fn judge(input: &Input, cases: &Cases, root: &Path, case: &Path) -> Outcome {
 /// pass. Returns whether nothing is wrong and no case got lost.
 pub fn run(root: &Path, mut input: Input, filter: &str, list: &str) -> bool {
     input.mode = Mode::Verbose;
+    input.load_paths = vec![root.to_str().unwrap().to_owned()];
     let mut cases = Cases::collect(root, &mut input);
     if list == "names" {
         cases.all.iter().for_each(|c| println!("{}", c.name));

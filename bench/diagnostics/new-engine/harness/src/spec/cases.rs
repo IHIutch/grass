@@ -1,12 +1,11 @@
-//! The cases of sass-spec: those of `run-sass-specs.py` in the root of the
-//! repository, under the same names.
+//! The cases of sass-spec.
 
 use std::{
     collections::HashMap,
     path::{Path, PathBuf},
 };
 
-use crate::{add, load, Input};
+use crate::{is_stylesheet, Input};
 
 const EXPECTED: [&str; 4] = ["output.css", "error", "warning", "options.yml"];
 const INPUTS: [&str; 2] = ["input.scss", "input.sass"];
@@ -43,7 +42,7 @@ impl Cases {
                 }
             }
         }
-        load(root, input);
+        input.load(root);
         let Cases { all, texts } = &mut cases;
         let beside = |case: &Case, name: &str| texts.get(&case.path.with_file_name(name));
         all.retain(|c| {
@@ -79,8 +78,8 @@ impl Cases {
             if is_expected(&path) {
                 self.texts.insert(path.clone(), body.to_owned());
             }
-            if [".scss", ".sass", ".css"].iter().any(|e| name.ends_with(e)) {
-                add(input, &path, body.as_bytes().to_vec());
+            if is_stylesheet(name) {
+                input.add(&path, body.as_bytes().to_vec());
             }
             if INPUTS.iter().any(|input| path.ends_with(input)) {
                 let test = name[..name.len() - INPUTS[0].len()].trim_end_matches('/');

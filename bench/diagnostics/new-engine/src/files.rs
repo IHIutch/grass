@@ -24,7 +24,7 @@ impl Hasher for PathHasher {
 }
 
 /// Source files, already in memory.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct FileTree {
     files: HashMap<String, Vec<u8>, BuildHasherDefault<PathHasher>>,
     /// Whether any file is only for `@import`.

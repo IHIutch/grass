@@ -3,22 +3,17 @@
 //! per call. Grass only shows how fast the engine is. It follows an earlier
 //! version of Dart Sass, so its output may differ.
 //!
-//! compare <mode> --root DIR --entry FILE [--entry-text FILE] [options]
+//! compare <mode> --root DIR --entry FILE [options]
 //!
 //! Modes:
-//!   time   alternate the engines; report median, p95 and instructions
 //!   css    print one engine's CSS (--a), and its messages to stderr
-//!   map    print the source map of one engine (--a): the files, then the
-//!          mappings
+//!   time   alternate the engines; report median, p95 and instructions
 //!   peak   peak memory of one compile in a fresh process (--a)
-//!   loop   compile repeatedly with one engine, for a profiler (--a)
-//!   spec   compare on every case of a sass-spec directory (--root); --entry
-//!          filters by path, and --a all, names or update does what it does in
-//!          gates/spec.sh. Build with `--profile spec`, which can catch panics.
-//!   serve  compile what the fuzzers send, see serve.rs
+//!   loop   compile for some seconds (--rounds) with one engine, for a profiler
+//!   spec, projects, cost, crash   see spec/mod.rs, projects.rs and crash.rs
 //!
-//! `--host yes` adds the functions and importers of host.rs to the engine, and
-//! `--compressed yes` compresses the CSS.
+//! `--job DIR` takes the entry of a project from a directory that
+//! gates/expected.mjs wrote. `--compressed yes` compresses the CSS.
 //!
 //! `--mode` picks what a compile gives:
 //!   quiet     only the CSS, the default
@@ -26,10 +21,9 @@
 //!             engine leaves out repeated deprecations as Dart Sass does
 //!   map       the same as messages, and a source map
 //!   verbose   the same as messages with all deprecations
-//!   all       everything
 
-mod host;
-mod serve;
+mod crash;
+mod projects;
 mod spec;
 
 use std::{
@@ -57,10 +51,7 @@ impl grass_compiler::Fs for MemFs {
         self.files.contains_key(path)
     }
     fn read(&self, path: &Path) -> io::Result<Vec<u8>> {
-        self.files
-            .get(path)
-            .cloned()
-            .ok_or_else(|| io::ErrorKind::NotFound.into())
+        self.files.get(path).cloned().ok_or_else(|| io::ErrorKind::NotFound.into())
     }
 }
 
@@ -75,29 +66,14 @@ fn usage() -> libc::rusage_info_v4 {
     }
 }
 
-fn counters() -> (u64, u64) {
-    let info = usage();
-    (info.ri_instructions, info.ri_cycles)
-}
-
-fn peak_footprint() -> u64 {
-    usage().ri_lifetime_max_phys_footprint
-}
-
 /// What a compile gives besides the CSS.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
 enum Mode {
+    #[default]
     Quiet,
     Messages,
     Map,
     Verbose,
-    All,
-}
-
-impl Mode {
-    fn maps(self) -> bool {
-        matches!(self, Mode::Map | Mode::All)
-    }
 }
 
 /// What a compile gave.
@@ -105,123 +81,114 @@ struct Answer {
     /// The CSS or the text of the error.
     css: Result<String, String>,
     messages: Vec<String>,
-    /// Writes down the map: the files, one per line, and then the mappings.
-    map: Option<Box<dyn Fn() -> String>>,
+    /// The files, one per line, and then the mappings.
+    map: String,
 }
 
 /// Keeps what Grass has to say.
 #[derive(Debug, Default)]
 struct Collector(RefCell<Vec<(grass_compiler::codemap::SpanLoc, String)>>);
 
-impl Collector {
-    fn add(&self, location: grass_compiler::codemap::SpanLoc, message: &str) {
-        self.0.borrow_mut().push((location, message.to_owned()));
-    }
-}
-
 impl grass_compiler::Logger for Collector {
     fn debug(&self, location: grass_compiler::codemap::SpanLoc, message: &str) {
-        self.add(location, message);
+        self.0.borrow_mut().push((location, message.to_owned()));
     }
     fn warn(&self, location: grass_compiler::codemap::SpanLoc, message: &str) {
-        self.add(location, message);
+        self.debug(location, message);
     }
 }
 
+#[derive(Default)]
 struct Input {
     mode: Mode,
     grass: MemFs,
     new: new_engine::FileTree,
     entry: String,
     load_paths: Vec<String>,
-    /// Messages show paths from here, or from the entry if it is empty.
     directory: String,
-    /// Whether the engine gets the functions and importers of host.rs.
-    host: bool,
     compressed: bool,
 }
 
 impl Input {
+    /// The CSS of an engine. The map stays as the engine gives it.
     fn compile(&self, engine: &str) -> Result<String, String> {
-        self.answer(engine).css
-    }
-
-    fn answer(&self, engine: &str) -> Answer {
-        self.compile_entry(engine, &self.entry, &self.load_paths)
-    }
-
-    fn compile_entry(&self, engine: &str, entry: &str, load_paths: &[String]) -> Answer {
-        match engine {
-            "grass" => {
-                let mut options = grass_compiler::Options::default().fs(&self.grass);
-                let logger = Collector::default();
-                options = if self.mode == Mode::Quiet { options.quiet(true) } else { options.logger(&logger) };
-                for path in load_paths {
-                    options = options.load_path(path);
-                }
-                let options = options.source_map(self.mode.maps());
-                let options = if self.compressed { options.style(grass_compiler::OutputStyle::Compressed) } else { options };
-                let (css, map) = match grass_compiler::from_path_with_source_map(entry, &options) {
-                    Ok((css, map)) => (Ok(css), map),
-                    Err(e) => (Err(e.to_string()), None),
-                };
-                // Grass worked out the places. Putting them in the text is not
-                // part of what it does.
-                let messages = logger.0.into_inner().into_iter().map(|(_, text)| text).collect();
-                // Its mappings are only in a JSON text.
-                let map = map.map(|map| Box::new(move || map.to_json(None, false)) as Box<dyn Fn() -> String>);
-                Answer { css, messages, map }
-            }
-            "new" => {
-                let mut directory = self.directory.clone();
-                if directory.is_empty() {
-                    directory = Path::new(entry).parent().unwrap().to_str().unwrap().to_owned();
-                }
-                let style = new_engine::Style { ascii: true, directory };
-                let messages = match self.mode {
-                    Mode::Quiet => new_engine::Messages::None,
-                    Mode::Messages | Mode::Map => new_engine::Messages::Some,
-                    Mode::Verbose | Mode::All => new_engine::Messages::All,
-                };
-                let host = host::TestHost::new(&self.grass.files, Path::new(entry).parent().unwrap());
-                let (functions, importers) = if self.host { (host.functions(), host.importers()) } else { Default::default() };
-                let options = new_engine::Options {
-                    load_paths,
-                    style,
-                    messages,
-                    source_map: self.mode.maps(),
-                    compressed: self.compressed,
-                    functions: &functions,
-                    importers: &importers,
-                };
-                match new_engine::compile(&self.new, entry, &options) {
-                    Ok(output) => {
-                        let map = output.map.map(|map| {
-                            let write = move || map.sources.iter().chain([&map.mappings]).cloned().collect::<Vec<_>>().join("\n");
-                            Box::new(write) as Box<dyn Fn() -> String>
-                        });
-                        Answer { css: Ok(output.css), messages: output.messages, map }
-                    }
-                    Err(e) => {
-                        let refused = if e.unsupported { "unsupported: " } else { "" };
-                        Answer { css: Err(format!("{refused}{}", e.text)), messages: e.messages, map: None }
-                    }
-                }
-            }
-            _ => panic!("unknown engine {engine}"),
+        if engine == "new" {
+            return self.run(Path::new(&self.entry), Path::new(&self.directory)).map(|output| output.css).map_err(|e| e.text);
         }
+        let logger = Collector::default();
+        let mut options = grass_compiler::Options::default().fs(&self.grass).source_map(self.mode == Mode::Map);
+        options = if self.mode == Mode::Quiet { options.quiet(true) } else { options.logger(&logger) };
+        for path in &self.load_paths {
+            options = options.load_path(path);
+        }
+        if self.compressed {
+            options = options.style(grass_compiler::OutputStyle::Compressed);
+        }
+        let (css, _map) = grass_compiler::from_path_with_source_map(&self.entry, &options).map_err(|e| e.to_string())?;
+        Ok(css)
+    }
+
+    /// Messages show paths from `directory`.
+    fn run(&self, entry: &Path, directory: &Path) -> Result<new_engine::Output, new_engine::Failure> {
+        let options = new_engine::Options {
+            load_paths: &self.load_paths,
+            style: new_engine::Style { ascii: true, directory: directory.to_str().unwrap().to_owned() },
+            messages: match self.mode {
+                Mode::Quiet => new_engine::Messages::None,
+                Mode::Messages | Mode::Map => new_engine::Messages::Some,
+                Mode::Verbose => new_engine::Messages::All,
+            },
+            source_map: self.mode == Mode::Map,
+            compressed: self.compressed,
+            ..Default::default()
+        };
+        new_engine::compile(&self.new, entry.to_str().unwrap(), &options)
+    }
+
+    fn answer(&self) -> Answer {
+        self.answer_of(Path::new(&self.entry), Path::new(&self.directory))
+    }
+
+    fn answer_of(&self, entry: &Path, directory: &Path) -> Answer {
+        match self.run(entry, directory) {
+            Ok(output) => {
+                let map = output.map.map(|map| map.sources.iter().chain([&map.mappings]).cloned().collect::<Vec<_>>().join("\n"));
+                Answer { css: Ok(output.css), messages: output.messages, map: map.unwrap_or_default() }
+            }
+            Err(e) => {
+                let refused = if e.unsupported { "unsupported: " } else { "" };
+                Answer { css: Err(format!("{refused}{}", e.text)), messages: e.messages, map: String::new() }
+            }
+        }
+    }
+
+    /// Adds every stylesheet below `root`.
+    fn load(&mut self, root: &Path) {
+        let mut stack = vec![root.to_path_buf()];
+        while let Some(dir) = stack.pop() {
+            self.grass.dirs.insert(dir.clone());
+            for entry in std::fs::read_dir(&dir).unwrap() {
+                let path = entry.unwrap().path();
+                let name = path.file_name().unwrap().to_string_lossy().into_owned();
+                if path.is_dir() {
+                    if ![".git", "docs", "site", "dist"].contains(&&name[..]) {
+                        stack.push(path);
+                    }
+                } else if is_stylesheet(&name) {
+                    self.add(&path, std::fs::read(&path).unwrap());
+                }
+            }
+        }
+    }
+
+    fn add(&mut self, path: &Path, bytes: Vec<u8>) {
+        self.new.insert(path.to_str().unwrap().to_owned(), bytes.clone());
+        self.grass.files.insert(path.to_path_buf(), bytes);
     }
 }
 
-fn parse_mode(name: &str) -> Mode {
-    match name {
-        "quiet" => Mode::Quiet,
-        "messages" => Mode::Messages,
-        "map" => Mode::Map,
-        "all" => Mode::All,
-        "verbose" => Mode::Verbose,
-        _ => panic!("unknown mode {name}"),
-    }
+fn is_stylesheet(name: &str) -> bool {
+    [".scss", ".sass", ".css"].iter().any(|e| name.ends_with(e))
 }
 
 fn normalize(path: &Path) -> PathBuf {
@@ -238,103 +205,61 @@ fn normalize(path: &Path) -> PathBuf {
     out
 }
 
-fn load(root: &Path, input: &mut Input) {
-    let mut stack = vec![root.to_path_buf()];
-    while let Some(dir) = stack.pop() {
-        input.grass.dirs.insert(dir.clone());
-        for entry in std::fs::read_dir(&dir).unwrap() {
-            let path = entry.unwrap().path();
-            let name = path.file_name().unwrap().to_string_lossy().into_owned();
-            if path.is_dir() {
-                if name != ".git" && name != "docs" && name != "site" && name != "dist" {
-                    stack.push(path);
-                }
-            } else if path.to_str().unwrap().contains("/host:") || [".scss", ".sass", ".css"].iter().any(|e| name.ends_with(e)) {
-                add(input, &path, std::fs::read(&path).unwrap());
-            }
-        }
-    }
-}
-
-fn add(input: &mut Input, path: &Path, bytes: Vec<u8>) {
-    input
-        .new
-        .insert(path.to_str().unwrap().to_owned(), bytes.clone());
-    input.grass.files.insert(path.to_path_buf(), bytes);
-}
-
-fn hash(s: &str) -> u64 {
-    s.bytes().fold(0xcbf2_9ce4_8422_2325, |h, b| {
-        (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3)
-    })
-}
-
 fn first_difference(a: &str, b: &str) -> String {
     let (la, lb): (Vec<_>, Vec<_>) = (a.lines().collect(), b.lines().collect());
-    let at = (0..la.len().max(lb.len()))
-        .find(|&i| la.get(i) != lb.get(i))
-        .unwrap_or(la.len());
+    let at = (0..la.len().max(lb.len())).find(|&i| la.get(i) != lb.get(i)).unwrap_or(la.len());
     let show = |l: &[&str]| l[at.saturating_sub(4).min(l.len())..(at + 4).min(l.len())].join("\n");
     format!("line {}\n--- a\n{}\n--- b\n{}", at + 1, show(&la), show(&lb))
 }
 
 fn main() {
     let mut args = std::env::args().skip(1);
-    let mode = args.next().expect("mode");
-    if mode == "serve" {
-        return serve::run();
-    }
-    let (mut a, mut b) = ("grass".to_owned(), "new".to_owned());
-    let (mut rounds, mut warmups) = (60usize, 6usize);
-    let (mut root, mut entry, mut entry_text) = (None, None, None);
-    let mut load_paths = Vec::new();
-    let mut mode_of_compile = Mode::Quiet;
-    let (mut host, mut compressed) = (false, false);
+    let what = args.next().expect("mode");
+    let (mut a, mut rounds) = ("new".to_owned(), 60usize);
+    let (mut root, mut entry, mut job) = (None, String::new(), None);
+    let mut input = Input::default();
     while let Some(flag) = args.next() {
         let value = args.next().expect("value");
         match flag.as_str() {
             "--a" => a = value,
-            "--b" => b = value,
             "--rounds" => rounds = value.parse().unwrap(),
-            "--warmups" => warmups = value.parse().unwrap(),
             "--root" => root = Some(value),
-            "--entry" => entry = Some(value),
-            "--entry-text" => entry_text = Some(value),
-            "--mode" => mode_of_compile = parse_mode(&value),
-            "--host" => host = value == "yes",
-            "--compressed" => compressed = value == "yes",
-            "--load-path" => load_paths.push(value),
+            "--entry" => entry = value,
+            "--job" => job = Some(value),
+            "--mode" => {
+                input.mode = match &value[..] {
+                    "quiet" => Mode::Quiet,
+                    "messages" => Mode::Messages,
+                    "map" => Mode::Map,
+                    "verbose" => Mode::Verbose,
+                    _ => panic!("unknown mode {value}"),
+                }
+            }
+            "--compressed" => input.compressed = value == "yes",
+            "--load-path" => input.load_paths.push(value),
             _ => panic!("unknown flag {flag}"),
         }
     }
-    let root = normalize(&std::fs::canonicalize(root.expect("--root")).unwrap());
-    let entry = root.join(entry.expect("--entry"));
-    let mut input = Input {
-        mode: mode_of_compile,
-        grass: MemFs::default(),
-        new: new_engine::FileTree::default(),
-        entry: entry.to_str().unwrap().to_owned(),
-        load_paths: load_paths
-            .iter()
-            .map(|p| root.join(p).to_str().unwrap().to_owned())
-            .collect(),
-        directory: root.to_str().unwrap().to_owned(),
-        host,
-        compressed,
-    };
-    if mode == "spec" {
-        input.directory.clear();
-        let filter = entry.strip_prefix(&root).unwrap().to_str().unwrap().to_owned();
-        std::process::exit(i32::from(!spec::run(&root, input, &filter, &a)));
-    }
-    load(&root, &mut input);
-    if let Some(text) = entry_text {
-        add(&mut input, &entry, std::fs::read(text).unwrap());
+    if let Some(job) = job {
+        projects::Job::read(job.into()).load(&mut input);
+    } else {
+        let root = std::fs::canonicalize(root.expect("--root")).unwrap();
+        match &what[..] {
+            "spec" => std::process::exit(i32::from(!spec::run(&root, input, &entry, &a))),
+            "projects" => std::process::exit(i32::from(!projects::run(&root, &entry))),
+            "cost" => return projects::cost(&root, &entry),
+            "crash" => std::process::exit(i32::from(!crash::run(&root, rounds, entry.parse().expect("a seed")))),
+            _ => {}
+        }
+        input.load(&root);
+        input.entry = root.join(entry).to_str().unwrap().to_owned();
+        input.load_paths.iter_mut().for_each(|p| *p = normalize(&root.join(&*p)).to_str().unwrap().to_owned());
+        input.directory = root.to_str().unwrap().to_owned();
     }
 
-    match mode.as_str() {
+    match &what[..] {
         "css" => {
-            let answer = input.answer(&a);
+            let answer = input.answer();
             answer.messages.iter().for_each(|m| eprintln!("{m}"));
             match answer.css {
                 Ok(css) => print!("{css}"),
@@ -344,63 +269,48 @@ fn main() {
                 }
             }
         }
-        "map" => {
-            input.mode = Mode::Map;
-            let map = input.answer(&a).map.expect("a map");
-            println!("{}", map());
-        }
         "peak" => {
-            let before = peak_footprint();
-            let css = input.compile(&a).unwrap();
-            println!("{a}: peak footprint grew {:.2} MiB (css {} bytes)",
-                (peak_footprint() - before) as f64 / 1048576.0, css.len());
+            let before = usage().ri_lifetime_max_phys_footprint;
+            input.compile(&a).unwrap();
+            let grew = usage().ri_lifetime_max_phys_footprint - before;
+            println!("{a}: peak footprint grew {:.2} MiB", grew as f64 / 1048576.0);
         }
         "loop" => {
             let start = Instant::now();
-            let mut n = 0;
             while start.elapsed().as_secs_f64() < rounds as f64 {
                 std::hint::black_box(input.compile(&a).unwrap());
-                n += 1;
             }
-            println!("{n} compiles, {:.3} ms each", start.elapsed().as_secs_f64() * 1e3 / n as f64);
         }
         "time" => {
-            let engines = [&a, &b];
-            let mut times = [Vec::new(), Vec::new()];
-            let mut instr = [Vec::new(), Vec::new()];
-            let mut hashes = [0, 0];
-            for round in 0..warmups + rounds {
+            const ENGINES: [&str; 2] = ["grass", "new"];
+            const WARMUPS: usize = 6;
+            let (mut times, mut counts) = ([vec![], vec![]], [vec![], vec![]]);
+            let mut css = [String::new(), String::new()];
+            for round in 0..WARMUPS + rounds {
                 for step in 0..2 {
                     let i = (round + step) % 2;
-                    let c0 = counters();
-                    let t = Instant::now();
-                    let css = std::hint::black_box(input.compile(engines[i]));
-                    let ms = t.elapsed().as_secs_f64() * 1e3;
-                    let c1 = counters();
-                    let css = css.unwrap_or_else(|e| panic!("{}: {e}", engines[i]));
-                    hashes[i] = hash(&css);
-                    if round >= warmups {
-                        times[i].push(ms);
-                        instr[i].push((c1.0 - c0.0) as f64 / 1e6);
+                    let before = usage().ri_instructions;
+                    let start = Instant::now();
+                    let result = std::hint::black_box(input.compile(ENGINES[i]));
+                    let time = start.elapsed().as_secs_f64() * 1e3;
+                    let count = (usage().ri_instructions - before) as f64 / 1e6;
+                    css[i] = result.unwrap_or_else(|e| panic!("{}: {e}", ENGINES[i]));
+                    if round >= WARMUPS {
+                        times[i].push(time);
+                        counts[i].push(count);
                     }
                 }
             }
-            let mut med = [[0.0; 2]; 2];
             for i in 0..2 {
                 times[i].sort_by(f64::total_cmp);
-                instr[i].sort_by(f64::total_cmp);
-                med[i] = [times[i][rounds / 2], instr[i][rounds / 2]];
+                counts[i].sort_by(f64::total_cmp);
                 println!(
-                    "{:<6} median {:8.3} ms  p95 {:8.3} ms  min {:8.3} ms  {:9.3} M instructions  css {:016x}",
-                    engines[i], med[i][0], times[i][rounds * 95 / 100], times[i][0], med[i][1], hashes[i]
+                    "{:<6} median {:8.3} ms  p95 {:8.3} ms  {:9.3} M instructions",
+                    ENGINES[i], times[i][rounds / 2], times[i][rounds * 95 / 100], counts[i][rounds / 2]
                 );
             }
-            println!(
-                "{} is {:.2}x faster than {} ({:.2}x fewer instructions); output {}",
-                b, med[0][0] / med[1][0], a, med[0][1] / med[1][1],
-                if hashes[0] == hashes[1] { "same" } else { "DIFFERENT" }
-            );
+            println!("output {}", if css[0] == css[1] { "same" } else { "DIFFERENT" });
         }
-        _ => panic!("unknown mode {mode}"),
+        _ => panic!("unknown mode {what}"),
     }
 }
