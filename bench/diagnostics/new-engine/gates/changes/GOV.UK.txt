@@ -1,0 +1,11 @@
+# from packages/govuk-frontend/src/govuk as: @use "index" with (%);
+$govuk-assets-path: "/static/"
+$govuk-global-styles: true
+$govuk-font-family: (arial, sans-serif)
+$govuk-page-width: 1200px
+$govuk-gutter: 24px
+$govuk-border-width: 6px
+$govuk-output-custom-properties: false
+$govuk-root-font-size: 10px
+$govuk-functional-colours: (brand: #7a1fa2)
+$govuk-include-default-font-face: false

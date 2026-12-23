@@ -1,0 +1,11 @@
+# from packages as: @use "uswds-core" with (%); @forward "uswds";
+$theme-color-primary-family: "red-warm"
+$theme-image-path: "/img"
+$theme-respect-user-font-size: false
+$theme-utility-breakpoints: ("card": true, "tablet": false)
+$theme-focus-color: "red-50v"
+$theme-column-gap-lg: 4
+$theme-font-type-sans: "public-sans"
+$utilities-use-important: true
+$theme-body-background-color: "base-lightest"
+$output-these-utilities: ("margin", "color")

@@ -31,6 +31,16 @@ inspect > "$tmp/inspect-output" 2>&1 & inspected=$!
 gates/changes.sh "$B" > "$tmp/settings" 2>&1 & settings=$!
 gates/changes.sh "$1/bulma" gates/bulma-changes.txt > "$tmp/Bulma-settings" 2>&1 & bulma_settings=$!
 gates/messages.sh "$1" $done > "$tmp/messages" 2>&1 & messages=$!
+others() {
+  local name folder rest failed=0
+  while read -r name folder rest; do
+    [ -f "gates/changes/$name.txt" ] || continue
+    gates/changes.sh "$1/$folder" "gates/changes/$name.txt" > "$tmp/changes.$name" 2>&1 || { failed=1; grep -v "same as Dart Sass |" "$tmp/changes.$name"; }
+  done < gates/projects.txt
+  echo "$(cat "$tmp"/changes.* | grep -c "same as Dart Sass |") settings of $(ls "$tmp"/changes.* | wc -l | tr -d ' ') other projects are the same as Dart Sass"
+  return $failed
+}
+others "$1" > "$tmp/other-settings" 2>&1 & other_settings=$!
 maps=()
 for group in "Bootstrap Font-Awesome Mastodon" "Bulma Tabler USWDS" "Grafana GOV.UK" "Vuetify Quasar"; do
   node gates/maps.mjs "$1" $group > "$tmp/source-maps-${#maps[@]}" 2>&1 & maps+=($!)
@@ -44,6 +54,7 @@ report Bulma-Grass $bulma_grass
 report inspect-output $inspected
 report settings $settings
 report Bulma-settings $bulma_settings
+report other-settings $other_settings
 report messages $messages
 for i in "${!maps[@]}"; do report "source-maps-$i" "${maps[i]}"; done
 report sass-spec $spec && sed 's/^/      /' "$tmp/sass-spec"
