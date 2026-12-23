@@ -322,7 +322,7 @@ impl<'a> Values<'a> {
     #[inline]
     pub fn symbol_of(&mut self, id: u32) -> u32 {
         let name = self.strs.get(id);
-        if name.contains('_') { self.strs.intern(&name.replace('_', "-")) } else { id }
+        if find_byte(b'_', name.as_bytes()) < name.len() { self.strs.intern(&name.replace('_', "-")) } else { id }
     }
 
     /// Gives the user function or mixin with the next id its name.
@@ -611,6 +611,12 @@ impl<'a> Values<'a> {
     /// Multiplies (or divides) two numbers with their units.
     pub fn num_mul(&mut self, (u1, a): (u32, f64), (u2, b): (u32, f64), divide: bool) -> V {
         let mut n = if divide { a / b } else { a * b };
+        if u2 == 0 {
+            return V::Num(u1, n);
+        }
+        if u1 == 0 && !divide {
+            return V::Num(u2, n);
+        }
         let mut left = self.unit_parts(u1);
         let right = self.unit_parts(u2);
         let (mut num, mut den) = if divide { (right.den, right.num) } else { (right.num, right.den) };
@@ -765,7 +771,7 @@ pub(super) struct Places(Option<Table<u64, usize>>);
 impl Places {
     /// For a map that gets at most `len` entries.
     pub(super) fn for_len(len: usize) -> Self {
-        Places((len > 16).then(Table::default))
+        Places((len > 16).then(|| Table::with_capacity_and_hasher(len, Default::default())))
     }
 
     pub(super) fn find(&self, v: &Values, entries: &[MapEntry], key: V, hash: u64) -> Option<usize> {

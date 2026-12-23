@@ -834,8 +834,10 @@ impl<'a> Parser<'_, 'a> {
                 items.push(self.space_expression()?);
             }
             self.list(items, Sep::Comma, false)
-        } else {
+        } else if self.in_calc {
             self.push(Expr::Paren(first))
+        } else {
+            first
         };
         self.expect(b')')?;
         // These divide wherever the parentheses are.

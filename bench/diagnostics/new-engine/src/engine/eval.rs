@@ -978,6 +978,17 @@ impl<'a> Engine<'a> {
         // The body can change the variable that holds the list.
         let origin = self.origin_if_on(each.list);
         let slot = |e: &Self, i: u32| e.ast.extra[(each.vars + i) as usize];
+        if let (K::Map(m), 2) = (v.k(), each.vars_len) {
+            for entry in self.v.map_at(m).entries() {
+                let (a, b) = (slot(self, 0), slot(self, 1));
+                self.set_item(a, entry.key, each.list, origin);
+                self.set_item(b, entry.value, each.list, origin);
+                if self.exec(each.body)? {
+                    return Ok(true);
+                }
+            }
+            return Ok(false);
+        }
         let list = self.v.as_list(v);
         for &item in list.items() {
             if each.vars_len == 1 {
@@ -1066,8 +1077,10 @@ impl<'a> Engine<'a> {
 
     #[inline(always)]
     fn text_as(&mut self, t: Tpl, what: As) -> R<u32> {
-        if t.len == 0 {
-            return Ok(0);
+        match self.ast.extra[t.start as usize..(t.start + t.len) as usize] {
+            [] => return Ok(0),
+            [only] if only & EXPR == 0 => return Ok(only),
+            _ => {}
         }
         let mark = self.v.draft();
         self.append_template(t, what)?;

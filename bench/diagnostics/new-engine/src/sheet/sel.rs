@@ -943,90 +943,87 @@ impl Sels {
     /// Replaces `&` with `parent`, or nests below it if there is no `&`.
     /// A selector with `&` takes only its parent's line breaks.
     pub fn resolve<'a>(&mut self, v: &mut Values<'a>, sel: u32, parent: u32, implicit: bool) -> R<u32> {
-        let info = self.lists[sel as usize];
         if parent == NONE {
             return Ok(sel);
         }
-        let parents = self.lists[parent as usize];
-        let mut done: Vec<Complex> = Vec::with_capacity((info.len * parents.len) as usize);
-        // Where the results of each complex selector end in `done`.
-        let mut counts: Vec<usize> = Vec::with_capacity(info.len as usize);
-        for i in info.start..info.start + info.len {
+        let (info, parents) = (self.lists[sel as usize], self.lists[parent as usize]);
+        // The simple selectors with `&` in their arguments, and what those
+        // become.
+        let mut inner = Vec::new();
+        for i in info.start..info.start + if info.has_parent { info.len } else { 0 } {
             let c = self.complexes[i as usize];
-            let (from, to) = (c.start as usize, (c.start + c.len) as usize);
-            let has_parent = self.tokens[from..to].iter().any(|&t| self.has_parent(t));
-            if !has_parent {
-                if !implicit {
-                    done.push(c);
-                    counts.push(done.len());
+            for at in c.start..c.start + c.len {
+                let t = self.tokens[at as usize];
+                if self.has_parent(t) && !self.is_parent(t) {
+                    let list = self.resolve(v, self.simples[t as usize].inner, parent, false)?;
+                    inner.push((at as usize, self.simple_with(v, t, list)));
+                }
+            }
+        }
+        let count = parents.len as usize;
+        let first = self.complexes.len();
+        // The first result of each, then the second of each, and so on.
+        for round in 0.. {
+            let before = self.complexes.len();
+            for i in info.start..info.start + info.len {
+                let c = self.complexes[i as usize];
+                let own = c.start as usize..(c.start + c.len) as usize;
+                let has_parent = info.has_parent && self.tokens[own.clone()].iter().any(|&t| self.has_parent(t));
+                if !has_parent && !implicit {
+                    if round == 0 {
+                        self.complexes.push(c);
+                    }
                     continue;
                 }
-                for j in parents.start..parents.start + parents.len {
-                    let p = self.complexes[j as usize];
-                    let start = self.tokens.len();
+                // Every `&` multiplies the results.
+                let mut results = if has_parent {
+                    count.saturating_pow(self.tokens[own.clone()].iter().filter(|&&t| self.is_parent(t)).count() as u32)
+                } else {
+                    count
+                };
+                if round >= results {
+                    continue;
+                }
+                let start = self.tokens.len();
+                let mut line_break = c.line_break && !has_parent;
+                if !has_parent {
+                    let p = self.complexes[parents.start as usize + round];
+                    line_break |= p.line_break;
                     self.tokens.extend_from_within(p.start as usize..(p.start + p.len) as usize);
-                    if self.tokens[from] < COMB && self.tokens[self.tokens.len() - 1] < COMB {
+                    if self.tokens[own.start] < COMB && self.tokens[self.tokens.len() - 1] < COMB {
                         self.tokens.push(DESC);
                     }
-                    self.tokens.extend_from_within(from..to);
-                    done.push(self.close_complex(start, c.line_break || p.line_break));
-                }
-                counts.push(done.len());
-                continue;
-            }
-            // General case: every `&` multiplies the results.
-            let all = self.tokens[from..to].to_vec();
-            let mut results: Vec<(Vec<u32>, bool)> = vec![(Vec::new(), false)];
-            for (i, &t) in all.iter().enumerate() {
-                if t == DESC {
-                    // A parent may have ended with another one.
-                    results.iter_mut().filter(|r| *r.0.last().unwrap() < COMB).for_each(|r| r.0.push(t));
-                } else if !self.has_parent(t) {
-                    results.iter_mut().for_each(|r| r.0.push(t));
-                } else if self.simples[t as usize].kind == SimpleKind::Parent {
-                    let mut next = Vec::with_capacity(results.len() * parents.len as usize);
-                    let next_token = all.get(i + 1).copied();
-                    for (tokens, line_break) in &results {
-                        for j in parents.start..parents.start + parents.len {
-                            let p = self.complexes[j as usize];
-                            let this = ((j - parents.start) as usize, p);
-                            let start = self.tokens.len();
-                            self.tokens.extend_from_slice(tokens);
+                    self.tokens.extend_from_within(own);
+                } else {
+                    for at in own.clone() {
+                        let t = self.tokens[at];
+                        if self.is_parent(t) {
+                            results /= count;
+                            let j = round / results % count;
+                            let p = self.complexes[parents.start as usize + j];
+                            line_break |= p.line_break;
                             self.tokens.extend_from_within(p.start as usize..(p.start + p.len) as usize);
-                            self.apply_suffix(v, t, this)?;
-                            self.after_combinator(v, next_token, t, this)?;
-                            next.push((self.tokens.split_off(start), *line_break || p.line_break));
+                            self.apply_suffix(v, t, (j, p))?;
+                            if at + 1 < own.end
+                                && self.tokens[at + 1] < COMB
+                                && self.tokens[self.tokens.len() - 1] >= COMB
+                            {
+                                return self.no_parent(v, t, (j, p));
+                            }
+                        } else if t != DESC || self.tokens[self.tokens.len() - 1] < COMB {
+                            // A parent may have ended with a combinator.
+                            self.tokens.push(inner.iter().find(|i| i.0 == at).map_or(t, |i| i.1));
                         }
                     }
-                    results = next;
-                } else {
-                    let simple = self.simples[t as usize];
-                    let inner = self.resolve(v, simple.inner, parent, false)?;
-                    let id = self.simple_with(v, t, inner);
-                    results.iter_mut().for_each(|r| r.0.push(id));
                 }
+                let c = self.close_complex(start, line_break);
+                self.complexes.push(c);
             }
-            for (tokens, line_break) in results {
-                let start = self.tokens.len();
-                self.tokens.extend_from_slice(&tokens);
-                done.push(self.close_complex(start, line_break));
+            if self.complexes.len() == before {
+                break;
             }
-            counts.push(done.len());
         }
-        let start = self.complexes.len();
-        // The first result of each, then the second of each, and so on.
-        let mut round = 0;
-        while self.complexes.len() - start < done.len() {
-            let mut from = 0;
-            for &to in &counts {
-                if from + round < to {
-                    self.complexes.push(done[from + round]);
-                }
-                from = to;
-            }
-            round += 1;
-        }
-        Ok(self.close_list(start))
+        Ok(self.close_list(first))
     }
 
     /// The parts of a list that have combinators in wrong places. `born` says
@@ -1085,18 +1082,8 @@ impl Sels {
         }
     }
 
-    /// Whether the parent `p` just pushed for `child`, a `&`, ends with a
-    /// combinator, so that the space after `&` goes. Nothing but another
-    /// combinator may come `next`.
-    #[inline(always)]
-    fn after_combinator(&self, v: &Values, next: Option<u32>, child: u32, p: (usize, Complex)) -> R<bool> {
-        if self.tokens[self.tokens.len() - 1] < COMB {
-            return Ok(false);
-        }
-        if next.is_some_and(|t| t < COMB) {
-            return self.no_parent(v, child, p);
-        }
-        Ok(next == Some(DESC))
+    fn is_parent(&self, token: u32) -> bool {
+        token < COMB && self.simples[token as usize].kind == SimpleKind::Parent
     }
 
     /// Fails because the parent `p` ends with a combinator.

@@ -3,20 +3,22 @@
 
 use crate::host::Host;
 use crate::url;
-use crate::values::{Marks, R, Span, Values, error, error_at};
+use crate::values::{Marks, R, Span, Table, Values, error, error_at, find_byte};
 use std::cell::OnceCell;
-use std::collections::HashMap;
 use std::ops::Range;
 use std::rc::Rc;
 
 /// Source files, already in memory.
 #[derive(Clone, Default)]
 pub struct FileTree {
-    files: HashMap<String, Vec<u8>>,
+    files: Table<String, Vec<u8>>,
+    /// Whether any file is only for `@import`.
+    import_only: bool,
 }
 
 impl FileTree {
     pub fn insert(&mut self, path: String, bytes: Vec<u8>) {
+        self.import_only |= path.contains(".import.");
         self.files.insert(path, bytes);
     }
 
@@ -50,7 +52,7 @@ impl FileTree {
         let at = path.rfind('/').map_or(0, |i| i + 1);
         let (dir, name) = path.split_at(at);
         let exact = [".scss", ".sass", ".css"].iter().any(|e| name.ends_with(e));
-        if import {
+        if import && self.import_only {
             let stem = if exact { name.rfind('.').unwrap() } else { name.len() };
             let found = self.resolve_partial(&format!("{dir}{}.import{}", &name[..stem], &name[stem..]), false)?;
             if found.is_some() {
@@ -283,13 +285,6 @@ pub(crate) fn width(text: &str) -> usize {
     if text.is_ascii() { text.len() } else { text.encode_utf16().count() }
 }
 
-/// Where the lines of a text start. A carriage return ends one too if it stands
-/// alone.
-pub(crate) fn line_starts(text: &[u8]) -> impl Iterator<Item = u32> + '_ {
-    let ends = |&i: &usize| text[i] == b'\n' || text[i] == b'\r' && text.get(i + 1) != Some(&b'\n');
-    std::iter::once(0).chain((0..text.len()).filter(ends).map(|i| i as u32 + 1))
-}
-
 /// A text with the places where its lines start.
 #[derive(Clone)]
 pub(crate) struct Lines<'a> {
@@ -299,7 +294,16 @@ pub(crate) struct Lines<'a> {
 
 impl<'a> Lines<'a> {
     pub fn new(text: &'a str) -> Lines<'a> {
-        Lines { text, starts: line_starts(text.as_bytes()).collect() }
+        let (s, mut starts, mut at) = (text.as_bytes(), vec![0], 0);
+        while at < s.len() {
+            at += find_byte(b'\n', &s[at..]) + 1;
+            starts.extend((at <= s.len()).then_some(at as u32));
+        }
+        if starts.len() == 1 {
+            // Files from the first Macs, which only have carriage returns.
+            starts.extend((0..s.len()).filter(|&i| s[i] == b'\r').map(|i| i as u32 + 1));
+        }
+        Lines { text, starts: starts.into() }
     }
 
     pub fn line(&self, n: usize) -> &'a str {

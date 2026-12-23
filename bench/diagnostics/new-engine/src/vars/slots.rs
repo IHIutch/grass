@@ -29,9 +29,14 @@ struct Global {
     name: u32,
 }
 
+fn key(module: u32, member: Member, name: u32) -> u64 {
+    u64::from(module) << 34 | (member as u64) << 32 | u64::from(name)
+}
+
 #[derive(Default)]
 pub struct Slots {
-    names: Table<(u32, Member, u32), u32>,
+    /// By `key`.
+    names: Table<u64, u32>,
     globals: Vec<Global>,
     functions: Vec<u32>,
     mixins: Vec<u32>,
@@ -47,7 +52,7 @@ impl Slots {
     /// The slot of a name. A new name gets a new slot.
     #[inline]
     pub fn of(&mut self, module: u32, member: Member, name: u32) -> u32 {
-        *self.names.entry((module, member, name)).or_insert_with(|| {
+        *self.names.entry(key(module, member, name)).or_insert_with(|| {
             let callables = match member {
                 Member::Function => &mut self.functions,
                 _ => &mut self.mixins,
@@ -69,12 +74,12 @@ impl Slots {
     }
 
     pub fn known(&self, module: u32, member: Member, name: u32) -> Option<u32> {
-        self.names.get(&(module, member, name)).copied()
+        self.names.get(&key(module, member, name)).copied()
     }
 
     /// Makes a name an alias of an existing slot.
     pub fn alias(&mut self, module: u32, member: Member, name: u32, slot: u32) {
-        self.names.insert((module, member, name), slot);
+        self.names.insert(key(module, member, name), slot);
     }
 
     /// The names and slots of the variables of a module.

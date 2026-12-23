@@ -156,7 +156,7 @@ impl Sheet {
                 );
             }
         }
-        if self.at.outer_rule == NONE && !plain {
+        if self.at.outer_rule == NONE && !plain && self.sels.list_has_parent(parsed) {
             self.sels.stands_alone(v, parsed, v.text(text), None)?;
         }
         self.open_selector(v, parsed, span, plain)

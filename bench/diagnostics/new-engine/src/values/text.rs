@@ -232,6 +232,9 @@ impl<'a> Values<'a> {
         } else {
             put(out, infinite(n));
         }
+        if finite && unit < UNIT_COMPLEX {
+            return self.write_unit(out, unit);
+        }
         let ComplexUnit { num, den } = self.unit_parts(unit);
         let [times, by]: [&[u8]; 2] = if form == Form::Short { [b"*1", b"/1"] } else { [b" * 1", b" / 1"] };
         for (i, &u) in num.iter().enumerate() {
@@ -365,7 +368,10 @@ impl<'a> Values<'a> {
 
 /// Printable ASCII only, so it can be written as it is.
 pub fn plain_text(s: &[u8]) -> bool {
-    s.iter().all(|b| (b' '..0x80).contains(b))
+    const ONES: u64 = 0x0101_0101_0101_0101;
+    let (words, rest) = s.as_chunks();
+    let plain = |x: u64| (x | x.wrapping_sub(0x20 * ONES)) & (0x80 * ONES) == 0;
+    words.iter().all(|&word| plain(u64::from_le_bytes(word))) && rest.iter().all(|b| (b' '..0x80).contains(b))
 }
 
 pub fn write_unquoted(out: &mut Vec<u8>, s: &str, form: Form) {
@@ -444,6 +450,12 @@ fn is_private_use(c: char) -> bool {
 }
 
 pub fn write_quoted(out: &mut Vec<u8>, s: &str, form: Form) {
+    if s.bytes().all(|b| (b' '..0x7f).contains(&b) && b != b'"' && b != b'\\') {
+        out.push(b'"');
+        put(out, s.as_bytes());
+        out.push(b'"');
+        return;
+    }
     let quote = if s.contains('"') && !s.contains('\'') { '\'' } else { '"' };
     out.push(quote as u8);
     let mut chars = s.chars().peekable();

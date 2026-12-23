@@ -74,7 +74,7 @@ impl<const MAP: bool> Printer<'_, '_, MAP> {
             (false, true) => ("\u{feff}", [0, 1]),
             (false, false) => ("@charset \"UTF-8\";\n", [1, 0]),
         };
-        let map = MAP.then(|| encode(css.as_bytes(), &self.marks, self.sources, skipped));
+        let map = MAP.then(|| encode(&css, &self.marks, self.sources, skipped));
         Ok((format!("{charset}{css}"), map))
     }
 

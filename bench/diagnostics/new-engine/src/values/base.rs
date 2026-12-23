@@ -244,12 +244,46 @@ pub fn mix(a: u64, b: u64) -> u64 {
 
 #[inline]
 pub fn hash_bytes(s: &[u8]) -> u64 {
-    let (mut h, mut rest) = (s.len() as u64, s);
-    while let Some((word, more)) = rest.split_first_chunk::<8>() {
-        h = mix(h, u64::from_le_bytes(*word));
-        rest = more;
+    let mut h = s.len() as u64;
+    let (pairs, rest) = s.as_chunks::<16>();
+    for &pair in pairs {
+        let pair = u128::from_le_bytes(pair);
+        h = mix(h ^ pair as u64, (pair >> 64) as u64);
     }
-    mix(h, rest.iter().fold(0, |word, &b| word << 8 | u64::from(b)))
+    // Two words that cover the rest.
+    let (a, b) = if let (Some(&a), Some(&b)) = (rest.first_chunk(), rest.last_chunk()) {
+        (u64::from_le_bytes(a), u64::from_le_bytes(b))
+    } else if let (Some(&a), Some(&b)) = (rest.first_chunk(), rest.last_chunk()) {
+        (u32::from_le_bytes(a).into(), u32::from_le_bytes(b).into())
+    } else {
+        (rest.iter().fold(0, |word, &b| word << 8 | u64::from(b)), 0)
+    };
+    mix(h ^ a, b)
+}
+
+/// Where the byte is, or the length if it is nowhere.
+#[inline]
+pub fn find_byte(byte: u8, s: &[u8]) -> usize {
+    const ONES: u64 = 0x0101_0101_0101_0101;
+    let (words, rest) = s.as_chunks();
+    for (i, &word) in words.iter().enumerate() {
+        let x = u64::from_le_bytes(word) ^ (u64::from(byte) * ONES);
+        let found = x.wrapping_sub(ONES) & !x & (0x80 * ONES);
+        if found != 0 {
+            return i * 8 + found.trailing_zeros() as usize / 8;
+        }
+    }
+    rest.iter().position(|&b| b == byte).map_or(s.len(), |i| words.len() * 8 + i)
+}
+
+/// Equality without a call.
+#[inline]
+fn same(a: &[u8], b: &[u8]) -> bool {
+    a.len() == b.len()
+        && match (a.last_chunk::<8>(), b.last_chunk()) {
+            (Some(x), Some(y)) => x == y && a.as_chunks::<8>().0.iter().eq(b.as_chunks().0),
+            _ => a.iter().eq(b),
+        }
 }
 
 /// Hash tables whose keys nobody picks to make them slow.
@@ -263,7 +297,10 @@ impl Hasher for Mixer {
     /// Only follows a text, which counts already.
     fn write_u8(&mut self, _: u8) {}
     fn write_u32(&mut self, n: u32) {
-        self.0 = mix(self.0, u64::from(n));
+        self.write_u64(n.into());
+    }
+    fn write_usize(&mut self, n: usize) {
+        self.write_u64(n as u64);
     }
     fn write_u64(&mut self, n: u64) {
         self.0 = mix(self.0, n);
@@ -315,12 +352,13 @@ pub fn indent(out: &mut Vec<u8>, depth: usize) {
 pub struct Strs<'a> {
     bump: &'a Bump,
     items: Vec<&'a str>,
-    ids: Table<&'a str, u32>,
+    /// Half of the hash of each text, which says where it stands, and its id.
+    table: Vec<(u32, u32)>,
 }
 
 impl<'a> Strs<'a> {
     pub fn new(bump: &'a Bump) -> Self {
-        Strs { bump, items: Vec::new(), ids: Table::default() }
+        Strs { bump, items: Vec::new(), table: vec![(0, NONE); 1 << 14] }
     }
 
     /// Room that lives as long as the texts.
@@ -336,18 +374,44 @@ impl<'a> Strs<'a> {
     /// Interns text that already lives as long as the compile.
     #[inline]
     pub fn intern_static(&mut self, s: &'a str) -> u32 {
-        *self.ids.entry(s).or_insert_with(|| {
-            self.items.push(s);
-            self.items.len() as u32 - 1
-        })
+        self.intern_with(s, |_| s)
     }
 
     #[inline]
     pub fn intern(&mut self, s: &str) -> u32 {
-        match self.ids.get(s) {
-            Some(&id) => id,
-            None => self.intern_static(self.bump.str(s.as_bytes())),
+        self.intern_with(s, |bump| bump.str(s.as_bytes()))
+    }
+
+    /// Where the text with this hash and id stands, or could.
+    #[inline]
+    fn place(&self, tag: u32, is: impl Fn(u32) -> bool) -> usize {
+        let mask = self.table.len() - 1;
+        let mut at = tag as usize & mask;
+        while self.table[at].1 != NONE && !(self.table[at].0 == tag && is(self.table[at].1)) {
+            at = (at + 1) & mask;
         }
+        at
+    }
+
+    /// `make` gives a text that lives as long as the compile.
+    #[inline]
+    fn intern_with(&mut self, s: &str, make: impl FnOnce(&'a Bump) -> &'a str) -> u32 {
+        let tag = (hash_bytes(s.as_bytes()) >> 32) as u32;
+        let at = self.place(tag, |id| same(self.items[id as usize].as_bytes(), s.as_bytes()));
+        if self.table[at].1 != NONE {
+            return self.table[at].1;
+        }
+        let id = self.items.len() as u32;
+        self.items.push(make(self.bump));
+        self.table[at] = (tag, id);
+        if self.items.len() * 2 > self.table.len() {
+            let more = vec![(0, NONE); self.table.len() * 2];
+            for (tag, id) in std::mem::replace(&mut self.table, more).into_iter().filter(|old| old.1 != NONE) {
+                let at = self.place(tag, |_| false);
+                self.table[at] = (tag, id);
+            }
+        }
+        id
     }
 }
 

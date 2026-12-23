@@ -2,7 +2,7 @@
 //! What gets a mapping, and which mappings are left out as redundant, follows
 //! `SourceMapBuffer` of Dart Sass, so that the maps are the same.
 
-use crate::files::{Placer, Sources};
+use crate::files::{Placer, Sources, width};
 use crate::values::*;
 
 /// A piece of CSS that starts at `at` comes from the offset `source` of the
@@ -36,7 +36,7 @@ pub struct Map {
 
 /// Makes the map of `css`, in which `marks` are in order. This many lines and
 /// columns will stand before it.
-pub fn encode(css: &[u8], marks: &[Mark], sources: &Sources, [skipped, columns]: [usize; 2]) -> Map {
+pub fn encode(css: &str, marks: &[Mark], sources: &Sources, [skipped, columns]: [usize; 2]) -> Map {
     let mut to = Encoder { text: Vec::with_capacity(marks.len() * 6 + css.len() / 32), last: [0; 4] };
     to.text.extend(std::iter::repeat_n(b';', skipped));
     let mut placer = Placer::new(sources);
@@ -47,16 +47,12 @@ pub fn encode(css: &[u8], marks: &[Mark], sources: &Sources, [skipped, columns]:
     let (mut source, mut same_line) = ([0; 3], false);
     for &mark in marks {
         let at = mark.at as usize;
-        for &b in &css[reached..at] {
-            if b == b'\n' {
-                to.text.push(b';');
-                (column, to.last[0], same_line) = (0, 0, false);
-            } else {
-                // In UTF-16 units: one for the first byte of a character, and one
-                // more if it has four.
-                column += u32::from(b & 0xc0 != 0x80) + u32::from(b >= 0xf0);
-            }
+        let mut piece = &css[reached..at];
+        while let Some((_, rest)) = piece.split_at_checked(find_byte(b'\n', piece.as_bytes()) + 1) {
+            to.text.push(b';');
+            (piece, column, to.last[0], same_line) = (rest, 0, 0, false);
         }
+        column += width(piece) as u32;
         reached = at;
         if mark.source != GOES_ON {
             // A second mapping of a line to the same line says nothing new.

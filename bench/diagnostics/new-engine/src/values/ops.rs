@@ -63,7 +63,7 @@ impl<'a> Values<'a> {
 
     /// Converts `b` to the unit of `a`. Returns the result's unit and `b`.
     pub fn coerce(&self, (u1, a): (u32, f64), (u2, b): (u32, f64)) -> R<(u32, f64)> {
-        if u2 == 0 {
+        if u1 == u2 || u2 == 0 {
             return Ok((u1, b));
         }
         if u1 == 0 {

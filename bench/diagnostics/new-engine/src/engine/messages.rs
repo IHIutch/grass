@@ -2,8 +2,6 @@
 //! uses of the language. Every message gets its final text at once, with the
 //! place and the calls that led there.
 
-use std::collections::HashSet;
-
 use super::eval::*;
 use crate::program::*;
 use crate::sheet::{Bogus, BogusPart, Born};
@@ -21,7 +19,7 @@ pub(super) struct Said {
     pub texts: Vec<String>,
     /// The path, start, length and text of warnings. The same place in two
     /// copies of a file is one place.
-    seen: HashSet<(u32, u32, u32, u64)>,
+    seen: Table<(u32, u32, u32, u64), ()>,
     counts: [u32; Deprecation::COUNT],
     limit: u32,
     /// Where the parts of the selectors of some rules were written, by node.
@@ -35,7 +33,7 @@ impl Said {
         let limit = if messages == Messages::All { u32::MAX } else { LIMIT };
         Said {
             texts: Vec::new(),
-            seen: HashSet::new(),
+            seen: Table::default(),
             counts: [0; Deprecation::COUNT],
             limit,
             places: Vec::new(),
@@ -96,7 +94,7 @@ impl Engine<'_> {
             return;
         };
         let (path, _, start) = self.files.sources.find(span.0);
-        if !self.v.tell || !self.said.seen.insert((path, start as u32, span.1 - span.0, id)) {
+        if !self.v.tell || self.said.seen.insert((path, start as u32, span.1 - span.0, id), ()).is_some() {
             return;
         }
         let Some(title) = self.title(kind) else { return };
@@ -132,8 +130,11 @@ impl Engine<'_> {
     }
 
     /// Passes on what a built-in function had to say about its call.
-    #[cold]
+    #[inline]
     pub(super) fn pass_on(&mut self, call: Span) {
+        if self.v.said.is_empty() {
+            return;
+        }
         for (kind, text) in std::mem::take(&mut self.v.said) {
             self.say(kind, Marks::at(call), hash_bytes(text.as_bytes()), |_| text);
         }

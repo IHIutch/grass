@@ -374,19 +374,20 @@ impl Out {
             map.marks.push(Mark { at: out.len() as u32, source: value });
             map.nodes[node as usize][1] += 2;
         }
-        for (i, line) in value.split(|&b| b == b'\n').enumerate() {
-            if i > 0 {
-                out.push(b'\n');
-            }
-            // In a custom property, whose lines come without the indentation.
-            if i > 0 && !line.is_empty() {
+        // Only custom properties have more lines, without the indentation.
+        let lines = if colon.len() == 1 { value.iter().position(|&b| b == b'\n') } else { None };
+        let (first, rest) = value.split_at(lines.unwrap_or(value.len()));
+        put(out, first);
+        for line in rest.split(|&b| b == b'\n').skip(1) {
+            out.push(b'\n');
+            if !line.is_empty() {
                 if let Some(map) = &mut self.map {
                     map.marks.push(Mark { at: out.len() as u32, source: GOES_ON });
                     map.nodes[node as usize][1] += 1;
                 }
                 indent(out, n.depth as usize);
+                out.extend_from_slice(line);
             }
-            out.extend_from_slice(line);
         }
         if !self.short {
             out.push(b';');

@@ -307,8 +307,9 @@ impl Vars {
         if self.envs[self.current.env as usize].unsettled {
             self.settle(v);
         }
-        let forwarded = self.envs[self.current.env as usize].forwarded.iter().filter(|f| f.member == Member::Var);
-        for &Shown { member, sym, slot: other, .. } in forwarded {
+        let has_members = !self.slots.members_of(self.now).is_empty();
+        let forwarded = self.envs[self.current.env as usize].forwarded.iter();
+        for &Shown { member, sym, slot: other, .. } in forwarded.filter(|f| has_members && f.member == Member::Var) {
             let own =
                 self.slots.known(self.now, member, sym).filter(|&own| self.slots.defined(member, own) && own != other);
             self.hiding.extend(own.map(|own| (own, other)));
@@ -645,7 +646,7 @@ impl Vars {
                 None => self.envs[env].show(Shown { member, sym, slot, by }),
                 Some(&at) => {
                     let old = self.envs[env].forwarded[at];
-                    if self.identity(member, old.slot) != self.identity(member, slot) {
+                    if old.slot != slot && self.identity(member, old.slot) != self.identity(member, slot) {
                         let new = (old.by, member as u8, at);
                         clash = Some(clash.map_or(new, |first| new.min(first)));
                     }

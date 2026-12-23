@@ -15,6 +15,7 @@ enum Do {
     Move,
     Add,
     Sub,
+    Mul,
     Jump,
     // Jump when the comparison holds, or when it does not. NaN makes these
     // differ from the opposites.
@@ -109,20 +110,21 @@ impl Builder<'_> {
                 let i = self.var(slot, None)?;
                 Some((self.vars[i].reg, self.vars[i].unit))
             }
-            Expr::Bin(op @ (Op::Add | Op::Sub), a, b) => {
-                let (a, b, unit) = self.both(a, b)?;
+            Expr::Bin(op, a, b) => {
+                let ((a, one), (b, other)) = (self.value(a)?, self.value(b)?);
+                let unit = together(one, other)?;
+                let op = match op {
+                    Op::Add => Do::Add,
+                    Op::Sub => Do::Sub,
+                    Op::Mul if one == 0 || other == 0 => Do::Mul,
+                    _ => return None,
+                };
                 let to = self.reg()?;
-                self.emit(if op == Op::Add { Do::Add } else { Do::Sub }, to, a, b);
+                self.emit(op, to, a, b);
                 Some((to, unit))
             }
             _ => None,
         }
-    }
-
-    /// Computes two numbers and the unit they have together.
-    fn both(&mut self, a: u32, b: u32) -> Option<(u8, u8, u32)> {
-        let ((a, one), (b, other)) = (self.value(a)?, self.value(b)?);
-        (one == other || one == 0 || other == 0).then_some((a, b, if one == 0 { other } else { one }))
     }
 
     /// Emits a condition that jumps when it equals `sense`.
@@ -142,7 +144,8 @@ impl Builder<'_> {
             Expr::Bin(op, a, b) => (op, a, b),
             _ => return None,
         };
-        let (a, b, _) = self.both(a, b)?;
+        let ((a, one), (b, other)) = (self.value(a)?, self.value(b)?);
+        together(one, other)?;
         Some(vec![match op {
             Op::Lt => self.emit(Do::Lt(sense), 0, a, b),
             Op::Gt => self.emit(Do::Lt(sense), 0, b, a),
@@ -244,31 +247,30 @@ impl Loops {
     }
 }
 
+/// The unit of a sum of numbers with these units.
+fn together(one: u32, other: u32) -> Option<u32> {
+    match (one, other) {
+        (0, unit) | (unit, 0) => Some(unit),
+        _ => (one == other).then_some(one),
+    }
+}
+
 fn run(steps: &[Step], regs: &mut [f64; REGS]) {
     let mut at = 0;
     while let Some(&s) = steps.get(at) {
         at += 1;
         let (a, b) = (regs[s.a as usize % REGS], regs[s.b as usize % REGS]);
         let to = &mut regs[s.to as usize % REGS];
-        let jump = match s.op {
-            Do::Add => {
-                *to = a + b;
-                continue;
-            }
-            Do::Sub => {
-                *to = a - b;
-                continue;
-            }
-            Do::Move => {
-                *to = a;
-                continue;
-            }
-            Do::Jump => true,
-            Do::Lt(sense) => fuzzy_lt(a, b) == sense,
-            Do::Le(sense) => fuzzy_le(a, b) == sense,
-        };
-        if jump {
-            at = s.target as usize;
+        let target = s.target as usize;
+        match s.op {
+            Do::Add => *to = a + b,
+            Do::Sub => *to = a - b,
+            Do::Mul => *to = a * b,
+            Do::Move => *to = a,
+            Do::Jump => at = target,
+            Do::Lt(sense) if fuzzy_lt(a, b) == sense => at = target,
+            Do::Le(sense) if fuzzy_le(a, b) == sense => at = target,
+            _ => {}
         }
     }
 }

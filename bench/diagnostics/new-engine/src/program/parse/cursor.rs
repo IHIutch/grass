@@ -80,17 +80,21 @@ impl<'a> Parser<'_, 'a> {
     pub(super) fn comment(&mut self) -> R<()> {
         if self.peek_at(1) == b'/' {
             self.matched = (self.at, self.at + 2);
-            self.at += memchr(b'\n', &self.s[self.at..]);
+            self.at += find_byte(b'\n', &self.s[self.at..]);
             if self.plain {
                 return self.err_from("Silent comments aren't allowed in plain CSS.", self.matched.0);
             }
             return Ok(());
         }
-        let Some(end) = self.src[self.at + 2..].find("*/") else {
-            self.at = self.s.len();
-            return self.err("expected more input.");
-        };
-        self.at += end + 4;
+        self.at += 2;
+        loop {
+            self.at = self.s.len().min(self.at + find_byte(b'*', &self.s[self.at..]) + 1);
+            match self.peek() {
+                b'/' => break self.at += 1,
+                _ if self.at == self.s.len() => return self.err("expected more input."),
+                _ => {}
+            }
+        }
         Ok(())
     }
 
@@ -268,12 +272,6 @@ pub fn spaces(s: &[u8]) -> usize {
         }
         None => 0,
     }
-}
-
-/// Offset of `needle`, or the length if absent.
-#[inline]
-pub fn memchr(needle: u8, s: &[u8]) -> usize {
-    s.iter().position(|&b| b == needle).unwrap_or(s.len())
 }
 
 #[cfg(test)]
