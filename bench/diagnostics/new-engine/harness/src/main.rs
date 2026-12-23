@@ -10,7 +10,8 @@
 //!   time   alternate the engines; report median, p95 and instructions
 //!   peak   peak memory of one compile in a fresh process (--a)
 //!   loop   compile for some seconds (--rounds) with one engine, for a profiler
-//!   spec, projects, cost, crash   see spec/mod.rs, projects.rs and crash.rs
+//!   spec, unpack, projects, cost, crash
+//!          see spec/mod.rs, projects.rs and crash.rs
 //!
 //! `--job DIR` takes the entry of a project from a directory that
 //! gates/expected.mjs wrote. `--compressed yes` compresses the CSS.
@@ -122,7 +123,8 @@ impl Input {
     /// The CSS of an engine. The map stays as the engine gives it.
     fn compile(&self, engine: &str) -> Result<String, String> {
         if engine == "new" {
-            return self.run(Path::new(&self.entry), Path::new(&self.directory)).map(|output| output.css).map_err(|e| e.text);
+            let (entry, directory) = (Path::new(&self.entry), Path::new(&self.directory));
+            return self.run(entry, directory, self.mode, self.compressed).map(|output| output.css).map_err(|e| e.text);
         }
         let logger = Collector::default();
         let mut options = grass_compiler::Options::default().fs(&self.grass).source_map(self.mode == Mode::Map);
@@ -138,17 +140,17 @@ impl Input {
     }
 
     /// Messages show paths from `directory`.
-    fn run(&self, entry: &Path, directory: &Path) -> Result<new_engine::Output, new_engine::Failure> {
+    fn run(&self, entry: &Path, directory: &Path, mode: Mode, compressed: bool) -> Result<new_engine::Output, new_engine::Failure> {
         let options = new_engine::Options {
             load_paths: &self.load_paths,
             style: new_engine::Style { ascii: true, directory: directory.to_str().unwrap().to_owned() },
-            messages: match self.mode {
+            messages: match mode {
                 Mode::Quiet => new_engine::Messages::None,
                 Mode::Messages | Mode::Map => new_engine::Messages::Some,
                 Mode::Verbose => new_engine::Messages::All,
             },
-            source_map: self.mode == Mode::Map,
-            compressed: self.compressed,
+            source_map: mode == Mode::Map,
+            compressed,
             ..Default::default()
         };
         new_engine::compile(&self.new, entry.to_str().unwrap(), &options)
@@ -159,7 +161,11 @@ impl Input {
     }
 
     fn answer_of(&self, entry: &Path, directory: &Path) -> Answer {
-        match self.run(entry, directory) {
+        self.answer_as(entry, directory, self.mode, self.compressed)
+    }
+
+    fn answer_as(&self, entry: &Path, directory: &Path, mode: Mode, compressed: bool) -> Answer {
+        match self.run(entry, directory, mode, compressed) {
             Ok(output) => {
                 let map = output.map.map(|map| map.sources.iter().chain([&map.mappings]).cloned().collect::<Vec<_>>().join("\n"));
                 Answer { css: Ok(output.css), messages: output.messages, map: map.unwrap_or_default() }
@@ -258,6 +264,7 @@ fn main() {
         }
         match &what[..] {
             "spec" => std::process::exit(i32::from(!spec::run(&root, input, &entry, &a))),
+            "unpack" => return spec::unpack(&root, Path::new(&entry)),
             "projects" => std::process::exit(i32::from(!projects::run(&root, &entry, a == "first"))),
             "cost" => return projects::cost(&root, &entry),
             "crash" => std::process::exit(i32::from(!crash::run(&root, rounds, entry.parse().expect("a seed")))),

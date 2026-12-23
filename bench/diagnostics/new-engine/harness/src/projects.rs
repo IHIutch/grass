@@ -86,7 +86,7 @@ impl Job {
 
 /// Each mapping of a map as `css` line and column, and file, line and column.
 /// Files that no mapping uses don't matter.
-fn mappings(map: &str) -> String {
+pub fn mappings(map: &str) -> String {
     const DIGITS: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut files: Vec<&str> = map.split('\n').collect();
     let (mut last, mut out) = ([0i64; 4], String::new());

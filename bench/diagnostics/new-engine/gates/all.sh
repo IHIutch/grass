@@ -4,7 +4,7 @@
 # They use a build that finds overflows too and is made much faster than the one
 # for timing.
 cd "$(dirname "$0")/.." || exit 1
-if [ ! -d target/expected ]; then node gates/expected.mjs "$1" || exit 1; fi
+if [ ! -d target/expected-spec ]; then gates/spec.sh "" names > /dev/null && node gates/expected.mjs "$1" || exit 1; fi
 gates/spec.sh > target/spec.log 2>&1; spec=$?
 cargo=$HOME/.cargo/bin/cargo
 "$cargo" +1.88.0 clippy -q --all-targets --target-dir target/clippy -- -D warnings & clippy=$!

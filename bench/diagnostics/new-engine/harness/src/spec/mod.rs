@@ -4,19 +4,33 @@
 //!
 //! It also finds what must never happen, whatever the score: anything wrong
 //! that is not a refusal.
+//!
+//! sass-spec overlooks blank lines, compressed CSS and source maps. So a case
+//! that passes must also give the same bytes as Dart Sass did for
+//! gates/expected.mjs, in both styles.
 
 pub mod cases;
 
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::{BTreeMap, BTreeSet, HashMap},
     panic::AssertUnwindSafe,
-    path::Path,
+    path::{Path, PathBuf},
     sync::{atomic::Ordering::Relaxed, Mutex},
     time::Instant,
 };
 
-use crate::{Input, Mode};
+use crate::{projects::mappings, Input, Mode};
 use cases::Cases;
+
+/// What Dart Sass gave, by path: the CSS and the map, expanded and compressed.
+const EXACT: &str = "target/expected-spec/exact";
+
+/// These have a mapping more or fewer than with Dart Sass.
+const OTHER_MAPS: [&str; 3] = [
+    "css/comment/sourcemap/between_loads",
+    "directives/forward/member/import/import_to_forward/nested/variable_use",
+    "directives/forward/member/import/precedence/nested",
+];
 
 /// The list of cases that passed before.
 const PASSING: &str = "gates/spec-passing.txt";
@@ -110,6 +124,43 @@ fn judge(input: &Input, cases: &Cases, root: &Path, case: &Path) -> Outcome {
     judged
 }
 
+/// How a case differs from `exact`, if it does.
+fn differs(input: &Input, root: &Path, case: &Path, exact: &HashMap<PathBuf, [String; 4]>) -> Option<String> {
+    let name = case.strip_prefix(root).unwrap();
+    let [css, map, short_css, short_map] = exact.get(name)?;
+    // Colors that are far out of range differ in the last digits, and the npm
+    // package of Dart Sass differs from its program for powers of one.
+    let color = name.starts_with("core_functions/color");
+    let digits = |css: &str| css.replace(|c: char| c.is_ascii_digit() || c == '.', "");
+    if name.starts_with("core_functions/math/pow") {
+        return None;
+    }
+    for (css, map, compressed) in [(css, map, false), (short_css, short_map, true)] {
+        let answer = input.answer_as(case, case.parent().unwrap(), Mode::Map, compressed);
+        let ours = answer.css.unwrap_or_default();
+        if ours != *css && !(color && digits(&ours) == digits(css)) {
+            return Some(crate::first_difference(css, &ours));
+        }
+        let ours = answer.map.replace(&format!("{}/", root.to_str().unwrap()), "");
+        if ours != *map && mappings(&ours) != mappings(map) && !OTHER_MAPS.iter().any(|name| case.parent().unwrap().ends_with(name)) {
+            return Some(crate::first_difference(&mappings(map), &mappings(&ours)));
+        }
+    }
+    None
+}
+
+/// Writes every stylesheet to a directory, for Dart Sass.
+pub fn unpack(root: &Path, to: &Path) {
+    let mut input = Input::default();
+    let cases = Cases::collect(root, &mut input);
+    for (path, text) in &input.grass.files {
+        let path = to.join(path.strip_prefix(root).unwrap());
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+    cases.all.iter().for_each(|c| println!("{}", c.path.strip_prefix(root).unwrap().display()));
+}
+
 /// `root` is the `spec` directory and `filter` picks cases by path. `list`
 /// also lists the cases that are not wrong, or updates the list of those that
 /// pass, or ends at the first case that does not. Returns whether nothing is
@@ -123,6 +174,12 @@ pub fn run(root: &Path, mut input: Input, filter: &str, list: &str) -> bool {
         return true;
     }
     cases.all.retain(|c| c.path.to_str().unwrap().contains(filter));
+    let exact = std::fs::read_to_string(EXACT).expect("run gates/expected.mjs first");
+    let exact = exact.split_terminator('\x1e').map(|case| {
+        let mut parts = case.split('\x1f');
+        (PathBuf::from(parts.next().unwrap()), std::array::from_fn(|_| parts.next().unwrap().to_owned()))
+    });
+    let exact = exact.collect();
     let next = Mutex::new(cases.all.iter());
     // (case, start) per worker, for the watchdog.
     let current = Mutex::new(vec![None; 6]);
@@ -142,7 +199,7 @@ pub fn run(root: &Path, mut input: Input, filter: &str, list: &str) -> bool {
         });
         for worker in 0..6 {
             let (next, current, results, passing, left) = (&next, &current, &results, &passing, &left);
-            let (input, cases) = (&input, &cases);
+            let (input, cases, exact) = (&input, &cases, &exact);
             let work = move || loop {
                 let Some(case) = next.lock().unwrap().next() else {
                     current.lock().unwrap()[worker] = None;
@@ -150,7 +207,11 @@ pub fn run(root: &Path, mut input: Input, filter: &str, list: &str) -> bool {
                     break;
                 };
                 current.lock().unwrap()[worker] = Some((&case.name, Instant::now()));
-                let Outcome { passes, kind, note } = judge(input, cases, root, &case.path);
+                let mut outcome = judge(input, cases, root, &case.path);
+                if let Some(note) = Some(&case.path).filter(|_| outcome.passes).and_then(|path| differs(input, root, path, exact)) {
+                    outcome = Outcome { passes: false, kind: "OTHER BYTES", note };
+                }
+                let Outcome { passes, kind, note } = outcome;
                 if !passes && list == "first" {
                     std::process::exit(1);
                 }

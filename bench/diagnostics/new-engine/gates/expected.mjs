@@ -1,8 +1,9 @@
 // Asks Dart Sass what the fifteen projects should give, once, and stores it in
 // target/expected for `compare projects`: each project printed normally and
 // compressed, loaded in several ways, and with one setting changed at a time.
+// It does the same for the cases of sass-spec, for `compare spec`.
 // usage: expected.mjs CORPUS_DIR
-import {execSync, fork} from 'node:child_process';
+import {execFileSync, execSync, fork} from 'node:child_process';
 import {createRequire} from 'node:module';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -67,7 +68,32 @@ function compile(job, sass) {
   return {css, map, some, all};
 }
 
-if (process.send) {
+// All cases that are left over when divided by the number of processes.
+function compileSpec({cases, part}, sass) {
+  console.error = () => {};
+  let out = '';
+  for (let i = part; i < cases.length; i += processes) {
+    out += cases[i];
+    for (const style of ['expanded', 'compressed']) {
+      let [css, map] = ['', ''];
+      try {
+        const done = sass.compile(cases[i], {style, sourceMap: true, loadPaths: ['.'], logger: sass.Logger.silent});
+        css = done.css && done.css + '\n';
+        map = [...done.sourceMap.sources.map(url => path.relative('', fileURLToPath(url))), done.sourceMap.mappings].join('\n');
+      } catch {}
+      out += '\x1f' + css + '\x1f' + map;
+    }
+    out += '\x1e';
+  }
+  fs.appendFileSync('../exact', out);
+}
+
+if (process.send && process.argv[2] === 'spec') {
+  process.on('message', ({directory, ...work}) => {
+    compileSpec(work, createRequire(import.meta.url)(directory));
+    process.exit();
+  });
+} else if (process.send) {
   process.on('message', ({job, directory, index}) => {
     const {root, entry, load, style, text, name} = job;
     let files;
@@ -94,4 +120,9 @@ if (process.send) {
     child.on('message', give);
     give();
   }
+  const files = here('../target/expected-spec/files');
+  fs.rmSync(path.dirname(files), {recursive: true, force: true});
+  const spec = ['unpack', '--root', here('../target/sass-spec/spec'), '--entry', files];
+  const cases = execFileSync(here('../target/spec/compare'), spec, {encoding: 'utf8', maxBuffer: 2 ** 30}).trim().split('\n');
+  for (let part = 0; part < processes; part++) fork(fileURLToPath(import.meta.url), ['spec'], {cwd: files}).send({cases, part, directory});
 }
