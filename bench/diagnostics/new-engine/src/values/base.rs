@@ -203,7 +203,8 @@ pub fn located(mut e: Box<Error>, span: Span) -> Box<Error> {
 
 /// Bump arena. Everything allocated here is plain data, freed at once.
 pub struct Bump {
-    chunks: RefCell<Vec<Box<[std::mem::MaybeUninit<u8>]>>>,
+    /// Vectors, not boxes: moving a box ends the pointers into it.
+    chunks: RefCell<Vec<Vec<std::mem::MaybeUninit<u8>>>>,
     ptr: Cell<*mut u8>,
     end: Cell<*mut u8>,
 }
@@ -244,9 +245,9 @@ impl Bump {
     #[cold]
     #[inline(never)]
     fn grow(&self, size: usize, align: usize) -> *mut u8 {
-        let mut chunk = Box::new_uninit_slice(CHUNK.max(size + align));
+        let mut chunk: Vec<std::mem::MaybeUninit<u8>> = Vec::with_capacity(CHUNK.max(size + align));
         let ptr = chunk.as_mut_ptr().cast::<u8>();
-        let len = chunk.len();
+        let len = chunk.capacity();
         self.chunks.borrow_mut().push(chunk);
         self.ptr.set(ptr);
         // SAFETY: one past the end of the chunk.
