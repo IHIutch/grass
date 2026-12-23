@@ -40,10 +40,9 @@ pub fn encode(css: &[u8], marks: &[Mark], sources: &Sources, [skipped, columns]:
     let mut to = Encoder { text: Vec::with_capacity(marks.len() * 6 + css.len() / 32), last: [0; 4] };
     to.text.extend(std::iter::repeat_n(b';', skipped));
     let mut placer = Placer::new(sources);
-    let ascii = css.is_ascii();
-    // Where the last line that was reached starts, and where the next ones do.
+    // The place reached and its column, and where the next lines start.
     let starts = line_starts(css);
-    let (mut line_start, mut next_lines) = (0, starts[1..].iter());
+    let (mut reached, mut column, mut next_lines) = (0, columns as u32, starts[1..].iter());
     let mut next_line = next_lines.next();
     // The file, line and column of the last mapping, and whether it is on the
     // line reached.
@@ -51,7 +50,7 @@ pub fn encode(css: &[u8], marks: &[Mark], sources: &Sources, [skipped, columns]:
     for &mark in marks {
         let at = mark.at as usize;
         while let Some(&start) = next_line.filter(|&&start| start <= mark.at) {
-            line_start = start as usize;
+            (reached, column) = (start as usize, 0);
             next_line = next_lines.next();
             to.text.push(b';');
             to.last[0] = 0;
@@ -65,10 +64,11 @@ pub fn encode(css: &[u8], marks: &[Mark], sources: &Sources, [skipped, columns]:
             }
             source = next;
         }
-        let column = &css[line_start..at];
-        let column = if ascii { column.len() } else { String::from_utf8_lossy(column).encode_utf16().count() };
-        let column = if line_start == 0 { column + columns } else { column };
-        to.mapping(same_line, [column as u32, source[0], source[1], source[2]]);
+        // In UTF-16 units: one for the first byte of a character, and one more
+        // if it has four.
+        column += css[reached..at].iter().map(|&b| u32::from(b & 0xc0 != 0x80) + u32::from(b >= 0xf0)).sum::<u32>();
+        reached = at;
+        to.mapping(same_line, [column, source[0], source[1], source[2]]);
         (same_line, last_at) = (true, mark.at);
     }
     let mappings = String::from_utf8(to.text).expect("ASCII");
