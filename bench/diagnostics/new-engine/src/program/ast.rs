@@ -481,6 +481,8 @@ pub struct Ast {
     /// indexes are into `chains`.
     pub callables_in_sight: Vec<(u32, u32, u32)>,
     pub chains: Vec<Chain>,
+    /// Calls that may ask for `@content` and stand in a mixin.
+    pub in_mixin: Vec<u32>,
     pub comments: Vec<Comment>,
     pub decls: Vec<Decl>,
     pub at_rules: Vec<AtRule>,
@@ -514,6 +516,7 @@ impl Ast {
             set_sights: Vec::new(),
             in_sight: Vec::new(),
             callables_in_sight: Vec::new(),
+            in_mixin: Vec::new(),
             chains: Vec::new(),
             comments: Vec::with_capacity(256),
             decls: Vec::with_capacity(1 << 13),

@@ -32,6 +32,10 @@ impl<'a> Values<'a> {
         if matches!(v.k(), K::Calc(_)) {
             return error(format!("Undefined operation \"{}{}\".", op as char, self.show(v)));
         }
+        if matches!(v.k(), K::Module(..)) {
+            let (open, close) = if op == b'-' { ("(", ")") } else { ("", "") };
+            return error(format!("Undefined operation \"{}{open}{}{close}\".", op as char, self.show(v)));
+        }
         let mut out = vec![op];
         self.write(&mut out, v, Form::Css, true)?;
         let text = String::from_utf8(out).unwrap();
@@ -129,9 +133,12 @@ impl<'a> Values<'a> {
                 let symbol = if op == Op::Sub { "-" } else { "/" };
                 let strict = |v: V| matches!(v.k(), K::Num(..) | K::Color(_));
                 let calc = |v: V| matches!(v.k(), K::Calc(_));
+                let module = |v: V| matches!(v.k(), K::Module(..));
                 // Colors and numbers only join with other kinds of value.
                 if strict(a) && strict(b) && (op != Op::Div || matches!(a.k(), K::Color(_)))
                     || op == Op::Sub && (calc(a) || calc(b))
+                    || module(a)
+                    || module(b)
                 {
                     return self.undefined_op(symbol, a, b);
                 }
@@ -161,7 +168,8 @@ impl<'a> Values<'a> {
         let strict = |v: V| matches!(v.k(), K::Num(..) | K::Color(_) | K::Calc(_));
         let calc = |v: V| matches!(v.k(), K::Calc(_));
         let text = |v: V| matches!(v.k(), K::Str(..));
-        if strict(a) && strict(b) || calc(a) && !text(b) || calc(b) && !text(a) {
+        let module = |v: V| matches!(v.k(), K::Module(..));
+        if strict(a) && strict(b) || calc(a) && !text(b) || (calc(b) || module(b)) && !text(a) || module(a) {
             return self.undefined_op("+", a, b);
         }
         let quoted = match (a.k(), b.k()) {

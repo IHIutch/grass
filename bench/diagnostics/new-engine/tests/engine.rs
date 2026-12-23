@@ -111,10 +111,6 @@ fn refuses_what_it_does_not_support() {
         "a { b: random() }",
         "a { b: unique-id() }",
         "a { b: round($number: 1.5) }",
-        "a { b: call('x') }",
-        "@use 'sass:meta'; a { b: call(get-function(calc-name, $module: meta), calc(1px + 1%)) }",
-        "@use 'sass:meta' as *; a { b: calc-name(calc(1px + 1%)) }",
-        "@use 'sass:meta'; a { b: meta.calc-name(calc(1px + 1%)) }",
     ];
     let wrong: Vec<_> = cases
         .iter()
@@ -500,6 +496,25 @@ fn finds_members_of_built_in_modules() {
 /// it, which the engine can't tell apart.
 /// Such a file has namespaces of its own, and what it forwards is in sight
 /// where it is imported.
+#[test]
+fn lists_members_in_the_order_of_dart_sass() {
+    let list = "@use 'sass:meta'; @use 'o'; $m: meta.get-module('o'); a { b: meta.inspect(meta.module-variables($m)) }";
+    let (p, r) = (("_p.scss", "@forward 'r'; $b: p; $c: p"), ("_r.scss", "$a: r; $c: r; $d: r"));
+    // What it forwards comes first, then its own as they were first set.
+    let result = run(&[("a.scss", list), ("_o.scss", "@forward 'p'; @function f() { @return $z } $b: own; $z: own"), p, r]).unwrap();
+    assert_eq!(result, "a {\n  b: (\"a\": r, \"c\": p, \"d\": r, \"b\": own, \"z\": own);\n}\n");
+    // An import takes the place of what was forwarded before.
+    let result = run(&[
+        ("a.scss", list),
+        ("_o.scss", "$own: 1; $b: gone; @import 'i'; $own2: 2; @import 'j'"),
+        ("_i.scss", "@forward 's'; $here: 1"),
+        ("_s.scss", "$b: s; $c: s"),
+        ("_j.scss", "@forward 't'"),
+        ("_t.scss", "$c: t; $d: t"),
+    ]);
+    assert_eq!(result.unwrap(), "a {\n  b: (\"b\": s, \"c\": t, \"d\": t, \"own\": 1, \"here\": 1, \"own2\": 2);\n}\n");
+}
+
 #[test]
 fn imports_files_that_use_modules() {
     let lib = "$color: blue !default; @function double($n) { @return $n * 2; } .lib { color: $color; }";

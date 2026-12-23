@@ -36,7 +36,7 @@ impl<'a> Engine<'a> {
             Some(Member::Use) => "@use".to_owned(),
             Some(Member::Forward) => "@forward".to_owned(),
             Some(Member::Import) => "@import".to_owned(),
-            Some(Member::LoadCss) => "load-css()".to_owned(),
+            Some(Member::Meta(name)) => format!("{name}()"),
         };
         let mut trace: Vec<_> = inner.map(|place| (place.clone(), member(frames.len()))).into_iter().collect();
         trace.extend((0..frames.len()).rev().map(|i| (Place::Source(frames[i].at), member(i))));

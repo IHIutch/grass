@@ -171,13 +171,21 @@ impl Arguments {
     }
 }
 
-/// A reference to a function or a mixin, which the host can pass on.
+/// A reference to a function, a mixin or a module, which the host can pass on.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Reference {
     pub(crate) id: u32,
-    pub(crate) mixin: bool,
+    pub(crate) of: Referent,
     /// The run it belongs to.
     pub(crate) run: u32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Referent {
+    Function,
+    Mixin,
+    /// With the id of its name.
+    Module(u32),
 }
 
 /// The parts of the host, and what it answered so far.

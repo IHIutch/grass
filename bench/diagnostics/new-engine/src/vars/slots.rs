@@ -1,5 +1,7 @@
 //! Names at the top level of modules: the slot of each, and what it holds now.
 
+use std::collections::HashMap;
+
 use crate::values::*;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -110,6 +112,8 @@ pub struct Slots {
     mixins: Vec<u32>,
     /// What each module names itself.
     members: Vec<Vec<(Member, u32, u32)>>,
+    /// Every slot in the order in which they first held something.
+    order: Vec<(Member, u32)>,
 }
 
 impl Slots {
@@ -121,6 +125,7 @@ impl Slots {
             functions: Vec::with_capacity(256),
             mixins: Vec::with_capacity(256),
             members: Vec::new(),
+            order: Vec::with_capacity(512),
         }
     }
 
@@ -182,6 +187,15 @@ impl Slots {
         self.members.get(module as usize).map_or(&[], |m| m)
     }
 
+    /// The names and slots of those of one kind that hold something, in the
+    /// order in which they first did.
+    pub fn in_order(&self, module: u32, member: Member) -> Vec<(u32, u32)> {
+        let all = self.members_of(module).iter().filter(|m| m.0 == member && self.defined(member, m.2));
+        let mut names: HashMap<u32, u32> = all.map(|m| (m.2, m.1)).collect();
+        let order = self.order.iter().filter(|o| o.0 == member);
+        order.filter_map(|o| names.remove(&o.1).map(|name| (name, o.1))).collect()
+    }
+
     /// Module and name of a variable.
     pub fn variable_name(&self, slot: u32) -> (u32, u32) {
         let global = &self.globals[slot as usize];
@@ -208,10 +222,13 @@ impl Slots {
         }
     }
     pub fn define(&mut self, member: Member, slot: u32, id: u32) {
-        match member {
+        let holds = match member {
             Member::Var => unreachable!(),
-            Member::Function => self.functions[slot as usize] = id,
-            Member::Mixin => self.mixins[slot as usize] = id,
+            Member::Function => &mut self.functions[slot as usize],
+            Member::Mixin => &mut self.mixins[slot as usize],
+        };
+        if std::mem::replace(holds, id) == NONE {
+            self.order.push((member, slot));
         }
     }
 
@@ -242,7 +259,12 @@ impl Slots {
         let global = &mut self.globals[slot as usize];
         let changed = global.value != v;
         global.value = v;
-        global.version += u32::from(changed);
+        if changed {
+            if global.version == 0 {
+                self.order.push((Member::Var, slot));
+            }
+            global.version += 1;
+        }
         changed
     }
 }

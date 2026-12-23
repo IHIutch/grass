@@ -25,6 +25,9 @@ pub enum K {
     CalcOp(u32),
     Func(u32),
     Mixin(u32),
+    /// The text id of the namespace it goes by, or `NONE`, and its number. That
+    /// of a built-in one is a place in `sass_modules` with `MEMBER`.
+    Module(u32, u32),
 }
 
 /// A value as it is stored and passed: the tag in the low byte, a flag in the
@@ -91,6 +94,10 @@ impl V {
     pub const fn Mixin(id: u32) -> V {
         V::new(12, false, id)
     }
+    #[inline(always)]
+    pub const fn Module(name: u32, id: u32) -> V {
+        V { bits: name as u64, ..V::new(13, false, id) }
+    }
 
     #[inline(always)]
     pub fn k(self) -> K {
@@ -109,7 +116,8 @@ impl V {
             9 => K::Calc(id),
             10 => K::CalcOp(id),
             11 => K::Func(id),
-            _ => K::Mixin(id),
+            12 => K::Mixin(id),
+            _ => K::Module(self.bits as u32, id),
         }
     }
     #[inline(always)]
@@ -233,8 +241,8 @@ pub struct ComplexUnit {
     pub den: Vec<u32>,
 }
 
-const TYPES: [&str; 11] =
-    ["null", "bool", "number", "string", "color", "arglist", "list", "map", "calculation", "function", "mixin"];
+const TYPES: [&str; 12] =
+    ["null", "bool", "number", "string", "color", "arglist", "list", "map", "calculation", "function", "mixin", "module"];
 
 /// Text id of `%`. That of the empty text is 0.
 pub const PERCENT: u32 = 1;
@@ -256,7 +264,7 @@ pub struct Values<'a> {
     /// Text id to index in `color::NAMES`, or 255. Their ids come early.
     color_ids: [u8; 512],
     /// Text ids of `TYPES`.
-    type_ids: [u32; 11],
+    type_ids: [u32; 12],
     lists: Vec<List>,
     maps: Vec<Map>,
     pub(super) colors: Vec<Color>,
@@ -287,7 +295,7 @@ impl<'a> Values<'a> {
             strs: Strs::new(bump),
             symbols: Col::new(NONE),
             color_ids: [255; 512],
-            type_ids: [0; 11],
+            type_ids: [0; 12],
             lists: Vec::with_capacity(4096),
             maps: Vec::with_capacity(1024),
             colors: Vec::with_capacity(1024),
@@ -750,7 +758,7 @@ impl<'a> Values<'a> {
                 let (x, y) = (self.calc_ops[a as usize], self.calc_ops[b as usize]);
                 x.op == y.op && self.eq(x.left, y.left) && self.eq(x.right, y.right)
             }
-            (K::Func(a), K::Func(b)) | (K::Mixin(a), K::Mixin(b)) => a == b,
+            (K::Func(a), K::Func(b)) | (K::Mixin(a), K::Mixin(b)) | (K::Module(_, a), K::Module(_, b)) => a == b,
             _ => false,
         }
     }
@@ -802,6 +810,7 @@ impl<'a> Values<'a> {
             }
             K::Func(f) => mix(u64::from(f), 40),
             K::Mixin(f) => mix(u64::from(f), 41),
+            K::Module(_, id) => mix(u64::from(id), 42),
             _ => 50,
         }
     }
@@ -899,6 +908,7 @@ impl<'a> Values<'a> {
             K::Calc(_) | K::CalcOp(_) => 8,
             K::Func(_) => 9,
             K::Mixin(_) => 10,
+            K::Module(..) => 11,
         }]
     }
 }

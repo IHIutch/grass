@@ -1303,6 +1303,9 @@ impl<'a> Parser<'_, 'a> {
         if matches!(function, "function-exists" | "mixin-exists" | "get-function" | "get-mixin" | "call") {
             self.note_callables(call);
         }
+        if self.frame.in_mixin && matches!(function, "content-exists" | "call") {
+            self.ast.in_mixin.push(call);
+        }
         if self.frame.locals.is_empty() && self.frame.loops.is_empty() && !self.in_block
             || !matches!(function, "variable-exists" | "call")
         {

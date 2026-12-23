@@ -317,6 +317,23 @@ impl Vars {
         self.modules.star_built_in(env, has)
     }
 
+    /// The names of the members that users of a module see, with the value of
+    /// each variable and a reference to anything else.
+    pub fn members(&mut self, v: &mut Values, module: u32, member: Member) -> Vec<(u32, V)> {
+        let all = self.modules.members(&self.slots, v, module, member).into_iter();
+        let value = |slot| match member {
+            Member::Var => self.slots.value(slot),
+            Member::Function => V::Func(self.slots.callable(member, slot)),
+            Member::Mixin => V::Mixin(self.slots.callable(member, slot)),
+        };
+        all.map(|(sym, slot)| (sym, value(slot))).collect()
+    }
+
+    /// The path of a module.
+    pub fn path_of(&self, module: u32) -> u32 {
+        self.modules.path_of(module)
+    }
+
     /// Whether users of `module` see such a variable.
     pub fn has_variable(&self, v: &Values, module: u32, sym: u32) -> bool {
         self.modules.exported(&self.slots, v, module, Member::Var, sym).is_some()

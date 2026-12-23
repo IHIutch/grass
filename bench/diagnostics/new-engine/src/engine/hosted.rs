@@ -4,7 +4,7 @@
 use super::call::ArgList;
 use super::eval::*;
 use crate::files::{File, Syntax};
-use crate::host::{ Arguments, Color as HostColor, Host, Number, Reference, Separator, Value};
+use crate::host::{ Arguments, Color as HostColor, Host, Number, Reference, Referent, Separator, Value};
 use crate::program::*;
 use crate::values::calc::CalcKind;
 use crate::values::*;
@@ -140,9 +140,14 @@ impl<'a> Engine<'a> {
                 let CalcOp { op, left, right } = self.v.calc_op_at(c);
                 Value::Operation(op as char, Box::new(self.to_host(left)?), Box::new(self.to_host(right)?))
             }
-            K::Func(id) => Value::Reference(Reference { id, mixin: false, run: self.hosted.run }),
-            K::Mixin(id) => Value::Reference(Reference { id, mixin: true, run: self.hosted.run }),
+            K::Func(id) => self.reference(id, Referent::Function),
+            K::Mixin(id) => self.reference(id, Referent::Mixin),
+            K::Module(name, id) => self.reference(id, Referent::Module(name)),
         })
+    }
+
+    fn reference(&self, id: u32, of: Referent) -> Value {
+        Value::Reference(Reference { id, of, run: self.hosted.run })
     }
 
     fn sass_value(&mut self, value: &Value) -> R<V> {
@@ -224,8 +229,11 @@ impl<'a> Engine<'a> {
                 self.v.calc_operate(op, left, right, NONE)?
             }
             Value::Reference(r) if r.run != self.hosted.run => return unsupported("a callable that the host kept"),
-            Value::Reference(r) if r.mixin => V::Mixin(r.id),
-            Value::Reference(r) => V::Func(r.id),
+            Value::Reference(r) => match r.of {
+                Referent::Function => V::Func(r.id),
+                Referent::Mixin => V::Mixin(r.id),
+                Referent::Module(name) => V::Module(name, r.id),
+            },
         })
     }
 

@@ -27,6 +27,13 @@ pub enum Ask {
     GetMixin,
     /// Whether a mixin has `@content`.
     AcceptsContent,
+    ContentExists,
+    /// The members of a module.
+    Variables,
+    Functions,
+    Mixins,
+    GetModule,
+    Load,
     /// Something about selectors.
     Selectors(OfSelectors),
 }
@@ -100,6 +107,7 @@ const AMOUNT: &[&str] = &["color", "amount"];
 const NUMBER: &[&str] = &["number"];
 const MAP_KEY: &[&str] = &["map", "key"];
 const STRING: &[&str] = &["string"];
+const MODULE: &[&str] = &["module"];
 
 pub static BUILTINS: &[Builtin] = &[
     // Calculations.
@@ -342,12 +350,22 @@ pub static BUILTINS: &[Builtin] = &[
     ask("function-exists", &["name", "module"], Ask::Function),
     ask("mixin-exists", &["name", "module"], Ask::Mixin),
     ask("get-function", &["name", "css", "module"], Ask::GetFunction),
+    // The engine calls the other one.
     no("call"),
-    no("feature-exists"),
-    no("content-exists"),
-    no("module-variables"),
-    no("module-functions"),
-    no("module-mixins"),
+    f("feature-exists", &["feature"], 1, |e, a| {
+        e.say_feature_exists();
+        let feature = e.text(string(e, a[0], "feature")?.1);
+        Ok(V::Bool(matches!(
+            feature,
+            "global-variable-shadowing" | "extend-selector-pseudoclass" | "units-level-3" | "at-error" | "custom-property"
+        )))
+    }),
+    Builtin { min: 0, ..ask("content-exists", &[], Ask::ContentExists) },
+    ask("module-variables", MODULE, Ask::Variables),
+    ask("module-functions", MODULE, Ask::Functions),
+    ask("module-mixins", MODULE, Ask::Mixins),
+    ask("get-module", MODULE, Ask::GetModule),
+    ask("load", &["url", "with"], Ask::Load),
     ask("get-mixin", &["name", "module"], Ask::GetMixin),
     // The parser handles its calls. This is for `call()`.
     f("if", &["condition", "if-true", "if-false"], 3, |_, a| Ok(a[if truthy(a[0]) { 1 } else { 2 }])),
@@ -401,6 +419,16 @@ pub static BUILTINS: &[Builtin] = &[
     f("fade-out", AMOUNT, 2, |e, a| legacy_colors::fade(e, a, -1.0, "fade-out")),
     // Members of `sass:` modules that differ from the global function. The dot
     // keeps their names apart from anything a stylesheet can define.
+    f("meta.calc-name", &["calc"], 1, |e, a| the_calculation(e, a[0]).map(|c| e.str(true, c.0))),
+    f("meta.calc-args", &["calc"], 1, |e, a| {
+        let mut args = the_calculation(e, a[0])?.1.to_vec();
+        for arg in &mut args {
+            if matches!(arg.k(), K::CalcOp(_)) {
+                *arg = e.str(false, &e.show(*arg));
+            }
+        }
+        Ok(e.list(&args, Sep::Comma, false))
+    }),
     ask("meta.accepts-content", &["mixin"], Ask::AcceptsContent),
     f("math.div", &["number1", "number2"], 2, |e, a| {
         if !matches!((a[0].k(), a[1].k()), (K::Num(..), K::Num(..))) {
@@ -593,6 +621,13 @@ fn separator(e: &Values, v: V, auto: Sep) -> R<Sep> {
         "space" => Ok(Sep::Space),
         "slash" => Ok(Sep::Slash),
         _ => error("$separator: Must be \"space\", \"comma\", \"slash\", or \"auto\"."),
+    }
+}
+
+fn the_calculation<'v>(e: &Values<'v>, v: V) -> R<(&'v str, &'v [V])> {
+    match v.k() {
+        K::Calc(id) => Ok(e.calc_at(id)),
+        _ => error(format!("$calc: {} is not a calculation.", e.show(v))),
     }
 }
 

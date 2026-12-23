@@ -11,10 +11,10 @@ use crate::host::Host;
 use crate::program::*;
 use crate::report::Style;
 use crate::sheet::{Map, Sheet};
-use crate::values::builtins::{self, calc_only, string, Ask, Builtin, Does, BUILTINS};
+use crate::values::builtins::{self, Builtin, Does, BUILTINS};
 use crate::values::calc::CalcKind;
 use crate::values::signatures::{too_many, unknown_names};
-use crate::values::sass_modules::{behaves_as, builtin_function, builtin_mixin, builtin_mixin_name, builtin_module, builtin_variable};
+use crate::values::sass_modules::{behaves_as, builtin_mixin_name, builtin_module};
 use crate::values::*;
 use crate::vars::{Config, Current, Forward, Given, Member as Kind, NsRef, Used, Vars};
 use crate::{Messages, Options};
@@ -38,7 +38,8 @@ pub(super) enum Member {
     Use,
     Forward,
     Import,
-    LoadCss,
+    /// A function or mixin of `sass:meta`.
+    Meta(&'static str),
 }
 
 /// What a template is for.
@@ -141,7 +142,7 @@ fn defined(v: V) -> R<V> {
 
 /// The global built-in function whose name is this text: a tagged id for
 /// `V::Func`.
-fn global_function(name: u32) -> Option<u32> {
+pub(super) fn global_function(name: u32) -> Option<u32> {
     let at = name.wrapping_sub(FIRST_NAME);
     BUILTINS.get(at as usize).filter(|b| !b.name.contains('.')).map(|_| BUILTIN | at)
 }
@@ -951,7 +952,7 @@ impl<'a> Engine<'a> {
     /// The same, and remembers where it was.
     #[cold]
     #[inline(never)]
-    fn look(&mut self, id: u32) -> R<V> {
+    pub(super) fn look(&mut self, id: u32) -> R<V> {
         let v = self.peek(id)?;
         let sight = self.ast.sights[id as usize];
         if sight.state != NONE {
@@ -2060,7 +2061,7 @@ impl<'a> Engine<'a> {
     }
 
     /// The first one that the blocks of a `Chain` have defined.
-    fn defined_in_block(&self, member: Kind, chain: u32, global: u32) -> R<Option<u32>> {
+    pub(super) fn defined_in_block(&self, member: Kind, chain: u32, global: u32) -> R<Option<u32>> {
         let slots = self.ast.parts(self.ast.chains[chain as usize].slots);
         let value = |&slot: &u32| match self.run.stack[self.place_of(slot & !FOREIGN)].k() {
             K::Func(id) => Some((id, slot)),
@@ -2090,111 +2091,11 @@ impl<'a> Engine<'a> {
     // ---- built-in functions ---------------------------------------------
 
     #[inline(always)]
-    fn run_builtin(&mut self, b: &Builtin, values: &[V]) -> R<V> {
+    fn run_builtin(&mut self, b: &Builtin, values: &[V], at: impl Fn(&Self) -> Span) -> R<V> {
         match b.does {
             Does::Compute(f) => f(&mut self.v, values),
-            Does::Ask(ask) => self.answer(ask, values),
+            Does::Ask(ask) => self.answer(ask, values, at(self)),
             Does::Nothing => unsupported(format!("{}()", b.name)),
-        }
-    }
-
-    #[cold]
-    #[inline(never)]
-    fn answer(&mut self, ask: Ask, a: &[V]) -> R<V> {
-        if let Ask::Selectors(function) = ask {
-            let done = self.sheet.selector_function(&mut self.v, function, a);
-            return done.map_err(|e| self.in_argument(e));
-        }
-        if ask == Ask::AcceptsContent {
-            let K::Mixin(f) = a[0].k() else {
-                return error(format!("$mixin: {} is not a mixin reference.", self.v.show(a[0])));
-            };
-            let accepts = match f & MEMBER {
-                0 => self.ast.callables[f as usize].has_content,
-                _ => builtin_mixin_name(f & !MEMBER) == "apply",
-            };
-            return Ok(V::Bool(accepts));
-        }
-        let (_, name) = string(&self.v, a[0], "name")?;
-        let function = match ask {
-            Ask::LocalVariable => "variable-exists",
-            Ask::Variable => "global-variable-exists",
-            Ask::Function => "function-exists",
-            Ask::Mixin => "mixin-exists",
-            Ask::GetFunction => "get-function",
-            _ => "get-mixin",
-        };
-        let module = a.get(if ask == Ask::GetFunction { 2 } else { 1 }).filter(|v| !v.is_unset());
-        let of_module = |engine: &mut Self| {
-            let Some(&v) = module else { return Ok(None) };
-            let K::Str(_, id) = v.k() else {
-                return error(format!("$module: {} is neither a string nor a module reference.", engine.v.show(v)));
-            };
-            let call = format!("meta.{function}(..., $module: %s)");
-            let (caller, call) = if ask == Ask::GetMixin { ("get-module", "meta.get-module(%s)") } else { (function, &call[..]) };
-            match engine.v.meta_name(v, caller, call) {
-                Some(_) => Ok(Some(id)),
-                None => error(format!("There is no module with namespace \"{}\".", engine.v.text(id))),
-            }
-        };
-        // In the order that Dart Sass looks at them, which it warns in.
-        let mut found = if ask == Ask::GetFunction { of_module(self)? } else { None };
-        let sym = self.v.meta_name(a[0], function, &format!("meta.{function}(%s)")).unwrap_or(0);
-        if ask != Ask::GetFunction {
-            found = of_module(self)?;
-        }
-        let module = found;
-        if ask == Ask::GetMixin {
-            return match self.find_mixin(sym, module)? {
-                Some(f) => {
-                    self.take(f);
-                    Ok(V::Mixin(f))
-                }
-                None => error(format!("Mixin not found: {}", self.v.show(a[0]))),
-            };
-        }
-        if ask == Ask::GetFunction {
-            if !a[1].is_undef() && truthy(a[1]) {
-                if module.is_some() {
-                    return error("$css and $module may not both be passed at once.");
-                }
-                return Ok(V::Func(PLAIN | name));
-            }
-            let global = global_function(sym).or_else(|| self.hosted.find(sym)).filter(|_| module.is_none());
-            return match self.find_function(sym, module)?.or(global) {
-                Some(f) if calc_only(f) => unsupported("a reference to a calculation function"),
-                Some(f) => {
-                    self.take(f);
-                    Ok(V::Func(f))
-                }
-                None => error(format!("Function not found: {}", self.v.show(a[0]))),
-            };
-        }
-        self.vars.impure();
-        Ok(V::Bool(match ask {
-            Ask::Variable => self.variable_exists(sym, module, false)?,
-            Ask::LocalVariable => self.variable_exists(sym, module, true)?,
-            Ask::Function => {
-                self.find_function(sym, module)?.is_some()
-                    || module.is_none()
-                        && (global_function(sym).is_some_and(|f| !calc_only(f)) || self.hosted.find(sym).is_some())
-            }
-            _ => self.find_mixin(sym, module)?.is_some(),
-        }))
-    }
-
-    /// A value is about to refer to a function or mixin. If a block defined it,
-    /// the variables of that must stay.
-    fn take(&mut self, f: u32) {
-        if f & (BUILTIN | PLAIN | MEMBER) != 0 || self.ast.callables[f as usize].outer == NONE {
-            return;
-        }
-        // Another run may give another one.
-        self.vars.impure();
-        let callable = &mut self.ast.callables[f as usize];
-        callable.taken = true;
-        if !self.run.kept.contains(&(callable.outer as usize)) {
-            self.run.kept.push(callable.outer as usize);
         }
     }
 
@@ -2239,7 +2140,7 @@ impl<'a> Engine<'a> {
         if call.fresh {
             self.first_call(id, b, count, &[], at(self));
         }
-        let result = self.run_builtin(b, &values[..b.params.len().max(count)]);
+        let result = self.run_builtin(b, &values[..b.params.len().max(count)], at);
         if !self.v.said.is_empty() {
             self.pass_on(at(self));
         }
@@ -2275,7 +2176,7 @@ impl<'a> Engine<'a> {
             self.first_call(id, b, count, &names, at);
         }
         let given = b.params.len() + if b.keywords { 2 * args.named_len as usize } else { 0 };
-        let result = self.run_builtin(b, &values[..given]);
+        let result = self.run_builtin(b, &values[..given], |_| at);
         if !self.v.said.is_empty() {
             self.pass_on(at);
         }
@@ -2284,27 +2185,10 @@ impl<'a> Engine<'a> {
 
     /// The same with collected arguments. `global` if it goes by its global
     /// name, and `fresh` if that may not have been warned about.
-    fn call_builtin_list(&mut self, index: u32, mut list: ArgList, at: Span, global: bool, fresh: bool) -> R<V> {
+    fn call_builtin_list(&mut self, index: u32, list: ArgList, at: Span, global: bool, fresh: bool) -> R<V> {
         let b = &BUILTINS[index as usize];
         if b.name == "call" {
-            if list.pos.is_empty() {
-                return unsupported("call() with a named function argument");
-            }
-            let f = list.pos.remove(0);
-            list.origins.remove(0);
-            if self.origins.on {
-                // Dart Sass passes them on as one list.
-                let origin = self.origins.of_place(at);
-                list.origins.fill(origin);
-                list.named.iter_mut().for_each(|n| n.2 = origin);
-            }
-            if fresh {
-                self.say_global(b, 1, &[], at);
-            }
-            return match f.k() {
-                K::Func(f) => self.call_value(f, list, at),
-                _ => unsupported(format!("call() with {}", self.v.show(f))),
-            };
+            return self.call_by_reference(b, list, at, fresh);
         }
         let count = list.pos.len();
         let names: Vec<u32> = list.named.iter().map(|n| n.0).collect();
@@ -2313,7 +2197,7 @@ impl<'a> Engine<'a> {
             if fresh {
                 self.say_global(b, count, &names, at);
             }
-            self.run_builtin(b, &values)
+            self.run_builtin(b, &values, |_| at)
         });
         if !self.v.said.is_empty() {
             self.pass_on(at);
@@ -2373,7 +2257,7 @@ impl<'a> Engine<'a> {
     }
 
     /// Calls a function value with collected arguments.
-    fn call_value(&mut self, f: u32, list: ArgList, at: Span) -> R<V> {
+    pub(super) fn call_value(&mut self, f: u32, list: ArgList, at: Span) -> R<V> {
         if f & BUILTIN != 0 {
             let v = self.call_builtin_list(f & !BUILTIN, list, at, true, self.v.tell)?;
             return Ok(self.plain_at(v, at));
@@ -2409,117 +2293,6 @@ impl<'a> Engine<'a> {
         let result = self.run_function(f, base, args, at);
         self.origins.on = on;
         result
-    }
-
-    // The next three look for a member the way the built-in function that is
-    // running does: through a namespace of the module that called it, or among
-    // what is in sight there.
-
-    /// The function of that name: a tagged id for `V::Func`. It is not one of
-    /// the global built-in functions.
-    fn find_function(&mut self, sym: u32, ns: Option<u32>) -> R<Option<u32>> {
-        let own = self.find(Kind::Function, sym, ns)?;
-        let name = self.v.text(sym);
-        match (own, self.find_built_in(ns, |m| builtin_function(m, name))?) {
-            // The only one that is the same function as the global one.
-            (NONE, Some(_)) if name == "ie-hex-str" => Ok(global_function(sym)),
-            (NONE, built_in) => Ok(built_in.map(|f| MEMBER | f)),
-            (own, None) => Ok(Some(own)),
-            _ => unsupported("a function that a built-in module used with `as *` has too"),
-        }
-    }
-
-    /// The same for a mixin and `V::Mixin`.
-    fn find_mixin(&mut self, sym: u32, ns: Option<u32>) -> R<Option<u32>> {
-        let own = self.find(Kind::Mixin, sym, ns)?;
-        let name = self.v.text(sym);
-        match (own, self.find_built_in(ns, |m| builtin_mixin(m, name))?) {
-            (NONE, built_in) => Ok(built_in.map(|f| MEMBER | f)),
-            (own, _) => Ok(Some(own)),
-        }
-    }
-
-    /// Where the caller of the built-in function that is running may have a
-    /// local variable of that name.
-    fn sight_of(&self, sym: u32) -> Option<u32> {
-        let at = self.ast.in_sight.binary_search_by_key(&self.run.caller, |s| s.0).ok()?;
-        let (_, start, len) = self.ast.in_sight[at];
-        let names = &self.ast.extra[start as usize..(start + len) as usize];
-        names.chunks(2).find(|n| n[0] == sym).map(|n| n[1])
-    }
-
-    /// The same for functions and mixins.
-    fn chain_of(&self, member: Kind, sym: u32) -> Option<u32> {
-        let at = self.ast.callables_in_sight.binary_search_by_key(&self.run.caller, |s| s.0).ok()?;
-        let (_, start, len) = self.ast.callables_in_sight[at];
-        let name = sym | if member == Kind::Mixin { MIXIN } else { 0 };
-        self.ast.parts(Tpl { start, len }).chunks(2).find(|n| n[0] == name).map(|n| n[1])
-    }
-
-    fn global_exists(&mut self, sym: u32) -> R<bool> {
-        let module = self.vars.module_of(self.caller());
-        let slot = self.vars.slot(module, Kind::Var, sym);
-        Ok(!self.vars.variable(&self.v, slot)?.is_undef())
-    }
-
-    /// The environment that called the built-in function now running.
-    fn caller(&self) -> u32 {
-        self.ast.calls[self.run.caller as usize].env
-    }
-
-    /// `local` if local variables count too.
-    fn variable_exists(&mut self, sym: u32, ns: Option<u32>, local: bool) -> R<bool> {
-        let own = match self.module_named(ns)? {
-            Some(module) => self.vars.has_variable(&self.v, module, sym),
-            None if ns.is_some() => false,
-            None if local => match self.sight_of(sym) {
-                Some(sight) => !self.look(sight)?.is_undef(),
-                None => self.global_exists(sym)?,
-            },
-            None => self.global_exists(sym)?,
-        };
-        let name = self.v.text(sym);
-        Ok(own || self.find_built_in(ns, |m| builtin_variable(m, name))?.is_some())
-    }
-
-    /// The user function or mixin, or NONE.
-    fn find(&mut self, member: Kind, sym: u32, ns: Option<u32>) -> R<u32> {
-        match self.module_named(ns)? {
-            Some(module) => Ok(self.vars.callable_of(&self.v, module, member, sym)),
-            None if ns.is_some() => Ok(NONE),
-            None => {
-                let module = self.vars.module_of(self.caller());
-                let slot = self.vars.slot(module, member, sym);
-                if let Some(chain) = self.chain_of(member, sym) {
-                    if let Some(id) = self.defined_in_block(member, chain, slot)? {
-                        return Ok(id);
-                    }
-                }
-                self.vars.callable(&self.v, member, sym, slot)
-            }
-        }
-    }
-
-    /// The module a namespace stands for, unless it is a built-in one.
-    fn module_named(&self, ns: Option<u32>) -> R<Option<u32>> {
-        let Some(ns) = ns else { return Ok(None) };
-        Ok(match self.vars.used_as(&self.v, self.caller(), ns)? {
-            Used::Module(module) => Some(module),
-            Used::BuiltIn(_) => None,
-        })
-    }
-
-    /// What `has` finds in the built-in module of that namespace, or in those
-    /// used with `as *`.
-    fn find_built_in<T>(&self, ns: Option<u32>, has: impl Fn(&'static str) -> Option<T>) -> R<Option<T>> {
-        let caller = self.caller();
-        let Some(ns) = ns else {
-            return Ok(self.vars.star_built_in(caller, has));
-        };
-        Ok(match self.vars.used_as(&self.v, caller, ns)? {
-            Used::BuiltIn(name) => has(name),
-            Used::Module(_) => None,
-        })
     }
 
     /// The value of a global, which `as *` may supply. Undef if none does.

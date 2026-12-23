@@ -12,11 +12,13 @@ use super::value::*;
 pub enum Deprecation {
     AbsPercent,
     BogusCombinators,
+    CallString,
     ColorFunctions,
     ColorModuleCompat,
     ColorOpacity,
     DuplicateVarFlags,
     Elseif,
+    FeatureExists,
     FunctionUnits,
     GlobalBuiltin,
     IfFunction,
@@ -38,11 +40,13 @@ impl Deprecation {
         match self {
             Deprecation::AbsPercent => "abs-percent",
             Deprecation::BogusCombinators => "bogus-combinators",
+            Deprecation::CallString => "call-string",
             Deprecation::ColorFunctions => "color-functions",
             Deprecation::ColorModuleCompat => "color-module-compat",
             Deprecation::ColorOpacity => "color-opacity",
             Deprecation::DuplicateVarFlags => "duplicate-var-flags",
             Deprecation::Elseif => "elseif",
+            Deprecation::FeatureExists => "feature-exists",
             Deprecation::FunctionUnits => "function-units",
             Deprecation::GlobalBuiltin => "global-builtin",
             Deprecation::IfFunction => "if-function",
@@ -101,6 +105,25 @@ impl Values<'_> {
         }
     }
 
+    pub fn say_feature_exists(&mut self) {
+        if self.tell {
+            let text = "The feature-exists() function is deprecated.\n\nMore info: https://sass-lang.com/d/feature-exists";
+            self.say(Deprecation::FeatureExists, text.to_owned());
+        }
+    }
+
+    /// `call()` got the name `v`.
+    pub fn say_call_string(&mut self, v: V) {
+        if self.tell {
+            let text = format!(
+                "Passing a string to call() is deprecated and will be illegal in Dart Sass 2.0.0.\n\nRecommendation: \
+                 call(get-function({}))",
+                self.show(v)
+            );
+            self.say(Deprecation::CallString, text);
+        }
+    }
+
     /// `math.div()` got something other than numbers.
     pub fn say_no_numbers(&mut self) {
         if self.tell {
@@ -140,6 +163,13 @@ impl Values<'_> {
              https://sass-lang.com/d/function-units"
         );
         self.say(Deprecation::FunctionUnits, text);
+    }
+
+    /// The name that the text `id` writes the way every name can be written.
+    pub fn usual_name(&mut self, id: u32) -> Option<u32> {
+        let text = self.text(id);
+        let name = resolved(text)?;
+        (identifier(&name)? == text).then(|| self.symbol_of(id))
     }
 
     /// The name that `v` stands for in a function of `sass:meta`, or None if it

@@ -47,6 +47,15 @@ const SIGNATURES: &[(&str, &str, &[&str])] = &[
     ("get-mixin", "sass:meta", &["get-mixin($name, $module: null)"]),
     ("meta.accepts-content", "sass:meta", &["accepts-content($mixin)"]),
     ("call", "sass:meta", &["call($function, $args...)"]),
+    ("feature-exists", "sass:meta", &["feature-exists($feature)"]),
+    ("content-exists", "sass:meta", &["content-exists()"]),
+    ("module-variables", "sass:meta", &["module-variables($module)"]),
+    ("module-functions", "sass:meta", &["module-functions($module)"]),
+    ("module-mixins", "sass:meta", &["module-mixins($module)"]),
+    ("get-module", "sass:meta", &["get-module($module)"]),
+    ("load", "sass:meta", &["load($url, $with: null)"]),
+    ("meta.calc-name", "sass:meta", &["calc-name($calc)"]),
+    ("meta.calc-args", "sass:meta", &["calc-args($calc)"]),
     ("round", "sass:math", &["round($number)"]),
     ("abs", "sass:math", &["abs($number)"]),
     ("red", "sass:color", &["red($color)"]),
@@ -214,7 +223,11 @@ pub fn misfit(function: &str, count: usize, names: &[&str]) -> Option<Misfit> {
 
 /// How a mixin of `sass:meta` is declared, and why arguments do not fit it.
 pub fn mixin_misfit(name: &str, count: usize, names: &[&str]) -> (&'static str, Option<Misfit>) {
-    let whole = if name == "apply" { "apply($mixin, $args...)" } else { "load-css($url, $with: null)" };
+    let whole = match name {
+        "apply" => "apply($mixin, $args...)",
+        "css" => "css($module)",
+        _ => "load-css($url, $with: null)",
+    };
     let (params, rest) = params(whole);
     (whole, check(&params, rest, count, names, ("sass:meta", whole)))
 }

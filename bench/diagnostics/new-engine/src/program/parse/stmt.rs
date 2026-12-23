@@ -1313,6 +1313,7 @@ impl<'a> Parser<'_, 'a> {
             let states = std::mem::take(&mut self.frame.states);
             let in_declaration = std::mem::take(&mut self.in_declaration);
             let in_content = std::mem::replace(&mut self.in_content, true);
+            let in_mixin = std::mem::take(&mut self.frame.in_mixin);
             let body = self.declaring(true, |p| {
                 p.scoped(false, |p| {
                     decl.states = p.forget_all();
@@ -1330,6 +1331,7 @@ impl<'a> Parser<'_, 'a> {
             self.frame.states = states;
             self.in_declaration = in_declaration;
             self.in_content = in_content;
+            self.frame.in_mixin = in_mixin;
             decl.body = body;
             decl.slots = first;
             self.v.name_callable(decl.name);
@@ -1609,6 +1611,7 @@ impl<'a> Parser<'_, 'a> {
             p.forget_all();
             p.remember_params(0);
             p.ws()?;
+            p.frame.in_mixin = mixin;
             p.braces()
         };
         let body = if mixin { self.declaring(true, |p| p.scoped(false, parse)) } else { self.scoped(false, parse) };
@@ -1825,9 +1828,8 @@ impl<'a> Parser<'_, 'a> {
     fn use_rule(&mut self, rule: usize) -> R<Stmt> {
         let (url, path) = self.module_url()?;
         let text = self.v.text(url);
-        let base = path.rsplit('/').next().unwrap();
-        let base = base.strip_prefix('_').unwrap_or(base).split('.').next().unwrap();
-        let mut name = self.v.intern_static(base);
+        let default = default_namespace(path);
+        let mut name = self.v.intern_static(default.unwrap_or_default());
         let mut named = false;
         self.ws()?;
         if self.s[self.at..].starts_with(b"as") && !is_name(self.peek_at(2)) {
@@ -1843,17 +1845,12 @@ impl<'a> Parser<'_, 'a> {
             named = true;
             self.ws()?;
         }
-        if !named {
-            let s = base.as_bytes();
-            let letter = s.iter().find(|&&c| c != b'-').copied().unwrap_or(0);
-            let dashes = base.starts_with("--");
-            if !s.iter().all(|&c| is_name(c)) || !dashes && (!is_name(letter) || letter.is_ascii_digit()) {
-                let message = format!(
-                    "The default namespace \"{base}\" is not a valid Sass identifier.\n\nRecommendation: add an \
-                     \"as\" clause to define an explicit namespace."
-                );
-                return self.err_from(&message, rule);
-            }
+        if let (Err(base), false) = (default, named) {
+            let message = format!(
+                "The default namespace \"{base}\" is not a valid Sass identifier.\n\nRecommendation: add an \"as\" \
+                 clause to define an explicit namespace."
+            );
+            return self.err_from(&message, rule);
         }
         let (with, with_len) = self.with_clause(false)?;
         if self.seen_non_use {

@@ -48,6 +48,8 @@ struct Frame {
     /// Whether a block around this point imports a file with `@forward`, so
     /// that names may mean something from there.
     forwarding: bool,
+    /// Whether this is the body of a mixin, but no content block in it.
+    in_mixin: bool,
     /// The slot of the innermost block for `Stmt::DropForwards`, if it does.
     before_forwards: Option<u32>,
     /// Variables that `!global` set in sight of a local of that name.

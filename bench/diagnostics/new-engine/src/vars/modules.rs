@@ -64,6 +64,17 @@ impl Source {
     fn rule(&self) -> Forward<'_> {
         Forward { prefix: self.prefix, names: &self.names, show: self.show, hide: self.hide, at: Span(0, 0) }
     }
+
+    /// Something else takes the place of a member.
+    fn loses(&mut self, member: Member, sym: u32) {
+        let sym = if member == Member::Var { sym | VARIABLE } else { sym };
+        if self.show {
+            self.names.retain(|&name| name != sym);
+        } else {
+            self.hide = true;
+            self.names.push(sym);
+        }
+    }
 }
 
 impl Forward<'_> {
@@ -312,6 +323,10 @@ impl Modules {
         self.envs[env as usize].module
     }
 
+    pub fn path_of(&self, module: u32) -> u32 {
+        self.all[module as usize].path
+    }
+
     pub fn env(&self) -> u32 {
         self.current.env
     }
@@ -500,6 +515,11 @@ impl Modules {
         let to = self.current.env as usize;
         let module = self.envs[to].module;
         let (forwarded, forwarded_by, rules) = self.envs[from as usize].take_forwarded();
+        let sources = std::mem::take(&mut self.envs[from as usize].sources);
+        for &(member, sym, _) in &forwarded {
+            self.envs[to].sources.iter_mut().for_each(|source| source.loses(member, sym));
+        }
+        self.envs[to].sources.extend(sources);
         let first = self.envs[to].rules.len() as u32;
         self.envs[to].rules.extend(rules);
         self.envs[to].imports = true;
@@ -988,8 +1008,9 @@ impl Modules {
                 views.push(view);
             }
         }
-        let own = slots.members_of(module).iter().filter(|m| m.0 == member);
-        let own = own.filter(|m| self.own(slots, v, module, member, m.1).is_some()).map(|m| (m.1, m.2)).collect();
+        let mut own = slots.in_order(module, member);
+        // Some slots are not of variables: see `Parser::known_states`.
+        own.retain(|m| !is_private(v, m.0) && !v.text(m.0).starts_with('$'));
         let mut view = Rc::new(self.merged.plain(own));
         if !views.is_empty() {
             views.push(view);
@@ -997,6 +1018,14 @@ impl Modules {
         }
         self.merged.views.push(((module, member), view.clone()));
         view
+    }
+
+    /// The names and slots of the members that users of a module see, in the
+    /// order of Dart Sass.
+    pub fn members(&mut self, slots: &Slots, v: &mut Values, module: u32, member: Member) -> Vec<(u32, u32)> {
+        // A module may have got new variables since the last time.
+        self.merged = Merged::default();
+        self.view(slots, v, module, member).all.iter().map(|&(sym, _, slot)| (sym, slot)).collect()
     }
 
     /// Whether a module replaces a member that it forwards.

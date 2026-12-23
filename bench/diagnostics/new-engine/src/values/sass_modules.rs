@@ -108,25 +108,25 @@ const MODULES: [(&str, &[(&str, &str)]); 7] = [
     (
         "meta",
         &[
-            ("feature-exists", ""),
+            ("feature-exists", "feature-exists"),
             ("inspect", "inspect"),
             ("type-of", "type-of"),
             ("keywords", "keywords"),
-            ("calc-name", ""),
-            ("calc-args", ""),
+            ("calc-name", "meta.calc-name"),
+            ("calc-args", "meta.calc-args"),
             ("accepts-content", "meta.accepts-content"),
             ("global-variable-exists", "global-variable-exists"),
             ("variable-exists", "variable-exists"),
             ("function-exists", "function-exists"),
             ("mixin-exists", "mixin-exists"),
-            ("content-exists", ""),
-            ("module-variables", ""),
-            ("module-functions", ""),
-            ("module-mixins", ""),
+            ("content-exists", "content-exists"),
+            ("module-variables", "module-variables"),
+            ("module-functions", "module-functions"),
+            ("module-mixins", "module-mixins"),
             ("get-function", "get-function"),
             ("get-mixin", "get-mixin"),
-            ("get-module", ""),
-            ("load", ""),
+            ("get-module", "get-module"),
+            ("load", "load"),
             ("call", "call"),
         ],
     ),
@@ -189,7 +189,7 @@ pub fn behaves_as(function: u32) -> R<&'static str> {
     }
 }
 
-const MIXINS: [&str; 3] = ["load-css", "apply", "css"];
+const MIXINS: [&str; 3] = ["css", "load-css", "apply"];
 
 /// The number of a mixin of a built-in module.
 pub fn builtin_mixin(module: &str, name: &str) -> Option<u32> {
@@ -202,6 +202,25 @@ pub fn builtin_mixin_name(mixin: u32) -> &'static str {
 
 pub fn builtin_module(name: &str) -> Option<&'static str> {
     MODULES.iter().map(|m| m.0).find(|m| *m == name)
+}
+
+/// The number of a built-in module, and the module of a number.
+pub fn module_number(name: &str) -> u32 {
+    MODULES.iter().position(|m| m.0 == name).expect("it is built in") as u32
+}
+
+pub fn module_called(number: u32) -> &'static str {
+    MODULES[number as usize].0
+}
+
+/// Everything in a built-in module with its number.
+pub fn builtin_functions(module: &'static str) -> impl Iterator<Item = (&'static str, u32)> {
+    let m = module_number(module);
+    MODULES[m as usize].1.iter().enumerate().map(move |(i, f)| (f.0, m << 8 | i as u32))
+}
+
+pub fn builtin_mixins(module: &'static str) -> impl Iterator<Item = (&'static str, u32)> {
+    MIXINS.iter().zip(0..).filter(move |_| module == "meta").map(|(name, i)| (*name, i))
 }
 
 /// The variables of `sass:math`. No other module has any.
