@@ -106,11 +106,7 @@ fn refuses_what_it_does_not_support() {
         "a { *width: 1px }",
         "@#{media} print { a { b: c } }",
         "@IF true { a { b: c } }",
-        // Errors that Dart Sass reports only if the code runs.
-        "@if false { a { b: if(1, 2) } }",
         // Values.
-        "a { b: if(media(print): 1; else: 2) }",
-        "a { b: if(sass(true): 1) }",
         "a { b: U+26 }",
         "a { b: CALC(1px + 2px) }",
         "a { b: var(--x,) }",
@@ -189,6 +185,8 @@ fn follows_dart_sass_in_rare_cases() {
         ("a { b: adjust-color(hsl(10, 20%, 30%), $red: 27) }", "a {\n  b: hsl(5.3125, 32%, 35.2941176471%);\n}\n"),
         ("a { b: inspect(1/3) inspect(rgba(1, 2, 3, 1/3)) }", "a {\n  b: 0.3333333333333333 rgba(1, 2, 3, 0.3333333333333333);\n}\n"),
         ("a { b: red(adjust-color(#cde, $lightness: 40%)) }", "a {\n  b: 357;\n}\n"),
+        ("a { b: if(sass(true): 1/2) if(true, 1/2, 3) }", "a {\n  b: 1/2 0.5;\n}\n"),
+        ("$l: 1, 2; a { b: if(false, $l...) }", "a {\n  b: 2;\n}\n"),
         ("a { b: 1702531.44580078125 }", "a {\n  b: 1702531.4458007812;\n}\n"),
     ];
     gives(&cases);

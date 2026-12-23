@@ -1509,6 +1509,12 @@ impl<'a> Engine<'a> {
             let origin = if self.origins.on { self.origin_of(e) } else { NONE };
             list.named.push((self.ast.extra[at], v, origin));
         }
+        self.spread_rest(&mut list, args)?;
+        Ok(list)
+    }
+
+    /// Adds the values of `$rest...` and `$keywords...`.
+    fn spread_rest(&mut self, list: &mut ArgList, args: &Args) -> R<()> {
         if args.rest != NONE {
             let rest = self.expr(args.rest)?;
             if self.v.tell {
@@ -1535,7 +1541,114 @@ impl<'a> Engine<'a> {
                 }
             }
         }
-        Ok(list)
+        Ok(())
+    }
+
+    /// `if()` whose arguments are not all in place. Only those it needs are
+    /// evaluated.
+    fn uneven_if(&mut self, call: u32, at: Span) -> R<V> {
+        let args = self.ast.calls[call as usize].args;
+        let mut list = ArgList::default();
+        self.spread_rest(&mut list, &args)?;
+        let given = args.len as usize;
+        let count = given + list.pos.len();
+        let named = args.named as usize..(args.named + args.named_len * 2) as usize;
+        let mut names: Vec<u32> = named.clone().step_by(2).map(|i| self.ast.extra[i]).collect();
+        names.extend(list.named.iter().map(|n| n.0));
+        let mut different = Vec::new();
+        names.retain(|name| !different.contains(name) && { different.push(*name); true });
+        let b = BUILTINS.iter().find(|b| b.name == "if").unwrap();
+        let shown: Vec<&str> = names.iter().map(|&name| self.v.text(name)).collect();
+        if signatures::misfit("if", count, &shown).is_some() {
+            return misfit(b).map_err(|e| self.builtin_failed(e, b, count, &names, at));
+        }
+        let mut chosen = V::Null;
+        for i in 0..2 {
+            let i = if i == 1 && !truthy(chosen) { 2 } else { i };
+            let name = |n: u32| self.v.text(n) == b.params[i];
+            let e = if i < given {
+                self.ast.extra[args.start as usize + i]
+            } else if i < count {
+                chosen = list.pos[i - given];
+                continue;
+            } else if let Some(n) = list.named.iter().find(|n| name(n.0)) {
+                chosen = n.1;
+                continue;
+            } else {
+                self.ast.extra[named.clone().step_by(2).find(|&n| name(self.ast.extra[n])).unwrap() + 1]
+            };
+            let v = self.expr(e)?;
+            chosen = self.plain(v, e);
+        }
+        Ok(chosen)
+    }
+
+    /// `if()` with conditions. What depends on the browser stays.
+    fn branches(&mut self, branches: Tpl) -> R<V> {
+        let mut left = Vec::new();
+        for i in (branches.start as usize..(branches.start + branches.len) as usize).step_by(2) {
+            let (condition, value) = (self.ast.extra[i], self.ast.extra[i + 1]);
+            let mut holds = if condition == NONE { V::Bool(true) } else { self.expr(condition)? };
+            if !truthy(holds) {
+                continue;
+            }
+            let v = self.expr(value)?;
+            if let K::Bool(_) = holds.k() {
+                if left.is_empty() {
+                    return Ok(v);
+                }
+                holds = V::Str(false, self.v.intern_static("else"));
+            }
+            left.push((holds, v));
+        }
+        if left.is_empty() {
+            return Ok(V::Null);
+        }
+        let mark = self.v.draft();
+        let mut before: &[u8] = b"if(";
+        for (condition, v) in left {
+            self.v.draft_bytes(before);
+            self.v.draft_value(condition, Form::Css, false)?;
+            self.v.draft_bytes(b": ");
+            self.v.draft_value(v, Form::Css, true)?;
+            before = b"; ";
+        }
+        self.v.draft_bytes(b")");
+        Ok(V::Str(false, self.v.intern_draft(mark)))
+    }
+
+    /// A boolean if it depends on nothing in the browser. Otherwise text.
+    fn condition(&mut self, kind: Condition, of: Tpl) -> R<V> {
+        if kind == Condition::Text {
+            return Ok(V::Str(false, self.template(of, As::Css)?));
+        }
+        let mut texts = Vec::new();
+        for i in of.start as usize..(of.start + of.len) as usize {
+            let e = self.ast.extra[i];
+            let v = self.expr(e)?;
+            match (kind, v.k()) {
+                (Condition::Sass, _) => return Ok(V::Bool(truthy(v))),
+                (_, K::Str(_, text)) => texts.push((e, self.v.text(text))),
+                (Condition::Not, _) => return Ok(V::Bool(!truthy(v))),
+                (Condition::Parens, _) => return Ok(v),
+                _ if truthy(v) == (kind == Condition::Or) => return Ok(v),
+                _ => {}
+            }
+        }
+        let text = match (kind, &texts[..]) {
+            (_, []) => return Ok(V::Bool(kind == Condition::And)),
+            (Condition::Not, [(_, text)]) => format!("not {text}"),
+            (Condition::Parens, [(_, text)]) => format!("({text})"),
+            // It needs no parentheses if it is all that is left.
+            (_, [(e, text)]) if matches!(self.ast.exprs[*e as usize], Expr::Condition(Condition::Parens, _)) => {
+                text[1..text.len() - 1].to_owned()
+            }
+            _ => {
+                let between = if kind == Condition::And { " and " } else { " or " };
+                texts.iter().map(|t| t.1).collect::<Vec<_>>().join(between)
+            }
+        };
+        Ok(self.v.str(false, &text))
     }
 
     /// Places arguments into the parameters of `id` at `base`, which must be
@@ -2454,6 +2567,8 @@ impl<'a> Engine<'a> {
             | Expr::NsVar(_)
             | Expr::Call(_)
             | Expr::If(_)
+            | Expr::UnevenIf(_)
+            | Expr::Branches(_)
             | Expr::Text(false, _) => true,
             Expr::Paren(a) => self.calc_safe(a),
             Expr::Bin(Op::Add | Op::Sub | Op::Mul | Op::Div, a, b) | Expr::Div(a, b) | Expr::Slash(a, b) => {
@@ -2519,6 +2634,7 @@ impl<'a> Engine<'a> {
             | Expr::NsVar(_)
             | Expr::Call(_)
             | Expr::If(_)
+            | Expr::UnevenIf(_)
             | Expr::Text(false, _) => self.expr(e)?,
             Expr::List(_) => return unsupported("a list in a calculation"),
             Expr::Bin(..) => {
@@ -2607,6 +2723,9 @@ impl<'a> Engine<'a> {
                 let v = self.operand(e)?;
                 Ok(self.plain(v, e))
             }
+            Expr::UnevenIf(call) => self.uneven_if(call, self.ast.expr_spans[e as usize]),
+            Expr::Branches(branches) => self.branches(branches),
+            Expr::Condition(kind, of) => self.condition(kind, of),
             Expr::And(a, b) => {
                 let v = self.operand(a)?;
                 if truthy(v) { self.operand(b) } else { Ok(v) }

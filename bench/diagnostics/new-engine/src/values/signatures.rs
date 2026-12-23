@@ -6,6 +6,7 @@ use super::plural;
 /// The name of a built-in function, the module that a message shows it in, and
 /// how it is declared. Of several declarations, the one that fits best counts.
 const SIGNATURES: &[(&str, &str, &[&str])] = &[
+    ("if", "", &["if($condition, $if-true, $if-false)"]),
     ("percentage", "sass:math", &["percentage($number)"]),
     ("ceil", "sass:math", &["ceil($number)"]),
     ("floor", "sass:math", &["floor($number)"]),

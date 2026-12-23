@@ -349,8 +349,8 @@ pub static BUILTINS: &[Builtin] = &[
     no("module-functions"),
     no("module-mixins"),
     ask("get-mixin", &["name", "module"], Ask::GetMixin),
-    // The parser handles its calls.
-    no("if"),
+    // The parser handles its calls. This is for `call()`.
+    f("if", &["condition", "if-true", "if-false"], 3, |_, a| Ok(a[if truthy(a[0]) { 1 } else { 2 }])),
     // Selectors.
     selectors("is-superselector", &["super", "sub"], OfSelectors::IsSuper),
     selectors("simple-selectors", &["selector"], OfSelectors::Simple),

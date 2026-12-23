@@ -48,10 +48,6 @@ impl<'a> Parser<'_, 'a> {
         let line = 1 + self.s[..self.at.min(self.s.len())].iter().filter(|&&b| b == b'\n').count();
         unsupported(format!("{message} (line {line})"))
     }
-    /// Dart Sass reports this only when the code runs, and accepts it otherwise.
-    pub(super) fn err_if_run<T>(&self, message: &str) -> R<T> {
-        self.todo(message)
-    }
     pub(super) fn expect(&mut self, c: u8) -> R<()> {
         if self.peek() != c {
             return self.err(&format!("expected \"{}\".", c as char));

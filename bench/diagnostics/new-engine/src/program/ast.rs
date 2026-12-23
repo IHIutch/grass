@@ -47,6 +47,12 @@ pub enum Expr {
     UnaryDiv(u32),
     /// `if($condition, $a, $b)`: a run of three in `extra`.
     If(u32),
+    /// The same with arguments that are not all in place: index into `calls`.
+    UnevenIf(u32),
+    /// `if(condition: value; ...)`: a run of such pairs. `else` is NONE.
+    Branches(Tpl),
+    /// A condition of `if()`. It is a boolean, or text for the browser.
+    Condition(Condition, Tpl),
     /// Index into `calls`.
     Call(u32),
     /// A string: quoted, then a template.
@@ -60,6 +66,21 @@ pub enum Expr {
     Parent,
     /// A value as an unquoted string of its CSS.
     Css(u32),
+}
+
+/// What the parts of a condition are.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Condition {
+    /// `sass(...)` with an expression.
+    Sass,
+    /// A template.
+    Text,
+    /// One condition.
+    Not,
+    Parens,
+    /// Several conditions.
+    And,
+    Or,
 }
 
 #[derive(Clone, Copy)]

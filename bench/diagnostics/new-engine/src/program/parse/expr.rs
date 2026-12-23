@@ -23,7 +23,11 @@ pub(super) enum Raw {
     /// The arguments of a filter. It is an expression, so its names are written
     /// in their usual form.
     Filter,
+    /// The arguments of a condition of `if()`: the same with semicolons.
+    Condition,
 }
+
+const IF_PARAMS: [&str; 3] = ["condition", "if-true", "if-false"];
 
 /// What `raw_text` reads.
 #[derive(Clone, Copy, PartialEq)]
@@ -1078,7 +1082,7 @@ impl<'a> Parser<'_, 'a> {
                     return self.progid(text);
                 }
                 if c == b'(' && text != "not" {
-                    return self.function(text);
+                    return self.function(text, start);
                 }
                 // A name with a meaning of its own is no namespace.
                 if c == b'.' && self.peek_at(1) != b'.' && !matches!(text, "null" | "true" | "false" | "not") {
@@ -1266,7 +1270,7 @@ impl<'a> Parser<'_, 'a> {
         self.tpl_of(found)
     }
 
-    fn function(&mut self, text: &'a str) -> R<u32> {
+    fn function(&mut self, text: &'a str, start: usize) -> R<u32> {
         let owned;
         let lower = if text.bytes().any(|b| b.is_ascii_uppercase()) {
             owned = text.to_ascii_lowercase();
@@ -1288,8 +1292,8 @@ impl<'a> Parser<'_, 'a> {
             "calc" if lower != "calc" => return self.todo("vendor-prefixed calc()"),
             _ => {}
         }
-        if text == "if" {
-            return self.with_line(false, |p| p.if_function());
+        if lower == "if" {
+            return self.with_line(false, |p| p.if_function(start, text == "if"));
         }
         if matches!(lower, "progid" | "type") {
             return self.todo("this special function");
@@ -1327,98 +1331,253 @@ impl<'a> Parser<'_, 'a> {
         Ok(self.push(Expr::Call(call)))
     }
 
-    /// Sass's `if()`. It evaluates only the branch it needs.
-    fn if_function(&mut self) -> R<u32> {
+    /// Sass's `if()`, which starts at `start`. If it doesn't parse as a call,
+    /// it has the form that CSS has too.
+    fn if_function(&mut self, start: usize, call: bool) -> R<u32> {
+        if !call {
+            return self.if_branches();
+        }
         let back = self.at;
-        if !self.src[..back].ends_with("if") {
-            return self.todo("this spelling of if()");
-        }
-        if self.s[self.at + 1..].trim_ascii_start().starts_with(b"sass(") {
-            self.at += 1;
-            return self.if_clauses();
-        }
-        let args = self.arguments();
-        if args.is_err() || self.peek() == b':' {
-            self.at = back;
-            return self.todo("the CSS form of if()");
-        }
-        let args = args?;
-        if args.rest != NONE {
-            return self.todo("if() with a rest argument");
-        }
+        let args = match self.arguments() {
+            Ok(args) => args,
+            Err(error) => {
+                self.at = back;
+                return self.if_branches().map_err(|other| if error.unsupported { error } else { other });
+            }
+        };
+        self.notice(Deprecation::IfFunction, start, self.at, What::If);
         let mut parts = [NONE; 3];
-        for i in 0..args.len as usize {
-            if i > 2 {
-                return self.err_if_run("Only 3 arguments allowed.");
+        let mut fits = args.rest == NONE && args.len + args.named_len == 3;
+        if fits {
+            parts[..args.len as usize].copy_from_slice(&self.ast.extra[args.start as usize..][..args.len as usize]);
+            for pair in self.ast.extra[args.named as usize..][..args.named_len as usize * 2].chunks(2) {
+                match IF_PARAMS.iter().position(|p| *p == self.v.text(pair[0])) {
+                    Some(i) => parts[i] = pair[1],
+                    None => fits = false,
+                }
             }
-            parts[i] = self.ast.extra[args.start as usize + i];
         }
-        for i in 0..args.named_len as usize {
-            let at = args.named as usize + i * 2;
-            let slot = match self.v.text(self.ast.extra[at]) {
-                "condition" => 0,
-                "if-true" => 1,
-                "if-false" => 2,
-                _ => return self.err_if_run("No such parameter."),
-            };
-            if parts[slot] != NONE {
-                return self.err_if_run("An argument was passed both by position and by name.");
-            }
-            parts[slot] = self.ast.extra[at + 1];
+        if !fits || parts.contains(&NONE) {
+            let name = self.v.intern_static("if");
+            let call = self.push_call(self.call_to(name, name, NONE, args));
+            return Ok(self.push(Expr::UnevenIf(call)));
         }
-        if parts.contains(&NONE) {
-            return self.err_if_run("Missing argument in if().");
-        }
-        self.notice(Deprecation::IfFunction, back - 2, self.at, What::If);
         let t = self.tpl(&parts);
         Ok(self.push(Expr::If(t.start)))
     }
 
-    /// `sass(condition): value; else: value)`. Other conditions are for the
-    /// browser and are not supported.
-    fn if_clauses(&mut self) -> R<u32> {
+    /// `(condition: value; else: value)`.
+    fn if_branches(&mut self) -> R<u32> {
+        self.expect(b'(')?;
         self.ws()?;
-        if !self.s[self.at..].starts_with(b"sass(") {
-            return self.todo("this form of if()");
-        }
-        self.at += 5;
-        self.ws()?;
-        let was_parens = std::mem::replace(&mut self.in_parens, true);
-        let cond = self.expression()?;
-        self.in_parens = was_parens;
-        self.ws()?;
-        self.expect(b')')?;
-        self.ws()?;
-        if self.peek() != b':' {
-            return self.todo("this form of if()");
-        }
         let was_calc = std::mem::replace(&mut self.in_calc, false);
-        self.at += 1;
-        self.ws()?;
-        let yes = self.expression()?;
-        self.ws()?;
-        if self.peek() != b';' {
-            return self.todo("if() without an else");
-        }
-        self.at += 1;
-        self.ws()?;
-        let no = if self.scan_word("else") {
+        let mut branches = self.vec();
+        while self.peek() != b')' {
+            let condition = if self.scan_word("else") { NONE } else { self.if_condition()?.0 };
             self.ws()?;
             self.expect(b':')?;
             self.ws()?;
-            let no = self.expression()?;
+            branches.extend([condition, self.expression()?]);
             self.ws()?;
-            if self.peek() != b')' {
-                return self.todo("this form of if()");
+            if self.peek() != b';' {
+                break;
             }
             self.at += 1;
-            no
-        } else {
-            self.if_clauses()?
-        };
+            self.ws()?;
+        }
+        self.expect(b')')?;
+        if branches.is_empty() {
+            return self.err("if() needs a branch.");
+        }
         self.in_calc = was_calc;
-        let t = self.tpl(&[cond, yes, no]);
-        Ok(self.push(Expr::If(t.start)))
+        let t = self.tpl_of(branches);
+        Ok(self.push(Expr::Branches(t)))
+    }
+
+    fn condition(&mut self, kind: Condition, parts: Vec<u32>, start: usize) -> u32 {
+        let t = self.tpl_of(parts);
+        let e = self.push(Expr::Condition(kind, t));
+        self.is_at(e, start, self.at);
+        e
+    }
+
+    /// Returns the condition, and whether it is one that a browser may replace
+    /// with any text, so that whatever is next to it has to stay as it is.
+    fn if_condition(&mut self) -> R<(u32, bool)> {
+        let start = self.at;
+        if self.scan_word("not") {
+            self.space_after("not")?;
+            let of = self.if_group()?.0;
+            return Ok((self.condition(Condition::Not, vec![of], start), false));
+        }
+        let first = self.if_group()?;
+        let (mut all, mut last) = (vec![first.0], first.1);
+        let mut joined = None;
+        let mut text: Option<Vec<u32>> = None;
+        // The first condition that a browser may replace.
+        let mut replaced = NONE;
+        self.ws()?;
+        loop {
+            let word = [("and", Condition::And), ("or", Condition::Or)]
+                .into_iter()
+                .find(|(word, kind)| joined.is_none_or(|j| j == *kind) && self.scan_word(word));
+            let next = if let Some((word, kind)) = word {
+                self.space_after(if text.is_some() { word } else { "and" })?;
+                joined = Some(kind);
+                self.if_group()?
+            } else if last && !matches!(self.peek(), b')' | b':') && self.at < self.s.len() {
+                self.if_group()?
+            } else if let Some(found) = self.substitution()? {
+                (found, true)
+            } else {
+                break;
+            };
+            if word.is_none() && text.is_none() {
+                replaced = if last { all[all.len() - 1] } else { next.0 };
+                let mut parts = self.vec();
+                for (i, &e) in all.iter().enumerate() {
+                    if i > 0 {
+                        self.word(&mut parts, if joined == Some(Condition::And) { " and " } else { " or " });
+                    }
+                    self.condition_text(e, replaced, &mut parts)?;
+                }
+                text = Some(parts);
+            }
+            match &mut text {
+                Some(parts) => {
+                    self.word(parts, word.map_or(" ", |w| if w.0 == "and" { " and " } else { " or " }));
+                    self.condition_text(next.0, replaced, parts)?;
+                }
+                None => all.push(next.0),
+            }
+            // As in Dart Sass, one after `and` doesn't count in such a text.
+            if text.is_none() || word.is_none_or(|w| w.0 == "or") {
+                last = next.1;
+            }
+            self.ws()?;
+        }
+        Ok(match (text, joined) {
+            (Some(parts), _) => (self.condition(Condition::Text, parts, start), true),
+            (None, Some(kind)) => (self.condition(kind, all, start), false),
+            (None, None) => first,
+        })
+    }
+
+    /// White space after a word that messages call `word`.
+    fn space_after(&mut self, word: &str) -> R<()> {
+        if self.peek() == b'(' {
+            return self.err(&no_space_after(word));
+        }
+        self.ws()
+    }
+
+    /// One condition without `not`, `and` or `or`.
+    fn if_group(&mut self) -> R<(u32, bool)> {
+        let start = self.at;
+        if self.peek() == b'(' {
+            self.at += 1;
+            self.ws()?;
+            let of = self.if_condition()?.0;
+            self.ws()?;
+            self.expect(b')')?;
+            return Ok((self.condition(Condition::Parens, vec![of], start), false));
+        }
+        if self.scan_exact("sass") {
+            self.expect(b'(')?;
+            self.ws()?;
+            let of = self.expression()?;
+            self.ws()?;
+            self.expect(b')')?;
+            return Ok((self.condition(Condition::Sass, vec![of], start), false));
+        }
+        let name = self.interp_ident(true)?;
+        let mut parts = self.vec();
+        parts.extend_from_slice(self.ast.parts(name));
+        let plain = (parts.len() == 1 && parts[0] & EXPR == 0).then(|| self.v.text(parts[0]));
+        let lower = plain.map(str::to_ascii_lowercase);
+        let mut replaced = lower.as_deref().is_some_and(|n| matches!(n, "if" | "var" | "attr") || n.starts_with("--"));
+        if parts.len() == 1 && plain.is_none() && self.peek() != b'(' {
+            replaced = true;
+        } else {
+            if lower.as_deref().is_some_and(|n| matches!(n, "and" | "or" | "not")) && self.peek() == b'(' {
+                return self.err(&no_space_after(plain.unwrap()));
+            }
+            self.condition_arguments(&mut parts)?;
+        }
+        Ok((self.condition(Condition::Text, parts, start), replaced))
+    }
+
+    fn condition_arguments(&mut self, parts: &mut Vec<u32>) -> R<()> {
+        self.expect(b'(')?;
+        self.word(parts, "(");
+        self.ws()?;
+        parts.append(&mut self.raw_value(Raw::Condition)?);
+        self.expect(b')')?;
+        self.word(parts, ")");
+        Ok(())
+    }
+
+    /// A condition that a browser may replace with any text, if one is here.
+    fn substitution(&mut self) -> R<Option<u32>> {
+        let start = self.at;
+        let mut parts = self.vec();
+        if self.peek() == b'#' {
+            if self.peek_at(1) != b'{' {
+                return self.err("expected \"{\".");
+            }
+            let e = self.interpolation()?;
+            parts.push(e);
+        } else if let Some(name) = ["if", "var", "attr"].into_iter().find(|name| self.scan_word(name)) {
+            self.word(&mut parts, name);
+        } else if self.s[start..].starts_with(b"--") {
+            let name = self.interp_ident(true)?;
+            parts.extend_from_slice(self.ast.parts(name));
+        } else {
+            return Ok(None);
+        }
+        if parts[0] & EXPR == 0 {
+            if self.peek() != b'(' {
+                self.at = start;
+                return Ok(None);
+            }
+            self.condition_arguments(&mut parts)?;
+        }
+        Ok(Some(self.condition(Condition::Text, parts, start)))
+    }
+
+    /// Adds a condition to the text around `replaced`.
+    fn condition_text(&mut self, e: u32, replaced: u32, parts: &mut Vec<u32>) -> R<()> {
+        let Expr::Condition(kind, of) = self.ast.exprs[e as usize] else { unreachable!() };
+        let (open, between, close) = match kind {
+            Condition::Sass => {
+                let sass = self.ast.expr_spans[e as usize];
+                return error_at(
+                    "if() conditions with arbitrary substitutions may not contain sass() expressions.",
+                    Marks::with(
+                        self.ast.expr_spans[replaced as usize],
+                        "arbitrary substitution",
+                        vec![(Place::Source(sass), "sass() expression".to_owned())],
+                    ),
+                );
+            }
+            Condition::Text => {
+                parts.extend_from_slice(self.ast.parts(of));
+                return Ok(());
+            }
+            Condition::Not => ("not ", "", ""),
+            Condition::Parens => ("(", "", ")"),
+            Condition::And => ("", " and ", ""),
+            Condition::Or => ("", " or ", ""),
+        };
+        self.word(parts, open);
+        for i in 0..of.len {
+            if i > 0 {
+                self.word(parts, between);
+            }
+            self.condition_text(self.ast.extra[(of.start + i) as usize], replaced, parts)?;
+        }
+        self.word(parts, close);
+        Ok(())
     }
 
     /// `url(...)` with an unquoted address.
@@ -1510,7 +1669,7 @@ impl<'a> Parser<'_, 'a> {
         if self.peek() != b'(' {
             return self.err("expected \"(\".");
         }
-        let e = self.function("url")?;
+        let e = self.function("url", self.at - 3)?;
         self.is_at(e, start, self.at);
         Ok(e | EXPR)
     }
@@ -1644,6 +1803,10 @@ impl<'a> Parser<'_, 'a> {
         self.ast.calls.push(call);
         self.ast.calls.len() as u32 - 1
     }
+}
+
+fn no_space_after(word: &str) -> String {
+    format!("Whitespace is required between \"{word}\" and \"(\"")
 }
 
 /// How much white space and comments `s` starts with, up to a newline.

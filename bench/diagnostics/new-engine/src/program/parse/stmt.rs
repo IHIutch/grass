@@ -792,7 +792,7 @@ impl<'a> Parser<'_, 'a> {
                     if self.peek() == b'(' && matches!(name, "url" | "url-prefix") {
                         self.part(&mut parts, from, start);
                         from = if self.url_contents(written, &mut parts)? { self.at } else { start };
-                    } else if of == Raw::Filter && name != written {
+                    } else if matches!(of, Raw::Filter | Raw::Condition) && name != written {
                         self.part(&mut parts, from, start);
                         parts.push(self.v.intern(name));
                         from = self.at;
