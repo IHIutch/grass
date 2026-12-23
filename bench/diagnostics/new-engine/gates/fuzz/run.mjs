@@ -21,6 +21,7 @@ import {imports, importsCss} from './imports.mjs';
 import {alsoIndented, indented} from './indented.mjs';
 import {placed} from './load.mjs';
 import {maps} from './maps.mjs';
+import {bigMaps, forwards} from './members.mjs';
 import {mistakes} from './mistakes.mjs';
 import {nest} from './nest.mjs';
 import {globals, loops, scopes} from './state.mjs';
@@ -28,7 +29,7 @@ import {colors, numbers} from './values.mjs';
 import {warnings} from './warnings.mjs';
 
 const areas = {extendOneFile, extendModules, extendPlaces, nest, colors, numbers, loops, globals, scopes, placed, imports, importsCss, callables, hosted, compressed, features, syntax, escapes, warnings, maps, mistakes,
-  raw, calculations, combinators, functions, selectorFunctions, indented};
+  raw, calculations, combinators, functions, selectorFunctions, indented, bigMaps, forwards};
 areas.alsoIndented = alsoIndented(Object.values(areas).filter(area => area !== indented));
 const [binary, seed, count = '1000', only, number] = process.argv.slice(2);
 if (!seed) throw new Error('usage: run.mjs ENGINE SEED [cases per area] [area] [case number]');

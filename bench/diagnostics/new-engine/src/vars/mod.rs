@@ -264,10 +264,8 @@ impl Vars {
 
     /// The slot that an assignment in a block sets if there is no such variable
     /// here, but one that a file in the block forwards.
-    pub fn assigned_in_blocks(&self, sym: u32) -> R<Option<u32>> {
-        let found = self.modules.in_blocks(Member::Var, sym);
-        found.map_or(Ok(()), |slot| self.modules.check_hiding(slot))?;
-        Ok(found)
+    pub fn assigned_in_blocks(&self, sym: u32) -> Option<u32> {
+        self.modules.in_blocks(Member::Var, sym).map(|slot| self.modules.hidden(slot))
     }
 
     /// The configuration for a file with `@forward`: `locals` and all others in
@@ -290,8 +288,8 @@ impl Vars {
     }
 
     /// Ends the module. Returns the configuration that nothing used.
-    pub fn leave_module(&mut self) -> Config {
-        self.modules.leave(&self.slots)
+    pub fn leave_module(&mut self, v: &mut Values) -> Config {
+        self.modules.leave(&self.slots, v)
     }
 
     /// Lets the running module use another one; `ns` is NONE for `as *`.

@@ -40,12 +40,14 @@ impl<'a> Values<'a> {
     /// A map from alternating keys and values.
     pub fn map_from_pairs(&mut self, values: &[V]) -> R<V> {
         let mut entries: Vec<MapEntry> = Vec::with_capacity(values.len() / 2);
+        let mut places = Places::for_len(values.len() / 2);
         for pair in values.chunks_exact(2) {
             let e = self.entry(self.unslash(pair[0]), pair[1]);
-            if entries.iter().any(|o| o.hash == e.hash && self.eq(o.key, e.key)) {
+            if places.find(self, &entries, e.key, e.hash).is_some() {
                 return error("Duplicate key.");
             }
             entries.push(e);
+            places.add(&entries);
         }
         Ok(self.map(&entries))
     }

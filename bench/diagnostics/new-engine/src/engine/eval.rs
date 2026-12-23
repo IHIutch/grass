@@ -511,7 +511,7 @@ impl<'a> Engine<'a> {
         self.sheet.leave_module();
         self.run.loading.pop();
         self.run.loads.push((id, self.run.frames[self.run.frames.len() - 1].at));
-        Ok((module, self.vars.leave_module(), true))
+        Ok((module, self.vars.leave_module(&mut self.v), true))
     }
 
     // ---- statements -----------------------------------------------------
@@ -930,7 +930,7 @@ impl<'a> Engine<'a> {
         let mut slot = self.local_in_sight(sight);
         if slot.is_none() && sight.global != NONE && self.vars.read(sight.global).is_undef() {
             let sym = self.vars.name_of(sight.global);
-            if let Some(slot) = self.vars.assigned_in_blocks(sym)? {
+            if let Some(slot) = self.vars.assigned_in_blocks(sym) {
                 self.note_global(slot, set.value);
                 self.vars.set(slot, v);
                 return Ok(());

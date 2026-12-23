@@ -33,7 +33,7 @@ pub struct Simple {
     /// The same if combinators in wrong places were allowed.
     hidden_anyway: bool,
     /// Has an argument with a combinator in a wrong place.
-    bogus: bool,
+    pub bogus: bool,
 }
 
 /// What is wrong with the combinators of a selector, which CSS only allows

@@ -30,114 +30,22 @@ struct Global {
     name: u32,
 }
 
-pub struct Slots {
+/// Slots by name. Of a module, or just of some names if the module is 0.
+#[derive(Clone, Default)]
+pub struct Names {
+    /// The length is 0 or a power of two.
     table: Vec<(u64, u32)>,
     count: usize,
-    /// Shortcut for the first module: string id to slot, per kind of member.
-    direct: [Col<u32>; 3],
-    globals: Vec<Global>,
-    functions: Vec<u32>,
-    mixins: Vec<u32>,
-    /// What each module other than the first names itself.
-    members: Vec<Vec<(Member, u32, u32)>>,
 }
 
-impl Slots {
-    pub fn new() -> Self {
-        Slots {
-            table: vec![(0, NONE); 16],
-            count: 0,
-            direct: [Col::new(NONE), Col::new(NONE), Col::new(NONE)],
-            globals: Vec::with_capacity(2048),
-            functions: Vec::with_capacity(256),
-            mixins: Vec::with_capacity(256),
-            members: Vec::new(),
-        }
-    }
-
-    // ---- names ----------------------------------------------------------
-
-    /// The slot of a name. A new name gets a new slot.
-    #[inline]
-    pub fn of(&mut self, module: u32, member: Member, name: u32) -> u32 {
-        if module == 0 {
-            let slot = self.direct[member as usize].get(name);
-            if slot != NONE {
-                return slot;
-            }
-        }
-        let key = Self::key(module, member, name);
-        self.find(key).unwrap_or_else(|at| {
-            let held = match member {
-                Member::Var => {
-                    self.globals.push(Global { value: V::Undef, version: 0, module, name });
-                    self.globals.len()
-                }
-                Member::Function => {
-                    self.functions.push(NONE);
-                    self.functions.len()
-                }
-                Member::Mixin => {
-                    self.mixins.push(NONE);
-                    self.mixins.len()
-                }
-            };
-            let slot = held as u32 - 1;
-            self.insert(at, key, slot);
-            if module == 0 {
-                self.direct[member as usize].set(name, slot);
-            } else {
-                if self.members.len() <= module as usize {
-                    self.members.resize(module as usize + 1, Vec::new());
-                }
-                self.members[module as usize].push((member, name, slot));
-            }
-            slot
-        })
-    }
-
-    pub fn known(&self, module: u32, member: Member, name: u32) -> Option<u32> {
-        self.find(Self::key(module, member, name)).ok()
-    }
-
-    /// Makes a name an alias of an existing slot.
-    pub fn alias(&mut self, module: u32, member: Member, name: u32, slot: u32) {
-        let key = Self::key(module, member, name);
-        match self.find(key) {
-            Err(at) => self.insert(at, key, slot),
-            Ok(old) if old == slot => {}
-            Ok(_) => {
-                let mask = self.table.len() - 1;
-                let mut at = mix(key, 7) as usize & mask;
-                while self.table[at].0 != key {
-                    at = (at + 1) & mask;
-                }
-                self.table[at].1 = slot;
-            }
-        }
-    }
-
-    /// The names and slots of the variables of a module.
-    pub fn variables_of(&self, module: u32) -> impl Iterator<Item = (u32, u32)> + '_ {
-        let all = self.globals.iter().enumerate();
-        all.filter(move |(_, g)| g.module == module).map(|(slot, g)| (g.name, slot as u32))
-    }
-
-    pub fn members_of(&self, module: u32) -> &[(Member, u32, u32)] {
-        self.members.get(module as usize).map_or(&[], |m| m)
-    }
-
-    /// Module and name of a variable.
-    pub fn variable_name(&self, slot: u32) -> (u32, u32) {
-        let global = &self.globals[slot as usize];
-        (global.module, global.name)
-    }
-
+impl Names {
     fn key(module: u32, member: Member, name: u32) -> u64 {
         u64::from(module) << 34 | (member as u64) << 32 | u64::from(name)
     }
 
-    /// The slot for a name, or `Err` with the place to add it.
+    /// The slot for a name, or `Err` with the place to add it. The table must
+    /// not be empty.
+    #[inline]
     fn find(&self, key: u64) -> Result<u32, usize> {
         let mask = self.table.len() - 1;
         let mut at = mix(key, 7) as usize & mask;
@@ -166,6 +74,118 @@ impl Slots {
                 }
             }
         }
+    }
+
+    pub fn get(&self, module: u32, member: Member, name: u32) -> Option<u32> {
+        if self.table.is_empty() { None } else { self.find(Self::key(module, member, name)).ok() }
+    }
+
+    /// Adds a name, or gives it another slot.
+    pub fn set(&mut self, module: u32, member: Member, name: u32, slot: u32) {
+        if self.table.is_empty() {
+            self.table = vec![(0, NONE); 16];
+        }
+        let key = Self::key(module, member, name);
+        match self.find(key) {
+            Err(at) => self.insert(at, key, slot),
+            Ok(old) if old == slot => {}
+            Ok(_) => {
+                let mask = self.table.len() - 1;
+                let mut at = mix(key, 7) as usize & mask;
+                while self.table[at].0 != key {
+                    at = (at + 1) & mask;
+                }
+                self.table[at].1 = slot;
+            }
+        }
+    }
+}
+
+pub struct Slots {
+    names: Names,
+    /// Shortcut for the first module: string id to slot, per kind of member.
+    direct: [Col<u32>; 3],
+    globals: Vec<Global>,
+    functions: Vec<u32>,
+    mixins: Vec<u32>,
+    /// What each module names itself.
+    members: Vec<Vec<(Member, u32, u32)>>,
+}
+
+impl Slots {
+    pub fn new() -> Self {
+        Slots {
+            names: Names { table: vec![(0, NONE); 16], count: 0 },
+            direct: [Col::new(NONE), Col::new(NONE), Col::new(NONE)],
+            globals: Vec::with_capacity(2048),
+            functions: Vec::with_capacity(256),
+            mixins: Vec::with_capacity(256),
+            members: Vec::new(),
+        }
+    }
+
+    // ---- names ----------------------------------------------------------
+
+    /// The slot of a name. A new name gets a new slot.
+    #[inline]
+    pub fn of(&mut self, module: u32, member: Member, name: u32) -> u32 {
+        if module == 0 {
+            let slot = self.direct[member as usize].get(name);
+            if slot != NONE {
+                return slot;
+            }
+        }
+        let key = Names::key(module, member, name);
+        self.names.find(key).unwrap_or_else(|at| {
+            let held = match member {
+                Member::Var => {
+                    self.globals.push(Global { value: V::Undef, version: 0, module, name });
+                    self.globals.len()
+                }
+                Member::Function => {
+                    self.functions.push(NONE);
+                    self.functions.len()
+                }
+                Member::Mixin => {
+                    self.mixins.push(NONE);
+                    self.mixins.len()
+                }
+            };
+            let slot = held as u32 - 1;
+            self.names.insert(at, key, slot);
+            if module == 0 {
+                self.direct[member as usize].set(name, slot);
+            }
+            if self.members.len() <= module as usize {
+                self.members.resize(module as usize + 1, Vec::new());
+            }
+            self.members[module as usize].push((member, name, slot));
+            slot
+        })
+    }
+
+    pub fn known(&self, module: u32, member: Member, name: u32) -> Option<u32> {
+        self.names.find(Names::key(module, member, name)).ok()
+    }
+
+    /// Makes a name an alias of an existing slot.
+    pub fn alias(&mut self, module: u32, member: Member, name: u32, slot: u32) {
+        self.names.set(module, member, name, slot);
+    }
+
+    /// The names and slots of the variables of a module.
+    pub fn variables_of(&self, module: u32) -> impl Iterator<Item = (u32, u32)> + '_ {
+        self.members_of(module).iter().filter(|m| m.0 == Member::Var).map(|m| (m.1, m.2))
+    }
+
+    pub fn members_of(&self, module: u32) -> &[(Member, u32, u32)] {
+        self.members.get(module as usize).map_or(&[], |m| m)
+    }
+
+    /// Module and name of a variable.
+    pub fn variable_name(&self, slot: u32) -> (u32, u32) {
+        let global = &self.globals[slot as usize];
+        (global.module, global.name)
     }
 
     // ---- what they hold -------------------------------------------------

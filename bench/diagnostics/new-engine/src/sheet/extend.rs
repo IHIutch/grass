@@ -173,6 +173,8 @@ struct Extender<'e, 'a> {
     same_complexes: (Vec<u32>, Slices),
     /// By complex id.
     specificity: Vec<i64>,
+    /// By complex id, what `super_ids` can rule out without a closer look.
+    contents: Vec<Contents>,
     /// By the number of a complex selector, the rule it was written in and its
     /// place in the list there.
     born: Vec<(u32, u32)>,
@@ -196,6 +198,16 @@ struct Extender<'e, 'a> {
     work: usize,
     /// A compound that nothing else equals.
     base: [u32; 1],
+}
+
+/// Two sets of plain simple selectors, with one of 64 bits for each. One bit
+/// can stand for several, so a set only tells what is certainly missing.
+#[derive(Clone, Copy)]
+struct Contents {
+    /// Those that a selector must contain for this one to match all it does.
+    needs: u64,
+    /// Those it contains. An argument like that of `:is()` can match as any.
+    has: u64,
 }
 
 #[derive(Clone, Copy)]
@@ -500,7 +512,16 @@ impl<'a> Extender<'_, 'a> {
         if new {
             let simples = tokens.iter().filter(|&&t| !is_comb(t)).flat_map(|&t| self.compounds.get(t));
             // Repeated `:not()` can make it more than any integer holds.
-            self.specificity.push(simples.fold(0i64, |sum, &s| sum.saturating_add(self.simple_specificity(s))));
+            let sum = simples.clone().fold(0i64, |sum, &s| sum.saturating_add(self.simple_specificity(s)));
+            self.specificity.push(sum);
+            let contents = simples.fold(Contents { needs: 0, has: 0 }, |Contents { needs, has }, &s| {
+                if self.has_argument_list(s) {
+                    return Contents { needs, has: u64::MAX };
+                }
+                let bit = 1 << (mix(u64::from(self.key(s)), 0) >> 58);
+                Contents { needs: if self.kind(s) == SimpleKind::Universal { needs } else { needs | bit }, has: has | bit }
+            });
+            self.contents.push(contents);
             if self.exact {
                 let key = |&t: &u32| if is_comb(t) { t } else { self.same_compounds.0[t as usize] };
                 let keys: Tokens = tokens.iter().map(key).collect();
@@ -1194,6 +1215,9 @@ impl<'a> Extender<'_, 'a> {
     }
 
     fn super_ids(&self, one: u32, two: u32) -> bool {
+        if self.contents[one as usize].needs & !self.contents[two as usize].has != 0 {
+            return false;
+        }
         let (Some((&a, one)), Some((&b, two))) =
             (self.complexes.get(one).split_last(), self.complexes.get(two).split_last())
         else {
@@ -1439,7 +1463,8 @@ impl<'a> Extender<'_, 'a> {
             if let Some(&ext) = only.iter().find(other_media) {
                 return self.media_clash(ext);
             }
-            return Ok(Some(only.iter().map(|e| e.extender).collect()));
+            let all: Vec<Cx> = only.iter().map(|e| e.extender).filter(|c| !self.is_useless(c.id)).collect();
+            return Ok(Some(all).filter(|all| !all.is_empty()));
         }
         let mut unified: Vec<Cx> = Vec::new();
         for (i, path) in paths(&options).into_iter().enumerate() {
@@ -1462,11 +1487,21 @@ impl<'a> Extender<'_, 'a> {
             }
             let line_break = path.iter().any(|e| e.extender.line_break);
             for tokens in complexes {
-                unified.push(Cx { id: self.complex(&tokens), line_break, me: NONE });
+                let id = self.complex(&tokens);
+                if i == 0 || !self.is_useless(id) {
+                    unified.push(Cx { id, line_break, me: NONE });
+                }
             }
         }
         let first = unified.first().map(|c| c.id);
         self.trim(unified, !followed, |x, c| in_original && first.is_some_and(|f| x.same_complex(f, c.id))).map(Some)
+    }
+
+    /// Whether combinators are in wrong places in the argument of a pseudo
+    /// selector. Dart Sass does not add such results.
+    fn is_useless(&self, complex: u32) -> bool {
+        let mut compounds = self.complexes.get(complex).iter().filter(|&&t| !is_comb(t));
+        compounds.any(|&t| self.compounds.get(t).iter().any(|&s| self.simple(s).bogus))
     }
 
     /// The alternatives for one simple selector, or nothing if it has none.
@@ -1600,11 +1635,17 @@ impl<'a> Extender<'_, 'a> {
             }
             let compounds = self.complexes.get(c.id).iter().filter(|&&t| !is_comb(t));
             let source = compounds.map(|&t| self.compound_source(t)).max().unwrap_or(0);
-            let covers = |other: &Cx| self.specificity[other.id as usize] >= source && self.super_ids(other.id, c.id);
-            if result.iter().any(covers) || list[..i].iter().any(covers) {
+            let mut too_weak = false;
+            let covers = |other: &Cx| {
+                let strong = self.specificity[other.id as usize] >= source;
+                let covers = (strong || !self.exact) && self.super_ids(other.id, c.id);
+                too_weak |= covers && !strong;
+                covers && strong
+            };
+            if result.iter().chain(&list[..i]).any(covers) {
                 continue;
             }
-            if !self.exact && result.iter().chain(&list[..i]).any(|other| self.super_ids(other.id, c.id)) {
+            if too_weak {
                 return self.uncertain();
             }
             result.push_front(c);
@@ -1944,8 +1985,10 @@ impl<'a> Extender<'_, 'a> {
                     }
                     if matters {
                         let new = new.entry(target).or_default();
-                        if !new.iter().any(|e| self.same_complex(e.extender.id, ext.extender.id)) {
-                            new.push(ext);
+                        match new.iter_mut().find(|e| self.same_complex(e.extender.id, ext.extender.id)) {
+                            // It can have got media queries by now.
+                            Some(known) => *known = Ext { extender: known.extender, ..ext },
+                            None => new.push(ext),
                         }
                     }
                 }
@@ -2173,6 +2216,7 @@ impl Extends {
                 same_compounds: Default::default(),
                 same_complexes: Default::default(),
                 specificity: Vec::new(),
+                contents: Vec::new(),
                 born: Vec::new(),
                 inner: Ids::default(),
                 store: Store::default(),

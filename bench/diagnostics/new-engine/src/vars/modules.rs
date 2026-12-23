@@ -9,19 +9,15 @@
 //! part of another module. So namespaces belong to an environment. A module has
 //! one, and so does every imported file that has `@use` or `@forward`.
 
-use super::slots::{Member, Slots};
+use std::rc::Rc;
+
+use super::slots::{Member, Names, Slots};
 use crate::values::sass_modules::builtin_variables;
 use crate::values::*;
 
-/// Name lookups of what an environment forwards use this id space, with
-/// `Env::space`.
-const FORWARDED: u32 = 1 << 28;
-/// The same for what a module got from the `@forward`s of files that it
-/// imports.
+/// Name lookups of what a module got from the `@forward`s of files that it
+/// imports use this id space.
 const IMPORTED: u32 = 1 << 27;
-
-/// Slot not looked up yet in the modules used with `as *`.
-const UNKNOWN: u32 = NONE - 1;
 
 /// `ns.name` in an environment.
 #[derive(Clone, Copy)]
@@ -54,7 +50,32 @@ pub struct Forward<'x> {
     pub at: Span,
 }
 
+/// The same with the module, for later.
+#[derive(Clone)]
+struct Source {
+    module: u32,
+    prefix: u32,
+    names: Vec<u32>,
+    show: bool,
+    hide: bool,
+}
+
+impl Source {
+    fn rule(&self) -> Forward<'_> {
+        Forward { prefix: self.prefix, names: &self.names, show: self.show, hide: self.hide, at: Span(0, 0) }
+    }
+}
+
 impl Forward<'_> {
+    /// The name that a member gets.
+    fn renamed(&self, v: &mut Values, sym: u32) -> u32 {
+        if self.prefix == NONE {
+            return sym;
+        }
+        let name = format!("{}{}", v.text(self.prefix), v.text(sym));
+        v.intern(&name)
+    }
+
     fn passes(&self, member: Member, sym: u32) -> bool {
         let sym = if member == Member::Var { sym | VARIABLE } else { sym };
         let listed = self.names.contains(&sym);
@@ -132,7 +153,8 @@ impl Passed {
     pub fn take_config(&mut self) -> Config {
         let mut config = std::mem::take(&mut self.config);
         config.implicit &= !self.origin.is_empty() || self.limited;
-        if config.is_empty() { Config::default() } else { config }
+        // An empty one still counts as the one it comes from.
+        config
     }
 }
 
@@ -140,8 +162,6 @@ impl Passed {
 #[derive(Default)]
 struct Env {
     module: u32,
-    /// Another number for every time that the file runs.
-    space: u32,
     /// Namespaces and the modules they stand for.
     uses: Vec<(u32, Used)>,
     /// Modules used with `as *`, and the rules that do.
@@ -150,13 +170,21 @@ struct Env {
     /// Members it forwards, under the names its users see, and which of the
     /// `rules` they come from. These are the places of the `@forward`s.
     forwarded: Vec<(Member, u32, u32)>,
+    /// The same by name.
+    names: Names,
     forwarded_by: Vec<u32>,
+    sources: Vec<Source>,
+    /// Whether one of these replaces a member that it forwards: see `Merged`.
+    unsettled: bool,
+    /// Whether files that it imports forward something.
+    imports: bool,
     rules: Vec<Span>,
     /// Where two modules forward the same member with values of their own, the
     /// last one counts, but the first one if this is a file that is imported.
     first: Vec<(Member, u32, u32)>,
-    /// Per own slot and kind of member: the slot that others supply.
-    found: [Vec<u32>; 3],
+    /// Per own slot and kind of member: the slot that others supply, or NONE.
+    /// It only counts if it was found in this `age`.
+    found: [Vec<(u32, u32)>; 3],
 }
 
 impl Env {
@@ -209,7 +237,6 @@ pub struct Modules {
     all: Vec<Module>,
     envs: Vec<Env>,
     current: Current,
-    spaces: u32,
     /// Lists of what files forward that blocks import, one entry for each
     /// `@forward`, the last being the closest. Dart Sass shares a list among all
     /// environments that were made from one that has it.
@@ -227,6 +254,9 @@ pub struct Modules {
     configs: u32,
     /// Whether anything but namespaces brings members of others in sight.
     any_stars: bool,
+    /// Goes up when others may supply other members than before.
+    age: u32,
+    merged: Merged,
     waiting: Vec<Waiting>,
 }
 
@@ -236,7 +266,6 @@ impl Modules {
             all: Vec::new(),
             envs: Vec::new(),
             current: Current { env: 0, nested: NONE },
-            spaces: 0,
             nested: Vec::new(),
             captured: Vec::new(),
             hiding: Vec::new(),
@@ -244,6 +273,8 @@ impl Modules {
             config: Config::default(),
             configs: 0,
             any_stars: false,
+            age: 1,
+            merged: Merged::default(),
             waiting: Vec::new(),
         }
     }
@@ -273,8 +304,7 @@ impl Modules {
 
     /// Makes an environment for code of `module`.
     pub fn new_env(&mut self, module: u32) -> u32 {
-        self.spaces += 1;
-        self.envs.push(Env { module, space: self.spaces, ..Env::default() });
+        self.envs.push(Env { module, ..Env::default() });
         self.envs.len() as u32 - 1
     }
 
@@ -329,9 +359,13 @@ impl Modules {
     }
 
     /// Ends the running module. Returns the configuration that nothing used.
-    pub fn leave(&mut self, slots: &Slots) -> Config {
-        let forwarded = &self.envs[self.current.env as usize].forwarded;
-        for &(member, sym, other) in forwarded.iter().filter(|f| f.0 == Member::Var) {
+    pub fn leave(&mut self, slots: &Slots, v: &mut Values) -> Config {
+        if self.envs[self.current.env as usize].unsettled {
+            self.settle(slots, v);
+        }
+        let forwarded = self.envs[self.current.env as usize].forwarded.iter().filter(|f| f.0 == Member::Var);
+        let has_members = !slots.members_of(self.now).is_empty();
+        for &(member, sym, other) in forwarded.filter(|_| has_members) {
             let own = slots.known(self.now, member, sym).filter(|&own| slots.defined(member, own) && own != other);
             self.hiding.extend(own.map(|own| (own, other)));
         }
@@ -357,6 +391,7 @@ impl Modules {
 
     /// `ns` is NONE for `as *`. The rule stands at `at`.
     pub fn uses(&mut self, slots: &Slots, v: &Values, ns: u32, module: u32, at: Span) -> R<()> {
+        self.check_settled(module)?;
         let env = self.current.env as usize;
         if ns != NONE {
             self.envs[env].uses.push((ns, Used::Module(module)));
@@ -377,7 +412,7 @@ impl Modules {
 
     /// Others may supply other members now.
     fn forget_found(&mut self) {
-        self.envs.iter_mut().flat_map(|env| &mut env.found).for_each(|found| found.fill(UNKNOWN));
+        self.age += 1;
     }
 
     pub fn use_built_in(&mut self, slots: &Slots, v: &mut Values, ns: u32, name: &'static str) -> R<()> {
@@ -416,9 +451,8 @@ impl Modules {
 
     /// Starts to run such a file, which has the environment `env`.
     pub fn start_import(&mut self, env: u32, config: Option<Config>) -> Importing {
-        self.spaces += 1;
         let module = self.envs[env as usize].module;
-        self.envs[env as usize] = Env { module, space: self.spaces, ..Env::default() };
+        self.envs[env as usize] = Env { module, ..Env::default() };
         let nested = self.current.nested;
         Importing {
             config: config.map(|config| std::mem::replace(&mut self.config, config)),
@@ -468,6 +502,8 @@ impl Modules {
         let (forwarded, forwarded_by, rules) = self.envs[from as usize].take_forwarded();
         let first = self.envs[to].rules.len() as u32;
         self.envs[to].rules.extend(rules);
+        self.envs[to].imports = true;
+        self.envs[to].unsettled |= self.envs[from as usize].unsettled;
         let firsts = std::mem::take(&mut self.envs[from as usize].first);
         self.envs[to].first.retain(|f| !forwarded.iter().any(|m| (m.0, m.1) == (f.0, f.1)));
         self.envs[to].first.extend(&firsts);
@@ -484,7 +520,7 @@ impl Modules {
                     env.forwarded_by.push(first + by);
                 }
             }
-            slots.alias(FORWARDED | env.space, member, sym, slot);
+            env.names.set(0, member, sym, slot);
             let slot = firsts.iter().find(|f| (f.0, f.1) == (member, sym)).map_or(slot, |f| f.2);
             slots.alias(IMPORTED | module, member, sym, slot);
             let imported = &mut self.all[module as usize].imported;
@@ -552,9 +588,11 @@ impl Modules {
 
     fn is_configurable(&self, slots: &Slots, module: u32, sym: u32) -> bool {
         self.all[module as usize].configurable.contains(&sym)
-            || slots.known(self.forwarded_by(module), Member::Var, sym).is_some_and(|slot| {
-                let (owner, name) = slots.variable_name(slot);
-                self.all[owner as usize].configurable.contains(&name)
+            || self.forwarded(module).names.get(0, Member::Var, sym).is_some_and(|slot| {
+                std::iter::successors(Some(slot), |&slot| self.hides(slot)).any(|slot| {
+                    let (owner, name) = slots.variable_name(slot);
+                    self.all[owner as usize].configurable.contains(&name)
+                })
             })
     }
 
@@ -651,21 +689,35 @@ impl Modules {
         let env = self.current.env as usize;
         self.envs[env].rules.push(rule.at);
         let by = self.envs[env].rules.len() as u32 - 1;
+        self.check_settled(module)?;
+        let unsettled = self.forwarded(module).unsettled || self.replaces(slots, v, module);
+        let to = &mut self.envs[env];
+        to.unsettled |= unsettled;
+        let Forward { prefix, names, show, hide, .. } = rule;
+        to.sources.push(Source { module, prefix, names: names.to_vec(), show, hide });
+        let from = self.forwarded(module);
+        let plain = rule.prefix == NONE && !rule.show && !rule.hide;
+        if plain
+            && self.envs[env].forwarded.is_empty()
+            && slots.members_of(module).is_empty()
+        {
+            // The same names again, which is common for a file that only has
+            // `@forward`s, so there is no need to look at each.
+            let (forwarded, names) = (from.forwarded.clone(), from.names.clone());
+            let to = &mut self.envs[env];
+            to.forwarded_by = vec![by; forwarded.len()];
+            (to.forwarded, to.names) = (forwarded, names);
+            return Ok(());
+        }
         let mut first_clash = (NONE, 0, NONE);
         for (member, inner, slot) in self.exports(slots, v, module) {
-            let sym = match rule.prefix {
-                NONE => inner,
-                prefix => {
-                    let name = format!("{}{}", v.text(prefix), v.text(inner));
-                    v.intern(&name)
-                }
-            };
+            let sym = rule.renamed(v, inner);
             if !rule.passes(member, sym) {
                 continue;
             }
             let same = |a, b| identity(&self.hiding, slots, member, a) == identity(&self.hiding, slots, member, b);
             let env = &mut self.envs[env];
-            match slots.known(FORWARDED | env.space, member, sym) {
+            match env.names.get(0, member, sym) {
                 Some(old) if old == slot => {}
                 Some(old) => {
                     let before = env.forwarded.iter().position(|f| (f.0, f.1) == (member, sym)).expect("it is forwarded");
@@ -674,14 +726,14 @@ impl Modules {
                             env.first.push((member, sym, old));
                         }
                         env.forwarded[before].2 = slot;
-                        slots.alias(FORWARDED | env.space, member, sym, slot);
+                        env.names.set(0, member, sym, slot);
                     } else {
                         let clash = (env.forwarded_by[before], member as u8, before as u32);
                         first_clash = first_clash.min(clash);
                     }
                 }
                 None => {
-                    slots.alias(FORWARDED | env.space, member, sym, slot);
+                    env.names.set(0, member, sym, slot);
                     env.forwarded.push((member, sym, slot));
                     env.forwarded_by.push(by);
                 }
@@ -701,29 +753,31 @@ impl Modules {
         )
     }
 
-    /// Where the names are that a module forwards.
-    fn forwarded_by(&self, module: u32) -> u32 {
-        FORWARDED | self.envs[self.all[module as usize].env as usize].space
+    /// The environment with the names that a module forwards.
+    fn forwarded(&self, module: u32) -> &Env {
+        &self.envs[self.all[module as usize].env as usize]
     }
 
-    /// Every member that users of a module see.
+    /// Every member that users of a module see. A `@forward` can give a name
+    /// that looks private, which it is not.
     fn exports(&self, slots: &Slots, v: &Values, module: u32) -> Vec<(Member, u32, u32)> {
-        let own = slots.members_of(module).iter().filter(|m| slots.defined(m.0, m.2));
-        let env = self.all[module as usize].env;
-        let forwarded = self.envs[env as usize].forwarded.iter().filter(|m| {
+        let members = slots.members_of(module);
+        let own = members.iter().filter(|m| slots.defined(m.0, m.2) && !is_private(v, m.1));
+        let forwarded = self.forwarded(module).forwarded.iter().filter(|m| {
             // Its own members come first.
-            !slots.known(module, m.0, m.1).is_some_and(|own| slots.defined(m.0, own))
+            members.is_empty() || self.own(slots, v, module, m.0, m.1).is_none()
         });
-        own.chain(forwarded).copied().filter(|m| !is_private(v, m.1)).collect()
+        own.chain(forwarded).copied().collect()
     }
 
     /// The slot of one member that users of a module see.
     pub fn exported(&self, slots: &Slots, v: &Values, module: u32, member: Member, sym: u32) -> Option<u32> {
-        if is_private(v, sym) {
-            return None;
-        }
-        let own = slots.known(module, member, sym).filter(|&s| slots.defined(member, s));
-        own.or_else(|| slots.known(self.forwarded_by(module), member, sym))
+        self.own(slots, v, module, member, sym).or_else(|| self.forwarded(module).names.get(0, member, sym))
+    }
+
+    /// The same for what it defines itself.
+    fn own(&self, slots: &Slots, v: &Values, module: u32, member: Member, sym: u32) -> Option<u32> {
+        slots.known(module, member, sym).filter(|&s| slots.defined(member, s) && !is_private(v, sym))
     }
 
     // ---- references -----------------------------------------------------
@@ -753,7 +807,7 @@ impl Modules {
             return error("Undefined variable.");
         };
         let slot = self.named(slots, v, r, Member::Var)?;
-        Ok(slots.known(self.forwarded_by(module), Member::Var, r.sym).unwrap_or(slot))
+        Ok(self.hidden(self.forwarded(module).names.get(0, Member::Var, r.sym).unwrap_or(slot)))
     }
 
     /// What `ns` stands for in an environment.
@@ -774,10 +828,10 @@ impl Modules {
         let env = self.current.env as usize;
         let table = &mut self.envs[env].found[member as usize];
         if table.len() <= slot as usize {
-            table.resize(slot as usize + 256, UNKNOWN);
+            table.resize(slot as usize + 256, (0, NONE));
         }
-        let known = table[slot as usize];
-        if known != UNKNOWN {
+        let (age, known) = table[slot as usize];
+        if age == self.age {
             return Ok(Some(known).filter(|&s| s != NONE));
         }
         let Env { module, stars, .. } = &self.envs[env];
@@ -805,7 +859,7 @@ impl Modules {
         }
         // A variable may still come to exist.
         if found != NONE || member != Member::Var {
-            self.envs[env].found[member as usize][slot as usize] = found;
+            self.envs[env].found[member as usize][slot as usize] = (self.age, found);
         }
         Ok(Some(found).filter(|&s| s != NONE))
     }
@@ -826,16 +880,17 @@ impl Modules {
             // Dart Sass now remembers that the name is global.
             return unsupported("!global with a variable that a file forwards in a block");
         }
-        self.check_hiding(found)?;
-        Ok(found)
+        Ok(self.hidden(found))
     }
 
-    /// Fails if assigning to the slot of another module sets one that it hides.
-    pub fn check_hiding(&self, slot: u32) -> R<()> {
-        if self.hiding.iter().any(|h| h.0 == slot) {
-            return unsupported("assigning a variable that hides a forwarded one");
-        }
-        Ok(())
+    /// The slot that an assignment to one of another module sets: that of the
+    /// variable it hides, if it hides one.
+    pub fn hidden(&self, slot: u32) -> u32 {
+        std::iter::successors(Some(slot), |&slot| self.hides(slot)).last().unwrap_or(slot)
+    }
+
+    fn hides(&self, slot: u32) -> Option<u32> {
+        self.hiding.iter().find(|h| h.0 == slot).map(|h| h.1)
     }
 }
 
@@ -858,4 +913,124 @@ fn both_define<T>(variable: &str) -> R<T> {
 
 fn is_private(v: &Values, sym: u32) -> bool {
     v.text(sym).starts_with('-')
+}
+
+/// Which member stands for a name that a file defines and also forwards from
+/// another one. The file itself and its users see its own, but whoever forwards
+/// the file in turn may see the other one, or the first one again a level
+/// further up. It depends on the order in which Dart Sass merges its maps, so
+/// this does the same. It only matters above such a file.
+#[derive(Default)]
+struct Merged {
+    /// The members of one kind that a module shows.
+    views: Vec<((u32, Member), Rc<View>)>,
+    /// Maps that are not merged from others: names and slots.
+    maps: Vec<Vec<(u32, u32)>>,
+}
+
+struct View {
+    /// Name, the map that supplies it, and the slot.
+    all: Vec<(u32, u32, u32)>,
+}
+
+impl Merged {
+    /// The view of a map that is not merged.
+    fn plain(&mut self, names: Vec<(u32, u32)>) -> View {
+        let map = self.maps.len() as u32;
+        let all = names.iter().map(|&(sym, slot)| (sym, map, slot)).collect();
+        self.maps.push(names);
+        View { all }
+    }
+
+    /// Dart Sass takes a merged view apart: it adds the whole map behind each
+    /// name, in the order of the names.
+    fn merge(&self, views: &[Rc<View>]) -> View {
+        let mut all: Vec<(u32, u32, u32)> = Vec::new();
+        let mut places = Names::default();
+        for view in views {
+            let mut last = NONE;
+            for &(_, map, _) in &view.all {
+                if map == last {
+                    continue;
+                }
+                last = map;
+                for &(sym, slot) in &self.maps[map as usize] {
+                    match places.get(0, Member::Var, sym) {
+                        Some(at) => all[at as usize] = (sym, map, slot),
+                        None => {
+                            places.set(0, Member::Var, sym, all.len() as u32);
+                            all.push((sym, map, slot));
+                        }
+                    }
+                }
+            }
+        }
+        View { all }
+    }
+}
+
+impl Modules {
+    fn view(&mut self, slots: &Slots, v: &mut Values, module: u32, member: Member) -> Rc<View> {
+        if let Some((_, view)) = self.merged.views.iter().find(|m| m.0 == (module, member)) {
+            return view.clone();
+        }
+        let sources = self.forwarded(module).sources.clone();
+        let mut views = Vec::new();
+        for source in &sources {
+            let mut view = self.view(slots, v, source.module, member);
+            let rule = source.rule();
+            let listed = rule.names.iter().any(|&n| (n & VARIABLE != 0) == (member == Member::Var));
+            if rule.prefix != NONE || rule.show || rule.hide && listed {
+                let names = view.all.iter().map(|&(sym, _, slot)| (rule.renamed(v, sym), slot));
+                let names = names.filter(|&(sym, _)| rule.passes(member, sym)).collect();
+                view = Rc::new(self.merged.plain(names));
+            }
+            if !view.all.is_empty() {
+                views.push(view);
+            }
+        }
+        let own = slots.members_of(module).iter().filter(|m| m.0 == member);
+        let own = own.filter(|m| self.own(slots, v, module, member, m.1).is_some()).map(|m| (m.1, m.2)).collect();
+        let mut view = Rc::new(self.merged.plain(own));
+        if !views.is_empty() {
+            views.push(view);
+            view = Rc::new(self.merged.merge(&views));
+        }
+        self.merged.views.push(((module, member), view.clone()));
+        view
+    }
+
+    /// Whether a module replaces a member that it forwards.
+    fn replaces(&self, slots: &Slots, v: &Values, module: u32) -> bool {
+        let names = &self.forwarded(module).names;
+        let mut own = slots.members_of(module).iter();
+        own.any(|m| names.get(0, m.0, m.1).is_some() && self.own(slots, v, module, m.0, m.1).is_some())
+    }
+
+    /// Settles which members a module that ends forwards.
+    #[cold]
+    fn settle(&mut self, slots: &Slots, v: &mut Values) {
+        let module = self.now;
+        for member in [Member::Var, Member::Function, Member::Mixin] {
+            let view = self.view(slots, v, module, member);
+            for &(sym, _, slot) in &view.all {
+                if self.own(slots, v, module, member, sym).is_some() {
+                    continue;
+                }
+                let env = &mut self.envs[self.current.env as usize];
+                if env.names.get(0, member, sym) != Some(slot) {
+                    env.names.set(0, member, sym, slot);
+                    env.forwarded.iter_mut().filter(|f| (f.0, f.1) == (member, sym)).for_each(|f| f.2 = slot);
+                }
+            }
+        }
+    }
+
+    fn check_settled(&self, module: u32) -> R<()> {
+        let env = self.forwarded(module);
+        if env.unsettled && env.imports {
+            return unsupported("a file that forwards by importing, above one that replaces what it forwards");
+        }
+        Ok(())
+    }
 }

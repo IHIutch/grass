@@ -465,8 +465,11 @@ impl<'a> Values<'a> {
     pub fn map_merge(&mut self, map: Map, other: &[MapEntry]) -> V {
         let mut out = map;
         let mut owned = false;
+        // Finding the places of all entries only pays off for many of `other`.
+        let mut places = Places::for_len(if other.len() < 8 { 0 } else { map.len as usize + other.len() });
+        places.add_all(map.entries());
         for e in other {
-            match self.map_find_hashed(out, e.key, e.hash) {
+            match places.find(self, out.entries(), e.key, e.hash) {
                 Some(at) => {
                     if !owned {
                         let copy: Vec<MapEntry> = out.entries().to_vec();
@@ -479,6 +482,7 @@ impl<'a> Values<'a> {
                 None => {
                     out.ptr = self.grown(out.ptr, out.len, &[*e]);
                     out.len += 1;
+                    places.add(out.entries());
                 }
             }
         }
@@ -767,7 +771,11 @@ impl<'a> Values<'a> {
     fn hash_slow(&self, v: V) -> u64 {
         match v.k() {
             K::Num(u, n) => match (u < UNIT_COMPLEX).then(|| self.unit_scale(u)).flatten() {
-                Some((d, scale)) => mix((n * scale * 1e11).round().to_bits(), 10 + u64::from(d)),
+                Some((d, scale)) => {
+                    // In the unit that Dart Sass takes, since it rounds: in, deg, s, Hz or dpi.
+                    let base = [1.0, 360.0, 1.0, 1000.0, 1.0][d as usize];
+                    mix((n * (base / scale) * 1e11).round().to_bits(), 10 + u64::from(d))
+                }
                 // Complex units compare by value; let equality tell them apart.
                 None if u >= UNIT_COMPLEX => 9,
                 None => mix((n * 1e11).round().to_bits(), 100 + u64::from(u)),
@@ -889,5 +897,56 @@ impl<'a> Values<'a> {
             K::Func(_) => 9,
             K::Mixin(_) => 10,
         }]
+    }
+}
+
+/// Where the keys of a map that is being made are. A short map has no table:
+/// looking at every entry is faster.
+pub(super) struct Places {
+    /// Per place its index plus one, or 0. The length is a power of two.
+    table: Vec<u32>,
+}
+
+impl Places {
+    /// For a map that gets at most `len` entries.
+    pub(super) fn for_len(len: usize) -> Self {
+        Places { table: if len <= 16 { Vec::new() } else { vec![0; (len * 2).next_power_of_two()] } }
+    }
+
+    pub(super) fn find(&self, v: &Values, entries: &[MapEntry], key: V, hash: u64) -> Option<usize> {
+        let same = |e: &MapEntry| e.hash == hash && v.eq(e.key, key);
+        if self.table.is_empty() {
+            return entries.iter().position(same);
+        }
+        let mut at = self.start(hash);
+        while self.table[at] != 0 {
+            let index = self.table[at] as usize - 1;
+            if same(&entries[index]) {
+                return Some(index);
+            }
+            at = (at + 1) & (self.table.len() - 1);
+        }
+        None
+    }
+
+    /// Adds the last of these entries.
+    pub(super) fn add(&mut self, entries: &[MapEntry]) {
+        if !self.table.is_empty() {
+            let mut at = self.start(entries[entries.len() - 1].hash);
+            while self.table[at] != 0 {
+                at = (at + 1) & (self.table.len() - 1);
+            }
+            self.table[at] = entries.len() as u32;
+        }
+    }
+
+    fn add_all(&mut self, entries: &[MapEntry]) {
+        if !self.table.is_empty() {
+            (1..=entries.len()).for_each(|end| self.add(&entries[..end]));
+        }
+    }
+
+    fn start(&self, hash: u64) -> usize {
+        mix(hash, 0) as usize & (self.table.len() - 1)
     }
 }
