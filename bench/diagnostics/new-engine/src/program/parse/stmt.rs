@@ -669,7 +669,7 @@ impl<'a> Parser<'_, 'a> {
                     self.at += 1;
                     from = self.at;
                 }
-                b'\n' if in_parens => {
+                b'\n' => {
                     // Empty lines go, but the indentation stays.
                     self.part(&mut parts, from, self.at);
                     from = self.at + usize::from(self.s[self.at - 1] == b'\n');
@@ -678,7 +678,7 @@ impl<'a> Parser<'_, 'a> {
                         self.at += 1;
                     }
                 }
-                b'\n' | b'\r' => return self.todo("a custom property over several lines"),
+                b'\r' if !in_parens => return self.todo("a custom property over several lines"),
                 b'/' if self.peek_at(1) == b'*' => self.comment()?,
                 b'\\' => self.at += 2,
                 _ => self.at += 1,
@@ -980,7 +980,10 @@ impl<'a> Parser<'_, 'a> {
                 Stmt::Supports(cond, body, span)
             }
             "else" | "elseif" => return self.todo("@else here"),
-            "charset" => {
+            "charset" if self.at_file_top() => {
+                if !matches!(self.peek(), b'"' | b'\'') {
+                    return self.err("Expected string.");
+                }
                 self.raw_until_block()?;
                 return self.end_statement();
             }

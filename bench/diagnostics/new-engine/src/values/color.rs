@@ -286,6 +286,57 @@ impl Color {
     }
 }
 
+impl Color {
+    /// Writes a color as compressed CSS, the shortest way there is.
+    pub fn write_short(&self, out: &mut Vec<u8>) {
+        let opaque = fuzzy_eq(self.alpha, 1.0);
+        let max = if self.space == Space::Rgb { 255.0 } else { 100.0 };
+        let bounded = &self.ch[usize::from(self.space != Space::Rgb)..];
+        let visible = bounded.iter().all(|&v| fuzzy_le(0.0, v) && fuzzy_le(v, max));
+        let rgb = self.rgb();
+        let hex = |v: &f64| fuzzy_int(*v).filter(|i| (0..256).contains(i)).map(|i| i as u32);
+        if let (true, true, [Some(r), Some(g), Some(b)]) = (visible, opaque, [hex(&rgb[0]), hex(&rgb[1]), hex(&rgb[2])]) {
+            let double = [r, g, b].iter().all(|v| v % 17 == 0);
+            if let Some(name) = name_of(r << 16 | g << 8 | b).filter(|name| name.len() <= if double { 4 } else { 7 }) {
+                out.extend_from_slice(name.as_bytes());
+                return;
+            }
+            out.push(b'#');
+            for v in [r, g, b] {
+                let digits = [v >> 4, v & 15].map(|d| b"0123456789abcdef"[d as usize]);
+                out.extend_from_slice(&digits[usize::from(double)..]);
+            }
+            return;
+        }
+        let written = |ch: [f64; 3]| {
+            ch.map(|v| {
+                let mut text = Vec::new();
+                write_short(&mut text, v);
+                text
+            })
+        };
+        let (rgb, hsl) = (written(rgb), written(self.hsl()));
+        let length = |ch: &[Vec<u8>; 3]| ch.iter().map(Vec::len).sum::<usize>();
+        // Two more for the signs after the percentages.
+        let (name, ch, unit): (&[u8], _, &[u8]) =
+            if visible && length(&rgb) <= length(&hsl) + 2 { (b"rgb", rgb, b"") } else { (b"hsl", hsl, b"%") };
+        out.extend_from_slice(name);
+        out.extend_from_slice(if opaque { b"(" } else { b"a(" });
+        for (i, v) in ch.iter().enumerate() {
+            if i > 0 {
+                out.push(b',');
+            }
+            out.extend_from_slice(v);
+            out.extend_from_slice(if i > 0 { unit } else { b"" });
+        }
+        if !opaque {
+            out.push(b',');
+            write_short(out, self.alpha);
+        }
+        out.push(b')');
+    }
+}
+
 fn write_rgb(out: &mut Vec<u8>, rgb: [f64; 3], alpha: f64, write: fn(&mut Vec<u8>, f64)) {
     let opaque = fuzzy_eq(alpha, 1.0);
     out.extend_from_slice(if opaque { b"rgb(" } else { b"rgba(" });

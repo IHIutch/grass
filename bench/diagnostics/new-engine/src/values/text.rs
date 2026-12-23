@@ -6,6 +6,17 @@ use super::number::*;
 use super::sass_modules::{builtin_mixin_name, member_name};
 use super::value::*;
 
+/// How to write a value.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Form {
+    Css,
+    /// As compressed CSS. Only for the final value of a declaration, because
+    /// text that the program goes on with is never compressed.
+    Short,
+    /// As Sass source, with everything there is to know.
+    Inspect,
+}
+
 impl<'a> Values<'a> {
     pub fn is_blank(&self, v: V) -> bool {
         match v.k() {
@@ -29,7 +40,7 @@ impl<'a> Values<'a> {
         if parens {
             out.push(b'(');
         }
-        match self.write(&mut out, v, true, true) {
+        match self.write(&mut out, v, Form::Inspect, true) {
             Ok(()) => {
                 if parens {
                     out.push(b')');
@@ -40,19 +51,19 @@ impl<'a> Values<'a> {
         }
     }
 
-    /// Writes a value as CSS, or as Sass source with `inspect`.
-    pub fn write(&self, out: &mut Vec<u8>, v: V, inspect: bool, quote: bool) -> R<()> {
+    pub fn write(&self, out: &mut Vec<u8>, v: V, form: Form, quote: bool) -> R<()> {
+        let inspect = form == Form::Inspect;
         match v.k() {
             K::Num(u, n) if u < UNIT_COMPLEX && n.is_finite() => {
-                if inspect { write_exact(out, n) } else { write_f64(out, n) }
+                write_number(out, n, form);
                 put(out, self.text(u).as_bytes());
             }
             K::Str(quoted, id) => {
                 let s = self.text(id);
                 if quoted && quote {
-                    write_quoted(out, s);
+                    write_quoted(out, s, form);
                 } else {
-                    write_unquoted(out, s);
+                    write_unquoted(out, s, form);
                 }
             }
             K::Color(c) => {
@@ -60,7 +71,9 @@ impl<'a> Values<'a> {
                 if color.ch.iter().chain([&color.alpha]).any(|n| !n.is_finite()) {
                     return unsupported("a color with an infinite channel");
                 }
-                if color.format < FORMAT_FN {
+                if form == Form::Short {
+                    color.write_short(out);
+                } else if color.format < FORMAT_FN {
                     put(out, self.text(color.format).as_bytes());
                 } else {
                     color.write(out, inspect);
@@ -74,16 +87,16 @@ impl<'a> Values<'a> {
             K::Bool(b) => out.extend_from_slice(if b { b"true" } else { b"false" }),
             K::Num(u, n) => {
                 put(out, b"calc(");
-                self.write_calc_num(out, u, n, inspect);
+                self.write_calc_num(out, u, n, form);
                 out.push(b')');
             }
             K::Slash(s) => {
                 let s = &self.slashes[s as usize];
-                self.write(out, s.left, inspect, quote)?;
+                self.write(out, s.left, form, quote)?;
                 out.push(b'/');
-                self.write(out, s.right, inspect, quote)?;
+                self.write(out, s.right, form, quote)?;
             }
-            K::List(l) => return self.write_list(out, self.list_at(l), inspect, quote),
+            K::List(l) => return self.write_list(out, self.list_at(l), form, quote),
             K::Map(m) => {
                 if !inspect {
                     return error(format!("{} isn't a valid CSS value.", self.show(v)));
@@ -105,19 +118,19 @@ impl<'a> Values<'a> {
                 out.push(b'(');
                 for (i, &arg) in calc.args.iter().enumerate() {
                     if i > 0 {
-                        put(out, b", ");
+                        put(out, if form == Form::Short { b"," } else { b", " });
                     }
-                    self.write_calc_arg(out, arg, inspect)?;
+                    self.write_calc_arg(out, arg, form)?;
                 }
                 out.push(b')');
             }
-            K::CalcOp(_) => self.write_calc_arg(out, v, inspect)?,
+            K::CalcOp(_) => self.write_calc_arg(out, v, form)?,
             K::Func(f) => {
                 if !inspect {
                     return error(format!("{} isn't a valid CSS value.", self.show(v)));
                 }
                 put(out, b"get-function(");
-                write_quoted(out, self.function_name(f));
+                write_quoted(out, self.function_name(f), form);
                 out.push(b')');
             }
             K::Mixin(f) => {
@@ -126,7 +139,7 @@ impl<'a> Values<'a> {
                 }
                 put(out, b"get-mixin(");
                 let name = if f & MEMBER != 0 { builtin_mixin_name(f & !MEMBER) } else { self.function_name(f) };
-                write_quoted(out, name);
+                write_quoted(out, name, form);
                 out.push(b')');
             }
         }
@@ -144,14 +157,15 @@ impl<'a> Values<'a> {
         if parens {
             out.push(b'(');
         }
-        self.write(out, v, true, true)?;
+        self.write(out, v, Form::Inspect, true)?;
         if parens {
             out.push(b')');
         }
         Ok(())
     }
 
-    fn write_list(&self, out: &mut Vec<u8>, list: List, inspect: bool, quote: bool) -> R<()> {
+    fn write_list(&self, out: &mut Vec<u8>, list: List, form: Form, quote: bool) -> R<()> {
+        let inspect = form == Form::Inspect;
         if list.brackets {
             out.push(b'[');
         } else if list.len == 0 {
@@ -165,9 +179,11 @@ impl<'a> Values<'a> {
         if singleton && !list.brackets {
             out.push(b'(');
         }
-        let sep: &[u8] = match list.sep {
-            Sep::Comma => b", ",
-            Sep::Slash => b" / ",
+        let sep: &[u8] = match (list.sep, form) {
+            (Sep::Comma, Form::Short) => b",",
+            (Sep::Comma, _) => b", ",
+            (Sep::Slash, Form::Short) => b"/",
+            (Sep::Slash, _) => b" / ",
             _ => b" ",
         };
         let mut first = true;
@@ -183,7 +199,7 @@ impl<'a> Values<'a> {
             if parens {
                 out.push(b'(');
             }
-            self.write(out, item, inspect, quote)?;
+            self.write(out, item, form, quote)?;
             if parens {
                 out.push(b')');
             }
@@ -215,10 +231,10 @@ impl<'a> Values<'a> {
 
     // ---- calculations ---------------------------------------------------
 
-    pub fn write_calc_num(&self, out: &mut Vec<u8>, unit: u32, n: f64, inspect: bool) {
+    pub fn write_calc_num(&self, out: &mut Vec<u8>, unit: u32, n: f64, form: Form) {
         let finite = n.is_finite();
         if finite {
-            if inspect { write_exact(out, n) } else { write_f64(out, n) }
+            write_number(out, n, form);
         } else {
             put(out, if n.is_nan() { b"NaN" } else if n < 0.0 { b"-infinity" } else { b"infinity" });
         }
@@ -226,20 +242,21 @@ impl<'a> Values<'a> {
             return self.write_unit(out, unit);
         }
         let ComplexUnit { num, den } = self.unit_parts(unit);
+        let [times, by]: [&[u8]; 2] = if form == Form::Short { [b"*1", b"/1"] } else { [b" * 1", b" / 1"] };
         for (i, &u) in num.iter().enumerate() {
-            put(out, if finite && i == 0 { b"" } else { b" * 1" });
+            put(out, if finite && i == 0 { b"" } else { times });
             self.write_unit(out, u);
         }
         for &u in &den {
-            put(out, b" / 1");
+            put(out, by);
             self.write_unit(out, u);
         }
     }
 
-    pub fn write_calc_arg(&self, out: &mut Vec<u8>, v: V, inspect: bool) -> R<()> {
+    pub fn write_calc_arg(&self, out: &mut Vec<u8>, v: V, form: Form) -> R<()> {
         match v.k() {
             K::Num(u, n) => {
-                self.write_calc_num(out, u, n, inspect);
+                self.write_calc_num(out, u, n, form);
                 Ok(())
             }
             K::CalcOp(id) => {
@@ -250,10 +267,11 @@ impl<'a> Values<'a> {
                     _ => None,
                 };
                 let left = inner(op.left).is_some_and(|o| level(o) < level(op.op));
-                self.write_parens(out, op.left, left, inspect)?;
-                out.push(b' ');
+                self.write_parens(out, op.left, left, form)?;
+                let spaces = form != Form::Short || level(op.op) == 1;
+                put(out, if spaces { b" " } else { b"" });
                 out.push(op.op);
-                out.push(b' ');
+                put(out, if spaces { b" " } else { b"" });
                 let right = match (inner(op.right), op.op) {
                     (Some(_), b'/') => true,
                     (Some(_), b'+') => false,
@@ -261,17 +279,17 @@ impl<'a> Values<'a> {
                     (None, b'/') => matches!(op.right.k(), K::Num(u, n) if u >= UNIT_COMPLEX || !n.is_finite() && u != 0),
                     _ => false,
                 };
-                self.write_parens(out, op.right, right, inspect)
+                self.write_parens(out, op.right, right, form)
             }
-            _ => self.write(out, v, inspect, true),
+            _ => self.write(out, v, form, true),
         }
     }
 
-    pub fn write_parens(&self, out: &mut Vec<u8>, v: V, parens: bool, inspect: bool) -> R<()> {
+    pub fn write_parens(&self, out: &mut Vec<u8>, v: V, parens: bool, form: Form) -> R<()> {
         if parens {
             out.push(b'(');
         }
-        self.write_calc_arg(out, v, inspect)?;
+        self.write_calc_arg(out, v, form)?;
         if parens {
             out.push(b')');
         }
@@ -313,22 +331,22 @@ impl<'a> Values<'a> {
         put(&mut self.scratch, self.strs.get(id).as_bytes());
     }
 
-    /// Appends a value as CSS.
+    /// Appends a value.
     #[inline]
-    pub fn draft_value(&mut self, v: V, quote: bool) -> R<()> {
+    pub fn draft_value(&mut self, v: V, form: Form, quote: bool) -> R<()> {
         let mut out = std::mem::take(&mut self.scratch);
-        let written = self.write(&mut out, v, false, quote);
+        let written = self.write(&mut out, v, form, quote);
         self.scratch = out;
         written
     }
 
     /// Turns the text after `mark` into what an unquoted string prints.
     #[inline]
-    pub fn draft_as_unquoted(&mut self, mark: usize) {
+    pub fn draft_as_unquoted(&mut self, mark: usize, form: Form) {
         if !plain_text(&self.scratch[mark..]) {
             // SAFETY: only `str`s and ASCII are ever written.
             let text = unsafe { String::from_utf8_unchecked(self.scratch.split_off(mark)) };
-            write_unquoted(&mut self.scratch, &text);
+            write_unquoted(&mut self.scratch, &text, form);
         }
     }
 
@@ -367,7 +385,15 @@ pub fn plain_text(s: &[u8]) -> bool {
     s[i..].iter().all(|b| (b' '..0x80).contains(b))
 }
 
-pub fn write_unquoted(out: &mut Vec<u8>, s: &str) {
+fn write_number(out: &mut Vec<u8>, n: f64, form: Form) {
+    match form {
+        Form::Css => write_f64(out, n),
+        Form::Short => write_short(out, n),
+        Form::Inspect => write_exact(out, n),
+    }
+}
+
+pub fn write_unquoted(out: &mut Vec<u8>, s: &str, form: Form) {
     // Private-use characters need escapes; newlines collapse to a space.
     if plain_text(s.as_bytes()) {
         put(out, s.as_bytes());
@@ -382,7 +408,7 @@ pub fn write_unquoted(out: &mut Vec<u8>, s: &str) {
             }
             ' ' if after_newline => {}
             _ => {
-                if is_private_use(c) {
+                if is_private_use(c) && form != Form::Short {
                     put(out, format!("\\{:x}", c as u32).as_bytes());
                 } else {
                     put(out, c.encode_utf8(&mut [0; 4]).as_bytes());
@@ -394,10 +420,10 @@ pub fn write_unquoted(out: &mut Vec<u8>, s: &str) {
 }
 
 fn is_private_use(c: char) -> bool {
-    matches!(c as u32, 0xe000..=0xf8ff | 0xf0000..=0xffffd | 0x100000..=0x10fffd)
+    matches!(c as u32, 0xe000..=0xf8ff | 0xf0000..=0x10ffff)
 }
 
-pub fn write_quoted(out: &mut Vec<u8>, s: &str) {
+pub fn write_quoted(out: &mut Vec<u8>, s: &str, form: Form) {
     let plain = s.bytes().all(|b| b >= b' ' && b != b'"' && b != b'\\' && b != 0x7f && b < 0xee);
     if plain {
         out.push(b'"');
@@ -412,7 +438,7 @@ pub fn write_quoted(out: &mut Vec<u8>, s: &str) {
     while let Some(c) = chars.next() {
         match c {
             '\t' => out.push(b'\t'),
-            _ if (c as u32) < 0x20 || c as u32 == 0x7f || is_private_use(c) => {
+            _ if (c as u32) < 0x20 || c as u32 == 0x7f || is_private_use(c) && form != Form::Short => {
                 put(out, format!("\\{:x}", c as u32).as_bytes());
                 if chars.peek().is_some_and(|&n| n.is_ascii_hexdigit() || n == ' ' || n == '\t') {
                     out.push(b' ');

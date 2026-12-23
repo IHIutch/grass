@@ -1,4 +1,5 @@
-// Compares the source maps of the three projects with Dart Sass.
+// Compares the source maps of the three projects with Dart Sass, and their
+// compressed CSS with its map.
 // usage: maps.mjs CORPUS_DIR
 import {execFile, execSync} from 'node:child_process';
 import {createRequire} from 'node:module';
@@ -19,18 +20,23 @@ const projects = [
   ['Grafana', 'grafana', 'public/sass/grafana.dark.scss', 'public/sass'],
 ];
 let failed = false;
-for (const [name, folder, entry, load] of projects) {
+for (const [name, folder, entry, load, style] of projects.flatMap(p => [[...p, 'expanded'], [...p, 'compressed']])) {
   const root = path.join(corpus, folder);
-  const asked = promisify(execFile)(binary, ['map', '--root', root, '--entry', entry, '--load-path', load, '--a', 'new'],
-    {maxBuffer: 1 << 28});
-  const {sourceMap} = sass.compile(path.join(root, entry),
-    {sourceMap: true, loadPaths: [path.join(root, load)], logger: sass.Logger.silent});
+  const ask = async what => (await promisify(execFile)(binary, [what, '--root', root, '--entry', entry, '--load-path', load,
+    '--a', 'new', '--compressed', style === 'compressed' ? 'yes' : 'no'], {maxBuffer: 1 << 28})).stdout.replace(/\n$/, '');
+  const asked = Promise.all(['map', 'css'].map(ask));
+  const {css, sourceMap} = sass.compile(path.join(root, entry),
+    {style, sourceMap: true, loadPaths: [path.join(root, load)], logger: sass.Logger.silent});
   const theirs = [sourceMap.sources.map(url => fileURLToPath(url)), sourceMap.mappings];
-  const ours = read((await asked).stdout.replace(/\n$/, ''));
+  const [map, ourCss] = await asked, ours = read(map);
+  if (css !== ourCss) {
+    failed = true;
+    console.log(`${name}, ${style}: other CSS`);
+  }
   const other = difference(ours, theirs);
   failed ||= other !== null;
-  console.log(other ? `${name}: Dart Sass maps ${other[0]}\n  the engine ${other[1]}`
-    : `${name}: ${decode(...ours).length} mappings, the same`);
+  console.log(other ? `${name}, ${style}: Dart Sass maps ${other[0]}\n  the engine ${other[1]}`
+    : `${name}, ${style}: ${decode(...ours).length} mappings, the same`);
 }
-if (!failed) console.log('the source maps of three projects are those of Dart Sass');
+if (!failed) console.log('the source maps and compressed CSS of three projects are those of Dart Sass');
 process.exit(failed ? 1 : 0);

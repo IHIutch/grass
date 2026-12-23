@@ -102,6 +102,23 @@ pub fn write_f64(out: &mut Vec<u8>, n: f64) {
     write_f64_slow(out, n);
 }
 
+/// Writes a number as compressed CSS. Dart Sass takes off the zero before the
+/// point of a positive number with fewer than ten decimals, and of any number
+/// that it had to round.
+pub fn write_short(out: &mut Vec<u8>, n: f64) {
+    let start = out.len();
+    write_f64(out, n);
+    let sign = usize::from(n < 0.0);
+    if n.abs() >= 1.0 || out.get(start + sign..start + sign + 2) != Some(b"0.") {
+        return;
+    }
+    let text = std::str::from_utf8(&out[start..]).unwrap();
+    let whole = (n < 0.0 || text.len() == 12) && text.parse() == Ok(n);
+    if !whole {
+        out.remove(start + sign);
+    }
+}
+
 fn write_int(out: &mut Vec<u8>, mut n: u64) {
     if n < 10 {
         out.push(b'0' + n as u8);

@@ -367,7 +367,7 @@ impl<'e, 'a> Parser<'e, 'a> {
 
     fn start_file(&mut self) {
         self.at = usize::from(self.src.starts_with('\u{feff}')) * 3;
-        if self.s[self.at..].starts_with(b"@charset") {
+        if self.s[self.at..].starts_with(b"@charset \"") {
             while self.at < self.s.len() && self.peek() != b';' {
                 self.at += 1;
             }

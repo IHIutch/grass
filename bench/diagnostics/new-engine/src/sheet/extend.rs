@@ -898,8 +898,9 @@ impl<'a> Extender<'_, 'a> {
                 one[0] = root;
                 two[0] = root;
             }
-            (Some(a), None) => two.insert(0, a),
-            (None, Some(b)) => one.insert(0, b),
+            // With the combinators after it.
+            (Some(_), None) => drop(two.splice(..0, one[..=lead(&one[1..])].iter().copied())),
+            (None, Some(_)) => drop(one.splice(..0, two[..=lead(&two[1..])].iter().copied())),
             (None, None) => {}
         }
 
@@ -1307,6 +1308,19 @@ impl<'a> Extender<'_, 'a> {
                 let followed = tokens.get(i + 1).is_some_and(|&t| is_comb(t));
                 self.extend_compound(t, new, media, in_original, followed)?
             };
+            if let (Some(extended), None, [_, ..]) = (&extended, &options, &tokens[..i]) {
+                if tokens[..i].iter().all(|&t| is_comb(t)) {
+                    // What the selector starts with is not something to weave.
+                    let with_lead = |c: &Cx| {
+                        let new = self.complexes.get(c.id);
+                        let rest = if is_comb(new[0]) { new.strip_prefix(&tokens[..i])? } else { new };
+                        let line_break = complex.line_break || c.line_break;
+                        (!is_comb(rest[0])).then(|| ([&tokens[..i], rest].concat(), line_break, NONE))
+                    };
+                    options = Some(vec![extended.iter().filter_map(with_lead).collect()]);
+                    continue;
+                }
+            }
             if let Some(extended) = extended {
                 let all = options.get_or_insert_with(|| tokens[..i].iter().map(|&t| vec![single(t)]).collect());
                 let of = |c: Cx| (self.complexes.get(c.id).to_vec(), c.line_break, c.me);

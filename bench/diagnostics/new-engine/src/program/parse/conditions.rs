@@ -504,7 +504,7 @@ impl<'a> Parser<'_, 'a> {
     }
 
     /// Anything up to a closing bracket.
-    fn any_value(&mut self, parts: &mut Vec<u32>) -> R<()> {
+    pub(super) fn any_value(&mut self, parts: &mut Vec<u32>) -> R<()> {
         let from = self.at;
         let mut value = self.raw_value(true)?;
         parts.append(&mut value);

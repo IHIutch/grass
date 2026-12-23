@@ -6,6 +6,7 @@ use super::calc::CalcKind;
 use super::color::*;
 use super::number::*;
 use super::ops::*;
+use super::text::Form;
 use super::value::*;
 
 pub type F = for<'a> fn(&mut Values<'a>, &[V]) -> R<V>;
@@ -285,7 +286,7 @@ pub static BUILTINS: &[Builtin] = &[
     }),
     f("inspect", &["value"], 1, |e, a| {
         let mut out = Vec::new();
-        e.write(&mut out, a[0], true, true)?;
+        e.write(&mut out, a[0], Form::Inspect, true)?;
         let text = String::from_utf8(out).unwrap();
         Ok(e.str(false, &text))
     }),
@@ -759,7 +760,7 @@ fn css_call(e: &mut Values, name: &str, args: &[V]) -> R<V> {
         if i > 0 {
             e.draft_bytes(b", ");
         }
-        e.draft_value(v, true)?;
+        e.draft_value(v, Form::Css, true)?;
     }
     e.draft_bytes(b")");
     Ok(V::Str(false, e.intern_draft(mark)))

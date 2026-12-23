@@ -23,6 +23,8 @@ pub use report::Style;
 #[derive(Default)]
 pub struct Options<'a> {
     pub load_paths: &'a [String],
+    /// Whether to leave out of the CSS what browsers don't need.
+    pub compressed: bool,
     /// How messages look.
     pub style: Style,
     pub messages: Messages,
@@ -69,7 +71,7 @@ pub struct Failure {
     pub messages: Vec<String>,
 }
 
-/// Compiles `entry` to expanded CSS.
+/// Compiles `entry` to CSS.
 pub fn compile(tree: &FileTree, entry: &str, options: &Options) -> Result<Output, Failure> {
     let host = host::Host::new(options.functions, options.importers);
     let (mut clash, mut remembered, mut run) = (None, Vec::new(), 0);

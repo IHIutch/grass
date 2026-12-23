@@ -11,7 +11,8 @@ use crate::values::*;
 #[repr(u8)]
 pub enum Kind {
     Root,
-    /// Declarations: `a..b` is a range of `text`.
+    /// Declarations: `a..b` is a range of `text`. Each ends with a semicolon,
+    /// but in compressed CSS the last one does not.
     Text,
     /// Comment: `a..b` as for Text.
     Comment,
@@ -63,6 +64,8 @@ pub struct Out {
     pub invalid: Vec<(u32, Box<Error>)>,
     /// What a source map needs.
     pub map: Option<Origins>,
+    /// Whether the CSS is compressed. Then nothing is ever indented.
+    pub short: bool,
 }
 
 /// Offsets in the program.
@@ -78,12 +81,13 @@ pub struct Origins {
 }
 
 impl Out {
-    pub fn new(maps: bool) -> Self {
+    pub fn new(maps: bool, short: bool) -> Self {
         let mut out = Out {
             text: Vec::with_capacity(256 * 1024),
             nodes: Vec::with_capacity(4096),
             invalid: Vec::new(),
             map: maps.then(Origins::default),
+            short,
         };
         out.root();
         out
@@ -126,7 +130,7 @@ impl Out {
 
     fn depth_in(&self, parent: u32) -> u8 {
         let p = &self.nodes[parent as usize];
-        if p.kind == Kind::Root {
+        if p.kind == Kind::Root || self.short {
             0
         } else {
             p.depth + 1
@@ -347,13 +351,13 @@ impl Out {
         n.span = span;
         let out = &mut self.text;
         if n.a != n.b {
-            out.push(b'\n');
+            out.push(if self.short { b';' } else { b'\n' });
         }
         indent(out, n.depth as usize);
         let name_at = out.len() as u32;
         put(out, name[0]);
         put(out, name[1]);
-        out.extend_from_slice(colon);
+        out.extend_from_slice(if self.short { b":" } else { colon });
         if let Some(map) = &mut self.map {
             let [name, value] = map.next;
             map.marks.push(Mark { at: name_at, source: name });
@@ -361,7 +365,9 @@ impl Out {
             map.nodes[node as usize][1] += 2;
         }
         put(out, value);
-        out.push(b';');
+        if !self.short {
+            out.push(b';');
+        }
         n.b = out.len() as u32;
     }
 

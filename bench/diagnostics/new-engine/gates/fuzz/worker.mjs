@@ -52,13 +52,14 @@ async function run(which, files, mode = 'quiet') {
 
 function dart(files) {
   for (const name of fs.readdirSync(dir)) fs.rmSync(path.join(dir, name));
-  for (const [name, text] of Object.entries(files)) if (!name.startsWith('host:')) fs.writeFileSync(path.join(dir, name), text);
+  for (const [name, text] of Object.entries(files)) if (!name.includes(':')) fs.writeFileSync(path.join(dir, name), text);
   // Without a logger it prints each message as its command line does.
   const print = process.stderr.write, messages = [];
   process.stderr.write = text => messages.push(text.slice(0, -1));
   try {
     const {css, sourceMap: {sources, mappings}} = sass.compile(path.join(dir, 'a.scss'),
-      {alertAscii: true, alertColor: false, verbose: true, sourceMap: true, ...host(sass, workerData.sass, files, dir)});
+      {alertAscii: true, alertColor: false, verbose: true, sourceMap: true,
+        style: 'style:compressed' in files ? 'compressed' : 'expanded', ...host(sass, workerData.sass, files, dir)});
     return {status: 'css', text: css && css + '\n', messages, map: [sources.map(url => url.startsWith('file:') ? fileURLToPath(url) : url), mappings]};
   } catch (error) {
     return {status: 'error', text: `Error: ${error.message}`, messages};
@@ -96,7 +97,7 @@ function judge(ours, theirs, messages = true) {
   if (ours.status === 'refused') return 'refused';
   if (ours.status === 'panic') return 'PANIC';
   if (ours.status === 'hangs') return 'HANGS';
-  if (theirs.text.startsWith('Error: Bad state')) return 'crash of Dart Sass';
+  if (/^Error: (Bad state|Maximum call stack)/.test(theirs.text)) return 'crash of Dart Sass';
   if (ours.status !== theirs.status) return ours.status === 'css' ? 'ACCEPTS' : 'REJECTS';
   const css = ours.status === 'css';
   if (!(css ? rounded(ours.text) === rounded(theirs.text) : sameError(ours, theirs))) return css ? 'DIFFERENT CSS' : 'OTHER ERROR';

@@ -835,7 +835,11 @@ fn identity(hiding: &[(u32, u32)], slots: &Slots, member: Member, slot: u32) -> 
     if member != Member::Var {
         return slot;
     }
-    slots.variable_name(hiding.iter().find(|h| h.0 == slot).map_or(slot, |h| h.1)).0
+    let mut slot = slot;
+    while let Some(h) = hiding.iter().find(|h| h.0 == slot) {
+        slot = h.1;
+    }
+    slots.variable_name(slot).0
 }
 
 fn both_define<T>(variable: &str) -> R<T> {

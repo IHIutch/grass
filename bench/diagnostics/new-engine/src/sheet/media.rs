@@ -136,6 +136,24 @@ impl MediaTable {
         self.texts[list as usize]
     }
 
+    /// Writes a list as compressed CSS, from the space after `@media` on.
+    pub fn write_short(&self, out: &mut Vec<u8>, list: u32) {
+        for (i, q) in self.lists[list as usize].iter().enumerate() {
+            if i > 0 {
+                out.push(b',');
+            } else if !q.kind.is_empty() {
+                out.push(b' ');
+            }
+            for part in [q.modifier.as_str(), if q.modifier.is_empty() { "" } else { " " }, &q.kind] {
+                put(out, part.as_bytes());
+            }
+            if !q.kind.is_empty() && !q.conditions.is_empty() {
+                put(out, b" and ");
+            }
+            put(out, q.conditions.join(if q.all { "and " } else { "or " }).as_bytes());
+        }
+    }
+
     /// Whether every query of `list` is among those `media` was merged from.
     pub fn merged_from(&self, media: Media, list: u32) -> bool {
         self.sources

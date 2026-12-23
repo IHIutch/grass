@@ -387,3 +387,34 @@ $m: host-echo((a: 1px, "b": red #f00 hsl(1, 2%, 3%)));
 $z: 1; @import "./x"; @debug $z;
 --- host:x
 .x { a: (1/2) }
+=== :host with a combinator after it, woven
+.x .b, .x > .b { c: d }
+:host + .m .n { @extend .b }
+=== :host for a target that a combinator starts
+:has(> .b) { c: d }
+:host + .m .n { @extend .b }
+=== forwarded variables that hide others twice
+@forward "m1"; @forward "m2";
+--- m0.scss
+$y: 1;
+--- m1.scss
+@forward "m0"; $y: 2;
+--- m2.scss
+@forward "m1"; $y: 3;
+=== colors, lists and calculations in one operation
+$m: max(1px, 1vw);
+a { b: red / $m; c: $m / red; d: (1 2) / $m; e: "x" + $m; f: $m + "x" }
+=== a list plus a calculation
+a { b: (1 2) + max(1px, 1vw) }
+=== a string minus a calculation
+a { b: "x" - max(1px, 1vw) }
+=== @charset in a block
+@charset "a"; @foo { @charset "é"; @charset } b { c: progid:X.Y(a=1); @charset "e" f }
+::cue(b ) { c: \10ffff }
+=== @charset without a string
+@charset a;
+=== a custom property over several lines, compressed
+a { --b: { c: d;
+
+     e: f }; --c: "x"  y }
+--- style:compressed

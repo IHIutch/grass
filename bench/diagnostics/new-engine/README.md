@@ -200,7 +200,10 @@ $list: 0.50px, 1.0px;
 output. In `"#{$list}"` they keep their usual form.
 
 *Here* the text of a declaration is written once, so whether it is the final text
-has to be known at that point. It is: only the value of a declaration is.
+has to be known at that point. It is: only the value of a declaration is. The
+printer writes the rest, such as selectors and `@media`, when all is known. The
+compressed CSS and source maps of Bootstrap, Bulma and Grafana are the same as
+those of Dart Sass to the byte.
 
 ## Where plan 009 starts
 

@@ -101,6 +101,8 @@ pub struct Engine<'a> {
     pub(super) v: Values<'a>,
     pub(super) vars: Vars,
     pub(super) ast: Ast,
+    /// How the values of declarations are written.
+    form: Form,
     pub(super) sheet: Sheet,
     pub(super) loops: Loops,
     pub(super) run: Run,
@@ -137,7 +139,8 @@ impl<'a> Engine<'a> {
             v,
             vars,
             ast: Ast::new(),
-            sheet: Sheet::new(options.source_map),
+            form: if options.compressed { Form::Short } else { Form::Css },
+            sheet: Sheet::new(options.source_map, options.compressed),
             loops: Loops::default(),
             run: Run {
                 stack: Vec::with_capacity(4096),
@@ -682,7 +685,7 @@ impl<'a> Engine<'a> {
                 let v = self.operand(e)?;
                 if !matches!(v.k(), K::Str(..)) && matches!(self.ast.stmts[i as usize], Stmt::Warn(_)) {
                     let mut text = Vec::new();
-                    let written = self.v.write(&mut text, v, false, true);
+                    let written = self.v.write(&mut text, v, Form::Css, true);
                     written.map_err(|error| located(error, self.ast.outer_span(e)))?;
                 }
                 self.vars.impure();
@@ -1089,19 +1092,19 @@ impl<'a> Engine<'a> {
     /// Appends a value as CSS. It is that of the expression `e`.
     #[inline]
     fn print(&mut self, v: V, quoted: bool, e: u32) -> R<()> {
-        self.v.draft_value(v, quoted).map_err(|error| located(error, self.ast.outer_span(e)))
+        self.v.draft_value(v, Form::Css, quoted).map_err(|error| located(error, self.ast.outer_span(e)))
     }
 
     /// Appends an item of a list. Reports whether it is blank.
     #[inline(always)]
-    fn append_item(&mut self, item: u32) -> R<bool> {
-        if let Some(empty) = self.append_direct(item)? {
+    fn append_item(&mut self, item: u32, form: Form) -> R<bool> {
+        if let Some(empty) = self.append_direct(item, form)? {
             return Ok(empty);
         }
         let v = self.operand(item)?;
         let empty = self.v.is_blank(v);
         if !empty {
-            self.v.draft_value(v, true)?;
+            self.v.draft_value(v, form, true)?;
         }
         Ok(empty)
     }
@@ -1110,7 +1113,7 @@ impl<'a> Engine<'a> {
     /// the kinds that would only build a string or list to print once.
     /// Reports whether it is blank, or None if the expression is another kind
     /// and was not evaluated.
-    fn append_direct(&mut self, e: u32) -> R<Option<bool>> {
+    fn append_direct(&mut self, e: u32, form: Form) -> R<Option<bool>> {
         if cfg!(feature = "no-direct-printing") {
             return Ok(None);
         }
@@ -1118,13 +1121,14 @@ impl<'a> Engine<'a> {
         match self.ast.exprs[e as usize] {
             Expr::Text(false, t) => {
                 self.append_template(t, As::Raw)?;
-                self.v.draft_as_unquoted(mark);
+                self.v.draft_as_unquoted(mark, form);
                 Ok(Some(self.v.draft() == mark))
             }
             Expr::List(l) => {
                 let l = self.ast.lists[l as usize];
                 let sep: &[u8] = match l.sep {
                     Sep::Space => b" ",
+                    Sep::Comma if form == Form::Short => b",",
                     Sep::Comma => b", ",
                     _ => return Ok(None),
                 };
@@ -1138,7 +1142,7 @@ impl<'a> Engine<'a> {
                         self.v.draft_bytes(sep);
                     }
                     let item = self.ast.extra[(l.start + i) as usize];
-                    let empty = match self.append_item(item) {
+                    let empty = match self.append_item(item, form) {
                         Ok(empty) => empty,
                         Err(error) => return Err(self.evaluate_rest(error, l, i + 1)),
                     };
@@ -1190,7 +1194,8 @@ impl<'a> Engine<'a> {
         let mark = self.v.draft();
         self.append_template(d.name, As::Name)?;
         let name_end = self.v.draft();
-        let direct = match self.append_direct(d.value) {
+        let form = self.form;
+        let direct = match self.append_direct(d.value, form) {
             Ok(direct) => direct,
             Err(e) => return self.unprintable(e, d, mark, name_end),
         };
@@ -1210,7 +1215,7 @@ impl<'a> Engine<'a> {
             self.v.cut_draft(mark);
             return if custom { unsupported("an empty custom property") } else { Ok(()) };
         }
-        if let Err(e) = self.v.draft_value(v, true) {
+        if let Err(e) = self.v.draft_value(v, form, true) {
             return self.unprintable(e, d, mark, name_end);
         }
         self.declaration_from(d.value, i);
@@ -1248,7 +1253,17 @@ impl<'a> Engine<'a> {
             return unsupported("an empty custom property");
         }
         if text.contains(&b'\n') {
-            return unsupported("a custom property over several lines");
+            if self.form != Form::Short {
+                return unsupported("a custom property over several lines");
+            }
+            let mut lines = std::str::from_utf8(text).unwrap().split('\n');
+            let mut folded = lines.next().unwrap().to_owned();
+            for line in lines {
+                folded.push(' ');
+                folded.push_str(line.trim_start_matches([' ', '\t', '\r', '\x0c']));
+            }
+            self.v.cut_draft(name_end);
+            self.v.draft_bytes(folded.as_bytes());
         }
         self.declaration_from(d.value, i);
         self.print_declaration(mark, name_end, b":", d.span);
@@ -2077,7 +2092,7 @@ impl<'a> Engine<'a> {
                 self.v.draft_bytes(b", ");
             }
             let arg = self.ast.extra[(args.start + i) as usize];
-            let direct = self.append_direct(arg).map_err(|e| located(e, self.ast.outer_span(arg)))?;
+            let direct = self.append_direct(arg, Form::Css).map_err(|e| located(e, self.ast.outer_span(arg)))?;
             if direct.is_none() {
                 let v = self.operand(arg)?;
                 self.print(v, true, arg)?;
@@ -2115,7 +2130,7 @@ impl<'a> Engine<'a> {
                 if i > 0 {
                     put(&mut buf, b", ");
                 }
-                self.v.write(&mut buf, v, false, true)?;
+                self.v.write(&mut buf, v, Form::Css, true)?;
             }
             buf.push(b')');
             let text = String::from_utf8(buf).unwrap();
@@ -2537,7 +2552,7 @@ impl<'a> Engine<'a> {
             Expr::Css(a) => {
                 let v = self.operand(a)?;
                 let mark = self.v.draft();
-                self.v.draft_value(v, true)?;
+                self.v.draft_value(v, Form::Css, true)?;
                 Ok(V::Str(false, self.v.intern_draft(mark)))
             }
             Expr::NsVar(r) => {

@@ -7,7 +7,8 @@
 //! then the map in the mode `all`, with a zero
 //! byte after it, and then the CSS or the error. The status is one of css, error, refused and
 //! panic. Both engines of a comparison have the host in host.rs, for which there
-//! are the files whose names start with `host:`.
+//! are the files whose names start with `host:`. A file named
+//! `style:compressed` asks for compressed CSS.
 
 use std::{
     io::{BufRead, Write},
@@ -34,12 +35,14 @@ fn answer(from: &mut impl BufRead, request: &str) -> (&'static str, String) {
         load_paths: Vec::new(),
         directory: String::new(),
         host: true,
+        compressed: false,
     };
     for _ in 0..count.parse().unwrap() {
         let header = line(from).unwrap();
         let (path, bytes) = header.rsplit_once(' ').unwrap();
         let mut text = vec![0; bytes.parse().unwrap()];
         from.read_exact(&mut text).unwrap();
+        input.compressed |= path.ends_with("/style:compressed");
         add(&mut input, Path::new(path), text);
         input.grass.dirs.extend(Path::new(path).parent().map(Path::to_owned));
         if input.entry.is_empty() {

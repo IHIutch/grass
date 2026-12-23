@@ -59,11 +59,11 @@ pub struct Sheet {
 }
 
 impl Sheet {
-    pub fn new(maps: bool) -> Self {
+    pub fn new(maps: bool, short: bool) -> Self {
         Sheet {
             sels: Sels::new(),
             media: MediaTable::default(),
-            out: Out::new(maps),
+            out: Out::new(maps, short),
             extends: Extends::default(),
             modules: Modules::new(),
             at: Place::at(ROOT),
@@ -114,7 +114,7 @@ impl Sheet {
             }
             self.out.arrange(&all.nodes);
         }
-        print::print(v, &self.sels, &self.out, sources)
+        print::print(v, &self.sels, &self.media, &self.out, sources)
     }
 
     // ---- blocks ---------------------------------------------------------

@@ -34,9 +34,9 @@ pub struct Map {
     pub mappings: String,
 }
 
-/// Makes the map of `css`, in which `marks` are in order. `skipped` lines will
-/// stand before it.
-pub fn encode(css: &[u8], marks: &[Mark], sources: &Sources, skipped: usize) -> Map {
+/// Makes the map of `css`, in which `marks` are in order. This many lines and
+/// columns will stand before it.
+pub fn encode(css: &[u8], marks: &[Mark], sources: &Sources, [skipped, columns]: [usize; 2]) -> Map {
     let mut to = Encoder { text: Vec::with_capacity(marks.len() * 6 + css.len() / 32), last: [0; 4] };
     to.text.extend(std::iter::repeat_n(b';', skipped));
     let mut placer = Placer::new(sources);
@@ -66,6 +66,7 @@ pub fn encode(css: &[u8], marks: &[Mark], sources: &Sources, skipped: usize) -> 
         }
         let column = &css[line_start..at];
         let column = if ascii { column.len() } else { String::from_utf8_lossy(column).encode_utf16().count() };
+        let column = if line_start == 0 { column + columns } else { column };
         to.mapping(same_line, [column as u32, source[0], source[1], source[2]]);
         (same_line, last_at) = (true, mark.at);
     }

@@ -2128,6 +2128,8 @@ css/functions/not_special.hrx::prefixed/uppercase/and
 css/functions/not_special.hrx::prefixed/uppercase/not
 css/functions/not_special.hrx::prefixed/uppercase/or
 css/functions/not_special.hrx::prefixed/uppercase/type
+css/functions/special/comment.hrx::progid/after_open_paren/loud
+css/functions/special/comment.hrx::progid/before_close_paren/loud
 css/functions/special/unprefixed.hrx::lowercase/url/exclam/middle
 css/functions/special/unprefixed.hrx::lowercase/url/exclam/only
 css/functions/special_variable.hrx::attr
@@ -2229,6 +2231,7 @@ css/media/type.hrx::not
 css/media/whitespace.hrx::after_query/scss
 css/media/whitespace.hrx::before_query/scss
 css/mixin.hrx::error/css/mixin
+css/ms_long_filter_syntax.hrx::root
 css/plain/import/conditions.hrx::error/supports/declaration/custom_prop/empty
 css/plain/import/conditions.hrx::error/wrong_order/media_before_supports
 css/plain/import/conditions.hrx::error/wrong_order/media_before_unknown_function
@@ -3223,6 +3226,7 @@ libsass-closed-issues/issue_1093/property.hrx::root
 libsass-closed-issues/issue_1101.hrx::root
 libsass-closed-issues/issue_1103.hrx::root
 libsass-closed-issues/issue_1106.hrx::root
+libsass-closed-issues/issue_1107.hrx::root
 libsass-closed-issues/issue_1115.hrx::root
 libsass-closed-issues/issue_112.hrx::root
 libsass-closed-issues/issue_1121.hrx::root
@@ -3639,6 +3643,7 @@ libsass-closed-issues/issue_666/length.hrx::root
 libsass-closed-issues/issue_67.hrx::root
 libsass-closed-issues/issue_672.hrx::root
 libsass-closed-issues/issue_673.hrx::root
+libsass-closed-issues/issue_683.hrx::root
 libsass-closed-issues/issue_688.hrx::root
 libsass-closed-issues/issue_694.hrx::root
 libsass-closed-issues/issue_699.hrx::root
@@ -4416,6 +4421,7 @@ non_conformant/parser/interpolate/34_mixed_list/02_variable.hrx::root
 non_conformant/parser/interpolate/34_mixed_list/03_inline_double.hrx::root
 non_conformant/parser/interpolate/34_mixed_list/04_variable_double.hrx::root
 non_conformant/parser/interpolate/34_mixed_list/05_variable_quoted_double.hrx::root
+non_conformant/parser/interpolate/44_selector/colon_twice_todo.hrx::root
 non_conformant/parser/interpolate/44_selector/double_escape/12_double_escaped_interpolated_value_todo.hrx::root
 non_conformant/parser/interpolate/44_selector/double_escape/22_double_escaped_interpolated_variable.hrx::root
 non_conformant/parser/interpolate/44_selector/double_escape/32_double_escaped_literal.hrx::root

@@ -54,7 +54,7 @@ impl Engine<'_> {
         match v.k() {
             K::Str(_, id) => text.extend_from_slice(self.v.text(id).as_bytes()),
             // It was printed before.
-            _ => drop(self.v.write(&mut text, v, false, true)),
+            _ => drop(self.v.write(&mut text, v, Form::Css, true)),
         }
         let trace = self.trace(Some(&Place::Source(at)));
         let trace = self.style.trace(&self.v, &self.files.sources, &trace, "    ");
@@ -68,7 +68,7 @@ impl Engine<'_> {
             K::Str(_, id) => self.v.text(id).to_owned(),
             _ => {
                 let mut text = Vec::new();
-                let _ = self.v.write(&mut text, v, true, true);
+                let _ = self.v.write(&mut text, v, Form::Inspect, true);
                 String::from_utf8_lossy(&text).into_owned()
             }
         };

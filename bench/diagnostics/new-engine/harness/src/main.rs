@@ -16,7 +16,8 @@
 //!          gates/spec.sh. Build with `--profile spec`, which can catch panics.
 //!   serve  compile what the fuzzers send, see serve.rs
 //!
-//! `--host yes` adds the functions and importers of host.rs to the engine.
+//! `--host yes` adds the functions and importers of host.rs to the engine, and
+//! `--compressed yes` compresses the CSS.
 //!
 //! `--mode` picks what a compile gives:
 //!   quiet     only the CSS, the default
@@ -136,6 +137,7 @@ struct Input {
     directory: String,
     /// Whether the engine gets the functions and importers of host.rs.
     host: bool,
+    compressed: bool,
 }
 
 impl Input {
@@ -157,6 +159,7 @@ impl Input {
                     options = options.load_path(path);
                 }
                 let options = options.source_map(self.mode.maps());
+                let options = if self.compressed { options.style(grass_compiler::OutputStyle::Compressed) } else { options };
                 let (css, map) = match grass_compiler::from_path_with_source_map(entry, &options) {
                     Ok((css, map)) => (Ok(css), map),
                     Err(e) => (Err(e.to_string()), None),
@@ -186,6 +189,7 @@ impl Input {
                     style,
                     messages,
                     source_map: self.mode.maps(),
+                    compressed: self.compressed,
                     functions: &functions,
                     importers: &importers,
                 };
@@ -285,7 +289,7 @@ fn main() {
     let mut replace: Vec<(String, String)> = Vec::new();
     let mut load_paths = Vec::new();
     let mut mode_of_compile = Mode::Quiet;
-    let mut host = false;
+    let (mut host, mut compressed) = (false, false);
     while let Some(flag) = args.next() {
         let value = args.next().expect("value");
         match flag.as_str() {
@@ -299,6 +303,7 @@ fn main() {
             "--append" => append.push(value),
             "--mode" => mode_of_compile = parse_mode(&value),
             "--host" => host = value == "yes",
+            "--compressed" => compressed = value == "yes",
             "--load-path" => load_paths.push(value),
             // file=replacement file: compile with one file's content changed
             "--replace" => {
@@ -321,6 +326,7 @@ fn main() {
             .collect(),
         directory: root.to_str().unwrap().to_owned(),
         host,
+        compressed,
     };
     if mode == "spec" {
         input.directory.clear();

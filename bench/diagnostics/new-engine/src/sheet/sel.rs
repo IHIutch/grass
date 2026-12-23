@@ -32,6 +32,17 @@ pub struct Simple {
     hidden: bool,
 }
 
+/// How to write a selector.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Layout {
+    /// All of it, in one line for each part that had its own.
+    Whole,
+    /// What is printed at this depth: without hidden selectors.
+    Printed(usize),
+    /// What is printed in compressed CSS.
+    Short,
+}
+
 /// Tokens at or above this are combinators: COMB | the character.
 pub const COMB: u32 = 0xffff_ff00;
 pub const DESC: u32 = COMB | b' ' as u32;
@@ -293,7 +304,7 @@ impl Sels {
         let simple = self.simples[s as usize];
         let old = v.text(simple.text);
         let mut text = old.as_bytes()[..=old.find('(').unwrap()].to_vec();
-        self.write_selector(v, &mut text, inner, None);
+        self.write_selector(v, &mut text, inner, Layout::Whole);
         text.push(b')');
         self.simple(v, std::str::from_utf8(&text).unwrap(), simple.kind, inner)
     }
@@ -517,7 +528,7 @@ impl Sels {
                 if identifier && !value.starts_with("--") {
                     put(&mut out, value.as_bytes());
                 } else {
-                    write_quoted(&mut out, value);
+                    write_quoted(&mut out, value, Form::Css);
                 }
             } else {
                 let (s, e) = p.ident()?;
@@ -570,7 +581,7 @@ impl Sels {
                 return unsupported("a combinator at the start of a pseudo-class argument");
             }
             let mut buf = Vec::new();
-            self.write_selector(v, &mut buf, inner, None);
+            self.write_selector(v, &mut buf, inner, Layout::Whole);
             text.push_str(std::str::from_utf8(&buf).unwrap());
         } else if matches!(unvendor(name), "nth-child" | "nth-last-child") {
             // an+b, printed without spaces, then maybe `of <selector>`.
@@ -616,7 +627,9 @@ impl Sels {
                 }
                 text.push_str(&p.text[from..p.at]);
             }
-            text.truncate(text.trim_end().len());
+            if !element {
+                text.truncate(text.trim_end().len());
+            }
         }
         p.space();
         if p.peek() != b')' {
@@ -786,29 +799,32 @@ impl Sels {
         self.lists[sel as usize].hidden
     }
 
-    /// With a depth it writes what is printed there.
-    fn write_complex<'a>(&self, v: &Values<'a>, out: &mut Vec<u8>, c: Complex, depth: Option<usize>) {
+    fn write_complex<'a>(&self, v: &Values<'a>, out: &mut Vec<u8>, c: Complex, layout: Layout) {
         let mut start = out.len();
         for (i, &t) in self.tokens_of(c).iter().enumerate() {
             if t < COMB {
                 let s = &self.simples[t as usize];
-                match depth {
-                    Some(depth) if s.inner != NONE && self.lists[s.inner as usize].rewritten => {
-                        let text = v.text(s.text);
-                        // `:not(%a)` matches everything.
-                        if !(text.starts_with(":not(") && self.lists[s.inner as usize].hidden) {
-                            put(out, &text.as_bytes()[..=text.find('(').unwrap()]);
-                            self.write_selector(v, out, s.inner, Some(depth));
-                            out.push(b')');
-                        } else if out.len() == start && self.tokens_of(c).get(i + 1).is_none_or(|&t| t >= COMB) {
-                            out.push(b'*');
-                        }
+                let text = v.text(s.text);
+                let again = s.inner != NONE && (layout == Layout::Short || self.lists[s.inner as usize].rewritten);
+                if again && layout != Layout::Whole {
+                    // `:not(%a)` matches everything.
+                    if !(text.starts_with(":not(") && self.lists[s.inner as usize].hidden) {
+                        put(out, &text.as_bytes()[..=text.find('(').unwrap()]);
+                        self.write_selector(v, out, s.inner, layout);
+                        out.push(b')');
+                    } else if out.len() == start && self.tokens_of(c).get(i + 1).is_none_or(|&t| t >= COMB) {
+                        out.push(b'*');
                     }
-                    _ => put(out, v.text(s.text).as_bytes()),
+                } else if layout == Layout::Short && s.kind == SimpleKind::Attr {
+                    write_short_attribute(out, text);
+                } else {
+                    put(out, text.as_bytes());
                 }
                 continue;
             } else if t == DESC {
                 out.push(b' ');
+            } else if layout == Layout::Short {
+                out.push(t as u8);
             } else {
                 if i > 0 {
                     out.push(b' ');
@@ -820,25 +836,25 @@ impl Sels {
         }
     }
 
-    /// Writes a selector list. With a depth, it is indented and hidden
-    /// selectors are dropped.
-    pub fn write_selector<'a>(&self, v: &Values<'a>, out: &mut Vec<u8>, sel: u32, depth: Option<usize>) {
+    /// Writes a selector list.
+    pub fn write_selector<'a>(&self, v: &Values<'a>, out: &mut Vec<u8>, sel: u32, layout: Layout) {
         let mut first = true;
         for &c in self.complexes_of(sel) {
-            if depth.is_some() && c.hidden {
+            if layout != Layout::Whole && c.hidden {
                 continue;
             }
             if !first {
                 out.push(b',');
-                if c.line_break {
+                if layout == Layout::Short {
+                } else if c.line_break {
                     out.push(b'\n');
-                    indent(out, depth.unwrap_or(0));
+                    indent(out, if let Layout::Printed(depth) = layout { depth } else { 0 });
                 } else {
                     out.push(b' ');
                 }
             }
             first = false;
-            self.write_complex(v, out, c, depth);
+            self.write_complex(v, out, c, layout);
         }
     }
 
@@ -863,5 +879,29 @@ impl Sels {
             items.push(v.list(&parts, Sep::Space, false));
         }
         v.list(&items, Sep::Comma, false)
+    }
+}
+
+/// Writes `[a="b" i]` without the space before the `i`, and characters for
+/// private use as they are.
+fn write_short_attribute(out: &mut Vec<u8>, text: &str) {
+    let start = out.len();
+    let (mut rest, mut last) = (text, 0);
+    while let Some(at) = rest.find('\\') {
+        put(out, &rest.as_bytes()[..at]);
+        let digits = rest[at + 1..].bytes().take_while(u8::is_ascii_hexdigit).count();
+        let end = at + 1 + digits.max(1);
+        match u32::from_str_radix(&rest[at + 1..at + 1 + digits], 16).ok().and_then(char::from_u32) {
+            Some(c) if c >= '\u{e000}' => {
+                put(out, c.encode_utf8(&mut [0; 4]).as_bytes());
+                last = usize::from(rest.as_bytes().get(end) == Some(&b' '));
+            }
+            _ => put(out, &rest.as_bytes()[at..end]),
+        }
+        rest = &rest[end + std::mem::take(&mut last)..];
+    }
+    put(out, rest.as_bytes());
+    if let [.., b'"' | b'\'', b' ', b'a'..=b'z' | b'A'..=b'Z', b']'] = out[start..] {
+        out.remove(out.len() - 3);
     }
 }

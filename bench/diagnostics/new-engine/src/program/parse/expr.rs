@@ -1043,6 +1043,9 @@ impl<'a> Parser<'_, 'a> {
             let c = self.peek();
             if c != b'#' || self.peek_at(1) != b'{' {
                 let text = &self.src[start..self.at];
+                if c == b':' && unvendor(text).eq_ignore_ascii_case("progid") {
+                    return self.progid(text);
+                }
                 if c == b'(' && text != "not" {
                     return self.function(text);
                 }
@@ -1481,6 +1484,25 @@ impl<'a> Parser<'_, 'a> {
         }
         self.at = back;
         Ok(None)
+    }
+
+    /// A filter for old versions of Internet Explorer, `progid:A.B(c=1)`.
+    fn progid(&mut self, name: &'a str) -> R<u32> {
+        if name != "progid" {
+            return self.todo("this spelling of progid:");
+        }
+        let start = self.at - name.len();
+        self.at += 1;
+        while matches!(self.peek(), b'.' | b'a'..=b'z' | b'A'..=b'Z') {
+            self.at += 1;
+        }
+        self.expect(b'(')?;
+        let mut parts = vec![self.v.intern(&self.src[start..self.at])];
+        self.any_value(&mut parts)?;
+        self.expect(b')')?;
+        parts.push(self.v.intern(")"));
+        let t = self.tpl_of(parts);
+        Ok(self.push(Expr::Text(false, t)))
     }
 
     /// `url(...)` of an `@import`, as a part of a template.

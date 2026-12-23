@@ -1,26 +1,32 @@
 //! Turns the finished output nodes into CSS.
 
 use super::map::{self, encode, Map, Mark};
+use super::media::MediaTable;
 use super::out::{Kind, Node, Origins, Out};
-use super::sel::Sels;
+use super::sel::{Layout, Sels};
 use crate::files::Sources;
 use crate::values::*;
 
-pub fn print(v: &Values, sels: &Sels, out: &Out, sources: &Sources) -> R<(String, Option<Map>)> {
+pub fn print(v: &Values, sels: &Sels, media: &MediaTable, out: &Out, sources: &Sources) -> R<(String, Option<Map>)> {
+    let short = out.short;
     if let Some(from) = &out.map {
-        Printer::<true> { v, sels, out, sources, from, marks: Vec::with_capacity(out.nodes.len() + from.marks.len()) }.print()
+        let marks = Vec::with_capacity(out.nodes.len() + from.marks.len());
+        Printer::<true> { v, sels, media, out, sources, from, marks, short }.print()
     } else {
-        Printer::<false> { v, sels, out, sources, from: &Origins::default(), marks: Vec::new() }.print()
+        Printer::<false> { v, sels, media, out, sources, from: &Origins::default(), marks: Vec::new(), short }.print()
     }
 }
 
 struct Printer<'e, 'a, const MAP: bool> {
     v: &'e Values<'a>,
     sels: &'e Sels,
+    media: &'e MediaTable,
     out: &'e Out,
     sources: &'e Sources<'a>,
     from: &'e Origins,
     marks: Vec<Mark>,
+    /// Whether the CSS is compressed.
+    short: bool,
 }
 
 impl<const MAP: bool> Printer<'_, '_, MAP> {
@@ -37,10 +43,11 @@ impl<const MAP: bool> Printer<'_, '_, MAP> {
             }
             let trails = previous.is_some_and(|p| self.trails(&node, &p));
             if let Some(p) = previous {
-                if p.kind.takes_semicolon() {
+                if self.takes_semicolon(p.kind) {
                     out.push(b';');
                 }
-                if trails {
+                if self.short {
+                } else if trails {
                     out.push(b' ');
                 } else {
                     out.push(b'\n');
@@ -53,7 +60,7 @@ impl<const MAP: bool> Printer<'_, '_, MAP> {
             previous = Some(node);
         }
         if let Some(p) = previous {
-            if p.kind.takes_semicolon() {
+            if p.kind.takes_semicolon() && !self.short {
                 out.push(b';');
             }
             out.push(b'\n');
@@ -62,8 +69,19 @@ impl<const MAP: bool> Printer<'_, '_, MAP> {
         // character.
         let css = unsafe { String::from_utf8_unchecked(out) };
         let ascii = css.is_ascii();
-        let map = MAP.then(|| encode(css.as_bytes(), &self.marks, self.sources, usize::from(!ascii)));
-        Ok((if ascii { css } else { format!("@charset \"UTF-8\";\n{css}") }, map))
+        let (charset, skipped) = match (ascii, self.short) {
+            (true, _) => ("", [0, 0]),
+            (false, true) => ("\u{feff}", [0, 1]),
+            (false, false) => ("@charset \"UTF-8\";\n", [1, 0]),
+        };
+        let map = MAP.then(|| encode(css.as_bytes(), &self.marks, self.sources, skipped));
+        Ok((if ascii { css } else { format!("{charset}{css}") }, map))
+    }
+
+    /// Whether a semicolon goes between a node and the next one.
+    #[inline(always)]
+    fn takes_semicolon(&self, kind: Kind) -> bool {
+        kind.takes_semicolon() || self.short && kind == Kind::Text
     }
 
     fn visible(&self, n: &Node) -> bool {
@@ -80,6 +98,8 @@ impl<const MAP: bool> Printer<'_, '_, MAP> {
                 }
                 false
             }
+            // Compressed CSS only keeps those that start with `/*!`.
+            Kind::Comment if self.short => self.out.text.get(n.a as usize + 2) == Some(&b'!'),
             _ => true,
         }
     }
@@ -88,7 +108,7 @@ impl<const MAP: bool> Printer<'_, '_, MAP> {
     /// of the block that it is the first thing in.
     #[inline]
     fn trails(&self, n: &Node, before: &Node) -> bool {
-        n.kind == Kind::Comment && self.sources.trails(n.span, before.span)
+        n.kind == Kind::Comment && !self.short && self.sources.trails(n.span, before.span)
     }
 
     /// What is written next comes from the offset `source`.
@@ -151,15 +171,25 @@ impl<const MAP: bool> Printer<'_, '_, MAP> {
         self.mark(out, whole);
         let start = out.len();
         match n.kind {
-            Kind::Rule => self.sels.write_selector(self.v, out, n.a, Some(n.depth as usize)),
+            Kind::Rule => {
+                let layout = if self.short { Layout::Short } else { Layout::Printed(n.depth as usize) };
+                self.sels.write_selector(self.v, out, n.a, layout);
+            }
+            Kind::Import if self.short => self.write_short_import(out, self.v.text(n.a))?,
+            Kind::Keyframe if self.short => put(out, self.v.text(n.a).replace(", ", ",").as_bytes()),
+            Kind::Media if self.short => {
+                put(out, b"@media");
+                self.media.write_short(out, n.b);
+            }
             Kind::Media => {
                 put(out, b"@media ");
                 put(out, self.v.text(n.a).as_bytes());
             }
             Kind::Supports => {
-                put(out, b"@supports ");
+                let text = self.v.text(n.a);
+                put(out, if self.short && text.starts_with('(') { b"@supports" } else { b"@supports " });
                 self.mark(out, value);
-                put(out, self.v.text(n.a).as_bytes());
+                put(out, text.as_bytes());
             }
             Kind::At | Kind::AtLeaf if MAP => {
                 let (name, rest) = self.v.text(n.a).split_once(' ').unwrap_or((self.v.text(n.a), ""));
@@ -178,7 +208,7 @@ impl<const MAP: bool> Printer<'_, '_, MAP> {
         if n.kind.takes_semicolon() {
             return Ok(());
         }
-        put(out, b" {");
+        put(out, if self.short { b"{" } else { b" {" });
         let mut previous = None::<Node>;
         // Whether all there is so far is a comment on the line of the brace.
         let mut only = false;
@@ -191,15 +221,17 @@ impl<const MAP: bool> Printer<'_, '_, MAP> {
                 continue;
             }
             let trails = self.trails(&child, previous.as_ref().unwrap_or(n));
-            if previous.is_some_and(|p| p.kind.takes_semicolon()) {
+            if previous.is_some_and(|p| self.takes_semicolon(p.kind)) {
                 out.push(b';');
             }
-            out.push(if trails { b' ' } else { b'\n' });
+            if !self.short {
+                out.push(if trails { b' ' } else { b'\n' });
+            }
             self.write_node(out, child_id, &child, trails)?;
             only = trails && previous.is_none();
             previous = Some(child);
         }
-        if let Some(p) = previous {
+        if let Some(p) = previous.filter(|_| !self.short) {
             if p.kind.takes_semicolon() {
                 out.push(b';');
             }
@@ -211,6 +243,34 @@ impl<const MAP: bool> Printer<'_, '_, MAP> {
             }
         }
         out.push(b'}');
+        Ok(())
+    }
+
+    /// Writes an `@import` as a string, without the spaces around it.
+    fn write_short_import(&self, out: &mut Vec<u8>, text: &str) -> R<()> {
+        let url = text.strip_prefix("@import ").unwrap();
+        let string = |from: usize| {
+            let quote = url[from..].chars().next().filter(|c| matches!(c, '"' | '\''))?;
+            Some(from + url[from + 1..].find(quote)? + 2)
+        };
+        let end = match string("url(".len()) {
+            _ if !url.starts_with('u') => string(0),
+            Some(end) if url[end..].starts_with(')') => Some(end + 1),
+            _ => url.find(')').map(|at| at + 1),
+        };
+        // A URL without a string never holds these, except behind a backslash.
+        let clear = |end: &usize| !url[..*end].contains('\\') && matches!(url.as_bytes().get(*end), None | Some(b' '));
+        let Some(end) = end.filter(clear) else {
+            return unsupported("this URL of an @import in compressed CSS");
+        };
+        put(out, b"@import");
+        match url[..end].strip_prefix("url(").map(|rest| &rest[..rest.len() - 1]) {
+            None => put(out, &url.as_bytes()[..end]),
+            Some("") => return unsupported("an empty URL"),
+            Some(string) if string.starts_with(['"', '\'']) => put(out, string.as_bytes()),
+            Some(bare) => write_quoted(out, bare, Form::Short),
+        }
+        put(out, url[end..].trim_start().as_bytes());
         Ok(())
     }
 }

@@ -2,6 +2,7 @@
 
 use super::base::*;
 use super::number::*;
+use super::text::Form;
 use super::value::*;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -31,7 +32,7 @@ impl<'a> Values<'a> {
             return error(format!("Undefined operation \"{}{}\".", op as char, self.show(v)));
         }
         let mut out = vec![op];
-        self.write(&mut out, v, false, true)?;
+        self.write(&mut out, v, Form::Css, true)?;
         let text = String::from_utf8(out).unwrap();
         Ok(self.str(false, &text))
     }
@@ -122,17 +123,18 @@ impl<'a> Values<'a> {
             Op::Add => self.add(a, b),
             Op::Sub | Op::Div => {
                 let symbol = if op == Op::Sub { "-" } else { "/" };
-                let strict = |v: V| matches!(v.k(), K::Num(..) | K::Color(_) | K::Calc(_));
+                let strict = |v: V| matches!(v.k(), K::Num(..) | K::Color(_));
+                let calc = |v: V| matches!(v.k(), K::Calc(_));
                 // Colors and numbers only join with other kinds of value.
                 if strict(a) && strict(b) && (op != Op::Div || matches!(a.k(), K::Color(_)))
-                    || op == Op::Sub && matches!(a.k(), K::Calc(_))
+                    || op == Op::Sub && (calc(a) || calc(b))
                 {
                     return self.undefined_op(symbol, a, b);
                 }
                 let mut out = Vec::new();
-                self.write(&mut out, if op == Op::Div { written } else { a }, false, true)?;
+                self.write(&mut out, if op == Op::Div { written } else { a }, Form::Css, true)?;
                 put(&mut out, symbol.as_bytes());
-                self.write(&mut out, b, false, true)?;
+                self.write(&mut out, b, Form::Css, true)?;
                 let text = String::from_utf8(out).unwrap();
                 Ok(self.str(false, &text))
             }
@@ -147,7 +149,9 @@ impl<'a> Values<'a> {
 
     pub fn add(&mut self, a: V, b: V) -> R<V> {
         let strict = |v: V| matches!(v.k(), K::Num(..) | K::Color(_) | K::Calc(_));
-        if strict(a) && strict(b) || matches!(a.k(), K::Calc(_)) && !matches!(b.k(), K::Str(..)) {
+        let calc = |v: V| matches!(v.k(), K::Calc(_));
+        let text = |v: V| matches!(v.k(), K::Str(..));
+        if strict(a) && strict(b) || calc(a) && !text(b) || calc(b) && !text(a) {
             return self.undefined_op("+", a, b);
         }
         let quoted = match (a.k(), b.k()) {
@@ -159,7 +163,7 @@ impl<'a> Values<'a> {
         for v in [a, b] {
             match v.k() {
                 K::Str(_, id) => self.draft_text(id),
-                _ => self.draft_value(v, true)?,
+                _ => self.draft_value(v, Form::Css, true)?,
             }
         }
         Ok(V::Str(quoted, self.intern_draft(mark)))

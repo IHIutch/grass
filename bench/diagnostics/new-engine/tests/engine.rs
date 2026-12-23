@@ -664,3 +664,24 @@ fn asks_the_host_once() {
     let (error, _) = run("@use \"host:other\";");
     assert!(error.unwrap_err().starts_with("Error: Can't find stylesheet to import."));
 }
+
+#[test]
+fn prints_compressed_css() {
+    let run = |source: &str| {
+        let mut tree = FileTree::default();
+        tree.insert("/a.scss".to_owned(), source.as_bytes().to_vec());
+        let options = Options { compressed: true, source_map: true, ..Options::default() };
+        let output = compile(&tree, "/a.scss", &options).map_err(|e| e.text).unwrap();
+        (output.css, output.map.unwrap().mappings)
+    };
+    let source = "/* gone */\n/*! kept */\n$list: 0.50px, 1.0px;\n.a > .b,\n.c { margin: $list; color: #ff0000; background: rgba(0, 0, 0, 0.5); }\n\
+                  @media screen and (min-width: 1px), print { .d { color: hsl(120, 50%, 50%); } }";
+    let css = "/*! kept */.a>.b,.c{margin:.5px,1px;color:red;background:rgba(0,0,0,.5)}\
+               @media screen and (min-width: 1px),print{.d{color:hsl(120,50%,50%)}}\n";
+    assert_eq!(run(source).0, css);
+    // Text that the stylesheet goes on with is as usual.
+    let source = "$list: 0.5, #ff0000; a { b: \"#{$list}\"; c: foo($list); d: 0.0000000001 -0.5 }";
+    assert_eq!(run(source).0, "a{b:\"0.5, #ff0000\";c:foo(0.5, #ff0000);d:0.0000000001 -0.5}\n");
+    // A byte order mark takes the place of `@charset`, and one column.
+    assert_eq!(run("a { b: \"é\" }"), ("\u{feff}a{b:\"é\"}\n".to_owned(), "CAAA".to_owned()));
+}
