@@ -4781,3 +4781,598 @@ Error: Duplicate key.
   |                                  = first key
   '
   input.scss 1:40  root stylesheet
+<===> through-mixin-rule-in-declaration/input.scss
+@mixin m { c { d: e } } a { b: { @include m; } }
+<===> through-mixin-rule-in-declaration/error
+Error: Style rules may not be used within nested declarations.
+  ,
+1 | @mixin m { c { d: e } } a { b: { @include m; } }
+  |            ^^^^^^^^^^
+  '
+  input.scss 1:12  m()
+  input.scss 1:34  root stylesheet
+<===> through-mixin-media-in-declaration/input.scss
+@mixin m { @media print { d: e } } a { b: { @include m; } }
+<===> through-mixin-media-in-declaration/error
+Error: Media rules may not be used within nested declarations.
+  ,
+1 | @mixin m { @media print { d: e } } a { b: { @include m; } }
+  |            ^^^^^^^^^^^^^^^^^^^^^
+  '
+  input.scss 1:12  m()
+  input.scss 1:45  root stylesheet
+<===> through-mixin-at-rule-in-declaration/input.scss
+@mixin m { @foo; } a { b: { @include m; } }
+<===> through-mixin-at-rule-in-declaration/error
+Error: At-rules may not be used within nested declarations.
+  ,
+1 | @mixin m { @foo; } a { b: { @include m; } }
+  |            ^^^^
+  '
+  input.scss 1:12  m()
+  input.scss 1:29  root stylesheet
+<===> through-mixin-supports-in-declaration/input.scss
+@mixin m { @supports (a: b) { d: e } } a { b: { @include m; } }
+<===> through-mixin-supports-in-declaration/error
+Error: Supports rules may not be used within nested declarations.
+  ,
+1 | @mixin m { @supports (a: b) { d: e } } a { b: { @include m; } }
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+  input.scss 1:12  m()
+  input.scss 1:49  root stylesheet
+<===> through-mixin-at-root-in-declaration/input.scss
+@mixin m { @at-root { d: e } } a { b: { @include m; } }
+<===> through-mixin-at-root-in-declaration/error
+Error: Declarations may only be used within style rules.
+  ,
+1 | @mixin m { @at-root { d: e } } a { b: { @include m; } }
+  |                       ^^^^^
+  '
+  input.scss 1:23  m()
+  input.scss 1:41  root stylesheet
+<===> through-mixin-custom-in-declaration/input.scss
+@mixin m { --d: e } a { b: { @include m; } }
+<===> through-mixin-custom-in-declaration/error
+Error: Declarations whose names begin with "--" may not be nested.
+  ,
+1 | @mixin m { --d: e } a { b: { @include m; } }
+  |            ^^^^^^^
+  '
+  input.scss 1:12  m()
+  input.scss 1:30  root stylesheet
+<===> through-mixin-extend-in-declaration/input.scss
+@mixin m { @extend .x; } .x { y: z } a { b: { @include m; } }
+<===> through-mixin-extend-in-declaration/error
+Error: @extend may only be used within style rules.
+  ,
+1 | @mixin m { @extend .x; } .x { y: z } a { b: { @include m; } }
+  |            ^^^^^^^^^^
+  '
+  input.scss 1:12  m()
+  input.scss 1:47  root stylesheet
+<===> through-mixin-keyframes-in-declaration/input.scss
+@mixin m { @keyframes x { from { a: b } } } a { b: { @include m; } }
+<===> through-mixin-keyframes-in-declaration/error
+Error: At-rules may not be used within nested declarations.
+  ,
+1 | @mixin m { @keyframes x { from { a: b } } } a { b: { @include m; } }
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+  input.scss 1:12  m()
+  input.scss 1:54  root stylesheet
+<===> through-content-rule-in-declaration/input.scss
+@mixin m { b: { @content; } } a { @include m { c { d: e } } }
+<===> through-content-rule-in-declaration/error
+Error: Style rules may not be used within nested declarations.
+  ,
+1 | @mixin m { b: { @content; } } a { @include m { c { d: e } } }
+  |                                                ^^^^^^^^^^
+  '
+  input.scss 1:48  @content
+  input.scss 1:17  m()
+  input.scss 1:35  root stylesheet
+<===> through-mixin-custom-at-top/input.scss
+@mixin m { --d: e } @include m;
+<===> through-mixin-custom-at-top/error
+Error: Declarations may only be used within style rules.
+  ,
+1 | @mixin m { --d: e } @include m;
+  |            ^^^^^^^
+  '
+  input.scss 1:12  m()
+  input.scss 1:21  root stylesheet
+<===> through-mixin-declaration-at-top/input.scss
+@mixin m { d: e } @include m;
+<===> through-mixin-declaration-at-top/error
+Error: Declarations may only be used within style rules.
+  ,
+1 | @mixin m { d: e } @include m;
+  |            ^^^^^
+  '
+  input.scss 1:12  m()
+  input.scss 1:19  root stylesheet
+<===> through-mixin-nested-declaration-at-top/input.scss
+@mixin m { d: { e: f } } @include m;
+<===> through-mixin-nested-declaration-at-top/error
+Error: Declarations may only be used within style rules.
+  ,
+1 | @mixin m { d: { e: f } } @include m;
+  |            ^^^^^^^^^^^
+  '
+  input.scss 1:12  m()
+  input.scss 1:26  root stylesheet
+<===> through-mixin-extend-at-top/input.scss
+@mixin m { @extend a; } @include m;
+<===> through-mixin-extend-at-top/error
+Error: @extend may only be used within style rules.
+  ,
+1 | @mixin m { @extend a; } @include m;
+  |            ^^^^^^^^^
+  '
+  input.scss 1:12  m()
+  input.scss 1:25  root stylesheet
+<===> through-mixin-parent-at-top/input.scss
+@mixin m { &:hover { d: e } } @include m;
+<===> through-mixin-parent-at-top/output.css
+&:hover {
+  d: e;
+}
+<===> through-mixin-in-keyframes/input.scss
+@mixin m { d: e } @keyframes a { @include m; }
+<===> through-mixin-in-keyframes/output.css
+@keyframes a {
+  d: e;
+}
+<===> through-mixin-rule-in-keyframes/input.scss
+@mixin m { from { d { e: f } } } @keyframes a { @include m; }
+<===> through-mixin-rule-in-keyframes/error
+Error: Style rules may not be used within keyframe blocks.
+  ,
+1 | @mixin m { from { d { e: f } } } @keyframes a { @include m; }
+  |                   ^^^^^^^^^^
+  '
+  input.scss 1:19  m()
+  input.scss 1:49  root stylesheet
+<===> through-mixin-import-in-declaration/input.scss
+@mixin m { @import url(a); } a { b: { @include m; } }
+<===> through-mixin-import-in-declaration/output.css
+a {
+  @import url(a);
+}
+<===> content-unknown-argument/input.scss
+@mixin m { @content(1, $z: 2) } @include m using ($a...) { a { b: length($a) } }
+<===> content-unknown-argument/error
+Error: No parameter named $z.
+  ,
+1 | @mixin m { @content(1, $z: 2) } @include m using ($a...) { a { b: length($a) } }
+  |            ^^^^^^^^^^^^^^^^^^^ invocation
+  |                                            ============= declaration
+  '
+  input.scss 1:12  @content
+  input.scss 1:12  m()
+  input.scss 1:33  root stylesheet
+<===> content-unknown-argument/warning
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use list.length instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+1 | @mixin m { @content(1, $z: 2) } @include m using ($a...) { a { b: length($a) } }
+  |                                                                   ^^^^^^^^^^
+  '
+    input.scss 1:67  @content
+    input.scss 1:12  m()
+    input.scss 1:33  root stylesheet
+
+<===> content-unknown-argument-plain/input.scss
+@mixin m { @content(1, $z: 2) } @include m using ($a) { a { b: length($a) } }
+<===> content-unknown-argument-plain/error
+Error: No parameter named $z.
+  ,
+1 | @mixin m { @content(1, $z: 2) } @include m using ($a) { a { b: length($a) } }
+  |            ^^^^^^^^^^^^^^^^^^^ invocation
+  |                                            ========== declaration
+  '
+  input.scss 1:12  @content
+  input.scss 1:12  m()
+  input.scss 1:33  root stylesheet
+<===> mixin-unknown-argument-rest/input.scss
+@mixin m($a...) { a { b: length($a) } } @include m(1, $z: 2);
+<===> mixin-unknown-argument-rest/error
+Error: No parameter named $z.
+  ,
+1 | @mixin m($a...) { a { b: length($a) } } @include m(1, $z: 2);
+  |                                         ^^^^^^^^^^^^^^^^^^^^ invocation
+  |        ======== declaration
+  '
+  input.scss 1:41  m()
+  input.scss 1:41  root stylesheet
+<===> mixin-unknown-argument-rest/warning
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use list.length instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+1 | @mixin m($a...) { a { b: length($a) } } @include m(1, $z: 2);
+  |                          ^^^^^^^^^^
+  '
+    input.scss 1:26  m()
+    input.scss 1:41  root stylesheet
+
+<===> function-unknown-argument-rest/input.scss
+@function f($a...) { @return length($a) } a { b: f(1, $z: 2) }
+<===> function-unknown-argument-rest/error
+Error: No parameter named $z.
+  ,
+1 | @function f($a...) { @return length($a) } a { b: f(1, $z: 2) }
+  |                                                  ^^^^^^^^^^^ invocation
+  |           ======== declaration
+  '
+  input.scss 1:50  f()
+  input.scss 1:50  root stylesheet
+<===> function-unknown-argument-rest/warning
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use list.length instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+1 | @function f($a...) { @return length($a) } a { b: f(1, $z: 2) }
+  |                              ^^^^^^^^^^
+  '
+    input.scss 1:30  f()
+    input.scss 1:50  root stylesheet
+
+<===> function-unknown-argument-rest-two/input.scss
+@function f($a...) { @return length($a) } a { b: f(1, $z: 2, $y: 3) }
+<===> function-unknown-argument-rest-two/error
+Error: No parameters named $z or $y.
+  ,
+1 | @function f($a...) { @return length($a) } a { b: f(1, $z: 2, $y: 3) }
+  |                                                  ^^^^^^^^^^^^^^^^^^ invocation
+  |           ======== declaration
+  '
+  input.scss 1:50  f()
+  input.scss 1:50  root stylesheet
+<===> function-unknown-argument-rest-two/warning
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use list.length instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+1 | @function f($a...) { @return length($a) } a { b: f(1, $z: 2, $y: 3) }
+  |                              ^^^^^^^^^^
+  '
+    input.scss 1:30  f()
+    input.scss 1:50  root stylesheet
+
+<===> builtin-unknown-argument-rest/input.scss
+a { b: max(1, 2, $z: 3) }
+<===> builtin-unknown-argument-rest/error
+Error: No parameter named $z.
+  ,--> input.scss
+1 | a { b: max(1, 2, $z: 3) }
+  |        ^^^^^^^^^^^^^^^^ invocation
+  '
+  ,--> sass:math
+1 | @function max($numbers...) {
+  |           ================ declaration
+  '
+  input.scss 1:8  root stylesheet
+<===> builtin-unknown-argument-rest/warning
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use math.max instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+1 | a { b: max(1, 2, $z: 3) }
+  |        ^^^^^^^^^^^^^^^^
+  '
+    input.scss 1:8  root stylesheet
+
+<===> builtin-named-and-unknown/input.scss
+a { b: nth($list: 1 2, $m: 1) }
+<===> builtin-named-and-unknown/error
+Error: Missing argument $n.
+  ,--> input.scss
+1 | a { b: nth($list: 1 2, $m: 1) }
+  |        ^^^^^^^^^^^^^^^^^^^^^^ invocation
+  '
+  ,--> sass:list
+1 | @function nth($list, $n) {
+  |           ============== declaration
+  '
+  input.scss 1:8  root stylesheet
+<===> builtin-named-twice/input.scss
+a { b: nth(1 2, $list: 1) }
+<===> builtin-named-twice/error
+Error: Argument $list was passed both by position and by name.
+  ,
+1 | a { b: nth(1 2, $list: 1) }
+  |        ^^^^^^^^^^^^^^^^^^
+  '
+  input.scss 1:8  root stylesheet
+<===> function-too-many-named/input.scss
+@function f($a) { @return $a } a { b: f(1, 2, $z: 2) }
+<===> function-too-many-named/error
+Error: Only 1 positional argument allowed, but 2 were passed.
+  ,
+1 | @function f($a) { @return $a } a { b: f(1, 2, $z: 2) }
+  |                                       ^^^^^^^^^^^^^^ invocation
+  |           ===== declaration
+  '
+  input.scss 1:39  f()
+  input.scss 1:39  root stylesheet
+<===> function-too-many-rest/input.scss
+@function f($a) { @return $a } a { b: f((1 2 3)...) }
+<===> function-too-many-rest/error
+Error: Only 1 argument allowed, but 3 were passed.
+  ,
+1 | @function f($a) { @return $a } a { b: f((1 2 3)...) }
+  |                                       ^^^^^^^^^^^^^ invocation
+  |           ===== declaration
+  '
+  input.scss 1:39  f()
+  input.scss 1:39  root stylesheet
+<===> deep-calls/input.scss
+@function a($x) { @return b($x) } @function b($x) { @return c($x) } @function c($x) { @return nth($x, 2) } @mixin d { e { f: a(1) } } @mixin g { @include d } h { @include g }
+<===> deep-calls/error
+Error: $n: Invalid index 2 for a list with 1 elements.
+  ,
+1 | @function a($x) { @return b($x) } @function b($x) { @return c($x) } @function c($x) { @return nth($x, 2) } @mixin d { e { f: a(1) } } @mixin g { @include d } h { @include g }
+  |                                                                                               ^^^^^^^^^^
+  '
+  input.scss 1:95   c()
+  input.scss 1:61   b()
+  input.scss 1:27   a()
+  input.scss 1:126  d()
+  input.scss 1:146  g()
+  input.scss 1:163  root stylesheet
+<===> deep-calls/warning
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use list.nth instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+1 | @function a($x) { @return b($x) } @function b($x) { @return c($x) } @function c($x) { @return nth($x, 2) } @mixin d { e { f: a(1) } } @mixin g { @include d } h { @include g }
+  |                                                                                               ^^^^^^^^^^
+  '
+    input.scss 1:95   c()
+    input.scss 1:61   b()
+    input.scss 1:27   a()
+    input.scss 1:126  d()
+    input.scss 1:146  g()
+    input.scss 1:163  root stylesheet
+
+<===> load-css-in-declaration/input.scss
+@use "sass:meta"; a { b: { @include meta.load-css("x"); } }
+<===> load-css-in-declaration/error
+Error: Can't find stylesheet to import.
+  ,
+1 | @use "sass:meta"; a { b: { @include meta.load-css("x"); } }
+  |                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+  input.scss 1:28  root stylesheet
+<===> warn-map/input.scss
+@warn (a: 1); @debug (a: 1); @error (a: 1);
+<===> warn-map/error
+Error: (a: 1) isn't a valid CSS value.
+  ,
+1 | @warn (a: 1); @debug (a: 1); @error (a: 1);
+  |       ^^^^^^
+  '
+  input.scss 1:7  root stylesheet
+<===> error-string/input.scss
+@error "a#{1 + 1}" "b";
+<===> error-string/error
+Error: ("a2" "b")
+  ,
+1 | @error "a#{1 + 1}" "b";
+  | ^^^^^^^^^^^^^^^^^^^^^^
+  '
+  input.scss 1:1  root stylesheet
+<===> interpolated-map/input.scss
+a { b: #{(a: 1)}; }
+<===> interpolated-map/error
+Error: (a: 1) isn't a valid CSS value.
+  ,
+1 | a { b: #{(a: 1)}; }
+  |          ^^^^^^
+  '
+  input.scss 1:10  root stylesheet
+<===> interpolated-map-in-selector/input.scss
+a#{(a: 1)} { b: c }
+<===> interpolated-map-in-selector/error
+Error: (a: 1) isn't a valid CSS value.
+  ,
+1 | a#{(a: 1)} { b: c }
+  |    ^^^^^^
+  '
+  input.scss 1:4  root stylesheet
+<===> interpolated-map-in-string/input.scss
+a { b: "x#{(a: 1)}"; }
+<===> interpolated-map-in-string/error
+Error: (a: 1) isn't a valid CSS value.
+  ,
+1 | a { b: "x#{(a: 1)}"; }
+  |            ^^^^^^
+  '
+  input.scss 1:12  root stylesheet
+<===> interpolated-map-in-media/input.scss
+@media (a: (b: 1)) { a { b: c } }
+<===> interpolated-map-in-media/error
+Error: (b: 1) isn't a valid CSS value.
+  ,
+1 | @media (a: (b: 1)) { a { b: c } }
+  |            ^^^^^^
+  '
+  input.scss 1:12  root stylesheet
+<===> variable-map-in-declaration/input.scss
+$m: (a: 1); a { b: c $m; }
+<===> variable-map-in-declaration/error
+Error: (a: 1) isn't a valid CSS value.
+  ,
+1 | $m: (a: 1); a { b: c $m; }
+  |                    ^^^^
+  '
+  input.scss 1:20  root stylesheet
+<===> function-value-in-declaration/input.scss
+@use "sass:meta"; a { b: meta.get-function("rgb"); }
+<===> function-value-in-declaration/error
+Error: get-function("rgb") isn't a valid CSS value.
+  ,
+1 | @use "sass:meta"; a { b: meta.get-function("rgb"); }
+  |                          ^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+  input.scss 1:26  root stylesheet
+<===> calculation-with-text/input.scss
+a { b: calc("a" + 1px); }
+<===> calculation-with-text/error
+Error: This expression can't be used in a calculation.
+  ,
+1 | a { b: calc("a" + 1px); }
+  |             ^^^
+  '
+  input.scss 1:13  root stylesheet
+<===> calculation-with-map/input.scss
+$m: (a: 1); a { b: calc($m + 1px); }
+<===> calculation-with-map/error
+Error: Value (a: 1) can't be used in a calculation.
+  ,
+1 | $m: (a: 1); a { b: calc($m + 1px); }
+  |                         ^^
+  '
+  input.scss 1:25  root stylesheet
+<===> calculation-with-color/input.scss
+a { b: calc(red + 1px); }
+<===> calculation-with-color/error
+Error: This expression can't be used in a calculation.
+  ,
+1 | a { b: calc(red + 1px); }
+  |             ^^^
+  '
+  input.scss 1:13  root stylesheet
+<===> calculation-with-comparison/input.scss
+a { b: calc(1px == 1px); }
+<===> calculation-with-comparison/error
+Error: This operation can't be used in a calculation.
+  ,
+1 | a { b: calc(1px == 1px); }
+  |                 ^^
+  '
+  input.scss 1:17  root stylesheet
+<===> calculation-with-not/input.scss
+a { b: calc(not 1px); }
+<===> calculation-with-not/error
+Error: This expression can't be used in a calculation.
+  ,
+1 | a { b: calc(not 1px); }
+  |             ^^^^^^^
+  '
+  input.scss 1:13  root stylesheet
+<===> calculation-with-comma/input.scss
+a { b: calc(1px, 2px); }
+<===> calculation-with-comma/error
+Error: Only 1 argument allowed, but 2 were passed.
+  ,
+1 | a { b: calc(1px, 2px); }
+  |        ^^^^^^^^^^^^^^
+  '
+  input.scss 1:8  root stylesheet
+<===> calculation-with-brackets/input.scss
+a { b: calc([1px]); }
+<===> calculation-with-brackets/error
+Error: This expression can't be used in a calculation.
+  ,
+1 | a { b: calc([1px]); }
+  |             ^^^^^
+  '
+  input.scss 1:13  root stylesheet
+<===> calculation-with-hash/input.scss
+a { b: calc(#abc + 1px); }
+<===> calculation-with-hash/error
+Error: This expression can't be used in a calculation.
+  ,
+1 | a { b: calc(#abc + 1px); }
+  |             ^^^^
+  '
+  input.scss 1:13  root stylesheet
+<===> calculation-with-modulo/input.scss
+a { b: calc(5px % 2px); }
+<===> calculation-with-modulo/error
+Error: This operation can't be used in a calculation.
+  ,
+1 | a { b: calc(5px % 2px); }
+  |                 ^
+  '
+  input.scss 1:17  root stylesheet
+<===> calculation-with-list/input.scss
+$l: 1px 2px; a { b: calc($l + 1px); }
+<===> calculation-with-list/error
+Error: Value (1px 2px) can't be used in a calculation.
+  ,
+1 | $l: 1px 2px; a { b: calc($l + 1px); }
+  |                          ^^
+  '
+  input.scss 1:26  root stylesheet
+<===> calculation-with-incompatible/input.scss
+a { b: calc(1px + 1s); }
+<===> calculation-with-incompatible/error
+Error: 1px and 1s are incompatible.
+  ,
+1 | a { b: calc(1px + 1s); }
+  |             ^^^^^^^^
+  '
+  input.scss 1:13  root stylesheet
+<===> calculation-with-unitless/input.scss
+a { b: calc(1px + 1); }
+<===> calculation-with-unitless/error
+Error: 1px and 1 are incompatible.
+  ,
+1 | a { b: calc(1px + 1); }
+  |             ^^^^^^^
+  '
+  input.scss 1:13  root stylesheet
+<===> calculation-min-string/input.scss
+a { b: min("a", 1px); }
+<===> calculation-min-string/error
+Error: "a" is not a number.
+  ,
+1 | a { b: min("a", 1px); }
+  |        ^^^^^^^^^^^^^
+  '
+  input.scss 1:8  root stylesheet
+<===> calculation-min-string/warning
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use math.min instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+1 | a { b: min("a", 1px); }
+  |        ^^^^^^^^^^^^^
+  '
+    input.scss 1:8  root stylesheet
+
+<===> calculation-min-comparison/input.scss
+a { b: min(1px, 1s); }
+<===> calculation-min-comparison/error
+Error: 1px and 1s are incompatible.
+  ,
+1 | a { b: min(1px, 1s); }
+  |            ^^^ 1px
+  |                 == 1s
+  '
+  input.scss 1:12  root stylesheet
+<===> calculation-max-unitless/input.scss
+a { b: max(1px + 1%, 1); }
+<===> calculation-max-unitless/output.css
+a {
+  b: max(1px + 1%, 1);
+}

@@ -644,7 +644,7 @@ impl<'a> Engine<'a> {
             Stmt::Media(query, body, span) => self.media_rule(query, body, span, i)?,
             Stmt::Supports(cond, body, span) => {
                 let text = self.text_of(cond)?;
-                self.not_in_declaration("At-rules")?;
+                self.not_in_declaration("Supports rules")?;
                 self.says_from(i, |engine, at| engine.after_name(at));
                 self.sheet.open_supports(&mut self.v, text, span)?;
                 self.inside(body)?;
@@ -704,6 +704,9 @@ impl<'a> Engine<'a> {
                     self.extender(span)?;
                 }
                 let target = self.name_of(text)?;
+                if !self.run.prefix.is_empty() {
+                    return error("@extend may only be used within style rules.");
+                }
                 let done = self.sheet.extend(&mut self.v, target, optional, span);
                 self.say_adjacent(target, text, i);
                 done.map_err(|e| self.in_template(e, text, i))?;
@@ -1399,13 +1402,13 @@ impl<'a> Engine<'a> {
     fn at_rule(&mut self, id: u32, i: u32) -> R<()> {
         let AtRule { name, value, body, span } = self.ast.at_rules[id as usize];
         let text = self.at_text(name, value)?;
+        self.not_in_declaration("At-rules")?;
         self.says_from(i, |engine, at| engine.after_name(at));
         let Some(body) = body else {
             self.sheet.statement(text, span);
             return Ok(());
         };
         let name = self.text_of(name)?;
-        self.not_in_declaration("At-rules")?;
         let name = &self.v.text(name)[1..];
         self.sheet.open_at_rule(&mut self.v, name, text, span)?;
         self.inside(body)

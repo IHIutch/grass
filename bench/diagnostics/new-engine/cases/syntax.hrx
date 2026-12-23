@@ -1248,3 +1248,109 @@ unnecessary and can safely be removed.
   '
     input.scss 1:94  root stylesheet
 
+<===> nested-through-mixins/input.scss
+@mixin decl { c: d; } @mixin nested { e: { f: g; h: { i: j } } } a { b: { @include decl; @include nested; @if true { k: l } @each $x in 1 2 { m#{$x}: n } $y: 1; o: $y; } } a { b: 1 { @include decl } #{"x"}: { @include decl } } @mixin wrap { p: { @content } } a { @include wrap { q: r; s: { t: u } } }
+a { b-#{""}: c; b: #{null}; b: #{""}; --x: #{null}; --y: #{""}; b: "#{null}"; #{"--z"}: a  b; #{"--w"}: #{null}; b: { c: #{null}; d: null } e: (null, null) 1; f: [null]; g: unquote("") }
+@mixin keys { 0% { a: b } } @keyframes k { @include keys; @if true { 50% { c: d } } @each $p in 60% 70% { #{$p} { e: f } } to { @include decl; } } @font-face { @include decl; } @foo { @include decl; } @page { @include decl; @include nested }
+<===> nested-through-mixins/output.css
+a {
+  b-c: d;
+  b-e-f: g;
+  b-e-h-i: j;
+  b-k: l;
+  b-m1: n;
+  b-m2: n;
+  b-o: 1;
+}
+
+a {
+  b: 1;
+  b-c: d;
+  x-c: d;
+}
+
+a {
+  p-q: r;
+  p-s-t: u;
+}
+
+a {
+  b-: c;
+  --x: ;
+  --y: ;
+  b: "";
+  --z: a b;
+  --w: ;
+  e: 1;
+  f: [];
+}
+
+@keyframes k {
+  0% {
+    a: b;
+  }
+  50% {
+    c: d;
+  }
+  60% {
+    e: f;
+  }
+  70% {
+    e: f;
+  }
+  to {
+    c: d;
+  }
+}
+@font-face {
+  c: d;
+}
+@foo {
+  c: d;
+}
+@page {
+  c: d;
+  e-f: g;
+  e-h-i: j;
+}
+<===> nested-through-mixins/warning
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use string.unquote instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+2 | a { b-#{""}: c; b: #{null}; b: #{""}; --x: #{null}; --y: #{""}; b: "#{null}"; #{"--z"}: a  b; #{"--w"}: #{null}; b: { c: #{null}; d: null } e: (null, null) 1; f: [null]; g: unquote("") }
+  |                                                                                                                                                                              ^^^^^^^^^^^
+  '
+    input.scss 2:174  root stylesheet
+
+<===> deep/input.scss
+$a: ((((((((((1)))))))))); a { b { c { d { e { f { g { h { i { j { k: $a } } } } } } } } } } @if true { @if true { @if true { @if true { x { y: ((1 + (2 * (3 - (4 / 2))))) } } } } } @media a { @media (b: c) { @media (d: e) { x { y: z } } } }
+<===> deep/output.css
+a b c d e f g h i j {
+  k: 1;
+}
+
+x {
+  y: 3;
+}
+
+@media a and (b: c) and (d: e) {
+  x {
+    y: z;
+  }
+}
+<===> deep/warning
+DEPRECATION WARNING [slash-div]: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.
+
+Recommendation: math.div(4, 2) or calc(4 / 2)
+
+More info and automated migrator: https://sass-lang.com/d/slash-div
+
+  ,
+1 | $a: ((((((((((1)))))))))); a { b { c { d { e { f { g { h { i { j { k: $a } } } } } } } } } } @if true { @if true { @if true { @if true { x { y: ((1 + (2 * (3 - (4 / 2))))) } } } } } @media a { @media (b: c) { @media (d: e) { x { y: z } } } }
+  |                                                                                                                                                                  ^^^^^
+  '
+    input.scss 1:162  root stylesheet
+
