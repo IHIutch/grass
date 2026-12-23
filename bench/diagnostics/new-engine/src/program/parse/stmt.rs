@@ -1568,13 +1568,15 @@ impl<'a> Parser<'_, 'a> {
         let name = self.ident()?;
         let sym = self.v.symbol(name);
         let mut decl = self.callable(sym);
+        let known = self.ast.exprs.len();
         self.parameters(&mut decl)?;
         if self.at < self.s.len() {
             return self.err("expected no more input.");
         }
-        if self.src.contains(":") && self.src[self.src.find(':').unwrap()..].contains(['(', '#']) || self.src.matches('$').count() > decl.params_len as usize + usize::from(decl.rest) {
-            // Dart Sass looks for what they name where the call is.
-            return self.todo("a default that depends on other values in a signature of the host");
+        let variable = |e: &Expr| matches!(e, Expr::Local(_) | Expr::Maybe(..) | Expr::Global(_) | Expr::Sight(_));
+        if self.ast.exprs[known..].iter().any(variable) {
+            // Dart Sass looks for it where the call is.
+            return self.todo("a default with a variable in a signature of the host");
         }
         decl.span = self.span(start, self.at);
         decl.slots = self.frame.max;
@@ -1623,9 +1625,6 @@ impl<'a> Parser<'_, 'a> {
             }
         }
         if !mixin && is_calc_name(name) {
-            if self.depth > 0 {
-                return self.todo("a function named like a calculation in a block");
-            }
             self.ast.own_calculation = true;
         }
         let sym = self.v.symbol(name);

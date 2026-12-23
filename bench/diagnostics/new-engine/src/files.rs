@@ -277,7 +277,6 @@ impl<'a> Files<'a> {
             Ok(text) => {
                 Ok(File { path, text, base: self.sources.add(path, text), syntax: self.syntax(v, path) })
             }
-            Err(_) if bytes.starts_with(&[0xfe, 0xff]) || bytes.starts_with(&[0xff, 0xfe]) => unsupported("UTF-16"),
             Err(e) => {
                 let shown = v.intern(&String::from_utf8_lossy(bytes));
                 let at = self.sources.add(path, v.text(shown)) + e.valid_up_to() as u32;

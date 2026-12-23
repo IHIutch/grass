@@ -2,6 +2,7 @@
 //! it.
 
 use super::out::{Kind, Out};
+use super::sel::{Allow, P};
 use super::{Place, Sheet};
 use crate::values::*;
 
@@ -14,43 +15,29 @@ struct Query {
 
 impl Query {
     fn parse(text: &str) -> R<Query> {
-        if text.contains(['\\', '/']) {
-            return unsupported("escapes and comments in an @at-root query");
-        }
-        let mut at = 0;
-        let space = |at: usize| at + text[at..].len() - text[at..].trim_ascii_start().len();
+        let mut p = P::new(text, Allow { parents: false, plain: false });
         // The parser put the first bracket there.
-        at = space(at + 1);
-        let word = identifier(&text[at..]).to_ascii_lowercase();
-        if !matches!(&word[..], "with" | "without") {
+        p.at = 1;
+        p.space();
+        let with = p.scan_word("with");
+        if !with && !p.scan_word("without") {
             // Dart Sass leaves out the period after a word that goes on.
-            let period = if word.starts_with("without") { "" } else { "." };
-            return error_in(text, at, at, format!("Expected \"with\" or \"without\"{period}"));
+            let goes_on = text[p.at..].get(..7).is_some_and(|word| word.eq_ignore_ascii_case("without"));
+            return p.err(&format!("Expected \"with\" or \"without\"{}", if goes_on { "" } else { "." }));
         }
-        at = space(at + word.len());
-        if !text[at..].starts_with(':') {
-            return error_in(text, at, at, "expected \":\".");
-        }
-        at = space(at + 1);
+        p.space();
+        p.expect(b':')?;
+        p.space();
         let mut names = Vec::new();
-        loop {
-            let name = identifier(&text[at..]);
-            if name.is_empty() && names.is_empty() {
-                return error_in(text, at, at, "Expected identifier.");
-            }
-            if name.is_empty() {
-                break;
-            }
-            names.push(name.to_ascii_lowercase());
-            at = space(at + name.len());
+        while names.is_empty() || p.starts_ident() {
+            names.push(p.ident_text()?.to_ascii_lowercase());
+            p.space();
         }
-        if &text[at..] != ")" {
-            if text[at..].starts_with(')') {
-                return unsupported("text after an @at-root query");
-            }
-            return error_in(text, at, at, "expected \")\".");
+        p.expect(b')')?;
+        if p.at < text.len() {
+            return p.err("expected no more input.");
         }
-        Ok(Query { with: word == "with", names })
+        Ok(Query { with, names })
     }
 
     /// Whether the query leaves out the at-rules of this name.
@@ -72,14 +59,6 @@ impl Query {
             _ => self.names.iter().any(|n| n == "all") && !self.with,
         }
     }
-}
-
-/// The identifier that a text starts with, or nothing.
-fn identifier(text: &str) -> &str {
-    let name = &text[..text.bytes().position(|c| !is_name(c)).unwrap_or(text.len())];
-    let start = name.strip_prefix('-').unwrap_or(name);
-    let valid = start.bytes().next().is_some_and(is_name_start) || name.starts_with("--");
-    if valid { name } else { "" }
 }
 
 impl Sheet {

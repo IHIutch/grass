@@ -197,10 +197,7 @@ fn in_parens(p: &mut P) -> R<String> {
     if text.len() == 1 {
         return p.err("Expected token.");
     }
-    if p.peek() != b')' {
-        return p.err("expected \")\".");
-    }
-    p.at += 1;
+    p.expect(b')')?;
     Ok(text + ")")
 }
 

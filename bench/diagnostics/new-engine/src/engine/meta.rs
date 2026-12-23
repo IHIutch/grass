@@ -329,11 +329,8 @@ impl<'a> Engine<'a> {
             let (url, with) = (of(0, "url").unwrap_or(V::Null), of(1, "with").unwrap_or(V::Null));
             self.load_named(url, with, "load-css", at)?
         };
-        if !self.run.prefix.is_empty() && !self.sheet.is_empty_module(module) {
-            return unsupported("load-css() within nested declarations");
-        }
         self.enter(at, Member::Meta(builtin_mixin_name(builtin_mixin("meta", name).expect("it is one"))))?;
-        self.sheet.print_module(&mut self.v, module).map_err(|e| self.at_load(e))?;
+        self.sheet.print_module(&mut self.v, module, !self.run.prefix.is_empty()).map_err(|e| self.at_print(e))?;
         self.run.frames.pop();
         Ok(())
     }

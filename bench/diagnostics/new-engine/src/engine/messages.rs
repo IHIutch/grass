@@ -6,7 +6,7 @@ use std::collections::HashSet;
 
 use super::eval::*;
 use crate::program::*;
-use crate::sheet::{Bogus, Written};
+use crate::sheet::{Bogus, BogusPart, Born};
 use crate::values::builtins::Builtin;
 use crate::values::deprecated::{adjacent_compounds, successor, use_instead, Deprecation};
 use crate::values::signatures;
@@ -24,12 +24,16 @@ pub(super) struct Said {
     seen: HashSet<(u32, u32, u32, u64)>,
     counts: [u32; Deprecation::COUNT],
     limit: u32,
+    /// Where the parts of the selectors of some rules were written, by node.
+    places: Vec<(u32, Vec<[Span; 3]>)>,
+    /// The rules with an `@extend`, and those around them.
+    extenders: Vec<OpenRule>,
 }
 
 impl Said {
     pub fn new(messages: Messages) -> Self {
         let limit = if messages == Messages::All { u32::MAX } else { LIMIT };
-        Said { texts: Vec::new(), seen: HashSet::new(), counts: [0; Deprecation::COUNT], limit }
+        Said { texts: Vec::new(), seen: HashSet::new(), counts: [0; Deprecation::COUNT], limit, places: Vec::new(), extenders: Vec::new() }
     }
 
 }
@@ -297,30 +301,43 @@ impl Engine<'_> {
         });
     }
 
-    /// Where the parts of the selector of an open rule were written.
+    /// Finds out where the parts of the selector of an open rule were written,
+    /// for later.
     #[cold]
-    pub(super) fn places_of(&mut self, rule: u32) -> R<Vec<Span>> {
+    pub(super) fn keep_places(&mut self, rule: u32) {
         self.sheet.watch();
-        let (parent, parts) = self.sheet.written_parts(rule)?;
-        let Some(open) = self.run.rules.iter().rfind(|r| r.node == rule).copied() else {
-            return unsupported("a warning about a selector of another rule");
-        };
-        let tpl = &self.ast.extra[open.sel.start as usize..(open.sel.start + open.sel.len) as usize];
-        if open.base != self.run.base && tpl.iter().any(|&part| part & EXPR != 0) {
-            return unsupported("a warning about a selector with interpolation around another call");
+        if self.said.places.iter().any(|p| p.0 == rule) {
+            return;
         }
-        let text = self.v.text(open.text).to_owned();
-        let own = self.sheet.selector_places(&mut self.v, open.text)?;
-        let own: Vec<Span> =
-            own.into_iter().map(|part| self.source_of(&text, part.whole, open.sel, open.stmt)).collect();
-        let parents = match parent {
-            Some(parent) if parts.iter().any(|p| matches!(p, Written::Parent(_))) => self.places_of(parent)?,
-            _ => Vec::new(),
-        };
-        Ok(parts.into_iter().map(|part| match part {
-            Written::Own(i) => own[i],
-            Written::Parent(i) => parents[i],
-        }).collect())
+        let places = self.run.rules.iter().rfind(|r| r.node == rule).copied().map(|open| self.places_of(open));
+        self.said.places.push((rule, places.unwrap_or_default()));
+    }
+
+    /// Where the parts of the selector of a rule were written, for each
+    /// `Extent`.
+    fn places_of(&mut self, rule: OpenRule) -> Vec<[Span; 3]> {
+        let run = &mut self.run;
+        let (base, outer) = (std::mem::replace(&mut run.base, rule.base), std::mem::replace(&mut run.outer, rule.outer));
+        let text = self.v.text(rule.text).to_owned();
+        let places = self.sheet.selector_places(&mut self.v, rule.text).unwrap_or_default();
+        let mut place = |place| self.source_of(&text, place, rule.sel, rule.stmt);
+        let places = places.into_iter().map(|p| [place(p.whole), place(p.first), place(p.first_alone)]).collect();
+        (self.run.base, self.run.outer) = (base, outer);
+        places
+    }
+
+    /// Where a part of a selector was written: a part of that of an open rule,
+    /// or of one with an `@extend`.
+    fn place_of_part(&mut self, Born { node: rule, part, extent }: Born) -> Span {
+        if !self.said.places.iter().any(|p| p.0 == rule) {
+            if let Some(&closed) = self.said.extenders.iter().find(|r| r.node == rule) {
+                let places = self.places_of(closed);
+                self.said.places.push((rule, places));
+            }
+            self.keep_places(rule);
+        }
+        let places = self.said.places.iter().find(|p| p.0 == rule).map_or(&[][..], |p| &p.1);
+        places.get(part as usize).map_or(Span(0, 0), |p| p[extent as usize])
     }
 
     /// What tells a message about a selector from others. Dart Sass repeats
@@ -338,16 +355,17 @@ impl Engine<'_> {
     }
 
     /// Warns about combinators in wrong places in the selector of a rule that
-    /// ends. `places` are those of its parts.
+    /// ends.
     #[cold]
-    pub(super) fn say_bogus(&mut self, rule: u32, places: &[Span]) -> R<()> {
+    pub(super) fn say_bogus(&mut self, rule: u32) -> R<()> {
         let Some((first, comments)) = self.sheet.first_in(rule) else { return Ok(()) };
         let now = self.said.seen.len();
-        for (i, text, bogus) in self.sheet.bogus_parts(&self.v, rule)? {
+        for BogusPart { text, kind, born } in self.sheet.bogus_parts(&mut self.v, rule)? {
             let error = "This will be an error in Dart Sass 2.0.0.\n\nMore info: https://sass-lang.com/d/bogus-combinators";
             let (start, end) = (text.starts_with(['>', '+', '~']), text.trim_end().ends_with(['>', '+', '~']));
-            let mut marks = Marks::at(places[i]);
-            let text = if bogus == Bogus::Useless {
+            let place = self.place_of_part(born);
+            let mut marks = Marks::at(place);
+            let text = if kind == Bogus::Useless {
                 format!("The selector \"{text}\" is invalid CSS. It will be omitted from the generated CSS.\n{error}")
             } else if start {
                 format!("The selector \"{text}\" is invalid CSS.\n{error}")
@@ -355,7 +373,7 @@ impl Engine<'_> {
                 debug_assert!(end);
                 let hint = if comments { "\n(try converting to a //-style comment)" } else { "" };
                 let other = (Place::Source(self.statement_at(first)), format!("this is not a style rule{hint}"));
-                marks = Marks::with(places[i], "invalid selector", vec![other]);
+                marks = Marks::with(place, "invalid selector", vec![other]);
                 format!(
                     "The selector \"{text}\" is only valid for nesting and shouldn't\nhave children other than style \
                      rules. It will be omitted from the generated CSS.\n{error}"
@@ -367,26 +385,38 @@ impl Engine<'_> {
         Ok(())
     }
 
-    /// The declaration whose value ends there, or the same place if there is
+    /// The statement whose value or block that is, or the same place if there is
     /// none.
-    fn statement_at(&self, span: Span) -> Span {
-        let is = |s: &Stmt| match s {
+    pub(super) fn statement_at(&self, span: Span) -> Span {
+        let is = |(s, whole): &(&Stmt, &Span)| match s {
             Stmt::Decl(d) | Stmt::CustomDecl(d) | Stmt::NestedDecl(d, _) => self.ast.decls[*d as usize].span == span,
-            _ => false,
+            _ => whole.0 <= span.0 && whole.1 == span.1,
         };
-        self.ast.stmts.iter().position(is).map_or(span, |i| self.ast.stmt_spans[i])
+        self.ast.stmts.iter().zip(&self.ast.stmt_spans).find(is).map_or(span, |(_, &whole)| whole)
     }
 
     /// Warns about the selector around the `@extend` at `at` if it cannot
     /// extend anything.
-    #[cold]
     pub(super) fn extender(&mut self, at: Span) -> R<()> {
-        let Some(rule) = self.sheet.bogus_rule() else { return Ok(()) };
-        let places = self.places_of(rule)?;
+        // The selectors of these rules can become those of others.
+        let last = self.said.extenders.last().map_or(0, |r| r.node);
+        for i in self.run.rules.partition_point(|r| r.node <= last)..self.run.rules.len() {
+            let rule = self.run.rules[i];
+            self.said.extenders.push(rule);
+            let parts = rule.sel.start as usize..(rule.sel.start + rule.sel.len) as usize;
+            if self.ast.extra[parts].iter().any(|part| part & EXPR != 0) {
+                self.keep_places(rule.node);
+            }
+        }
+        self.sheet.bogus_rule().map_or(Ok(()), |rule| self.say_extender(rule, at))
+    }
+
+    #[cold]
+    fn say_extender(&mut self, rule: u32, at: Span) -> R<()> {
         let now = self.said.seen.len();
-        for (i, text, bogus) in self.sheet.bogus_extenders(&self.v, rule) {
-            let how = if bogus == Bogus::Useless { "can't" } else { "shouldn't" };
-            let marks = Marks::with(places[i], "invalid selector", vec![(Place::Source(at), "@extend rule".to_owned())]);
+        for BogusPart { text, kind, born } in self.sheet.bogus_extenders(&mut self.v, rule)? {
+            let how = if kind == Bogus::Useless { "can't" } else { "shouldn't" };
+            let marks = Marks::with(self.place_of_part(born), "invalid selector", vec![(Place::Source(at), "@extend rule".to_owned())]);
             let text = format!(
                 "The selector \"{text}\" is invalid CSS and {how} be an extender.\nThis will be an error in Dart Sass \
                  2.0.0.\n\nMore info: https://sass-lang.com/d/bogus-combinators"

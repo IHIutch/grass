@@ -29,7 +29,7 @@ pub use map::Map;
 use media::{Media, MediaTable};
 use modules::{Modules, Part};
 use out::{Kind, Out, ROOT};
-pub use sel::{find_name, Bogus, Written};
+pub use sel::{find_name, Bogus, BogusPart, Born, Written};
 use sel::{Allow, Sels};
 
 /// Where in the stylesheet the program is.
@@ -204,29 +204,34 @@ impl Sheet {
         (rule != NONE && self.sels.bogus(rule).1 != Bogus::No).then_some(self.at.rule_node)
     }
 
-    /// Fails if `@extend` may have put such combinators into a rule.
-    pub fn no_bogus_extender(&self, rule: u32) -> R<()> {
-        if self.extends.bogus && self.extends.change(&self.sels, self.out.nodes[rule as usize].a, self.modules.now()) {
-            return unsupported("a warning about a selector that an @extend changes");
-        }
-        Ok(())
+    /// Whether an `@extend` may have put such combinators into a rule.
+    pub fn bogus_extender(&self, rule: u32) -> bool {
+        self.extends.bogus && self.is_extended(rule)
     }
 
-    /// The parts of its selector that have combinators in wrong places, each
-    /// with its number, its text and what is wrong. Nothing if the rule would
-    /// not be printed anyway.
+    fn is_extended(&self, rule: u32) -> bool {
+        self.extends.change(&self.sels, self.out.nodes[rule as usize].a, self.modules.now())
+    }
+
+    /// The parts of its selector that have combinators in wrong places, after
+    /// every `@extend` so far. Nothing if the rule would not be printed anyway.
     #[cold]
-    pub fn bogus_parts(&self, v: &Values, rule: u32) -> R<Vec<(usize, String, Bogus)>> {
-        let sel = self.out.nodes[rule as usize].a;
-        if self.extends.change(&self.sels, sel, self.modules.now()) {
-            // Dart Sass shows it as it is by now.
-            return unsupported("a warning about a selector that an @extend changes");
+    pub fn bogus_parts(&mut self, v: &mut Values, rule: u32) -> R<Vec<BogusPart>> {
+        let (mut sel, mut born) = (self.out.nodes[rule as usize].a, Vec::new());
+        if self.is_extended(rule) {
+            let graph = self.modules.so_far();
+            let changed;
+            (changed, born) = self.extends.run_for(v, &mut self.sels, &self.out, &graph, rule)?;
+            sel = self.out.selector(rule, &changed);
         }
         if self.sels.bogus(sel).0 {
             return Ok(Vec::new());
         }
-        let mut parts = self.sels.bogus_parts(v, sel);
-        parts.retain(|p| !self.plain || p.2 != Bogus::Leading);
+        if born.is_empty() {
+            born = self.extends.born(v, &mut self.sels, &self.out, rule)?;
+        }
+        let mut parts = self.sels.bogus_parts(v, sel, &born);
+        parts.retain(|p| !self.plain || p.kind != Bogus::Leading);
         Ok(parts)
     }
 
@@ -243,8 +248,9 @@ impl Sheet {
 
     /// The same for an `@extend` in the rule, whether that is printed or not.
     #[cold]
-    pub fn bogus_extenders(&self, v: &Values, rule: u32) -> Vec<(usize, String, Bogus)> {
-        self.sels.bogus_parts(v, self.out.nodes[rule as usize].a)
+    pub fn bogus_extenders(&mut self, v: &mut Values, rule: u32) -> R<Vec<BogusPart>> {
+        let born = self.extends.born(v, &mut self.sels, &self.out, rule)?;
+        Ok(self.sels.bogus_parts(v, self.out.nodes[rule as usize].a, &born))
     }
 
     /// The node of the rule that `&` stands for.
@@ -270,14 +276,14 @@ impl Sheet {
     /// For each part of the selector of a rule, the part that was written for
     /// it: of the rule itself, or of the other one that this returns.
     #[cold]
-    pub fn written_parts(&self, rule: u32) -> R<(Option<u32>, Vec<Written>)> {
+    pub fn written_parts(&self, rule: u32) -> (Option<u32>, Vec<Written>) {
         let count = |sel| self.sels.complexes_of(sel).len();
         match self.extends.around(rule) {
             Some((selector, parent, implicit)) => {
                 let parents = count(self.out.nodes[parent as usize].a);
-                Ok((Some(parent), self.sels.written_parts(selector, parents, implicit)?))
+                (Some(parent), self.sels.written_parts(selector, parents, implicit))
             }
-            None => Ok((None, (0..count(self.out.nodes[rule as usize].a)).map(Written::Own).collect())),
+            None => (None, (0..count(self.out.nodes[rule as usize].a)).map(Written::Own).collect()),
         }
     }
 
@@ -441,8 +447,7 @@ impl Sheet {
             return Ok(false);
         }
         // An `@extend` may have revealed a rule by now.
-        let mut graph = self.modules.graph(vec![self.modules.now() as usize]);
-        graph.so_far = true;
+        let graph = self.modules.so_far();
         let changed = match self.extends.run(v, &mut self.sels, &self.out, &graph) {
             Ok(changed) => changed,
             Err(e) if e.unsupported => return Err(e),

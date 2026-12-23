@@ -105,8 +105,9 @@ pub(super) struct OpenRule {
     pub stmt: u32,
     pub sel: Tpl,
     pub text: u32,
-    /// The frame that it runs in.
+    /// The frame that it runs in, and the one around that.
     pub base: usize,
+    pub outer: u32,
 }
 
 /// A file that was parsed in an environment.
@@ -443,7 +444,9 @@ impl<'a> Engine<'a> {
             }
         }
         match part {
-            Some(part) => self.sheet.print_part(&mut self.v, part).map_err(|e| self.at_load(e)),
+            Some(part) => {
+                self.sheet.print_part(&mut self.v, part, !self.run.prefix.is_empty()).map_err(|e| self.at_print(e))
+            }
             None => Ok(()),
         }
     }
@@ -1433,16 +1436,14 @@ impl<'a> Engine<'a> {
     /// Runs the body of a rule that was opened, and warns about its selector.
     fn watched_rule(&mut self, sel: Tpl, text: u32, body: Block, i: u32) -> R<()> {
         let node = self.sheet.rule_node();
-        self.run.rules.push(OpenRule { node, stmt: i, sel, text, base: self.run.base });
-        let places = match self.sheet.bogus_rule() {
-            Some(rule) => Some((rule, self.places_of(rule)?)),
-            None => None,
-        };
+        self.run.rules.push(OpenRule { node, stmt: i, sel, text, base: self.run.base, outer: self.run.outer });
+        let bogus = self.sheet.bogus_rule();
+        if let Some(rule) = bogus {
+            self.keep_places(rule);
+        }
         self.exec(body)?;
-        if let Some((rule, places)) = places {
-            self.say_bogus(rule, &places)?;
-        } else {
-            self.sheet.no_bogus_extender(node)?;
+        if bogus.is_some() || self.sheet.bogus_extender(node) {
+            self.say_bogus(bogus.unwrap_or(node))?;
         }
         self.run.rules.pop();
         Ok(())

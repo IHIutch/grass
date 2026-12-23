@@ -134,13 +134,12 @@ impl Sels {
         let (mut step, mut part) = (steps.len() - 1, misfit.parent);
         while step > 0 {
             let parents = self.complexes_of(steps[step - 1].1).len();
-            match self.written_parts(steps[step].0, parents, true).map(|parts| parts[part]) {
-                Ok(Written::Parent(i)) => (step, part) = (step - 1, i),
-                Ok(Written::Own(i)) => {
+            match self.written_parts(steps[step].0, parents, true)[part] {
+                Written::Parent(i) => (step, part) = (step - 1, i),
+                Written::Own(i) => {
                     part = i;
                     break;
                 }
-                Err(e) => return e,
             }
         }
         let outer = selector_text(v, a[step]).unwrap();

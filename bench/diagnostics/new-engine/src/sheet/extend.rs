@@ -187,9 +187,8 @@ struct Extender<'e, 'a> {
     specificity: Vec<i64>,
     /// By complex id, what `super_ids` can rule out without a closer look.
     contents: Vec<Contents>,
-    /// By the number of a complex selector, the rule it was written in and its
-    /// place in the list there.
-    born: Vec<(u32, u32)>,
+    /// Where each complex selector was written, by its number.
+    born: Vec<Born>,
     /// Every extended simple selector.
     targets: HashSet<u32, BuildHasherDefault<IdHasher>>,
     /// Simple selector to its selector argument.
@@ -533,6 +532,13 @@ impl<'e, 'a> Extender<'e, 'a> {
         self.born.len() as u32 - 1
     }
 
+    /// The same for one that Dart Sass takes only the first compound of `of`
+    /// for in messages.
+    fn next_first(&mut self, of: u32, extent: Extent) -> u32 {
+        self.born.push(Born { extent, ..self.born[of as usize] });
+        self.born.len() as u32 - 1
+    }
+
     fn compound(&mut self, simples: &[u32]) -> R<u32> {
         if !self.exact {
             for &s in simples {
@@ -692,7 +698,7 @@ impl<'e, 'a> Extender<'e, 'a> {
                     *t = self.write_simple(*t)?;
                 }
             }
-            self.born.push((at.0, at.1 + k as u32));
+            self.born.push(Born { node: at.0, part: at.1 + k as u32, extent: Extent::Whole });
             list.push(Written { tokens, line_break: c.line_break, me: self.born.len() as u32 - 1 });
         }
         Ok(list)
@@ -758,6 +764,8 @@ impl<'e, 'a> Extender<'e, 'a> {
             let mut results = vec![Written { tokens: Vec::new(), line_break: false, me: NONE }];
             let nothing = [Written { tokens: Vec::new(), line_break: false, me }];
             for part in own.split_inclusive(|&t| is_comb(t)) {
+                let first = results[0].me == NONE && part.iter().any(|&t| has_parent(self, t));
+                let me = if first { self.next_first(me, Extent::First) } else { me };
                 let suffixed = suffix(self, part[0]);
                 let mut ways = Vec::new();
                 for p in if suffixed.is_some() { parents } else { &nothing } {
@@ -1468,13 +1476,19 @@ impl<'e, 'a> Extender<'e, 'a> {
         for path in paths(&options) {
             let line_break = complex.line_break || path.iter().any(|p| p.1);
             // A lone part goes into the result as it is, unless it needs another
-            // line break.
-            let kept = match path[..] {
-                [(_, broken, me)] if broken || !complex.line_break => me,
-                _ => NONE,
+            // line break. With combinators after it only the place stays.
+            let combinators = path[1..].iter().all(|p| is_comb(p.0[0]));
+            let lone = Some(&path[0]).filter(|p| combinators && (p.1 || !complex.line_break) && !is_comb(p.0[0]));
+            let (kept, from) = match lone {
+                Some(&(_, _, me)) if me != NONE => (if path.len() == 1 { me } else { NONE }, self.next(me)),
+                // This is the extended selector itself.
+                Some((tokens, ..)) if tokens.len() == 1 && self.compounds.get(tokens[0]).len() == 1 => {
+                    (NONE, self.next_first(complex.me, Extent::FirstAlone))
+                }
+                _ => (NONE, complex.me),
             };
             for tokens in self.weave(path.into_iter().map(|p| p.0).collect()) {
-                let me = if kept == NONE { self.next(complex.me) } else { kept };
+                let me = if kept == NONE { self.next(from) } else { kept };
                 let id = self.complex(&tokens);
                 if first && self.store.originals.contains(&complex.me) {
                     self.store.originals.insert(me);
@@ -1781,7 +1795,7 @@ impl<'e, 'a> Extender<'e, 'a> {
             Changing::Rule(node) => Against::Rule(node, None),
             Changing::Extender(..) if !self.exact => return self.uncertain(),
             Changing::Extender(me, by) => {
-                let (node, part) = self.born[me as usize];
+                let Born { node, part, .. } = self.born[me as usize];
                 Against::Rule(node, Some((part, by)))
             }
         };
@@ -1966,7 +1980,7 @@ impl<'e, 'a> Extender<'e, 'a> {
     // ---- modules --------------------------------------------------------
 
     /// Replays these `@extend`s and the rules of the modules that take part.
-    fn replay(&mut self, extends: &[Extend], modules: &ModuleGraph, takes_part: &[bool]) -> R<Changed> {
+    fn replay(&mut self, extends: &[Extend], modules: &ModuleGraph, takes_part: &[bool], asked: u32) -> R<(Changed, Vec<Born>)> {
         let mut marks = modules.marks.iter().peekable();
         let mut now = 0;
         let mut index: Ids<u32> = Ids::default();
@@ -2010,17 +2024,20 @@ impl<'e, 'a> Extender<'e, 'a> {
         self.step = None;
         self.cross_modules(&modules.users_first, modules.so_far)?;
         self.switch(0);
-        let mut changed = Changed::default();
+        let (mut changed, mut born) = (Changed::default(), Vec::new());
         std::mem::swap(&mut self.store, &mut self.stores[0]);
         for store in std::mem::take(&mut self.stores) {
             for rule in store.rules.iter().filter(|r| r.changed) {
                 changed.insert(rule.nodes, self.add_list(&rule.selector));
+                if rule.nodes == asked {
+                    born = rule.selector.iter().map(|c| self.born[c.me as usize]).collect();
+                }
             }
         }
         if self.work > MOST_WORK {
             return unsupported(TOO_MUCH);
         }
-        Ok(changed)
+        Ok((changed, born))
     }
 
     fn switch(&mut self, module: usize) {
@@ -2272,6 +2289,26 @@ impl Extends {
 
     /// The final selector of every rule that these modules extend.
     pub fn run(&self, v: &mut Values, sels: &mut Sels, out: &Out, modules: &ModuleGraph) -> R<Changed> {
+        self.run_for(v, sels, out, modules, NONE).map(|done| done.0)
+    }
+
+    /// Where each part of the selector of `rule` was written.
+    pub fn born(&self, v: &mut Values, sels: &mut Sels, out: &Out, rule: u32) -> R<Vec<Born>> {
+        let mut x = Extender::new(v, sels, out, Mode::Normal, true);
+        x.nested = &self.nested;
+        let written = x.written_at(rule)?;
+        Ok(written.iter().map(|c| x.born[c.me as usize]).collect())
+    }
+
+    /// The same as `run`, and as `born` if there is a `rule` that it changes.
+    pub fn run_for(
+        &self,
+        v: &mut Values,
+        sels: &mut Sels,
+        out: &Out,
+        modules: &ModuleGraph,
+        rule: u32,
+    ) -> R<(Changed, Vec<Born>)> {
         let mut takes_part = vec![false; modules.upstream.len()];
         modules.users_first.iter().for_each(|&m| takes_part[m] = true);
         let some;
@@ -2280,7 +2317,7 @@ impl Extends {
             some = extends.iter().filter(|e| takes_part[e.module as usize]).copied().collect();
             extends = &some;
         }
-        let mut exact = false;
+        let mut exact = rule != NONE;
         loop {
             let mut x = Extender::new(v, sels, out, Mode::Normal, exact);
             x.targets = extends.iter().map(|e| x.sels.simple_at(e.target).same).collect();
@@ -2288,7 +2325,7 @@ impl Extends {
             x.all = &self.all;
             x.nested = &self.nested;
             x.stores = modules.upstream.iter().map(|_| Store::default()).collect();
-            let result = x.replay(extends, modules, &takes_part);
+            let result = x.replay(extends, modules, &takes_part, rule);
             if !x.uncertain {
                 return result;
             }

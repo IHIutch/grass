@@ -112,17 +112,44 @@ pub struct Sels {
     pub adjacent: Vec<(String, (usize, usize))>,
 }
 
-/// Where a complex selector is in a text, and the last compound and the last
-/// simple selector in it.
+/// Where a complex selector is in a text, the first compound with and without
+/// the combinators after it, everything from there on, and the last simple
+/// selector. Dart Sass says that every compound starts where the first one does.
 #[derive(Clone, Copy)]
 pub struct Spots {
     pub whole: (usize, usize),
+    pub first: (usize, usize),
+    pub first_alone: (usize, usize),
     pub compound: (usize, usize),
     pub simple: (usize, usize),
 }
 
-/// Where a part of a resolved selector was written: a part of the rule itself,
-/// or one of its parent.
+/// A complex selector with combinators in wrong places.
+pub struct BogusPart {
+    pub text: String,
+    pub kind: Bogus,
+    pub born: Born,
+}
+
+/// Where a part of a resolved selector was written.
+#[derive(Clone, Copy)]
+pub struct Born {
+    /// The node of the rule, and the place in its list.
+    pub node: u32,
+    pub part: u32,
+    pub extent: Extent,
+}
+
+#[derive(Clone, Copy)]
+pub enum Extent {
+    Whole,
+    /// The first compound with the combinators after it, and without them.
+    First,
+    FirstAlone,
+}
+
+/// Where the end of a part of a resolved selector was written: in a part of the
+/// rule itself, or in one of its parent.
 #[derive(Clone, Copy)]
 pub enum Written {
     Own(usize),
@@ -269,6 +296,13 @@ impl<'s> P<'s> {
     pub fn err<T>(&self, message: &str) -> R<T> {
         error_in(self.text, self.at, self.at, message)
     }
+    pub fn expect(&mut self, c: u8) -> R<()> {
+        if self.peek() != c {
+            return self.err(&format!("expected \"{}\".", c as char));
+        }
+        self.at += 1;
+        Ok(())
+    }
     pub fn peek(&self) -> u8 {
         self.s.get(self.at).copied().unwrap_or(0)
     }
@@ -321,6 +355,18 @@ impl<'s> P<'s> {
             if self.peek() != b'\\' {
                 return Ok(Some(name));
             }
+        }
+    }
+    /// Skips combinators and white space, and returns where the last one ends.
+    fn combinators(&mut self) -> usize {
+        let mut end = self.at;
+        loop {
+            self.space();
+            if !matches!(self.peek(), b'>' | b'+' | b'~') {
+                return end;
+            }
+            self.at += 1;
+            end = self.at;
         }
     }
     pub fn starts_ident(&self) -> bool {
@@ -743,12 +789,24 @@ impl Sels {
     #[cold]
     pub fn places(&mut self, v: &mut Values, text: u32, plain: bool) -> R<Vec<Spots>> {
         self.places = Some(Vec::new());
-        let text = v.text(text);
+        let mut p = P::new(v.text(text), Allow { parents: true, plain });
         let said = self.adjacent.len();
-        let done = self.selector_list(v, &mut P::new(text, Allow { parents: true, plain }));
+        let done = self.selector_list(v, &mut p);
         self.adjacent.truncate(said);
-        let places = self.places.take().unwrap_or_default();
-        done.map(|_| places)
+        let mut places = self.places.take().unwrap_or_default();
+        done?;
+        for spots in &mut places {
+            p.at = spots.whole.0;
+            p.combinators();
+            let start = p.at.min(spots.whole.1);
+            if start < spots.whole.1 {
+                self.compound_selector(v, &mut p, &mut Vec::new())?;
+            }
+            spots.compound.0 = start;
+            spots.first_alone = (start, p.at);
+            spots.first = (start, p.combinators());
+        }
+        Ok(places)
     }
 
     fn selector_list<'a>(&mut self, v: &mut Values<'a>, p: &mut P<'a>) -> R<u32> {
@@ -759,7 +817,7 @@ impl Sels {
         let mut place = |p: &P, start: usize| {
             if let Some(places) = &mut places {
                 let end = start + p.text[start..p.at].trim_end().len();
-                places.push(Spots { whole: (start, end), compound: (p.last.0, end), simple: p.last.1 });
+                places.push(Spots { whole: (start, end), first: (0, 0), first_alone: (0, 0), compound: (0, end), simple: p.last.1 });
             }
         };
         let start = p.at;
@@ -951,10 +1009,7 @@ impl Sels {
                 p.space();
             }
         }
-        if p.peek() != b']' {
-            return p.err("expected \"]\".");
-        }
-        p.at += 1;
+        p.expect(b']')?;
         out.push(b']');
         let text = String::from_utf8(out).unwrap();
         Ok(self.simple(v, &text, SimpleKind::Attr, NONE))
@@ -1006,10 +1061,7 @@ impl Sels {
             }
         }
         p.space();
-        if p.peek() != b')' {
-            return p.err("expected \")\".");
-        }
-        p.at += 1;
+        p.expect(b')')?;
         text.push(')');
         Ok(self.simple(v, &text, kind, inner))
     }
@@ -1153,44 +1205,31 @@ impl Sels {
         Ok(self.close_list(start))
     }
 
-    /// The parts of a list that have combinators in wrong places.
-    pub fn bogus_parts(&self, v: &Values, sel: u32) -> Vec<(usize, String, Bogus)> {
-        let parts = self.complexes_of(sel).iter().enumerate();
-        parts.filter(|(_, c)| c.bogus != Bogus::No).map(|(i, &c)| {
+    /// The parts of a list that have combinators in wrong places. `born` says
+    /// where each was written.
+    pub fn bogus_parts(&self, v: &Values, sel: u32, born: &[Born]) -> Vec<BogusPart> {
+        let parts = self.complexes_of(sel).iter().zip(born);
+        parts.filter(|(c, _)| c.bogus != Bogus::No).map(|(&c, &born)| {
             let mut text = Vec::new();
             self.write_complex(v, &mut text, c, Layout::Shown);
-            (i, String::from_utf8(text).unwrap(), c.bogus)
+            BogusPart { text: String::from_utf8(text).unwrap(), kind: c.bogus, born }
         }).collect()
     }
 
-    /// Says for each part of what `resolve` makes of `sel` whether Dart Sass
-    /// takes its place from there or from the parent.
-    pub fn written_parts(&self, sel: u32, parents: usize, implicit: bool) -> R<Vec<Written>> {
+    /// Says for each part of what `resolve` makes of `sel` where its last
+    /// compound was written.
+    pub fn written_parts(&self, sel: u32, parents: usize, implicit: bool) -> Vec<Written> {
         let mut all: Vec<Vec<Written>> = Vec::new();
         for (i, &c) in self.complexes_of(sel).iter().enumerate() {
-            let tokens = self.tokens_of(c);
-            let compounds: Vec<&[u32]> = tokens.split(|&t| t >= COMB).filter(|c| !c.is_empty()).collect();
-            let named = |c: &&&[u32]| c.iter().any(|&t| self.has_parent(t));
-            if !compounds.iter().any(|c| named(&c)) {
-                all.push(vec![Written::Own(i); if implicit { parents } else { 1 }]);
-                continue;
-            }
-            // Without other compounds, the first one decides.
-            let first = |t: u32| self.simples[t as usize].kind == SimpleKind::Parent;
-            let several = compounds.iter().filter(|c| first(c[0])).count() as u32;
-            let results = parents.pow(several);
-            if tokens[0] >= COMB || !compounds.iter().all(|c| named(&c)) {
-                all.push(vec![Written::Own(i); results]);
-            } else if compounds[0].len() == 1 && self.is_bare(compounds[0][0]) {
-                all.push((0..results).map(|r| Written::Parent(r * parents / results)).collect());
-            } else if compounds.len() == 1 {
-                all.push(vec![Written::Own(i); results]);
-            } else {
-                return unsupported("the place of a warning about this selector");
-            }
+            let compounds = self.tokens_of(c).split(|&t| t >= COMB).filter(|c| !c.is_empty());
+            let has_parent = self.tokens_of(c).iter().any(|&t| self.has_parent(t));
+            let several = compounds.clone().filter(|c| self.simples[c[0] as usize].kind == SimpleKind::Parent).count();
+            let results = if has_parent { parents.pow(several as u32) } else if implicit { parents } else { 1 };
+            let bare = compounds.last().is_some_and(|c| c.len() == 1 && self.is_bare(c[0]));
+            all.push((0..results).map(|r| if bare { Written::Parent(r % parents) } else { Written::Own(i) }).collect());
         }
         let most = all.iter().map(Vec::len).max().unwrap_or(0);
-        Ok((0..most).flat_map(|round| all.iter().filter_map(move |a| a.get(round))).copied().collect())
+        (0..most).flat_map(|round| all.iter().filter_map(move |a| a.get(round))).copied().collect()
     }
 
     /// The simple selector `&`.

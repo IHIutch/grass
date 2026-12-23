@@ -236,6 +236,11 @@ impl Modules {
     pub fn graph(&self, users_first: Vec<usize>) -> ModuleGraph<'_> {
         ModuleGraph { marks: &self.marks, upstream: self.all.iter().map(|m| &m.upstream[..]).collect(), users_first, so_far: false }
     }
+
+    /// The running module while it still runs.
+    pub fn so_far(&self) -> ModuleGraph<'_> {
+        ModuleGraph { so_far: true, ..self.graph(vec![self.now() as usize]) }
+    }
 }
 
 struct Combining<'m> {

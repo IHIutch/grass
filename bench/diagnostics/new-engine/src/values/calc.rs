@@ -1,6 +1,7 @@
 //! `calc()` and the other calculation functions.
 
 use super::base::*;
+use super::builtins::whole_number;
 use super::number::*;
 use super::ops::Op;
 use super::value::*;
@@ -219,14 +220,12 @@ impl<'a> Values<'a> {
                 error("Number to round and step arguments are required.")
             }
             CalcKind::Round => match values[0].k() {
-                // Dart Sass crashes.
-                K::Num(_, n) if !n.is_finite() => unsupported("rounding a number that is not finite"),
                 K::Num(u, n) => {
                     if u != 0 {
                         let problem = "requires an explicit modulus when rounding numbers with units";
                         self.say_becomes_css("round", "a", problem);
                     }
-                    Ok(V::Num(u, n.round()))
+                    Ok(V::Num(u, whole_number(n, "round", f64::round)?))
                 }
                 _ => whole(self, values),
             },

@@ -119,14 +119,14 @@ pub static BUILTINS: &[Builtin] = &[
     calc("clamp", CalcKind::Clamp, None),
     calc("min", CalcKind::Min, Some(|e, a| extreme(e, a, true))),
     calc("max", CalcKind::Max, Some(|e, a| extreme(e, a, false))),
-    calc("round", CalcKind::Round, Some(|e, a| rounding(e, a, f64::round))),
+    calc("round", CalcKind::Round, Some(|e, a| rounding(e, a, |n| whole_number(n, "round", f64::round)))),
     calc("abs", CalcKind::Abs, Some(|e, a| {
         match a[0].k() {
             K::Num(PERCENT, _) if a.len() == 1 => e.say_abs_percent(a[0]),
             K::Num(..) if a.len() == 1 => e.say_global("math", "abs"),
             _ => {}
         }
-        rounding(e, a, f64::abs)
+        rounding(e, a, |n| Ok(n.abs()))
     })),
     calc("hypot", CalcKind::Hypot, None),
     calc("sin", CalcKind::Sin, None),
@@ -152,8 +152,8 @@ pub static BUILTINS: &[Builtin] = &[
         }
         Ok(V::Num(PERCENT, n * 100.0))
     }),
-    f("ceil", NUMBER, 1, |e, a| rounding(e, a, f64::ceil)),
-    f("floor", NUMBER, 1, |e, a| rounding(e, a, f64::floor)),
+    f("ceil", NUMBER, 1, |e, a| rounding(e, a, |n| whole_number(n, "ceil", f64::ceil))),
+    f("floor", NUMBER, 1, |e, a| rounding(e, a, |n| whole_number(n, "floor", f64::floor))),
     f("unit", NUMBER, 1, |e, a| {
         let (u, _) = e.number(a[0], "$number: ")?;
         let text = e.unit_string(u);
@@ -508,8 +508,8 @@ pub static BUILTINS: &[Builtin] = &[
             number
         })
     }),
-    f("math.round", NUMBER, 1, |e, a| rounding(e, a, f64::round)),
-    f("math.abs", NUMBER, 1, |e, a| rounding(e, a, f64::abs)),
+    f("math.round", NUMBER, 1, |e, a| rounding(e, a, |n| whole_number(n, "round", f64::round))),
+    f("math.abs", NUMBER, 1, |e, a| rounding(e, a, |n| Ok(n.abs()))),
     rest("math.min", &[], 0, |e, a| extreme(e, a, true)),
     rest("math.max", &[], 0, |e, a| extreme(e, a, false)),
     rest("list.slash", &[], 0, |e, a| {
@@ -833,16 +833,22 @@ fn extreme(e: &mut Values, a: &[V], min: bool) -> R<V> {
     Ok(V::Num(best.0, best.1))
 }
 
-fn rounding(e: &mut Values, a: &[V], op: fn(f64) -> f64) -> R<V> {
+fn rounding(e: &mut Values, a: &[V], op: fn(f64) -> R<f64>) -> R<V> {
     if a.len() > 1 {
         return error("Only 1 argument allowed.");
     }
     let (u, n) = e.number(a[0], "$number: ")?;
-    if !n.is_finite() {
-        return unsupported("rounding a number that isn't finite");
-    }
     // Never -0.
-    Ok(V::Num(u, op(n) + 0.0))
+    Ok(V::Num(u, op(n)? + 0.0))
+}
+
+/// The number that `op`, which Dart calls `name`, makes of `n`.
+pub fn whole_number(n: f64, name: &str, op: fn(f64) -> f64) -> R<f64> {
+    if n.is_finite() {
+        return Ok(op(n));
+    }
+    let n = if n.is_nan() { "NaN" } else if n > 0.0 { "Infinity" } else { "-Infinity" };
+    error(format!("Unsupported operation: {n}.{name}()"))
 }
 
 // ---- colors ---------------------------------------------------------------

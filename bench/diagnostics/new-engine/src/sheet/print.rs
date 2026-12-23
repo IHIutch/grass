@@ -249,20 +249,7 @@ impl<const MAP: bool> Printer<'_, '_, MAP> {
     /// Writes an `@import` as a string, without the spaces around it.
     fn write_short_import(&self, out: &mut Vec<u8>, text: &str) -> R<()> {
         let url = text.strip_prefix("@import ").unwrap();
-        let string = |from: usize| {
-            let quote = url[from..].chars().next().filter(|c| matches!(c, '"' | '\''))?;
-            Some(from + url[from + 1..].find(quote)? + 2)
-        };
-        let end = match string("url(".len()) {
-            _ if !url.starts_with('u') => string(0),
-            Some(end) if url[end..].starts_with(')') => Some(end + 1),
-            _ => url.find(')').map(|at| at + 1),
-        };
-        // A URL without a string never holds these, except behind a backslash.
-        let clear = |end: &usize| !url[..*end].contains('\\') && matches!(url.as_bytes().get(*end), None | Some(b' '));
-        let Some(end) = end.filter(clear) else {
-            return unsupported("this URL of an @import in compressed CSS");
-        };
+        let end = url_end(url);
         put(out, b"@import");
         match url[..end].strip_prefix("url(").map(|rest| &rest[..rest.len() - 1]) {
             None => put(out, &url.as_bytes()[..end]),
@@ -273,4 +260,24 @@ impl<const MAP: bool> Printer<'_, '_, MAP> {
         put(out, url[end..].trim_start().as_bytes());
         Ok(())
     }
+}
+
+/// Where the string or the function that `url` starts with ends.
+fn url_end(url: &str) -> usize {
+    let (mut depth, mut quote) = (0, None);
+    let mut bytes = url.bytes().enumerate();
+    while let Some((i, c)) = bytes.next() {
+        match c {
+            b'\\' => _ = bytes.next(),
+            _ if quote.is_some_and(|q| q != c) => {}
+            b'"' | b'\'' => quote = if quote.is_some() { None } else { Some(c) },
+            b'(' => depth += 1,
+            b')' => depth -= 1,
+            _ => continue,
+        }
+        if depth == 0 && quote.is_none() {
+            return i + 1;
+        }
+    }
+    url.len()
 }

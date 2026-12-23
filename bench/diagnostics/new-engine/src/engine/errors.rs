@@ -53,6 +53,15 @@ impl<'a> Engine<'a> {
         e
     }
 
+    /// The same for a file whose CSS is printed again here.
+    #[cold]
+    pub(super) fn at_print(&self, mut e: Box<Error>) -> Box<Error> {
+        if let Some(Marks { place: Place::Source(span), .. }) = &mut e.marks {
+            *span = self.statement_at(*span);
+        }
+        self.at_load(e)
+    }
+
     /// The same for a clash with an earlier load of the same file.
     #[cold]
     pub(super) fn at_loads(&self, e: Box<Error>, others: Vec<(Place, String)>) -> Box<Error> {
@@ -84,11 +93,8 @@ impl<'a> Engine<'a> {
     #[inline(never)]
     pub(super) fn in_parent(&mut self, mut e: Box<Error>, node: u32, text: u32, sel: Tpl, i: u32) -> Box<Error> {
         let Some(misfit) = e.misfit.as_mut().filter(|misfit| misfit.rule == node) else { return e };
-        let (parent, part) = match self.sheet.written_parts(node) {
-            Ok((parent, parts)) => (parent, parts[misfit.parent]),
-            Err(e) => return e,
-        };
-        match part {
+        let (parent, parts) = self.sheet.written_parts(node);
+        match parts[misfit.parent] {
             Written::Parent(i) => (misfit.rule, misfit.parent) = (parent.unwrap(), i),
             Written::Own(k) => {
                 let part = match self.sheet.selector_places(&mut self.v, text) {

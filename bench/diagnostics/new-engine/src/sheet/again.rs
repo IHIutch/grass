@@ -8,21 +8,17 @@ use super::{Place, Sheet};
 use crate::values::*;
 
 impl Sheet {
-    /// Prints the CSS of a module and of those it uses.
-    pub fn print_module(&mut self, v: &mut Values, module: u32) -> R<()> {
+    /// Prints the CSS of a module and of those it uses. `within` says whether
+    /// that is in the braces of `font: { ... }`.
+    pub fn print_module(&mut self, v: &mut Values, module: u32, within: bool) -> R<()> {
         let all = self.modules.combined(&self.out, module);
-        self.print_combined(v, all)
-    }
-
-    /// Whether that is nothing.
-    pub fn is_empty_module(&self, module: u32) -> bool {
-        self.modules.combined(&self.out, module).nodes.is_empty()
+        self.print_combined(v, all, within)
     }
 
     /// Prints what an imported file and the modules it uses printed.
-    pub fn print_part(&mut self, v: &mut Values, part: Part) -> R<()> {
+    pub fn print_part(&mut self, v: &mut Values, part: Part, within: bool) -> R<()> {
         let all = self.modules.combined_all(&self.out, &part.used);
-        self.print_combined(v, all)?;
+        self.print_combined(v, all, within)?;
         part.nodes.into_iter().try_for_each(|node| self.bring(v, node))
     }
 
@@ -62,7 +58,17 @@ impl Sheet {
         Ok(())
     }
 
-    fn print_combined(&mut self, v: &mut Values, all: Combined) -> R<()> {
+    fn print_combined(&mut self, v: &mut Values, all: Combined, within: bool) -> R<()> {
+        for n in all.nodes.iter().map(|&n| self.out.nodes[n as usize]).filter(|_| within) {
+            let what = match n.kind {
+                Kind::Rule => "Style rules",
+                Kind::Media => "Media rules",
+                Kind::Supports => "Supports rules",
+                Kind::At | Kind::AtLeaf => "At-rules",
+                _ => continue,
+            };
+            return error_at(format!("{what} may not be used within nested declarations."), Marks::at(n.span));
+        }
         let mut changed = Changed::default();
         if all.extends {
             let graph = self.modules.graph(all.users_first);
