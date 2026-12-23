@@ -172,7 +172,7 @@ struct Extender<'e, 'a> {
     same_compounds: (Vec<u32>, Slices),
     same_complexes: (Vec<u32>, Slices),
     /// By complex id.
-    specificity: Vec<i32>,
+    specificity: Vec<i64>,
     /// By the number of a complex selector, the rule it was written in and its
     /// place in the list there.
     born: Vec<(u32, u32)>,
@@ -215,7 +215,7 @@ struct Store {
     by_extender: Ids<Vec<(u32, Ext)>>,
     /// The specificity of the first extender that contains a simple selector,
     /// or without `exact` the highest.
-    source_specificity: Ids<i32>,
+    source_specificity: Ids<i64>,
     /// Numbers of the complex selectors that trimming must keep, because they
     /// were written in the source for a rule.
     originals: HashSet<u32, BuildHasherDefault<IdHasher>>,
@@ -423,7 +423,7 @@ impl<'a> Extender<'_, 'a> {
         self.kind(simple) == SimpleKind::PseudoClass && matches!(self.name(simple), "host" | "host-context")
     }
 
-    fn simple_specificity(&self, simple: u32) -> i32 {
+    fn simple_specificity(&self, simple: u32) -> i64 {
         match self.kind(simple) {
             SimpleKind::Universal => 0,
             SimpleKind::Type | SimpleKind::PseudoElement => 1,
@@ -481,7 +481,8 @@ impl<'a> Extender<'_, 'a> {
         let (id, new) = self.complexes.intern(tokens);
         if new {
             let simples = tokens.iter().filter(|&&t| !is_comb(t)).flat_map(|&t| self.compounds.get(t));
-            self.specificity.push(simples.map(|&s| self.simple_specificity(s)).sum());
+            // Repeated `:not()` can make it more than any integer holds.
+            self.specificity.push(simples.fold(0i64, |sum, &s| sum.saturating_add(self.simple_specificity(s))));
             if self.exact {
                 let key = |&t: &u32| if is_comb(t) { t } else { self.same_compounds.0[t as usize] };
                 let keys: Tokens = tokens.iter().map(key).collect();
@@ -1532,7 +1533,7 @@ impl<'a> Extender<'_, 'a> {
         Ok(Some(vec![self.place_with(self.printed(s), complexes)]))
     }
 
-    fn compound_source(&self, compound: u32) -> i32 {
+    fn compound_source(&self, compound: u32) -> i64 {
         let of = |s: &u32| self.store.source_specificity.get(s).copied().unwrap_or(0);
         self.compounds.get(compound).iter().map(of).max().unwrap_or(0)
     }

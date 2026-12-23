@@ -460,3 +460,16 @@ $x: 5;
 @use "sass:map"; @import "p0";
 === the same ::slotted() twice, with a combinator in its argument
 :has(> .b) .z, .a:hover > .x ::slotted(.a) { @extend .a; c: d }
+=== an @extend that repeats :not() until its specificity needs 64 bits
+#i .a[k] ~ .a { w: r0; @extend .a !optional; @extend %q !optional; @extend :hover !optional; }
+y:hover { w: r1; }
+x + y.a { w: r2; .n & { v: 1;  } }
+@media print { %q:not(.b .c) { w: r3; @extend %p; @extend .c !optional; @extend .b !optional; } }
+x .b { w: r4; @extend .d !optional; @extend .a !optional; .n & { v: 1;  } }
+x, .c %q { w: r5; & { v: 1; @extend .a !optional; } }
+=== the same, where Dart Sass fails
+@media print { y%p, x %q { w: r0; } }
+x + #i #i:not(.b .c) { w: r1; @extend .b !optional; @extend .c !optional; }
+.b:hover %p .b { w: r2; @extend %q; }
+.d { w: r3; @extend .b !optional; }
+x:not(.a) #i%p > x { w: r4; @extend x !optional; > .n { v: 1;  } }
