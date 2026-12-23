@@ -69,10 +69,13 @@ pub enum Step {
 /// there.
 #[derive(Clone, Copy)]
 pub struct Clash {
-    pub at: Step,
+    /// None if the program had ended.
+    pub at: Option<Step>,
     /// What the message is about, and the other place in it.
     pub about: Step,
     pub from: Step,
+    /// If that is a selector in the list of the rule, which one.
+    pub part: Option<u32>,
 }
 
 pub type R<T> = Result<T, Box<Error>>;

@@ -151,7 +151,7 @@ impl<const MAP: bool> Printer<'_, '_, MAP> {
         self.mark(out, whole);
         let start = out.len();
         match n.kind {
-            Kind::Rule => self.sels.write_rule_selector(self.v, out, n.a, n.depth as usize)?,
+            Kind::Rule => self.sels.write_selector(self.v, out, n.a, Some(n.depth as usize)),
             Kind::Media => {
                 put(out, b"@media ");
                 put(out, self.v.text(n.a).as_bytes());

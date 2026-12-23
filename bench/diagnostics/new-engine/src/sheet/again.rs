@@ -54,9 +54,9 @@ impl Sheet {
                     Some(outer) => self.media.merges(v, outer, n.b),
                     None => true,
                 };
-                self.block_parent(|_, _| merged)?
+                self.block_parent(v, |_, _| merged)?
             }
-            Kind::Rule | Kind::Supports | Kind::At => self.block_parent(|_, _| false)?,
+            Kind::Rule | Kind::Supports | Kind::At => self.block_parent(v, |_, _| false)?,
         };
         self.out.move_to(parent, node);
         Ok(())
@@ -101,8 +101,7 @@ impl Sheet {
                 if self.at.in_keyframes && self.out.nodes[self.at.parent as usize].kind == Kind::Keyframe {
                     return error_at("Style rules may not be used within keyframe blocks.", Marks::at(n.span));
                 }
-                let first = if n.b == NONE { node } else { n.b };
-                let sel = changed.get(&first).copied().unwrap_or(n.a);
+                let sel = self.out.selector(node, changed);
                 self.open_selector(v, sel, n.span)?;
                 self.children_again(v, node, changed)?;
                 self.close_rule();
@@ -113,16 +112,16 @@ impl Sheet {
                     return Ok(());
                 }
             }
-            Kind::Supports => self.open_supports(n.a, n.span)?,
+            Kind::Supports => self.open_supports(v, n.a, n.span)?,
             Kind::Keyframe => {
-                let node = self.add_block(Kind::Keyframe, n.a, 0, None, n.span)?;
+                let node = self.add_block(v, Kind::Keyframe, n.a, 0, None, n.span)?;
                 self.enter(Place { parent: node, ..self.at });
             }
             Kind::At => {
                 // It left the rules around it when it was printed first.
                 let name = v.text(n.a)[1..].split_ascii_whitespace().next().unwrap_or("");
                 let keyframes = unvendor(name) == "keyframes";
-                let node = self.add_block(Kind::At, n.a, 0, None, n.span)?;
+                let node = self.add_block(v, Kind::At, n.a, 0, None, n.span)?;
                 self.enter(Place { parent: node, ..self.at });
                 if keyframes {
                     self.at.in_keyframes = true;

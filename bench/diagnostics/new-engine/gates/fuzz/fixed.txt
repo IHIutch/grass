@@ -361,3 +361,14 @@ a { > & { b: c } @at-root > d { e: f } }
 a { b: calc(1em +/1vw) }
 === namespace/assignment-order
 nope.$x: function-exists("f", "list")
+=== extend/places-in-circles
+.c.b + .a.a { @extend .a; &.a { p: 1 } }
+=== extend/three-extenders
+x { @extend .b } .b.d { &.b, .b:is { @extend .b; &.b { p: 7 } } }
+=== extend/parent-in-argument
+x, .a.b { @extend .c !optional; &:not(&.a) { @extend x !optional; p: 2 } }
+=== extend/new-type-selector
+y, y.a { w: r0; @extend .a }
+=== extend/lines-in-argument
+.a.d:not(:is(.a)),
+.b%p::before { @extend .a }

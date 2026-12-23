@@ -25,6 +25,11 @@ pub struct Simple {
     pub kind: SimpleKind,
     /// The selector argument of `:not()` and similar, or NONE.
     pub inner: u32,
+    /// The one that stands for all that are equal to this. Line breaks do not
+    /// count, and `:before` equals `::before`.
+    pub same: u32,
+    /// Matches only what a placeholder matches, so it is never printed.
+    hidden: bool,
 }
 
 /// Tokens at or above this are combinators: COMB | the character.
@@ -36,7 +41,7 @@ pub struct Complex {
     pub start: u32,
     pub len: u32,
     pub line_break: bool,
-    /// Contains a placeholder, so it is never printed.
+    /// Contains something that is never printed, such as a placeholder.
     pub hidden: bool,
 }
 
@@ -47,7 +52,9 @@ struct Sel {
     has_parent: bool,
     /// Every complex selector is hidden.
     hidden: bool,
-    any_hidden: bool,
+    /// Its text is not what is printed, because a part is hidden or because the
+    /// lines in an argument have to be indented.
+    rewritten: bool,
 }
 
 pub struct Sels {
@@ -84,11 +91,6 @@ impl Sels {
         self.simples[id as usize]
     }
 
-    /// Whether a simple selector with this text exists.
-    pub fn has_simple(&self, text: u32) -> bool {
-        self.by_text.get(text) != NONE
-    }
-
     pub fn tokens_of(&self, c: Complex) -> &[u32] {
         &self.tokens[c.start as usize..(c.start + c.len) as usize]
     }
@@ -103,7 +105,7 @@ impl Sels {
         let mut hidden = false;
         for &t in &self.tokens[start..] {
             if t < COMB {
-                hidden |= self.simples[t as usize].kind == SimpleKind::Placeholder;
+                hidden |= self.simples[t as usize].hidden;
             }
         }
         Complex { start: start as u32, len: (self.tokens.len() - start) as u32, line_break, hidden }
@@ -115,18 +117,19 @@ impl Sels {
             len: (self.complexes.len() - start) as u32,
             has_parent: false,
             hidden: true,
-            any_hidden: false,
+            rewritten: false,
         };
         for c in &self.complexes[start..] {
             sel.hidden &= c.hidden;
-            sel.any_hidden |= c.hidden;
-            sel.has_parent |= self.tokens_of(*c).iter().any(|&t| {
-                t < COMB && {
-                    let s = &self.simples[t as usize];
-                    s.kind == SimpleKind::Parent
-                        || s.inner != NONE && self.lists[s.inner as usize].has_parent
+            sel.rewritten |= c.hidden || c.line_break;
+            for &t in self.tokens_of(*c).iter().filter(|&&t| t < COMB) {
+                let s = &self.simples[t as usize];
+                sel.has_parent |= s.kind == SimpleKind::Parent;
+                if s.inner != NONE {
+                    sel.has_parent |= self.lists[s.inner as usize].has_parent;
+                    sel.rewritten |= self.lists[s.inner as usize].rewritten;
                 }
-            });
+            }
         }
         self.lists.push(sel);
         self.lists.len() as u32 - 1
@@ -236,14 +239,63 @@ fn is_an_plus_b(s: &str) -> bool {
 
 impl Sels {
     pub fn simple<'a>(&mut self, v: &mut Values<'a>, text: &str, kind: SimpleKind, inner: u32) -> u32 {
-        let text = v.intern(text);
-        self.simple_id(text, kind, inner)
+        let id = v.intern(text);
+        let id = self.simple_id(id, kind, inner);
+        if inner != NONE && self.simples[id as usize].same == id {
+            self.compare_argument(v, id, text);
+        } else if kind == SimpleKind::PseudoElement {
+            self.compare_element(v, id, text);
+        }
+        id
     }
 
-    /// For text that lives as long as the compile.
-    fn simple_static<'a>(&mut self, v: &mut Values<'a>, text: &'a str, kind: SimpleKind, inner: u32) -> u32 {
-        let text = v.intern_static(text);
-        self.simple_id(text, kind, inner)
+    /// For text that lives as long as the compile. Not for selectors with an
+    /// argument.
+    fn simple_static<'a>(&mut self, v: &mut Values<'a>, text: &'a str, kind: SimpleKind) -> u32 {
+        let id = v.intern_static(text);
+        let id = self.simple_id(id, kind, NONE);
+        if kind == SimpleKind::PseudoElement {
+            self.compare_element(v, id, text);
+        }
+        id
+    }
+
+    /// Notes what a pseudo-element with one colon is equal to.
+    fn compare_element(&mut self, v: &mut Values, id: u32, text: &str) {
+        if !text.starts_with("::") && self.simples[id as usize].same == id {
+            let inner = self.simples[id as usize].inner;
+            self.simples[id as usize].same = self.simple(v, &format!(":{text}"), SimpleKind::PseudoElement, inner);
+        }
+    }
+
+    /// Notes what a selector with an argument is equal to, and whether it is
+    /// printed.
+    fn compare_argument(&mut self, v: &mut Values, id: u32, text: &str) {
+        let inner = self.simples[id as usize].inner;
+        self.simples[id as usize].hidden = self.lists[inner as usize].hidden && !text.starts_with(":not(");
+        let plain = |&t: &u32| t >= COMB || self.simples[t as usize].same == t;
+        let complexes = self.complexes_of(inner);
+        // The first one never starts a line.
+        let breaks = complexes.iter().skip(1).any(|c| c.line_break);
+        if !breaks && complexes.iter().all(|&c| self.tokens_of(c).iter().all(plain)) {
+            return;
+        }
+        let complexes: Vec<(Vec<u32>, bool)> = complexes.iter().map(|&c| {
+            let same = |&t: &u32| if t < COMB { self.simples[t as usize].same } else { t };
+            (self.tokens_of(c).iter().map(same).collect(), false)
+        }).collect();
+        let inner = self.build(&complexes);
+        self.simples[id as usize].same = self.simple_with(v, id, inner);
+    }
+
+    /// The simple selector `s` with another argument.
+    pub fn simple_with(&mut self, v: &mut Values, s: u32, inner: u32) -> u32 {
+        let simple = self.simples[s as usize];
+        let old = v.text(simple.text);
+        let mut text = old.as_bytes()[..=old.find('(').unwrap()].to_vec();
+        self.write_selector(v, &mut text, inner, None);
+        text.push(b')');
+        self.simple(v, std::str::from_utf8(&text).unwrap(), simple.kind, inner)
     }
 
     fn simple_id(&mut self, text: u32, kind: SimpleKind, inner: u32) -> u32 {
@@ -252,7 +304,7 @@ impl Sels {
             return known;
         }
         let id = self.simples.len() as u32;
-        self.simples.push(Simple { text, kind, inner });
+        self.simples.push(Simple { text, kind, inner, same: id, hidden: kind == SimpleKind::Placeholder });
         self.by_text.set(text, id);
         id
     }
@@ -280,7 +332,7 @@ impl Sels {
                 len: 1,
                 has_parent: false,
                 hidden: false,
-                any_hidden: false,
+                rewritten: false,
             });
             self.lists.len() as u32 - 1
         } else {
@@ -378,7 +430,7 @@ impl Sels {
                         b'%' => SimpleKind::Placeholder,
                         _ => SimpleKind::Id,
                     };
-                    self.simple_static(v, &p.text[start..p.at], kind, NONE)
+                    self.simple_static(v, &p.text[start..p.at], kind)
                 }
                 b'&' => {
                     if start != first {
@@ -392,7 +444,7 @@ impl Sels {
                             p.at += 1;
                         }
                     }
-                    self.simple_static(v, &p.text[start..p.at], SimpleKind::Parent, NONE)
+                    self.simple_static(v, &p.text[start..p.at], SimpleKind::Parent)
                 }
                 b'[' => self.attribute_selector(v, p)?,
                 b':' => self.pseudo_selector(v, p)?,
@@ -408,7 +460,7 @@ impl Sels {
                     if p.peek() == b'|' {
                         return unsupported("namespaces in selectors");
                     }
-                    self.simple_static(v, &p.text[start..p.at], SimpleKind::Type, NONE)
+                    self.simple_static(v, &p.text[start..p.at], SimpleKind::Type)
                 }
                 b'*' => return unsupported("`*` right after another selector"),
                 b'|' => return p.err("expected selector."),
@@ -503,7 +555,7 @@ impl Sels {
             SimpleKind::PseudoClass
         };
         if p.peek() != b'(' {
-            return Ok(self.simple_static(v, &p.text[start..e], kind, NONE));
+            return Ok(self.simple_static(v, &p.text[start..e], kind));
         }
         p.at += 1;
         p.space();
@@ -516,9 +568,6 @@ impl Sels {
                 && self.complexes_of(inner).iter().any(|c| self.tokens[c.start as usize] >= COMB)
             {
                 return unsupported("a combinator at the start of a pseudo-class argument");
-            }
-            if self.complexes_of(inner).iter().any(|c| c.line_break) {
-                return unsupported("a line break inside a pseudo-class argument");
             }
             let mut buf = Vec::new();
             self.write_selector(v, &mut buf, inner, None);
@@ -673,14 +722,7 @@ impl Sels {
                 } else {
                     let simple = self.simples[t as usize];
                     let inner = self.resolve(v, simple.inner, parent, false)?;
-                    if self.complexes_of(inner).iter().any(|c| c.line_break) {
-                        return unsupported("a line break inside a pseudo-class argument");
-                    }
-                    let old = v.text(simple.text);
-                    let mut text = old.as_bytes()[..=old.find('(').unwrap()].to_vec();
-                    self.write_selector(v, &mut text, inner, None);
-                    text.push(b')');
-                    let id = self.simple(v, std::str::from_utf8(&text).unwrap(), simple.kind, inner);
+                    let id = self.simple_with(v, t, inner);
                     results.iter_mut().for_each(|r| r.0.push(id));
                 }
             }
@@ -711,7 +753,7 @@ impl Sels {
         Ok(self.close_list(start))
     }
 
-    fn has_parent(&self, token: u32) -> bool {
+    pub fn has_parent(&self, token: u32) -> bool {
         token < COMB && {
             let s = &self.simples[token as usize];
             s.kind == SimpleKind::Parent || s.inner != NONE && self.lists[s.inner as usize].has_parent
@@ -719,20 +761,23 @@ impl Sels {
     }
 
     /// Joins the suffix of `&-suffix` to the last simple selector pushed.
-    fn apply_suffix<'a>(&mut self, v: &mut Values<'a>, parent: u32) -> R<()> {
-        let suffix = &self.simple_text(v, parent)[1..];
-        if suffix.is_empty() {
-            return Ok(());
+    fn apply_suffix(&mut self, v: &mut Values, parent: u32) -> R<()> {
+        if v.text(self.simples[parent as usize].text).len() > 1 {
+            let last = *self.tokens.last().unwrap();
+            *self.tokens.last_mut().unwrap() = self.with_suffix(v, last, parent)?;
         }
-        let last = *self.tokens.last().unwrap();
+        Ok(())
+    }
+
+    /// The simple selector `last` with the suffix of `parent`, a `&-suffix`.
+    pub fn with_suffix(&mut self, v: &mut Values, last: u32, parent: u32) -> R<u32> {
+        let suffix = &self.simple_text(v, parent)[1..];
         let simple = self.simples[last as usize];
         let text = v.text(simple.text);
         if matches!(simple.kind, SimpleKind::Universal | SimpleKind::Attr) || text.ends_with(')') {
             return unsupported("a suffix for a parent selector that cannot take it");
         }
-        let id = self.simple(v, &format!("{text}{suffix}"), simple.kind, NONE);
-        *self.tokens.last_mut().unwrap() = id;
-        Ok(())
+        Ok(self.simple(v, &format!("{text}{suffix}"), simple.kind, NONE))
     }
 
     // ---- text -----------------------------------------------------------
@@ -741,10 +786,27 @@ impl Sels {
         self.lists[sel as usize].hidden
     }
 
-    fn write_complex<'a>(&self, v: &Values<'a>, out: &mut Vec<u8>, c: Complex) {
+    /// With a depth it writes what is printed there.
+    fn write_complex<'a>(&self, v: &Values<'a>, out: &mut Vec<u8>, c: Complex, depth: Option<usize>) {
+        let mut start = out.len();
         for (i, &t) in self.tokens_of(c).iter().enumerate() {
             if t < COMB {
-                put(out, self.simple_text(v, t).as_bytes());
+                let s = &self.simples[t as usize];
+                match depth {
+                    Some(depth) if s.inner != NONE && self.lists[s.inner as usize].rewritten => {
+                        let text = v.text(s.text);
+                        // `:not(%a)` matches everything.
+                        if !(text.starts_with(":not(") && self.lists[s.inner as usize].hidden) {
+                            put(out, &text.as_bytes()[..=text.find('(').unwrap()]);
+                            self.write_selector(v, out, s.inner, Some(depth));
+                            out.push(b')');
+                        } else if out.len() == start && self.tokens_of(c).get(i + 1).is_none_or(|&t| t >= COMB) {
+                            out.push(b'*');
+                        }
+                    }
+                    _ => put(out, v.text(s.text).as_bytes()),
+                }
+                continue;
             } else if t == DESC {
                 out.push(b' ');
             } else {
@@ -754,11 +816,12 @@ impl Sels {
                 out.push(t as u8);
                 out.push(b' ');
             }
+            start = out.len();
         }
     }
 
-    /// Writes a selector list. With an indentation, line breaks from the
-    /// source are kept and hidden selectors dropped.
+    /// Writes a selector list. With a depth, it is indented and hidden
+    /// selectors are dropped.
     pub fn write_selector<'a>(&self, v: &Values<'a>, out: &mut Vec<u8>, sel: u32, depth: Option<usize>) {
         let mut first = true;
         for &c in self.complexes_of(sel) {
@@ -767,31 +830,16 @@ impl Sels {
             }
             if !first {
                 out.push(b',');
-                if let (true, Some(depth)) = (c.line_break, depth) {
+                if c.line_break {
                     out.push(b'\n');
-                    indent(out, depth);
+                    indent(out, depth.unwrap_or(0));
                 } else {
                     out.push(b' ');
                 }
             }
             first = false;
-            self.write_complex(v, out, c);
+            self.write_complex(v, out, c, depth);
         }
-    }
-
-    pub fn write_rule_selector<'a>(&self, v: &Values<'a>, out: &mut Vec<u8>, sel: u32, depth: usize) -> R<()> {
-        for &c in self.complexes_of(sel) {
-            for &t in self.tokens_of(c) {
-                if t < COMB {
-                    let inner = self.simples[t as usize].inner;
-                    if inner != NONE && self.lists[inner as usize].any_hidden {
-                        return unsupported("a placeholder inside a pseudo-class");
-                    }
-                }
-            }
-        }
-        self.write_selector(v, out, sel, Some(depth));
-        Ok(())
     }
 
     /// The value of `&`: a comma list of space lists of strings.

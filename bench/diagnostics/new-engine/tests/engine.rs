@@ -109,10 +109,6 @@ fn refuses_what_it_does_not_support() {
         "@-moz-document url(x) { a { b: c } }",
         // Selectors.
         "a|b { c: d }",
-        ".a, .a { b: c } .d { @extend .a }",
-        ":is(.a,\n.b) { c: d } .e { @extend .a }",
-        ".c { x: y } .a.b { @extend .c } .a.b.d { @extend .c } .a { @extend .b }",
-        ".p.b > .c { w: x } .b ~ .d { @extend .p; @extend .b }",
         // Errors that Dart Sass reports only if the code runs.
         "@if false { a { b: if(1, 2) } }",
         // Values.
@@ -509,6 +505,40 @@ fn imports_files_that_use_modules() {
     let user = "@use 'sass:map'; @import 'b'; a { b: function-exists(get, map); c: function-exists(nth, list) }";
     let error = run(&[("a.scss", user), ("b.scss", "@use 'sass:list'; c { d: list.nth(1, 1) }")]).unwrap_err();
     assert!(error.contains("There is no module with the namespace \"list\"."), "{error}");
+}
+
+/// Dart Sass drops a selector if another one covers it, but not if that is less
+/// specific than the rule that first used one of its parts in an `@extend`.
+#[test]
+fn extends_by_where_a_selector_was_written() {
+    gives(&[
+        (
+            ".c { x: y } .a.b { @extend .c } .a.b.d { @extend .c } .a { @extend .b }",
+            ".c, .a.b.d, .a.d, .a.b, .a {\n  x: y;\n}\n",
+        ),
+        // A rule that extends itself and something else.
+        (
+            ".p.b > .c { w: x } .b ~ .d { @extend .p; @extend .b }",
+            ".p.b > .c, .b ~ .d > .c, .b ~ .d ~ .d > .c, .b ~ .b ~ .d ~ .d ~ .d > .c {\n  w: x;\n}\n",
+        ),
+        // What `&` stands for was written in the rule around it.
+        (".b { .b:is(&, x) { p: 1 } @extend x }", ".b:is(.b, x, .b) {\n  p: 1;\n}\n"),
+        (".a, .a { b: c } .d { @extend .a }", ".a, .d {\n  b: c;\n}\n"),
+        (".a:before { b: c } .d { @extend ::before }", ".a:before, .a.d {\n  b: c;\n}\n"),
+        // Lines and placeholders in arguments.
+        (
+            "@media print { :is(.a,\n.b) { c: d } .e { @extend .a } }",
+            "@media print {\n  :is(.a, .e,\n  .b) {\n    c: d;\n  }\n}\n",
+        ),
+        (".a:is(.b, %p):not(%p) { c: d } :not(%p) e { f: g }", ".a:is(.b) {\n  c: d;\n}\n\n* e {\n  f: g;\n}\n"),
+        // A placeholder can show by the time the next block starts.
+        (
+            ".a { @media print { b: c } %p { d: e } .q { @extend %p } f: g }",
+            "@media print {\n  .a {\n    b: c;\n  }\n}\n.a .q {\n  d: e;\n}\n.a {\n  f: g;\n}\n",
+        ),
+    ]);
+    let clash = run(&[("a.scss", ".x { a: b } .b { @extend .x } @media print { .c { @extend .b } }")]).unwrap_err();
+    assert!(clash.contains("across media queries") && clash.contains("target selector"), "{clash}");
 }
 
 /// They are like the variables of the block, whose later changes they see.

@@ -52,3 +52,37 @@ export function extendModules(r) {
   });
   return files;
 }
+
+// Where a selector was written matters: rules nested in others share parts of
+// their selectors, and extend each other in circles.
+export function extendPlaces(r) {
+  const {below, rarely, pick, times} = r;
+  const names = ['.a', '.b', '.c', '.d', '%p', 'x'];
+  const pseudo = () => pick([
+    ':hover', ':before', '::before', `:not(${pick(names)})`, `:is(${pick(names)}, ${pick(names)})`,
+    `:is(${pick(names)},\n${pick(names)})`, `:where(${pick(names)})`, `:not(${pick(names)}, ${pick(names)} ${pick(names)})`,
+    `:has(> ${pick(names)})`, `:not(:is(${pick(names)}))`,
+  ]);
+  const compound = () => pick(names) + (rarely(2) ? pick(names.slice(0, 5)) : '') + (rarely(7) ? pseudo() : '');
+  const complex = () => compound() + (rarely(3) ? pick([' ', ' ', ' > ', ' ~ ', ' + ']) + compound() : '');
+  const nested = () => pick([
+    complex, complex, () => `&${pick(names.slice(0, 5))}`, () => `&${pick(names.slice(0, 5))}`, () => `${compound()} &`, () => '& &', () => '&',
+    () => `&${pseudo()}`, () => `${pick(names)}:is(&, ${pick(names)})`, () => `&:not(&${pick(names.slice(0, 5))})`, () => `> ${compound()}`,
+  ])();
+  const list = make => {
+    let out = make();
+    while (rarely(3)) out += pick([', ', ',\n']) + make();
+    return out;
+  };
+  let id = 0;
+  const target = () => pick([...names, ...names, ':hover', ':before', '::before']);
+  const item = depth => {
+    const kind = below(depth ? 10 : 6);
+    if (kind < 2) return `@extend ${target()} !optional;`;
+    if (kind < 6) return `p: ${++id};`;
+    const body = () => times(1 + below(3), () => item(depth - 1)).join(' ');
+    if (kind === 9) return pick([`@media print { ${body()} }`, `@supports (a: b) { ${body()} }`, `@at-root ${complex()} { ${body()} }`]);
+    return `${list(nested)} { ${body()} }`;
+  };
+  return {'a.scss': times(2 + below(2), () => `${list(complex)} { ${times(1 + below(3), () => item(rarely(2) ? 2 : 1)).join(' ')} }`).join('\n') + '\n'};
+}

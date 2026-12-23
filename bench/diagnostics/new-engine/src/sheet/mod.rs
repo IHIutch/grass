@@ -37,8 +37,9 @@ struct Place {
     rule: u32,
     /// Node of the current rule; copies of it name this one.
     rule_node: u32,
-    /// The rule's selector ignoring `@at-root`.
+    /// The rule's selector ignoring `@at-root`, and its node.
     outer_rule: u32,
+    outer_node: u32,
     media: Option<Media>,
     in_keyframes: bool,
     in_at_rule: bool,
@@ -131,8 +132,11 @@ impl Sheet {
     fn open_selector(&mut self, v: &mut Values, parsed: u32, span: Span) -> R<()> {
         let implicit = self.at.rule != NONE || self.at.outer_rule == NONE;
         let rule = self.sels.resolve_selector(v, parsed, self.at.outer_rule, implicit)?;
-        let node = self.add_block(Kind::Rule, rule, NONE, None, span)?;
-        self.enter(Place { parent: node, rule, rule_node: node, outer_rule: rule, ..self.at });
+        let node = self.add_block(v, Kind::Rule, rule, NONE, None, span)?;
+        if self.at.outer_rule != NONE {
+            self.extends.nested(node, parsed, self.at.outer_node, implicit);
+        }
+        self.enter(Place { parent: node, rule, rule_node: node, outer_rule: rule, outer_node: node, ..self.at });
         if self.stop == Some(Step::Rule(node)) { error("") } else { Ok(()) }
     }
 
@@ -184,7 +188,7 @@ impl Sheet {
             }
         }
         let text = v.intern(&names.join(", "));
-        let node = self.add_block(Kind::Keyframe, text, 0, None, span)?;
+        let node = self.add_block(v, Kind::Keyframe, text, 0, None, span)?;
         self.enter(Place { parent: node, ..self.at });
         Ok(())
     }
@@ -194,24 +198,24 @@ impl Sheet {
     pub fn open_media(&mut self, v: &mut Values, query: u32, span: Span) -> R<bool> {
         let Some(media) = self.media.nested(v, query, self.at.media)? else { return Ok(false) };
         let text = self.media.text(media.list);
-        let node = self.add_block(Kind::Media, text, media.list, Some(media), span)?;
+        let node = self.add_block(v, Kind::Media, text, media.list, Some(media), span)?;
         self.enter_below_rule(node);
         self.at.media = Some(media);
         Ok(true)
     }
 
-    pub fn open_supports(&mut self, text: u32, span: Span) -> R<()> {
-        let node = self.add_block(Kind::Supports, text, 0, None, span)?;
+    pub fn open_supports(&mut self, v: &mut Values, text: u32, span: Span) -> R<()> {
+        let node = self.add_block(v, Kind::Supports, text, 0, None, span)?;
         self.enter_below_rule(node);
         Ok(())
     }
 
     /// Opens another at-rule. `name` is without the `@`, `text` is everything
     /// before the block.
-    pub fn open_at_rule(&mut self, name: &str, text: u32, span: Span) -> R<()> {
+    pub fn open_at_rule(&mut self, v: &mut Values, name: &str, text: u32, span: Span) -> R<()> {
         let keyframes = unvendor(name) == "keyframes";
         let bare = keyframes || self.at.in_keyframes || name == "font-face";
-        let node = self.add_block(Kind::At, text, 0, None, span)?;
+        let node = self.add_block(v, Kind::At, text, 0, None, span)?;
         if bare {
             self.enter(Place { parent: node, ..self.at });
         } else {
@@ -237,15 +241,15 @@ impl Sheet {
 
     /// Adds a block, first climbing out of nodes that it cannot nest in: rules,
     /// and `@media` that `media` was merged from.
-    fn add_block(&mut self, kind: Kind, a: u32, b: u32, media: Option<Media>, span: Span) -> R<u32> {
-        let parent = self.block_parent(|media_table, n| media.is_some_and(|m| media_table.merged_from(m, n)))?;
+    fn add_block(&mut self, v: &mut Values, kind: Kind, a: u32, b: u32, media: Option<Media>, span: Span) -> R<u32> {
+        let parent = self.block_parent(v, |media_table, n| media.is_some_and(|m| media_table.merged_from(m, n)))?;
         Ok(self.out.add(parent, kind, a, b, span))
     }
 
     /// The node for a new block, which climbs out of the `@media` lists that
     /// `through` names.
     #[inline(always)]
-    fn block_parent(&mut self, through: impl Fn(&MediaTable, u32) -> bool) -> R<u32> {
+    fn block_parent(&mut self, v: &mut Values, through: impl Fn(&MediaTable, u32) -> bool) -> R<u32> {
         let mut parent = self.at.parent;
         loop {
             let n = &self.out.nodes[parent as usize];
@@ -259,7 +263,7 @@ impl Sheet {
             }
             parent = n.parent;
         }
-        if self.has_following(parent)? {
+        if self.has_following(v, parent)? {
             let p = self.out.nodes[parent as usize];
             let last = self.out.last_child(p.parent);
             let l = &self.out.nodes[last as usize];
@@ -274,44 +278,40 @@ impl Sheet {
 
     /// Whether anything visible follows `node` in its parent.
     #[inline]
-    fn has_following(&self, node: u32) -> R<bool> {
+    fn has_following(&mut self, v: &mut Values, node: u32) -> R<bool> {
         if self.out.nodes[node as usize].next == NONE {
             return Ok(false);
         }
-        let any = |extended: bool| {
-            let mut at = self.out.nodes[node as usize].next;
-            while at != NONE {
-                if self.node_counts(at, extended) {
-                    return true;
-                }
-                at = self.out.nodes[at as usize].next;
-            }
-            false
-        };
-        // Extensions so far may have revealed a placeholder rule, but they are
-        // only applied at the end.
-        let visible = any(false);
-        if !visible && !self.extends.is_empty() && any(true) {
-            return unsupported("a rule after an at-rule with an extended placeholder");
+        if self.shows_after(node, &|n| !self.sels.sel_invisible(self.out.nodes[n as usize].a)) {
+            return Ok(true);
         }
-        Ok(visible)
+        if self.extends.is_empty() || !self.shows_after(node, &|_| true) {
+            return Ok(false);
+        }
+        // An `@extend` may have revealed a rule by now.
+        let graph = self.modules.graph(vec![self.modules.now() as usize]);
+        let changed = self.extends.run(v, &mut self.sels, &self.out, &graph)?;
+        Ok(self.shows_after(node, &|n| !self.sels.sel_invisible(self.out.selector(n, &changed))))
     }
 
-    /// Visibility while the stylesheet still runs, with or without the rules
-    /// that only an `@extend` can reveal.
-    fn node_counts(&self, node: u32, extended: bool) -> bool {
-        let n = &self.out.nodes[node as usize];
-        match n.kind {
-            Kind::Rule if !extended && self.sels.sel_invisible(n.a) => false,
+    fn shows_after(&self, node: u32, shows: &impl Fn(u32) -> bool) -> bool {
+        let mut at = self.out.nodes[node as usize].next;
+        while at != NONE {
+            if self.node_counts(at, shows) {
+                return true;
+            }
+            at = self.out.nodes[at as usize].next;
+        }
+        false
+    }
+
+    /// Visibility while the stylesheet still runs. `shows` says it for the
+    /// selector of a rule.
+    fn node_counts(&self, node: u32, shows: &impl Fn(u32) -> bool) -> bool {
+        match self.out.nodes[node as usize].kind {
+            Kind::Rule if !shows(node) => false,
             Kind::Rule | Kind::Media | Kind::Supports | Kind::Keyframe => {
-                let mut at = n.first;
-                while at != NONE {
-                    if self.node_counts(at, extended) {
-                        return true;
-                    }
-                    at = self.out.nodes[at as usize].next;
-                }
-                false
+                self.out.children(node).any(|child| self.node_counts(child, shows))
             }
             _ => true,
         }
@@ -403,7 +403,7 @@ impl Sheet {
             let Err(e) = self.extends.run(v, &mut self.sels, &self.out, &graph) else {
                 continue;
             };
-            let when = |e: &Error| e.clash.map(|clash| self.extends.when(clash.at));
+            let when = |e: &Error| e.clash.and_then(|clash| clash.at).map(|at| self.extends.when(at));
             if e.clash.is_some() && found.as_ref().is_none_or(|first| when(&e) < when(first)) {
                 found = Some(e);
             }
@@ -457,6 +457,7 @@ impl Place {
             rule: NONE,
             rule_node: NONE,
             outer_rule: NONE,
+            outer_node: NONE,
             media: None,
             in_keyframes: false,
             in_at_rule: false,

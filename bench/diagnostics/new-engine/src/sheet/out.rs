@@ -196,13 +196,16 @@ impl Out {
             return;
         }
         for i in 0..self.nodes.len() {
-            let n = self.nodes[i];
-            if n.kind == Kind::Rule {
-                if let Some(&sel) = changed.get(&if n.b == NONE { i as u32 } else { n.b }) {
-                    self.nodes[i].a = sel;
-                }
+            if self.nodes[i].kind == Kind::Rule {
+                self.nodes[i].a = self.selector(i as u32, changed);
             }
         }
+    }
+
+    /// The selector of a rule after these changes.
+    pub fn selector(&self, rule: u32, changed: &Changed) -> u32 {
+        let n = &self.nodes[rule as usize];
+        changed.get(&if n.b == NONE { rule } else { n.b }).copied().unwrap_or(n.a)
     }
 
     pub fn children(&self, node: u32) -> impl Iterator<Item = u32> + '_ {

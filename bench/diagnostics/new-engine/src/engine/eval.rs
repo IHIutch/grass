@@ -164,21 +164,26 @@ impl<'a> Engine<'a> {
     /// Compiles `entry`. `clash` is the error of an earlier run, if it needs
     /// this one to find its places.
     pub fn compile(&mut self, entry: &str, clash: Option<Box<Error>>) -> R<(String, Option<Map>)> {
-        let Some((mut e, clash)) = clash.and_then(|e| e.clash.map(|clash| (e, clash))) else {
+        let Some((e, clash, at)) = clash.and_then(|e| e.clash.and_then(|c| Some((e, c, c.at?)))) else {
             return self.run(entry).map_err(|e| {
                 // Something else may have been wrong before.
-                if e.unsupported || e.clash.is_some() {
-                    e
-                } else {
-                    self.sheet.clash(&mut self.v).unwrap_or(e)
+                let e = if e.unsupported { e } else { self.sheet.clash(&mut self.v).unwrap_or(e) };
+                match e.clash {
+                    Some(clash) if clash.at.is_none() => self.place_clash(e, clash),
+                    _ => e,
                 }
             });
         };
-        self.sheet.stop = Some(clash.at);
+        self.sheet.stop = Some(at);
         match self.run(entry) {
-            Err(stopped) if !stopped.unsupported => {}
-            _ => return unsupported(e.message),
+            Err(stopped) if !stopped.unsupported => Err(self.place_clash(e, clash)),
+            _ => unsupported(e.message),
         }
+    }
+
+    /// Finds the places of a clash between an `@extend` and a rule.
+    #[cold]
+    fn place_clash(&self, mut e: Box<Error>, clash: Clash) -> Box<Error> {
         let place = |step| {
             let span = self.sheet.place_of(step);
             // A rule starts at its block there.
@@ -194,10 +199,26 @@ impl<'a> Engine<'a> {
                 Span(whole.0, span.0 - shorter.map_or(0, |c| c.1))
             })
         };
-        e.marks = Some(Marks::at(place(clash.about)));
-        e.from = Some(place(clash.from));
+        let from = place(clash.from);
+        match clash.part {
+            None => {
+                e.marks = Some(Marks::at(place(clash.about)));
+                e.from = Some(from);
+            }
+            Some(part) => {
+                let text = self.files.sources.text(from);
+                if text.contains("#{") || text.contains("/*") {
+                    e.unsupported = true;
+                    return e;
+                }
+                let (start, _, end) = selector_part(text, part as usize);
+                let other = Span(from.0 + start as u32, from.0 + end as u32);
+                let others = vec![(Place::Source(other), "target selector".to_owned())];
+                e.marks = Some(Marks::with(place(clash.about), "", others));
+            }
+        }
         e.clash = None;
-        Err(e)
+        e
     }
 
     /// A variable that must be among `remembered`, so the compile has to start
@@ -590,7 +611,7 @@ impl<'a> Engine<'a> {
                 let text = self.text_of(cond)?;
                 self.not_in_declaration("At-rules")?;
                 self.says_from(i, |engine, at| engine.after_name(at));
-                self.sheet.open_supports(text, span)?;
+                self.sheet.open_supports(&mut self.v, text, span)?;
                 self.inside(body)?;
             }
             Stmt::At(id) => self.at_rule(id, i)?,
@@ -1297,7 +1318,8 @@ impl<'a> Engine<'a> {
         };
         let name = self.text_of(name)?;
         self.not_in_declaration("At-rules")?;
-        self.sheet.open_at_rule(&self.v.text(name)[1..], text, span)?;
+        let name = &self.v.text(name)[1..];
+        self.sheet.open_at_rule(&mut self.v, name, text, span)?;
         self.inside(body)
     }
 

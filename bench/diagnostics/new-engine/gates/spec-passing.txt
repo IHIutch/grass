@@ -2328,7 +2328,16 @@ css/selector/parent.hrx::selector_pseudo/simple_parent/is
 css/selector/parent.hrx::selector_pseudo/simple_parent/matches
 css/selector/parent.hrx::selector_pseudo/simple_parent/where
 css/selector/parent.hrx::suffix
+css/selector/placeholder.hrx::pseudoselectors/is/solo
+css/selector/placeholder.hrx::pseudoselectors/is/with_real
+css/selector/placeholder.hrx::pseudoselectors/matches/solo
+css/selector/placeholder.hrx::pseudoselectors/matches/with_real
+css/selector/placeholder.hrx::pseudoselectors/not/solo
+css/selector/placeholder.hrx::pseudoselectors/not/universal
+css/selector/placeholder.hrx::pseudoselectors/not/with_real
 css/selector/placeholder.hrx::pseudoselectors/where/nesting
+css/selector/placeholder.hrx::pseudoselectors/where/solo
+css/selector/placeholder.hrx::pseudoselectors/where/with_real
 css/selector/pseudoselector.hrx::nested/adjacent_combinators
 css/selector/slotted.hrx::root
 css/style_rule.hrx::comment/after_selector/loud
@@ -3402,6 +3411,7 @@ libsass-closed-issues/issue_1792.hrx::root
 libsass-closed-issues/issue_1793.hrx::root
 libsass-closed-issues/issue_1794.hrx::root
 libsass-closed-issues/issue_1796.hrx::root
+libsass-closed-issues/issue_1797.hrx::root
 libsass-closed-issues/issue_1798/1.hrx::root
 libsass-closed-issues/issue_1798/2.hrx::root
 libsass-closed-issues/issue_1801/import-cycle.hrx::root
@@ -3459,6 +3469,7 @@ libsass-closed-issues/issue_2020.hrx::root
 libsass-closed-issues/issue_2031/wrapped-not.hrx::root
 libsass-closed-issues/issue_2034.hrx::root
 libsass-closed-issues/issue_2042.hrx::root
+libsass-closed-issues/issue_2053.hrx::root
 libsass-closed-issues/issue_2054.hrx::root
 libsass-closed-issues/issue_2055.hrx::root
 libsass-closed-issues/issue_2056.hrx::root
@@ -3535,6 +3546,7 @@ libsass-closed-issues/issue_2462.hrx::root
 libsass-closed-issues/issue_2464.hrx::root
 libsass-closed-issues/issue_2465.hrx::root
 libsass-closed-issues/issue_2467.hrx::root
+libsass-closed-issues/issue_2468.hrx::root
 libsass-closed-issues/issue_2480.hrx::root
 libsass-closed-issues/issue_2509.hrx::root
 libsass-closed-issues/issue_254.hrx::root
@@ -3552,6 +3564,7 @@ libsass-closed-issues/issue_289.hrx::root
 libsass-closed-issues/issue_2959.hrx::root
 libsass-closed-issues/issue_2975.hrx::root
 libsass-closed-issues/issue_2980.hrx::root
+libsass-closed-issues/issue_2994.hrx::root
 libsass-closed-issues/issue_308.hrx::root
 libsass-closed-issues/issue_309.hrx::root
 libsass-closed-issues/issue_312.hrx::root
@@ -3600,6 +3613,7 @@ libsass-closed-issues/issue_579.hrx::root
 libsass-closed-issues/issue_58.hrx::root
 libsass-closed-issues/issue_59.hrx::root
 libsass-closed-issues/issue_590.hrx::root
+libsass-closed-issues/issue_592.hrx::root
 libsass-closed-issues/issue_593.hrx::root
 libsass-closed-issues/issue_595.hrx::root
 libsass-closed-issues/issue_6.hrx::root
@@ -4122,10 +4136,12 @@ non_conformant/extend-tests/206_test_extend_succeeds_when_one_extension_fails_bu
 non_conformant/extend-tests/207_test_optional_extend_succeeds_when_extendee_doesnt_exist.hrx::root
 non_conformant/extend-tests/208_test_optional_extend_succeeds_when_extension_fails.hrx::root
 non_conformant/extend-tests/209_test_pseudo_element_superselector.hrx::root
+non_conformant/extend-tests/210_test_pseudo_element_superselector.hrx::root
 non_conformant/extend-tests/211_test_pseudo_element_superselector.hrx::root
 non_conformant/extend-tests/212_test_pseudo_element_superselector.hrx::root
 non_conformant/extend-tests/213_test_pseudo_element_superselector.hrx::root
 non_conformant/extend-tests/214_test_pseudo_element_superselector.hrx::root
+non_conformant/extend-tests/215_test_multiple_source_redundancy_elimination.hrx::root
 non_conformant/extend-tests/216_test_nested_sibling_extend.hrx::root
 non_conformant/extend-tests/217_test_parent_and_sibling_extend.hrx::root
 non_conformant/extend-tests/218_test_nested_extend_specificity.hrx::root
@@ -4143,6 +4159,7 @@ non_conformant/extend-tests/238_unify_root_pseudoelement.hrx::root
 non_conformant/extend-tests/compound-unification-in-not.hrx::root
 non_conformant/extend-tests/does_not_move_page_block_in_media.hrx::root
 non_conformant/extend-tests/extend-extender.hrx::root
+non_conformant/extend-tests/extend-loop.hrx::root
 non_conformant/extend-tests/extend-result-of-extend.hrx::root
 non_conformant/extend-tests/extend-self.hrx::root
 non_conformant/extend-tests/fake-pseudo-element-order/after.hrx::root

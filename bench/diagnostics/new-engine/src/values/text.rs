@@ -428,3 +428,16 @@ pub fn write_quoted(out: &mut Vec<u8>, s: &str) {
     }
     out.push(quote as u8);
 }
+
+/// Where the n-th selector of a list is: its start and end, and where the white
+/// space after it ends.
+pub fn selector_part(list: &str, n: usize) -> (usize, usize, usize) {
+    let mut depth = 0;
+    let mut parts = list.split(|c| {
+        depth += i32::from(matches!(c, '(' | '[')) - i32::from(matches!(c, ')' | ']'));
+        c == ',' && depth == 0
+    });
+    let part = parts.nth(n).unwrap_or(list).trim_start();
+    let start = part.as_ptr() as usize - list.as_ptr() as usize;
+    (start, start + part.trim_end().len(), start + part.len())
+}
