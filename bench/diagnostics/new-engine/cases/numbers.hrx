@@ -699,3 +699,534 @@ More info and automated migrator: https://sass-lang.com/d/slash-div
   '
     input.scss 2:101  root stylesheet
 
+<===> close-together/input.scss
+@use "sass:math"; @use "sass:meta";
+a { a: 1.000000000004 == 1.000000000006 1.000000000001 == 1.000000000002 1.00000000001 == 1.00000000002 1 < 1.000000000001 1 <= 0.9999999999999 1 > 0.9999999999999 0.1 + 0.2 == 0.3 (0.1 + 0.2) * 10 1.0000000000001 0.9999999999999 -0.0000000000001 1e-12 -1e-12 0.00000000005; b: math.round(1.2) math.round(1.7) math.round(-1.2) math.round(-1.7) math.round(1.4999999999999999) math.round(0.5) math.round(-0.5) math.ceil(1.00000000000001) math.floor(0.99999999999999); c: lighten(blue, 100.00000000000001%) mix(red, blue, 100.00000000000001%) mix(red, blue, -0.00000000000001%) nth(a b, 1.0000000000001) nth(a b, 1.9999999999999); }
+b { a: rgb(1.4, 1.5, 1.6) rgb(254.5, 0.5, 300) rgb(-1, 0, 0) rgba(1.2, 2.3, 3.4, 0.5) rgb(12.5%, 0%, 100%) meta.inspect(rgb(1.2, 2.5, 3.7)) meta.inspect(rgb(300, 0, -1)) mix(#010203, #020304) mix(#010203, #020305, 30%); }
+<===> close-together/output.css
+a {
+  a: false true false false true false true 3 1 1 0 0 0 0.0000000001;
+  b: 1 2 -1 -2 2 1 -1 2 0;
+  c: white red blue a b;
+}
+
+b {
+  a: rgb(0.5490196078%, 0.5882352941%, 0.6274509804%) rgb(99.8039215686%, 0.1960784314%, 100%) rgb(0, 0, 0) rgba(0.4705882353%, 0.9019607843%, 1.3333333333%, 0.5) rgb(12.5%, 0%, 100%) rgb(0.47058823529411764%, 0.9803921568627451%, 1.4509803921568627%) rgb(255, 0, 0) rgb(0.5882352941%, 0.9803921569%, 1.3725490196%) rgb(0.6666666667%, 1.0588235294%, 1.7254901961%);
+}
+<===> close-together/warning
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use color.adjust instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+2 | a { a: 1.000000000004 == 1.000000000006 1.000000000001 == 1.000000000002 1.00000000001 == 1.00000000002 1 < 1.000000000001 1 <= 0.9999999999999 1 > 0.9999999999999 0.1 + 0.2 == 0.3 (0.1 + 0.2) * 10 1.0000000000001 0.9999999999999 -0.0000000000001 1e-12 -1e-12 0.00000000005; b: math.round(1.2) math.round(1.7) math.round(-1.2) math.round(-1.7) math.round(1.4999999999999999) math.round(0.5) math.round(-0.5) math.ceil(1.00000000000001) math.floor(0.99999999999999); c: lighten(blue, 100.00000000000001%) mix(red, blue, 100.00000000000001%) mix(red, blue, -0.00000000000001%) nth(a b, 1.0000000000001) nth(a b, 1.9999999999999); }
+  |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 2:470  root stylesheet
+
+DEPRECATION WARNING [color-functions]: lighten() is deprecated. Suggestions:
+
+color.scale($color, $lightness: 100%)
+color.adjust($color, $lightness: 100%)
+
+More info: https://sass-lang.com/d/color-functions
+
+  ,
+2 | a { a: 1.000000000004 == 1.000000000006 1.000000000001 == 1.000000000002 1.00000000001 == 1.00000000002 1 < 1.000000000001 1 <= 0.9999999999999 1 > 0.9999999999999 0.1 + 0.2 == 0.3 (0.1 + 0.2) * 10 1.0000000000001 0.9999999999999 -0.0000000000001 1e-12 -1e-12 0.00000000005; b: math.round(1.2) math.round(1.7) math.round(-1.2) math.round(-1.7) math.round(1.4999999999999999) math.round(0.5) math.round(-0.5) math.ceil(1.00000000000001) math.floor(0.99999999999999); c: lighten(blue, 100.00000000000001%) mix(red, blue, 100.00000000000001%) mix(red, blue, -0.00000000000001%) nth(a b, 1.0000000000001) nth(a b, 1.9999999999999); }
+  |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 2:470  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use color.mix instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+2 | a { a: 1.000000000004 == 1.000000000006 1.000000000001 == 1.000000000002 1.00000000001 == 1.00000000002 1 < 1.000000000001 1 <= 0.9999999999999 1 > 0.9999999999999 0.1 + 0.2 == 0.3 (0.1 + 0.2) * 10 1.0000000000001 0.9999999999999 -0.0000000000001 1e-12 -1e-12 0.00000000005; b: math.round(1.2) math.round(1.7) math.round(-1.2) math.round(-1.7) math.round(1.4999999999999999) math.round(0.5) math.round(-0.5) math.ceil(1.00000000000001) math.floor(0.99999999999999); c: lighten(blue, 100.00000000000001%) mix(red, blue, 100.00000000000001%) mix(red, blue, -0.00000000000001%) nth(a b, 1.0000000000001) nth(a b, 1.9999999999999); }
+  |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 2:505  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use color.mix instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+2 | a { a: 1.000000000004 == 1.000000000006 1.000000000001 == 1.000000000002 1.00000000001 == 1.00000000002 1 < 1.000000000001 1 <= 0.9999999999999 1 > 0.9999999999999 0.1 + 0.2 == 0.3 (0.1 + 0.2) * 10 1.0000000000001 0.9999999999999 -0.0000000000001 1e-12 -1e-12 0.00000000005; b: math.round(1.2) math.round(1.7) math.round(-1.2) math.round(-1.7) math.round(1.4999999999999999) math.round(0.5) math.round(-0.5) math.ceil(1.00000000000001) math.floor(0.99999999999999); c: lighten(blue, 100.00000000000001%) mix(red, blue, 100.00000000000001%) mix(red, blue, -0.00000000000001%) nth(a b, 1.0000000000001) nth(a b, 1.9999999999999); }
+  |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 2:541  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use list.nth instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+2 | a { a: 1.000000000004 == 1.000000000006 1.000000000001 == 1.000000000002 1.00000000001 == 1.00000000002 1 < 1.000000000001 1 <= 0.9999999999999 1 > 0.9999999999999 0.1 + 0.2 == 0.3 (0.1 + 0.2) * 10 1.0000000000001 0.9999999999999 -0.0000000000001 1e-12 -1e-12 0.00000000005; b: math.round(1.2) math.round(1.7) math.round(-1.2) math.round(-1.7) math.round(1.4999999999999999) math.round(0.5) math.round(-0.5) math.ceil(1.00000000000001) math.floor(0.99999999999999); c: lighten(blue, 100.00000000000001%) mix(red, blue, 100.00000000000001%) mix(red, blue, -0.00000000000001%) nth(a b, 1.0000000000001) nth(a b, 1.9999999999999); }
+  |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                ^^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 2:576  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use list.nth instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+2 | a { a: 1.000000000004 == 1.000000000006 1.000000000001 == 1.000000000002 1.00000000001 == 1.00000000002 1 < 1.000000000001 1 <= 0.9999999999999 1 > 0.9999999999999 0.1 + 0.2 == 0.3 (0.1 + 0.2) * 10 1.0000000000001 0.9999999999999 -0.0000000000001 1e-12 -1e-12 0.00000000005; b: math.round(1.2) math.round(1.7) math.round(-1.2) math.round(-1.7) math.round(1.4999999999999999) math.round(0.5) math.round(-0.5) math.ceil(1.00000000000001) math.floor(0.99999999999999); c: lighten(blue, 100.00000000000001%) mix(red, blue, 100.00000000000001%) mix(red, blue, -0.00000000000001%) nth(a b, 1.0000000000001) nth(a b, 1.9999999999999); }
+  |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          ^^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 2:602  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use color.mix instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+3 | b { a: rgb(1.4, 1.5, 1.6) rgb(254.5, 0.5, 300) rgb(-1, 0, 0) rgba(1.2, 2.3, 3.4, 0.5) rgb(12.5%, 0%, 100%) meta.inspect(rgb(1.2, 2.5, 3.7)) meta.inspect(rgb(300, 0, -1)) mix(#010203, #020304) mix(#010203, #020305, 30%); }
+  |                                                                                                                                                                           ^^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 3:171  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use color.mix instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+3 | b { a: rgb(1.4, 1.5, 1.6) rgb(254.5, 0.5, 300) rgb(-1, 0, 0) rgba(1.2, 2.3, 3.4, 0.5) rgb(12.5%, 0%, 100%) meta.inspect(rgb(1.2, 2.5, 3.7)) meta.inspect(rgb(300, 0, -1)) mix(#010203, #020304) mix(#010203, #020305, 30%); }
+  |                                                                                                                                                                                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 3:193  root stylesheet
+
+<===> compound-units/input.scss
+@use "sass:math"; @use "sass:meta";
+a { a: meta.inspect(math.div(1, 1in) + math.div(1, 96px)) meta.inspect(math.div(1px, 1s) + math.div(1px, 1000ms)) meta.inspect(math.div(1em, 1in) * 1px) meta.inspect(math.div(1em, 1in) == math.div(1em, 96px)) meta.inspect(1px * 1em * 1s) meta.inspect(math.div(1px * 1em, 1in * 1s)) math.div(1in * 1em, 1px * 1em) math.div(5px, 1in) math.div(1in, 1cm) meta.inspect(math.div(1, 1px) * 1in) meta.inspect(math.div(2, 1px) - math.div(1, 1px)) math.div(math.div(4px, 2px), 2) 1px * math.div(1, 1px) meta.inspect(math.div(1px, 1em) < math.div(1in, 1em)) meta.inspect(1px * 1foo) meta.inspect(math.div(1px * 1foo, 1foo)); b: 2 * 1px 1px * 2 math.div(4px, 2) meta.inspect(math.div(4, 2px)) 0px + 1in 0in + 1px 1 + 1px 1px + 1 1px - 1 5 - 1px; }
+$map: (1px: a, 2: b, 1.5em: c, 1in: d, red: e, (1 2): f, (a: b): g, null: h, true: i, "x": j, calc(1px + 1%): k, 90deg: l, 1s: m);
+b { a: map-get($map, 1px) map-get($map, 2) map-get($map, 1.5em) map-get($map, 96px) map-get($map, #f00) map-get($map, 1 2) map-get($map, (a: b)) map-get($map, null) map-get($map, true) map-get($map, x) map-get($map, 0.25turn) map-get($map, 1000ms) meta.inspect(map-get($map, 1em)) meta.inspect(map-get($map, false)) map-get($map, 72pt) map-get($map, 2.54cm); }
+$big: (); @for $i from 1 through 60 { $big: map-merge($big, ($i: $i * 2, $i * 1px: $i * 3, a#{$i}: $i * 4)); } c { a: length($big) map-get($big, 17) map-get($big, 17px) map-get($big, a17) meta.inspect(map-get($big, 61)); $big: map-remove($big, 17px, a17); b: length($big) meta.inspect(map-get($big, 17px)) map-get($big, 18px) map-get($big, 60); }
+$list: (); @for $i from 1 through 40 { $list: append($list, $i); } $copy: $list; $list: append($list, last); $copy: append($copy, other); d { a: $list; b: $copy; c: nth($list, 41) nth($copy, 41); $one: 1 2; $two: append($one, 3); $three: append($one, 4); e: $one, $two, $three; $m: (a: 1); $n: map-merge($m, (b: 2)); $o: map-merge($m, (c: 3)); f: meta.inspect($m) meta.inspect($n) meta.inspect($o); }
+<===> compound-units/output.css
+a {
+  a: calc(2 / 1in) calc(2px / 1s) 0.010416666666666666em true calc(1px * 1em * 1s) calc(0.010416666666666666em / 1s) 96 0.0520833333 2.54 96 calc(1 / 1px) 1 1 true calc(1px * 1foo) 1px;
+  b: 2px 2px 2px calc(2 / 1px) 96px 0.0104166667in 2px 2px 0px 4px;
+}
+
+b {
+  a: a b c d e f g h i j l m null null d d;
+}
+
+c {
+  a: 180 34 51 68 null;
+  b: 178 null 54 120;
+}
+
+d {
+  a: 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 last;
+  b: 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 other;
+  c: last other;
+  e: 1 2, 1 2 3, 1 2 4;
+  f: (a: 1) (a: 1, b: 2) (a: 1, c: 3);
+}
+<===> compound-units/warning
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use map.get instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+4 | b { a: map-get($map, 1px) map-get($map, 2) map-get($map, 1.5em) map-get($map, 96px) map-get($map, #f00) map-get($map, 1 2) map-get($map, (a: b)) map-get($map, null) map-get($map, true) map-get($map, x) map-get($map, 0.25turn) map-get($map, 1000ms) meta.inspect(map-get($map, 1em)) meta.inspect(map-get($map, false)) map-get($map, 72pt) map-get($map, 2.54cm); }
+  |        ^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 4:8  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use map.get instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+4 | b { a: map-get($map, 1px) map-get($map, 2) map-get($map, 1.5em) map-get($map, 96px) map-get($map, #f00) map-get($map, 1 2) map-get($map, (a: b)) map-get($map, null) map-get($map, true) map-get($map, x) map-get($map, 0.25turn) map-get($map, 1000ms) meta.inspect(map-get($map, 1em)) meta.inspect(map-get($map, false)) map-get($map, 72pt) map-get($map, 2.54cm); }
+  |                           ^^^^^^^^^^^^^^^^
+  '
+    input.scss 4:27  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use map.get instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+4 | b { a: map-get($map, 1px) map-get($map, 2) map-get($map, 1.5em) map-get($map, 96px) map-get($map, #f00) map-get($map, 1 2) map-get($map, (a: b)) map-get($map, null) map-get($map, true) map-get($map, x) map-get($map, 0.25turn) map-get($map, 1000ms) meta.inspect(map-get($map, 1em)) meta.inspect(map-get($map, false)) map-get($map, 72pt) map-get($map, 2.54cm); }
+  |                                            ^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 4:44  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use map.get instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+4 | b { a: map-get($map, 1px) map-get($map, 2) map-get($map, 1.5em) map-get($map, 96px) map-get($map, #f00) map-get($map, 1 2) map-get($map, (a: b)) map-get($map, null) map-get($map, true) map-get($map, x) map-get($map, 0.25turn) map-get($map, 1000ms) meta.inspect(map-get($map, 1em)) meta.inspect(map-get($map, false)) map-get($map, 72pt) map-get($map, 2.54cm); }
+  |                                                                 ^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 4:65  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use map.get instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+4 | b { a: map-get($map, 1px) map-get($map, 2) map-get($map, 1.5em) map-get($map, 96px) map-get($map, #f00) map-get($map, 1 2) map-get($map, (a: b)) map-get($map, null) map-get($map, true) map-get($map, x) map-get($map, 0.25turn) map-get($map, 1000ms) meta.inspect(map-get($map, 1em)) meta.inspect(map-get($map, false)) map-get($map, 72pt) map-get($map, 2.54cm); }
+  |                                                                                     ^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 4:85  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use map.get instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+4 | b { a: map-get($map, 1px) map-get($map, 2) map-get($map, 1.5em) map-get($map, 96px) map-get($map, #f00) map-get($map, 1 2) map-get($map, (a: b)) map-get($map, null) map-get($map, true) map-get($map, x) map-get($map, 0.25turn) map-get($map, 1000ms) meta.inspect(map-get($map, 1em)) meta.inspect(map-get($map, false)) map-get($map, 72pt) map-get($map, 2.54cm); }
+  |                                                                                                         ^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 4:105  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use map.get instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+4 | b { a: map-get($map, 1px) map-get($map, 2) map-get($map, 1.5em) map-get($map, 96px) map-get($map, #f00) map-get($map, 1 2) map-get($map, (a: b)) map-get($map, null) map-get($map, true) map-get($map, x) map-get($map, 0.25turn) map-get($map, 1000ms) meta.inspect(map-get($map, 1em)) meta.inspect(map-get($map, false)) map-get($map, 72pt) map-get($map, 2.54cm); }
+  |                                                                                                                            ^^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 4:124  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use map.get instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+4 | b { a: map-get($map, 1px) map-get($map, 2) map-get($map, 1.5em) map-get($map, 96px) map-get($map, #f00) map-get($map, 1 2) map-get($map, (a: b)) map-get($map, null) map-get($map, true) map-get($map, x) map-get($map, 0.25turn) map-get($map, 1000ms) meta.inspect(map-get($map, 1em)) meta.inspect(map-get($map, false)) map-get($map, 72pt) map-get($map, 2.54cm); }
+  |                                                                                                                                                  ^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 4:146  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use map.get instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+4 | b { a: map-get($map, 1px) map-get($map, 2) map-get($map, 1.5em) map-get($map, 96px) map-get($map, #f00) map-get($map, 1 2) map-get($map, (a: b)) map-get($map, null) map-get($map, true) map-get($map, x) map-get($map, 0.25turn) map-get($map, 1000ms) meta.inspect(map-get($map, 1em)) meta.inspect(map-get($map, false)) map-get($map, 72pt) map-get($map, 2.54cm); }
+  |                                                                                                                                                                      ^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 4:166  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use map.get instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+4 | b { a: map-get($map, 1px) map-get($map, 2) map-get($map, 1.5em) map-get($map, 96px) map-get($map, #f00) map-get($map, 1 2) map-get($map, (a: b)) map-get($map, null) map-get($map, true) map-get($map, x) map-get($map, 0.25turn) map-get($map, 1000ms) meta.inspect(map-get($map, 1em)) meta.inspect(map-get($map, false)) map-get($map, 72pt) map-get($map, 2.54cm); }
+  |                                                                                                                                                                                          ^^^^^^^^^^^^^^^^
+  '
+    input.scss 4:186  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use map.get instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+4 | b { a: map-get($map, 1px) map-get($map, 2) map-get($map, 1.5em) map-get($map, 96px) map-get($map, #f00) map-get($map, 1 2) map-get($map, (a: b)) map-get($map, null) map-get($map, true) map-get($map, x) map-get($map, 0.25turn) map-get($map, 1000ms) meta.inspect(map-get($map, 1em)) meta.inspect(map-get($map, false)) map-get($map, 72pt) map-get($map, 2.54cm); }
+  |                                                                                                                                                                                                           ^^^^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 4:203  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use map.get instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+4 | b { a: map-get($map, 1px) map-get($map, 2) map-get($map, 1.5em) map-get($map, 96px) map-get($map, #f00) map-get($map, 1 2) map-get($map, (a: b)) map-get($map, null) map-get($map, true) map-get($map, x) map-get($map, 0.25turn) map-get($map, 1000ms) meta.inspect(map-get($map, 1em)) meta.inspect(map-get($map, false)) map-get($map, 72pt) map-get($map, 2.54cm); }
+  |                                                                                                                                                                                                                                   ^^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 4:227  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use map.get instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+4 | b { a: map-get($map, 1px) map-get($map, 2) map-get($map, 1.5em) map-get($map, 96px) map-get($map, #f00) map-get($map, 1 2) map-get($map, (a: b)) map-get($map, null) map-get($map, true) map-get($map, x) map-get($map, 0.25turn) map-get($map, 1000ms) meta.inspect(map-get($map, 1em)) meta.inspect(map-get($map, false)) map-get($map, 72pt) map-get($map, 2.54cm); }
+  |                                                                                                                                                                                                                                                                      ^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 4:262  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use map.get instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+4 | b { a: map-get($map, 1px) map-get($map, 2) map-get($map, 1.5em) map-get($map, 96px) map-get($map, #f00) map-get($map, 1 2) map-get($map, (a: b)) map-get($map, null) map-get($map, true) map-get($map, x) map-get($map, 0.25turn) map-get($map, 1000ms) meta.inspect(map-get($map, 1em)) meta.inspect(map-get($map, false)) map-get($map, 72pt) map-get($map, 2.54cm); }
+  |                                                                                                                                                                                                                                                                                                       ^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 4:295  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use map.get instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+4 | b { a: map-get($map, 1px) map-get($map, 2) map-get($map, 1.5em) map-get($map, 96px) map-get($map, #f00) map-get($map, 1 2) map-get($map, (a: b)) map-get($map, null) map-get($map, true) map-get($map, x) map-get($map, 0.25turn) map-get($map, 1000ms) meta.inspect(map-get($map, 1em)) meta.inspect(map-get($map, false)) map-get($map, 72pt) map-get($map, 2.54cm); }
+  |                                                                                                                                                                                                                                                                                                                             ^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 4:317  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use map.get instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+4 | b { a: map-get($map, 1px) map-get($map, 2) map-get($map, 1.5em) map-get($map, 96px) map-get($map, #f00) map-get($map, 1 2) map-get($map, (a: b)) map-get($map, null) map-get($map, true) map-get($map, x) map-get($map, 0.25turn) map-get($map, 1000ms) meta.inspect(map-get($map, 1em)) meta.inspect(map-get($map, false)) map-get($map, 72pt) map-get($map, 2.54cm); }
+  |                                                                                                                                                                                                                                                                                                                                                 ^^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 4:337  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use map.merge instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+5 | $big: (); @for $i from 1 through 60 { $big: map-merge($big, ($i: $i * 2, $i * 1px: $i * 3, a#{$i}: $i * 4)); } c { a: length($big) map-get($big, 17) map-get($big, 17px) map-get($big, a17) meta.inspect(map-get($big, 61)); $big: map-remove($big, 17px, a17); b: length($big) meta.inspect(map-get($big, 17px)) map-get($big, 18px) map-get($big, 60); }
+  |                                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 5:45  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use list.length instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+5 | $big: (); @for $i from 1 through 60 { $big: map-merge($big, ($i: $i * 2, $i * 1px: $i * 3, a#{$i}: $i * 4)); } c { a: length($big) map-get($big, 17) map-get($big, 17px) map-get($big, a17) meta.inspect(map-get($big, 61)); $big: map-remove($big, 17px, a17); b: length($big) meta.inspect(map-get($big, 17px)) map-get($big, 18px) map-get($big, 60); }
+  |                                                                                                                       ^^^^^^^^^^^^
+  '
+    input.scss 5:119  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use map.get instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+5 | $big: (); @for $i from 1 through 60 { $big: map-merge($big, ($i: $i * 2, $i * 1px: $i * 3, a#{$i}: $i * 4)); } c { a: length($big) map-get($big, 17) map-get($big, 17px) map-get($big, a17) meta.inspect(map-get($big, 61)); $big: map-remove($big, 17px, a17); b: length($big) meta.inspect(map-get($big, 17px)) map-get($big, 18px) map-get($big, 60); }
+  |                                                                                                                                    ^^^^^^^^^^^^^^^^^
+  '
+    input.scss 5:132  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use map.get instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+5 | $big: (); @for $i from 1 through 60 { $big: map-merge($big, ($i: $i * 2, $i * 1px: $i * 3, a#{$i}: $i * 4)); } c { a: length($big) map-get($big, 17) map-get($big, 17px) map-get($big, a17) meta.inspect(map-get($big, 61)); $big: map-remove($big, 17px, a17); b: length($big) meta.inspect(map-get($big, 17px)) map-get($big, 18px) map-get($big, 60); }
+  |                                                                                                                                                      ^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 5:150  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use map.get instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+5 | $big: (); @for $i from 1 through 60 { $big: map-merge($big, ($i: $i * 2, $i * 1px: $i * 3, a#{$i}: $i * 4)); } c { a: length($big) map-get($big, 17) map-get($big, 17px) map-get($big, a17) meta.inspect(map-get($big, 61)); $big: map-remove($big, 17px, a17); b: length($big) meta.inspect(map-get($big, 17px)) map-get($big, 18px) map-get($big, 60); }
+  |                                                                                                                                                                          ^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 5:170  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use map.get instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+5 | $big: (); @for $i from 1 through 60 { $big: map-merge($big, ($i: $i * 2, $i * 1px: $i * 3, a#{$i}: $i * 4)); } c { a: length($big) map-get($big, 17) map-get($big, 17px) map-get($big, a17) meta.inspect(map-get($big, 61)); $big: map-remove($big, 17px, a17); b: length($big) meta.inspect(map-get($big, 17px)) map-get($big, 18px) map-get($big, 60); }
+  |                                                                                                                                                                                                          ^^^^^^^^^^^^^^^^^
+  '
+    input.scss 5:202  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use map.remove instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+5 | $big: (); @for $i from 1 through 60 { $big: map-merge($big, ($i: $i * 2, $i * 1px: $i * 3, a#{$i}: $i * 4)); } c { a: length($big) map-get($big, 17) map-get($big, 17px) map-get($big, a17) meta.inspect(map-get($big, 61)); $big: map-remove($big, 17px, a17); b: length($big) meta.inspect(map-get($big, 17px)) map-get($big, 18px) map-get($big, 60); }
+  |                                                                                                                                                                                                                                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 5:228  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use list.length instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+5 | $big: (); @for $i from 1 through 60 { $big: map-merge($big, ($i: $i * 2, $i * 1px: $i * 3, a#{$i}: $i * 4)); } c { a: length($big) map-get($big, 17) map-get($big, 17px) map-get($big, a17) meta.inspect(map-get($big, 61)); $big: map-remove($big, 17px, a17); b: length($big) meta.inspect(map-get($big, 17px)) map-get($big, 18px) map-get($big, 60); }
+  |                                                                                                                                                                                                                                                                    ^^^^^^^^^^^^
+  '
+    input.scss 5:260  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use map.get instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+5 | $big: (); @for $i from 1 through 60 { $big: map-merge($big, ($i: $i * 2, $i * 1px: $i * 3, a#{$i}: $i * 4)); } c { a: length($big) map-get($big, 17) map-get($big, 17px) map-get($big, a17) meta.inspect(map-get($big, 61)); $big: map-remove($big, 17px, a17); b: length($big) meta.inspect(map-get($big, 17px)) map-get($big, 18px) map-get($big, 60); }
+  |                                                                                                                                                                                                                                                                                              ^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 5:286  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use map.get instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+5 | $big: (); @for $i from 1 through 60 { $big: map-merge($big, ($i: $i * 2, $i * 1px: $i * 3, a#{$i}: $i * 4)); } c { a: length($big) map-get($big, 17) map-get($big, 17px) map-get($big, a17) meta.inspect(map-get($big, 61)); $big: map-remove($big, 17px, a17); b: length($big) meta.inspect(map-get($big, 17px)) map-get($big, 18px) map-get($big, 60); }
+  |                                                                                                                                                                                                                                                                                                                   ^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 5:307  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use map.get instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+5 | $big: (); @for $i from 1 through 60 { $big: map-merge($big, ($i: $i * 2, $i * 1px: $i * 3, a#{$i}: $i * 4)); } c { a: length($big) map-get($big, 17) map-get($big, 17px) map-get($big, a17) meta.inspect(map-get($big, 61)); $big: map-remove($big, 17px, a17); b: length($big) meta.inspect(map-get($big, 17px)) map-get($big, 18px) map-get($big, 60); }
+  |                                                                                                                                                                                                                                                                                                                                       ^^^^^^^^^^^^^^^^^
+  '
+    input.scss 5:327  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use list.append instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+6 | $list: (); @for $i from 1 through 40 { $list: append($list, $i); } $copy: $list; $list: append($list, last); $copy: append($copy, other); d { a: $list; b: $copy; c: nth($list, 41) nth($copy, 41); $one: 1 2; $two: append($one, 3); $three: append($one, 4); e: $one, $two, $three; $m: (a: 1); $n: map-merge($m, (b: 2)); $o: map-merge($m, (c: 3)); f: meta.inspect($m) meta.inspect($n) meta.inspect($o); }
+  |                                               ^^^^^^^^^^^^^^^^^
+  '
+    input.scss 6:47  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use list.append instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+6 | $list: (); @for $i from 1 through 40 { $list: append($list, $i); } $copy: $list; $list: append($list, last); $copy: append($copy, other); d { a: $list; b: $copy; c: nth($list, 41) nth($copy, 41); $one: 1 2; $two: append($one, 3); $three: append($one, 4); e: $one, $two, $three; $m: (a: 1); $n: map-merge($m, (b: 2)); $o: map-merge($m, (c: 3)); f: meta.inspect($m) meta.inspect($n) meta.inspect($o); }
+  |                                                                                         ^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 6:89  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use list.append instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+6 | $list: (); @for $i from 1 through 40 { $list: append($list, $i); } $copy: $list; $list: append($list, last); $copy: append($copy, other); d { a: $list; b: $copy; c: nth($list, 41) nth($copy, 41); $one: 1 2; $two: append($one, 3); $three: append($one, 4); e: $one, $two, $three; $m: (a: 1); $n: map-merge($m, (b: 2)); $o: map-merge($m, (c: 3)); f: meta.inspect($m) meta.inspect($n) meta.inspect($o); }
+  |                                                                                                                     ^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 6:117  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use list.nth instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+6 | $list: (); @for $i from 1 through 40 { $list: append($list, $i); } $copy: $list; $list: append($list, last); $copy: append($copy, other); d { a: $list; b: $copy; c: nth($list, 41) nth($copy, 41); $one: 1 2; $two: append($one, 3); $three: append($one, 4); e: $one, $two, $three; $m: (a: 1); $n: map-merge($m, (b: 2)); $o: map-merge($m, (c: 3)); f: meta.inspect($m) meta.inspect($n) meta.inspect($o); }
+  |                                                                                                                                                                      ^^^^^^^^^^^^^^
+  '
+    input.scss 6:166  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use list.nth instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+6 | $list: (); @for $i from 1 through 40 { $list: append($list, $i); } $copy: $list; $list: append($list, last); $copy: append($copy, other); d { a: $list; b: $copy; c: nth($list, 41) nth($copy, 41); $one: 1 2; $two: append($one, 3); $three: append($one, 4); e: $one, $two, $three; $m: (a: 1); $n: map-merge($m, (b: 2)); $o: map-merge($m, (c: 3)); f: meta.inspect($m) meta.inspect($n) meta.inspect($o); }
+  |                                                                                                                                                                                     ^^^^^^^^^^^^^^
+  '
+    input.scss 6:181  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use list.append instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+6 | $list: (); @for $i from 1 through 40 { $list: append($list, $i); } $copy: $list; $list: append($list, last); $copy: append($copy, other); d { a: $list; b: $copy; c: nth($list, 41) nth($copy, 41); $one: 1 2; $two: append($one, 3); $three: append($one, 4); e: $one, $two, $three; $m: (a: 1); $n: map-merge($m, (b: 2)); $o: map-merge($m, (c: 3)); f: meta.inspect($m) meta.inspect($n) meta.inspect($o); }
+  |                                                                                                                                                                                                                      ^^^^^^^^^^^^^^^
+  '
+    input.scss 6:214  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use list.append instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+6 | $list: (); @for $i from 1 through 40 { $list: append($list, $i); } $copy: $list; $list: append($list, last); $copy: append($copy, other); d { a: $list; b: $copy; c: nth($list, 41) nth($copy, 41); $one: 1 2; $two: append($one, 3); $three: append($one, 4); e: $one, $two, $three; $m: (a: 1); $n: map-merge($m, (b: 2)); $o: map-merge($m, (c: 3)); f: meta.inspect($m) meta.inspect($n) meta.inspect($o); }
+  |                                                                                                                                                                                                                                               ^^^^^^^^^^^^^^^
+  '
+    input.scss 6:239  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use map.merge instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+6 | $list: (); @for $i from 1 through 40 { $list: append($list, $i); } $copy: $list; $list: append($list, last); $copy: append($copy, other); d { a: $list; b: $copy; c: nth($list, 41) nth($copy, 41); $one: 1 2; $two: append($one, 3); $three: append($one, 4); e: $one, $two, $three; $m: (a: 1); $n: map-merge($m, (b: 2)); $o: map-merge($m, (c: 3)); f: meta.inspect($m) meta.inspect($n) meta.inspect($o); }
+  |                                                                                                                                                                                                                                                                                                       ^^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 6:295  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use map.merge instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+6 | $list: (); @for $i from 1 through 40 { $list: append($list, $i); } $copy: $list; $list: append($list, last); $copy: append($copy, other); d { a: $list; b: $copy; c: nth($list, 41) nth($copy, 41); $one: 1 2; $two: append($one, 3); $three: append($one, 4); e: $one, $two, $three; $m: (a: 1); $n: map-merge($m, (b: 2)); $o: map-merge($m, (c: 3)); f: meta.inspect($m) meta.inspect($n) meta.inspect($o); }
+  |                                                                                                                                                                                                                                                                                                                                  ^^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 6:322  root stylesheet
+

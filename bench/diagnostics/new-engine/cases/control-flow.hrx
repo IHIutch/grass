@@ -1015,3 +1015,274 @@ $x: 0; .b { @include twice { $x: $x + 1 !global; y: $x } } @mixin loop($n) { @fo
   c: 2;
   d: e;
 }
+<===> loops-many/input.scss
+@use "sass:math";
+.a {
+  $i: 1; $s: 0; @while $i <= 200 { @if $i % 3 == 0 { $s: $s + $i } @else if $i % 5 == 0 { $s: $s - 1 } @else { @if $i > 100 { $s: $s + 1 } } $i: $i + 1; } a: $s $i;
+  $i: 1024; $n: 0; @while $i > 1 { $i: $i / 2; $n: $n + 1; } b: $i $n;
+  $i: 10px; $n: 0; @while $i > 0 { $i: $i - 1; $n: $n + $i * 2; } c: $i $n;
+  $i: 3; $n: 1; @while $i > -3 { $n: $n * -$i + 1; $i: $i - 1; } d: $i $n;
+  $i: 0; $n: 0; @while $i < 3 { $n: $n + 1px; $i: $i + 1; } e: $n;
+  $i: 0; $n: 0; @while $i < 3 { @if $i == 1 { $n: "a"; } @else if $i == 2 { $n: $n + $i; } $i: $i + 1; } f: $n;
+  $i: 0; $n: 1; @while $i < 3 { $n: $n + $i !global; $i: $i + 1; }
+  $i: 5; $r: 0; @while $i { $r: $r + $i; $i: if(sass($i > 1): $i - 1; else: false); } g: $r;
+  $i: 0.1; $r: 0; @while $i < 1 { $i: $i + 0.1; $r: $r + 1; } h: $i $r;
+  $i: 7; $r: (); @while not ($i < 1) and true { $r: append($r, $i % 4 $i % -4 -$i % 4); $i: $i - 1; } i: $r;
+  $i: 1; $r: 0; @while $i <= 3 { $j: 1; @while $j <= $i { $r: $r + $j; $j: $j + 1; } $i: $i + 1; } j: $r;
+  $i: 1in; $n: 0; @while $i > 1cm { $i: $i - 1cm; $n: $n + 1; } k: $i $n;
+  $x: 10; @while $x > 0 { $x: $x - 3; @if $x < 5 { $x: -1; } } l: $x;
+  $x: 0; $y: 1; $z: 0; @while $z < 1000 { $z: $x + $y; $x: $y; $y: $z; } m: $x $y $z;
+}
+@for $i from 3 to 1 { .f#{$i} { a: $i } } @for $i from 1px through 3px { .g { a: $i } } @for $i from 1 to 1 { .h { a: $i } } @for $i from 1 through 1 { .i { a: $i } } @for $i from -1 through 1 { .j { a: $i } }
+@each $e in (a: 1, b: 2) { .k { a: $e; b: nth($e, 2) } } @each $a, $b, $c in 1 2 3, (4 5), 6 { .l { a: inspect($a $b $c) } } @each $x in a { .m { a: $x } } @each $x in () { .n { a: b } } @each $k, $v, $w in (a: 1 2, b: 3) { .o { a: inspect($k $v $w) } } @each $x in [a, b] { .p { a: $x } } @each $a, $b in ((c d) (e f)) { .q { a: $a $b } } @each $x in null { .r { a: inspect($x) } }
+@function until($n) { $i: 0; @while true { $i: $i + 1; @if $i * $i > $n { @return $i } } } .s { a: until(10) until(100) until(0) }
+@function find($l, $v) { @each $x in $l { @if $x == $v { @return $x found } } @for $i from 1 through length($l) { @if $i == $v { @return at $i } } @return none } .t { a: find(a b, b) find(a b, 2) find(a b, c) }
+@if null { .u { a: b } } @else if () { .u { a: empty-list } } @if 0 { .u { a: zero } } @if "" { .u { a: empty } } @if not not a { .u { a: b } } @else { .u { a: c } } @if 1 == 1px or 1 == 1 { .u { d: e } } @if (a: b) == (a: b) and (1, 2) == (1 2) { .u { f: g } } @else if 1 != 2 { .u { h: i } }
+<===> loops-many/output.css
+.a {
+  a: 6660 201;
+  b: 1 10;
+  c: 0px 90px;
+  d: -3 5;
+  e: 3px;
+  f: "a2";
+  g: 15;
+  h: 1 9;
+  i: 3 -4 2 -4 1 -4 0 0 3 -4 2 -4 1 -4;
+  j: 10;
+  k: 0.2125984252in 2;
+  l: -1;
+  m: 987 1597 1597;
+}
+
+.f3 {
+  a: 3;
+}
+
+.f2 {
+  a: 2;
+}
+
+.g {
+  a: 1px;
+}
+
+.g {
+  a: 2px;
+}
+
+.g {
+  a: 3px;
+}
+
+.i {
+  a: 1;
+}
+
+.j {
+  a: -1;
+}
+
+.j {
+  a: 0;
+}
+
+.j {
+  a: 1;
+}
+
+.k {
+  a: a 1;
+  b: 1;
+}
+
+.k {
+  a: b 2;
+  b: 2;
+}
+
+.l {
+  a: 1 2 3;
+}
+
+.l {
+  a: 4 5 null;
+}
+
+.l {
+  a: 6 null null;
+}
+
+.m {
+  a: a;
+}
+
+.o {
+  a: a (1 2) null;
+}
+
+.o {
+  a: b 3 null;
+}
+
+.p {
+  a: a;
+}
+
+.p {
+  a: b;
+}
+
+.q {
+  a: c d;
+}
+
+.q {
+  a: e f;
+}
+
+.r {
+  a: null;
+}
+
+.s {
+  a: 4 11 1;
+}
+
+.t {
+  a: b found at 2 none;
+}
+
+.u {
+  a: empty-list;
+}
+
+.u {
+  a: zero;
+}
+
+.u {
+  a: empty;
+}
+
+.u {
+  a: b;
+}
+
+.u {
+  d: e;
+}
+
+.u {
+  h: i;
+}
+<===> loops-many/warning
+DEPRECATION WARNING [strict-unary]: This operation is parsed as:
+
+    $i % -4 - $i % 4
+
+but you may have intended it to mean:
+
+    $i % -4 (-$i % 4)
+
+Add a space after - to clarify that it's meant to be a binary operation, or wrap
+it in parentheses to make it a unary operation. This will be an error in future
+versions of Sass.
+
+More info and automated migrator: https://sass-lang.com/d/strict-unary
+
+   ,
+12 |   $i: 7; $r: (); @while not ($i < 1) and true { $r: append($r, $i % 4 $i % -4 -$i % 4); $i: $i - 1; } i: $r;
+   |                                                                       ^^^^^^^^^^^^^^^
+   '
+    input.scss 12:71  root stylesheet
+
+DEPRECATION WARNING [slash-div]: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.
+
+Recommendation: math.div($i, 2) or calc($i / 2)
+
+More info and automated migrator: https://sass-lang.com/d/slash-div
+
+  ,
+4 |   $i: 1024; $n: 0; @while $i > 1 { $i: $i / 2; $n: $n + 1; } b: $i $n;
+  |                                        ^^^^^^
+  '
+    input.scss 4:40  root stylesheet
+
+DEPRECATION WARNING [new-global]: As of Dart Sass 2.0.0, !global assignments won't be able to declare new variables.
+
+Recommendation: add `$n: null` at the stylesheet root.
+
+  ,
+9 |   $i: 0; $n: 1; @while $i < 3 { $n: $n + $i !global; $i: $i + 1; }
+  |                                 ^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 9:33  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use list.append instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+   ,
+12 |   $i: 7; $r: (); @while not ($i < 1) and true { $r: append($r, $i % 4 $i % -4 -$i % 4); $i: $i - 1; } i: $r;
+   |                                                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   '
+    input.scss 12:53  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use list.nth instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+   ,
+19 | @each $e in (a: 1, b: 2) { .k { a: $e; b: nth($e, 2) } } @each $a, $b, $c in 1 2 3, (4 5), 6 { .l { a: inspect($a $b $c) } } @each $x in a { .m { a: $x } } @each $x in () { .n { a: b } } @each $k, $v, $w in (a: 1 2, b: 3) { .o { a: inspect($k $v $w) } } @each $x in [a, b] { .p { a: $x } } @each $a, $b in ((c d) (e f)) { .q { a: $a $b } } @each $x in null { .r { a: inspect($x) } }
+   |                                           ^^^^^^^^^^
+   '
+    input.scss 19:43  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use meta.inspect instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+   ,
+19 | @each $e in (a: 1, b: 2) { .k { a: $e; b: nth($e, 2) } } @each $a, $b, $c in 1 2 3, (4 5), 6 { .l { a: inspect($a $b $c) } } @each $x in a { .m { a: $x } } @each $x in () { .n { a: b } } @each $k, $v, $w in (a: 1 2, b: 3) { .o { a: inspect($k $v $w) } } @each $x in [a, b] { .p { a: $x } } @each $a, $b in ((c d) (e f)) { .q { a: $a $b } } @each $x in null { .r { a: inspect($x) } }
+   |                                                                                                        ^^^^^^^^^^^^^^^^^
+   '
+    input.scss 19:104  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use meta.inspect instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+   ,
+19 | @each $e in (a: 1, b: 2) { .k { a: $e; b: nth($e, 2) } } @each $a, $b, $c in 1 2 3, (4 5), 6 { .l { a: inspect($a $b $c) } } @each $x in a { .m { a: $x } } @each $x in () { .n { a: b } } @each $k, $v, $w in (a: 1 2, b: 3) { .o { a: inspect($k $v $w) } } @each $x in [a, b] { .p { a: $x } } @each $a, $b in ((c d) (e f)) { .q { a: $a $b } } @each $x in null { .r { a: inspect($x) } }
+   |                                                                                                                                                                                                                                         ^^^^^^^^^^^^^^^^^
+   '
+    input.scss 19:233  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use meta.inspect instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+   ,
+19 | @each $e in (a: 1, b: 2) { .k { a: $e; b: nth($e, 2) } } @each $a, $b, $c in 1 2 3, (4 5), 6 { .l { a: inspect($a $b $c) } } @each $x in a { .m { a: $x } } @each $x in () { .n { a: b } } @each $k, $v, $w in (a: 1 2, b: 3) { .o { a: inspect($k $v $w) } } @each $x in [a, b] { .p { a: $x } } @each $a, $b in ((c d) (e f)) { .q { a: $a $b } } @each $x in null { .r { a: inspect($x) } }
+   |                                                                                                                                                                                                                                                                                                                                                                                ^^^^^^^^^^^
+   '
+    input.scss 19:368  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use list.length instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+   ,
+21 | @function find($l, $v) { @each $x in $l { @if $x == $v { @return $x found } } @for $i from 1 through length($l) { @if $i == $v { @return at $i } } @return none } .t { a: find(a b, b) find(a b, 2) find(a b, c) }
+   |                                                                                                      ^^^^^^^^^^
+   '
+    input.scss 21:102  find()
+    input.scss 21:184  root stylesheet
+

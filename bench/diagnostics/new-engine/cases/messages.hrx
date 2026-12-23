@@ -5695,3 +5695,804 @@ More info and automated migrator: https://sass-lang.com/d/slash-div
   '
     input.scss 1:426  root stylesheet
 
+<===> division-recommended/input.scss
+@use "sass:list" as m;
+@function f($a...) { @return 6; }
+$x: 6;
+a {
+  b: ($x + 1) * 2 / 3;
+  b: 2 * ($x + 1) / 3;
+  b: -(1 + $x) / 2;
+  b: (1 - (2 - $x)) / 2;
+  b: (1 - 2 - $x) / 2;
+  b: ((1 - 2) - $x) / 2;
+  b: f($x + 1) / 2;
+  b: nth((1 2, 3), 2) / 2;
+  b: nth((1 2) (3 4), 1) / 2;
+  b: (1 < 2 or ($x and 2)) / 2;
+  b: f(1 -1) / 2;
+  b: f($x - 1) / $x;
+  b: map-get((a: 1 + 2), a) / 2;
+  b: url(a#{$x}b.png) / $x;
+  b: $x / (1 + 2);
+  b: $x / ($x / 3);
+  b: $x / $x / 3;
+  b: f(if(sass(true): 1; else: 2)) / 2;
+  b: str-length(#{a}b#{c}) / 2;
+  b: str-length("a#{b}\"c") / 2;
+  b: str-length('a\'\a b') / 2;
+  b: 1.5e-3 / $x;
+  b: .50 / $x;
+  b: f(not true) / 2;
+  b: f(+$x) / 2;
+  b: f(-$x) / 2;
+  b: f($x, ) / 2;
+  b: m.length(1) / 2;
+  b: f([1 2]) / 2;
+  b: f((1,)) / 2;
+  b: f(()) / 2;
+  b: f(#fff8, #ABC, Red) / 2;
+  b: f((1 2)...) / 2;
+  b: f(#{$x}-1) / 2;
+  b: f(/* c */ $x /* d */) / 2;
+  b: f($x // e
+    ) / 2;
+  b: f(
+    $x,
+    1
+  ) / 2;
+  b: (f(1) + f(2)) / (f(3) + 1);
+  b: f(1 == 2 != 3) / 2;
+  b: f(1 * (2 + 3) % 4) / 2;
+  b: f(1 + (2 * 3)) / 2;
+  b: f(calc(1px + 2em)) / 2;
+  b: f(max($x, 1)) / 2;
+  b: f(null, true) / 2;
+  b: f(!important) / 2;
+  b: percentage($x / 100);
+  b: round($x / 4) + 1;
+  b: [$x/2 1];
+  b: ($x/2, 1);
+  b: f($x/2);
+  c: a + $x / 2;
+  c: 1 - $x/2;
+}
+<===> division-recommended/output.css
+a {
+  b: 4.6666666667;
+  b: 4.6666666667;
+  b: -3.5;
+  b: 2.5;
+  b: -3.5;
+  b: -3.5;
+  b: 3;
+  b: 1.5;
+  b: 1 2/2;
+  b: true/2;
+  b: 3;
+  b: 1;
+  b: 1.5;
+  b: url(a6b.png)/6;
+  b: 2;
+  b: 3;
+  b: 0.3333333333;
+  b: 3;
+  b: 1.5;
+  b: 2;
+  b: 2;
+  b: 0.00025;
+  b: 0.0833333333;
+  b: 3;
+  b: 3;
+  b: 3;
+  b: 3;
+  b: 0.5;
+  b: 3;
+  b: 3;
+  b: 3;
+  b: 3;
+  b: 3;
+  b: 3;
+  b: 3;
+  b: 3;
+  b: 3;
+  b: 1.7142857143;
+  b: 3;
+  b: 3;
+  b: 3;
+  b: 3;
+  b: 3;
+  b: 3;
+  b: 3;
+  b: 6%;
+  b: 3;
+  b: [3 1];
+  b: 3, 1;
+  b: 6;
+  c: a3;
+  c: -2;
+}
+<===> division-recommended/warning
+DEPRECATION WARNING [slash-div]: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.
+
+Recommendation: math.div(($x + 1) * 2, 3) or calc(($x + 1) * 2 / 3)
+
+More info and automated migrator: https://sass-lang.com/d/slash-div
+
+  ,
+5 |   b: ($x + 1) * 2 / 3;
+  |      ^^^^^^^^^^^^^^^^
+  '
+    input.scss 5:6  root stylesheet
+
+DEPRECATION WARNING [slash-div]: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.
+
+Recommendation: math.div(2 * ($x + 1), 3) or calc(2 * ($x + 1) / 3)
+
+More info and automated migrator: https://sass-lang.com/d/slash-div
+
+  ,
+6 |   b: 2 * ($x + 1) / 3;
+  |      ^^^^^^^^^^^^^^^^
+  '
+    input.scss 6:6  root stylesheet
+
+DEPRECATION WARNING [slash-div]: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.
+
+Recommendation: math.div(-(1 + $x), 2) or calc(-1 * (1 + $x) / 2)
+
+More info and automated migrator: https://sass-lang.com/d/slash-div
+
+  ,
+7 |   b: -(1 + $x) / 2;
+  |      ^^^^^^^^^^^^^
+  '
+    input.scss 7:6  root stylesheet
+
+DEPRECATION WARNING [slash-div]: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.
+
+Recommendation: math.div(1 - (2 - $x), 2) or calc((1 - (2 - $x)) / 2)
+
+More info and automated migrator: https://sass-lang.com/d/slash-div
+
+  ,
+8 |   b: (1 - (2 - $x)) / 2;
+  |      ^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 8:6  root stylesheet
+
+DEPRECATION WARNING [slash-div]: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.
+
+Recommendation: math.div(1 - 2 - $x, 2) or calc((1 - 2 - $x) / 2)
+
+More info and automated migrator: https://sass-lang.com/d/slash-div
+
+  ,
+9 |   b: (1 - 2 - $x) / 2;
+  |      ^^^^^^^^^^^^^^^^
+  '
+    input.scss 9:6  root stylesheet
+
+DEPRECATION WARNING [slash-div]: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.
+
+Recommendation: math.div((1 - 2) - $x, 2) or calc(((1 - 2) - $x) / 2)
+
+More info and automated migrator: https://sass-lang.com/d/slash-div
+
+   ,
+10 |   b: ((1 - 2) - $x) / 2;
+   |      ^^^^^^^^^^^^^^^^^^
+   '
+    input.scss 10:6  root stylesheet
+
+DEPRECATION WARNING [slash-div]: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.
+
+Recommendation: math.div(f($x + 1), 2) or calc(f($x + 1) / 2)
+
+More info and automated migrator: https://sass-lang.com/d/slash-div
+
+   ,
+11 |   b: f($x + 1) / 2;
+   |      ^^^^^^^^^^^^^
+   '
+    input.scss 11:6  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use list.nth instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+   ,
+12 |   b: nth((1 2, 3), 2) / 2;
+   |      ^^^^^^^^^^^^^^^^
+   '
+    input.scss 12:6  root stylesheet
+
+DEPRECATION WARNING [slash-div]: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.
+
+Recommendation: math.div(nth((1 2, 3), 2), 2) or calc(nth((1 2, 3), 2) / 2)
+
+More info and automated migrator: https://sass-lang.com/d/slash-div
+
+   ,
+12 |   b: nth((1 2, 3), 2) / 2;
+   |      ^^^^^^^^^^^^^^^^^^^^
+   '
+    input.scss 12:6  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use list.nth instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+   ,
+13 |   b: nth((1 2) (3 4), 1) / 2;
+   |      ^^^^^^^^^^^^^^^^^^^
+   '
+    input.scss 13:6  root stylesheet
+
+DEPRECATION WARNING [slash-div]: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.
+
+Recommendation: math.div(f(1 -1), 2) or calc(f(1 -1) / 2)
+
+More info and automated migrator: https://sass-lang.com/d/slash-div
+
+   ,
+15 |   b: f(1 -1) / 2;
+   |      ^^^^^^^^^^^
+   '
+    input.scss 15:6  root stylesheet
+
+DEPRECATION WARNING [slash-div]: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.
+
+Recommendation: math.div(f($x - 1), $x) or calc(f($x - 1) / $x)
+
+More info and automated migrator: https://sass-lang.com/d/slash-div
+
+   ,
+16 |   b: f($x - 1) / $x;
+   |      ^^^^^^^^^^^^^^
+   '
+    input.scss 16:6  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use map.get instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+   ,
+17 |   b: map-get((a: 1 + 2), a) / 2;
+   |      ^^^^^^^^^^^^^^^^^^^^^^
+   '
+    input.scss 17:6  root stylesheet
+
+DEPRECATION WARNING [slash-div]: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.
+
+Recommendation: math.div(map-get((a: 1 + 2), a), 2) or calc(map-get((a: 1 + 2), a) / 2)
+
+More info and automated migrator: https://sass-lang.com/d/slash-div
+
+   ,
+17 |   b: map-get((a: 1 + 2), a) / 2;
+   |      ^^^^^^^^^^^^^^^^^^^^^^^^^^
+   '
+    input.scss 17:6  root stylesheet
+
+DEPRECATION WARNING [slash-div]: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.
+
+Recommendation: math.div($x, 1 + 2) or calc($x / (1 + 2))
+
+More info and automated migrator: https://sass-lang.com/d/slash-div
+
+   ,
+19 |   b: $x / (1 + 2);
+   |      ^^^^^^^^^^^^
+   '
+    input.scss 19:6  root stylesheet
+
+DEPRECATION WARNING [slash-div]: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.
+
+Recommendation: math.div($x, 3) or calc($x / 3)
+
+More info and automated migrator: https://sass-lang.com/d/slash-div
+
+   ,
+20 |   b: $x / ($x / 3);
+   |            ^^^^^^
+   '
+    input.scss 20:12  root stylesheet
+
+DEPRECATION WARNING [slash-div]: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.
+
+Recommendation: math.div($x, $x / 3) or calc($x / ($x / 3))
+
+More info and automated migrator: https://sass-lang.com/d/slash-div
+
+   ,
+20 |   b: $x / ($x / 3);
+   |      ^^^^^^^^^^^^^
+   '
+    input.scss 20:6  root stylesheet
+
+DEPRECATION WARNING [slash-div]: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.
+
+Recommendation: math.div($x, $x) or calc($x / $x)
+
+More info and automated migrator: https://sass-lang.com/d/slash-div
+
+   ,
+21 |   b: $x / $x / 3;
+   |      ^^^^^^^
+   '
+    input.scss 21:6  root stylesheet
+
+DEPRECATION WARNING [slash-div]: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.
+
+Recommendation: math.div(math.div($x, $x), 3) or calc($x / $x / 3)
+
+More info and automated migrator: https://sass-lang.com/d/slash-div
+
+   ,
+21 |   b: $x / $x / 3;
+   |      ^^^^^^^^^^^
+   '
+    input.scss 21:6  root stylesheet
+
+DEPRECATION WARNING [slash-div]: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.
+
+Recommendation: math.div(f(if(sass(true): 1; else: 2)), 2) or calc(f(if(sass(true): 1; else: 2)) / 2)
+
+More info and automated migrator: https://sass-lang.com/d/slash-div
+
+   ,
+22 |   b: f(if(sass(true): 1; else: 2)) / 2;
+   |      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   '
+    input.scss 22:6  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use string.length instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+   ,
+23 |   b: str-length(#{a}b#{c}) / 2;
+   |      ^^^^^^^^^^^^^^^^^^^^^
+   '
+    input.scss 23:6  root stylesheet
+
+DEPRECATION WARNING [slash-div]: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.
+
+Recommendation: math.div(str-length(#{a}b#{c}), 2) or calc(str-length(#{a}b#{c}) / 2)
+
+More info and automated migrator: https://sass-lang.com/d/slash-div
+
+   ,
+23 |   b: str-length(#{a}b#{c}) / 2;
+   |      ^^^^^^^^^^^^^^^^^^^^^^^^^
+   '
+    input.scss 23:6  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use string.length instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+   ,
+24 |   b: str-length("a#{b}\"c") / 2;
+   |      ^^^^^^^^^^^^^^^^^^^^^^
+   '
+    input.scss 24:6  root stylesheet
+
+DEPRECATION WARNING [slash-div]: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.
+
+Recommendation: math.div(str-length('a#{b}"c'), 2) or calc(str-length('a#{b}"c') / 2)
+
+More info and automated migrator: https://sass-lang.com/d/slash-div
+
+   ,
+24 |   b: str-length("a#{b}\"c") / 2;
+   |      ^^^^^^^^^^^^^^^^^^^^^^^^^^
+   '
+    input.scss 24:6  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use string.length instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+   ,
+25 |   b: str-length('a\'\a b') / 2;
+   |      ^^^^^^^^^^^^^^^^^^^^^
+   '
+    input.scss 25:6  root stylesheet
+
+DEPRECATION WARNING [slash-div]: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.
+
+Recommendation: math.div(str-length("a'\a b"), 2) or calc(str-length("a'\a b") / 2)
+
+More info and automated migrator: https://sass-lang.com/d/slash-div
+
+   ,
+25 |   b: str-length('a\'\a b') / 2;
+   |      ^^^^^^^^^^^^^^^^^^^^^^^^^
+   '
+    input.scss 25:6  root stylesheet
+
+DEPRECATION WARNING [slash-div]: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.
+
+Recommendation: math.div(0.0015, $x) or calc(0.0015 / $x)
+
+More info and automated migrator: https://sass-lang.com/d/slash-div
+
+   ,
+26 |   b: 1.5e-3 / $x;
+   |      ^^^^^^^^^^^
+   '
+    input.scss 26:6  root stylesheet
+
+DEPRECATION WARNING [slash-div]: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.
+
+Recommendation: math.div(0.5, $x) or calc(0.5 / $x)
+
+More info and automated migrator: https://sass-lang.com/d/slash-div
+
+   ,
+27 |   b: .50 / $x;
+   |      ^^^^^^^^
+   '
+    input.scss 27:6  root stylesheet
+
+DEPRECATION WARNING [slash-div]: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.
+
+Recommendation: math.div(f(not true), 2) or calc(f(not true) / 2)
+
+More info and automated migrator: https://sass-lang.com/d/slash-div
+
+   ,
+28 |   b: f(not true) / 2;
+   |      ^^^^^^^^^^^^^^^
+   '
+    input.scss 28:6  root stylesheet
+
+DEPRECATION WARNING [slash-div]: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.
+
+Recommendation: math.div(f(+$x), 2) or calc(f($x) / 2)
+
+More info and automated migrator: https://sass-lang.com/d/slash-div
+
+   ,
+29 |   b: f(+$x) / 2;
+   |      ^^^^^^^^^^
+   '
+    input.scss 29:6  root stylesheet
+
+DEPRECATION WARNING [slash-div]: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.
+
+Recommendation: math.div(f(-$x), 2) or calc(f(-1 * $x) / 2)
+
+More info and automated migrator: https://sass-lang.com/d/slash-div
+
+   ,
+30 |   b: f(-$x) / 2;
+   |      ^^^^^^^^^^
+   '
+    input.scss 30:6  root stylesheet
+
+DEPRECATION WARNING [slash-div]: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.
+
+Recommendation: math.div(f($x), 2) or calc(f($x) / 2)
+
+More info and automated migrator: https://sass-lang.com/d/slash-div
+
+   ,
+31 |   b: f($x, ) / 2;
+   |      ^^^^^^^^^^^
+   '
+    input.scss 31:6  root stylesheet
+
+DEPRECATION WARNING [slash-div]: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.
+
+Recommendation: math.div(m.length(1), 2) or calc(m.length(1) / 2)
+
+More info and automated migrator: https://sass-lang.com/d/slash-div
+
+   ,
+32 |   b: m.length(1) / 2;
+   |      ^^^^^^^^^^^^^^^
+   '
+    input.scss 32:6  root stylesheet
+
+DEPRECATION WARNING [slash-div]: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.
+
+Recommendation: math.div(f([1 2]), 2) or calc(f([1 2]) / 2)
+
+More info and automated migrator: https://sass-lang.com/d/slash-div
+
+   ,
+33 |   b: f([1 2]) / 2;
+   |      ^^^^^^^^^^^^
+   '
+    input.scss 33:6  root stylesheet
+
+DEPRECATION WARNING [slash-div]: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.
+
+Recommendation: math.div(f(((1,))), 2) or calc(f(((1,))) / 2)
+
+More info and automated migrator: https://sass-lang.com/d/slash-div
+
+   ,
+34 |   b: f((1,)) / 2;
+   |      ^^^^^^^^^^^
+   '
+    input.scss 34:6  root stylesheet
+
+DEPRECATION WARNING [slash-div]: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.
+
+Recommendation: math.div(f(()), 2) or calc(f(()) / 2)
+
+More info and automated migrator: https://sass-lang.com/d/slash-div
+
+   ,
+35 |   b: f(()) / 2;
+   |      ^^^^^^^^^
+   '
+    input.scss 35:6  root stylesheet
+
+DEPRECATION WARNING [slash-div]: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.
+
+Recommendation: math.div(f(rgba(255, 255, 255, 0.5333333333333333), #ABC, Red), 2) or calc(f(rgba(255, 255, 255, 0.5333333333333333), #ABC, Red) / 2)
+
+More info and automated migrator: https://sass-lang.com/d/slash-div
+
+   ,
+36 |   b: f(#fff8, #ABC, Red) / 2;
+   |      ^^^^^^^^^^^^^^^^^^^^^^^
+   '
+    input.scss 36:6  root stylesheet
+
+DEPRECATION WARNING [slash-div]: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.
+
+Recommendation: math.div(f((1 2)...), 2) or calc(f((1 2)...) / 2)
+
+More info and automated migrator: https://sass-lang.com/d/slash-div
+
+   ,
+37 |   b: f((1 2)...) / 2;
+   |      ^^^^^^^^^^^^^^^
+   '
+    input.scss 37:6  root stylesheet
+
+DEPRECATION WARNING [slash-div]: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.
+
+Recommendation: math.div(f(#{$x}-1), 2) or calc(f(#{$x}-1) / 2)
+
+More info and automated migrator: https://sass-lang.com/d/slash-div
+
+   ,
+38 |   b: f(#{$x}-1) / 2;
+   |      ^^^^^^^^^^^^^^
+   '
+    input.scss 38:6  root stylesheet
+
+DEPRECATION WARNING [slash-div]: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.
+
+Recommendation: math.div(f($x), 2) or calc(f($x) / 2)
+
+More info and automated migrator: https://sass-lang.com/d/slash-div
+
+   ,
+39 |   b: f(/* c */ $x /* d */) / 2;
+   |      ^^^^^^^^^^^^^^^^^^^^^^^^^
+   '
+    input.scss 39:6  root stylesheet
+
+DEPRECATION WARNING [slash-div]: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.
+
+Recommendation: math.div(f($x), 2) or calc(f($x) / 2)
+
+More info and automated migrator: https://sass-lang.com/d/slash-div
+
+   ,
+40 |     b: f($x // e
+   | ,------^
+41 | |     ) / 2;
+   | '---------^
+   '
+    input.scss 40:6  root stylesheet
+
+DEPRECATION WARNING [slash-div]: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.
+
+Recommendation: math.div(f($x, 1), 2) or calc(f($x, 1) / 2)
+
+More info and automated migrator: https://sass-lang.com/d/slash-div
+
+   ,
+42 |     b: f(
+   | ,------^
+43 | |     $x,
+44 | |     1
+45 | |   ) / 2;
+   | '-------^
+   '
+    input.scss 42:6  root stylesheet
+
+DEPRECATION WARNING [slash-div]: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.
+
+Recommendation: math.div(f(1) + f(2), f(3) + 1) or calc((f(1) + f(2)) / (f(3) + 1))
+
+More info and automated migrator: https://sass-lang.com/d/slash-div
+
+   ,
+46 |   b: (f(1) + f(2)) / (f(3) + 1);
+   |      ^^^^^^^^^^^^^^^^^^^^^^^^^^
+   '
+    input.scss 46:6  root stylesheet
+
+DEPRECATION WARNING [slash-div]: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.
+
+Recommendation: math.div(f(1 == 2 != 3), 2) or calc(f(1 == 2 != 3) / 2)
+
+More info and automated migrator: https://sass-lang.com/d/slash-div
+
+   ,
+47 |   b: f(1 == 2 != 3) / 2;
+   |      ^^^^^^^^^^^^^^^^^^
+   '
+    input.scss 47:6  root stylesheet
+
+DEPRECATION WARNING [slash-div]: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.
+
+Recommendation: math.div(f(1 * (2 + 3) % 4), 2) or calc(f(math.max(1 * (2 + 3) % 4)) / 2)
+
+More info and automated migrator: https://sass-lang.com/d/slash-div
+
+   ,
+48 |   b: f(1 * (2 + 3) % 4) / 2;
+   |      ^^^^^^^^^^^^^^^^^^^^^^
+   '
+    input.scss 48:6  root stylesheet
+
+DEPRECATION WARNING [slash-div]: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.
+
+Recommendation: math.div(f(1 + (2 * 3)), 2) or calc(f(1 + (2 * 3)) / 2)
+
+More info and automated migrator: https://sass-lang.com/d/slash-div
+
+   ,
+49 |   b: f(1 + (2 * 3)) / 2;
+   |      ^^^^^^^^^^^^^^^^^^
+   '
+    input.scss 49:6  root stylesheet
+
+DEPRECATION WARNING [slash-div]: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.
+
+Recommendation: math.div(f(calc(1px + 2em)), 2) or calc(f(calc(1px + 2em)) / 2)
+
+More info and automated migrator: https://sass-lang.com/d/slash-div
+
+   ,
+50 |   b: f(calc(1px + 2em)) / 2;
+   |      ^^^^^^^^^^^^^^^^^^^^^^
+   '
+    input.scss 50:6  root stylesheet
+
+DEPRECATION WARNING [slash-div]: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.
+
+Recommendation: math.div(f(max($x, 1)), 2) or calc(f(max($x, 1)) / 2)
+
+More info and automated migrator: https://sass-lang.com/d/slash-div
+
+   ,
+51 |   b: f(max($x, 1)) / 2;
+   |      ^^^^^^^^^^^^^^^^^
+   '
+    input.scss 51:6  root stylesheet
+
+DEPRECATION WARNING [slash-div]: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.
+
+Recommendation: math.div(f(null, true), 2) or calc(f(null, true) / 2)
+
+More info and automated migrator: https://sass-lang.com/d/slash-div
+
+   ,
+52 |   b: f(null, true) / 2;
+   |      ^^^^^^^^^^^^^^^^^
+   '
+    input.scss 52:6  root stylesheet
+
+DEPRECATION WARNING [slash-div]: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.
+
+Recommendation: math.div(f(!important), 2) or calc(f(!important) / 2)
+
+More info and automated migrator: https://sass-lang.com/d/slash-div
+
+   ,
+53 |   b: f(!important) / 2;
+   |      ^^^^^^^^^^^^^^^^^
+   '
+    input.scss 53:6  root stylesheet
+
+DEPRECATION WARNING [slash-div]: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.
+
+Recommendation: math.div($x, 100) or calc($x / 100)
+
+More info and automated migrator: https://sass-lang.com/d/slash-div
+
+   ,
+54 |   b: percentage($x / 100);
+   |                 ^^^^^^^^
+   '
+    input.scss 54:17  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use math.percentage instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+   ,
+54 |   b: percentage($x / 100);
+   |      ^^^^^^^^^^^^^^^^^^^^
+   '
+    input.scss 54:6  root stylesheet
+
+DEPRECATION WARNING [slash-div]: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.
+
+Recommendation: math.div($x, 2) or calc($x / 2)
+
+More info and automated migrator: https://sass-lang.com/d/slash-div
+
+   ,
+56 |   b: [$x/2 1];
+   |       ^^^^
+   '
+    input.scss 56:7  root stylesheet
+
+DEPRECATION WARNING [slash-div]: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.
+
+Recommendation: math.div($x, 2) or calc($x / 2)
+
+More info and automated migrator: https://sass-lang.com/d/slash-div
+
+   ,
+57 |   b: ($x/2, 1);
+   |       ^^^^
+   '
+    input.scss 57:7  root stylesheet
+
+DEPRECATION WARNING [slash-div]: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.
+
+Recommendation: math.div($x, 2) or calc($x / 2)
+
+More info and automated migrator: https://sass-lang.com/d/slash-div
+
+   ,
+58 |   b: f($x/2);
+   |        ^^^^
+   '
+    input.scss 58:8  root stylesheet
+
+DEPRECATION WARNING [slash-div]: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.
+
+Recommendation: math.div($x, 2) or calc($x / 2)
+
+More info and automated migrator: https://sass-lang.com/d/slash-div
+
+   ,
+59 |   c: a + $x / 2;
+   |          ^^^^^^
+   '
+    input.scss 59:10  root stylesheet
+
+DEPRECATION WARNING [slash-div]: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.
+
+Recommendation: math.div($x, 2) or calc($x / 2)
+
+More info and automated migrator: https://sass-lang.com/d/slash-div
+
+   ,
+60 |   c: 1 - $x/2;
+   |          ^^^^
+   '
+    input.scss 60:10  root stylesheet
+

@@ -1646,3 +1646,347 @@ More info: https://sass-lang.com/d/bogus-combinators
 
 <===> imported-into-rules/_rules.scss
 /* one */ .r { a: b; .s & { c: d } } a:hover > b { c: d } @media (a: b) { .m { g: h } } @supports (x: y) { .sup { i: j } } @keyframes k { 0% { a: b } } @font-face { src: x } @at-root .root { k: l } @at-root { .root-2 { k: l } } > .child { m: n } @page { margin: 1 }
+<===> forwarded-in-parts/input.scss
+@use "all" as * with ($a: 1);
+@use "shown" as s;
+@use "sass:meta";
+.x { a: $a; b: $p-b; c: s.$a; d: s.f(1); e: p-f(1); @include p-m; @include s.m { x: y } f: meta.inspect(meta.module-variables("s")) meta.inspect(meta.module-functions("s")) meta.variable-exists("p-c") meta.function-exists("p-f") meta.mixin-exists("p-m") meta.global-variable-exists("a", "s"); }
+$a: 10; $p-b: 11; s.$a: 12;
+.y { a: $a; b: $p-b; c: s.$a; d: s.f(1); e: p-f(1); f: p-get() s.get(); }
+<===> forwarded-in-parts/output.css
+.x {
+  a: 1;
+  b: b;
+  c: 1;
+  d: 1 1 b 6;
+  e: 1 1 b 6;
+  m: 1;
+  m: 1;
+  x: y;
+  f: ("a": 1, "c": 5) ("f": get-function("f"), "get": get-function("get"), "get-a": get-function("get-a"), "hidden": get-function("hidden")) true true true true;
+}
+
+.y {
+  a: 12;
+  b: 11;
+  c: 12;
+  d: 1 12 11 6;
+  e: 1 12 11 6;
+  f: 12 11 12 11;
+}
+<===> forwarded-in-parts/_all.scss
+@forward "one" show $a, get-a;
+@forward "one" as p-* hide $p-a, p-hidden;
+<===> forwarded-in-parts/_shown.scss
+@forward "one" hide $b, $c;
+@use "one";
+$c: 5 !default;
+one.$c: 6;
+<===> forwarded-in-parts/_one.scss
+$a: a !default; $b: b !default; $c: c !default; $_private: 1;
+@function f($x) { @return $x $a $b $c }
+@function get() { @return $a $b }
+@function get-a() { @return $a }
+@function hidden() { @return $a }
+@mixin m { m: $a; @content; }
+<===> configured-with-null/input.scss
+@use "one" with ($a: null, $b: false, $c: (x: 1 2, y: "z"));
+@use "sass:meta";
+.x { a: meta.inspect(one.$a); b: one.$b; c: meta.inspect(one.$c); d: one.$d; }
+<===> configured-with-null/output.css
+.x {
+  a: 1;
+  b: false;
+  c: (x: 1 2, y: "z");
+  d: 1;
+}
+<===> configured-with-null/_one.scss
+$a: 1 !default; $b: 2 !default; $c: 3 !default; $d: $a !default; $d: later !default;
+<===> functions-that-read-globals/input.scss
+@use "sass:map";
+$theme: (a: 1, b: 2); $mode: light; $count: 0;
+@function get($k) { @return map.get($theme, $k) }
+@function mode() { @return if(sass($mode == light): white; else: black) }
+@function next() { $count: $count + 1 !global; @return $count }
+@function default($a, $b: $mode, $c: $a + 1) { @return $a $b $c }
+@function deep($k) { @return get($k) mode() }
+@function loop($n) { $out: (); @for $i from 1 through $n { $out: append($out, $i * $count); } @return $out }
+.a { a: get(a) get(a); b: mode() mode(); c: next() next() next(); d: default(1) default(1); e: deep(a); f: loop(3); }
+$theme: (a: 3); $mode: dark;
+.b { a: get(a) get(a); b: mode(); c: next(); d: default(1) default(1, $c: 5) default($b: 2, $a: 1); e: deep(a) deep(b); f: loop(3); }
+@each $m in light, dark, light { $mode: $m !global; .#{$m} { a: mode() deep(a) default(2); } }
+<===> functions-that-read-globals/output.css
+.a {
+  a: 1 1;
+  b: white white;
+  c: 1 2 3;
+  d: 1 light 2 1 light 2;
+  e: 1 white;
+  f: 3 6 9;
+}
+
+.b {
+  a: 3 3;
+  b: black;
+  c: 4;
+  d: 1 dark 2 1 dark 5 1 2 2;
+  e: 3 black black;
+  f: 4 8 12;
+}
+
+.light {
+  a: white 3 white 2 light 3;
+}
+
+.dark {
+  a: black 3 black 2 dark 3;
+}
+
+.light {
+  a: white 3 white 2 light 3;
+}
+<===> functions-that-read-globals/warning
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use list.append instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+8 | @function loop($n) { $out: (); @for $i from 1 through $n { $out: append($out, $i * $count); } @return $out }
+  |                                                                  ^^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 8:66   loop()
+    input.scss 9:108  root stylesheet
+
+<===> imported-with-defaults/input.scss
+$a: 1; $b: null; $map: (x: 1);
+@import "lib"; @import "lib";
+.x { a: $a; b: $b; c: $c; d: map-get($map, y); }
+.y { $a: 5; @import "lib"; a: $a $c; }
+<===> imported-with-defaults/output.css
+.lib {
+  a: 1 3 4;
+}
+
+.lib {
+  a: 1 3 4;
+}
+
+.x {
+  a: 1;
+  b: 3;
+  c: 4;
+  d: 3;
+}
+
+.y .lib {
+  a: 5 3 4;
+}
+.y {
+  a: 5 4;
+}
+<===> imported-with-defaults/warning
+DEPRECATION WARNING [import]: Sass @import rules are deprecated and will be removed in Dart Sass 3.0.0.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+2 | @import "lib"; @import "lib";
+  |         ^^^^^
+  '
+    input.scss 2:9  root stylesheet
+
+DEPRECATION WARNING [import]: Sass @import rules are deprecated and will be removed in Dart Sass 3.0.0.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+2 | @import "lib"; @import "lib";
+  |                        ^^^^^
+  '
+    input.scss 2:24  root stylesheet
+
+DEPRECATION WARNING [import]: Sass @import rules are deprecated and will be removed in Dart Sass 3.0.0.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+4 | .y { $a: 5; @import "lib"; a: $a $c; }
+  |                     ^^^^^
+  '
+    input.scss 4:21  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use map.merge instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+1 | $a: 2 !default; $b: 3 !default; $c: $a + $b !default; $map: map-merge((x: 2, y: 3), $map) !default; $map: map-merge((x: 2, y: 3), $map);
+  |                                                                                                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+    _lib.scss 1:107  @import
+    input.scss 2:9   root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use map.get instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+3 | .x { a: $a; b: $b; c: $c; d: map-get($map, y); }
+  |                              ^^^^^^^^^^^^^^^^
+  '
+    input.scss 3:30  root stylesheet
+
+<===> imported-with-defaults/_lib.scss
+$a: 2 !default; $b: 3 !default; $c: $a + $b !default; $map: map-merge((x: 2, y: 3), $map) !default; $map: map-merge((x: 2, y: 3), $map);
+@function show() { @return $a $b $c }
+.lib { a: show(); }
+<===> references-to-local-functions/input.scss
+@use "sass:meta"; @use "sass:list"; @use "sass:map";
+@mixin run($fn, $args...) { a: meta.call($fn, $args...); }
+@mixin wrap($m, $args...) { @include meta.apply($m, $args...) { from: wrap; } }
+@mixin named($a, $b: 2, $rest...) { named: $a $b $rest; map: meta.inspect(meta.keywords($rest)); @content; }
+.a { $x: 1; @function local($y: 5) { @return $x $y } $f: meta.get-function("local"); $x: 2; a: meta.call($f) meta.call($f, 3) meta.call($f, $y: 4); @include run($f); @include run($f, 7);
+  @mixin inside($z) { z: $z $x; @content; } $m: meta.get-mixin("inside"); $x: 3; @include wrap($m, 1); @include wrap($m, $z: 2);
+  @include wrap(meta.get-mixin("named"), 1, 2, 3, $k: 4); @include wrap(meta.get-mixin("named"), $b: 1, $a: 3); }
+@each $f, $rest in (get-function("nth"): (2,), get-function("length"): (), get-function("inspect"): (), get-function("append"): (d, comma)) { .b { a: call($f, (a b c), $rest...); } }
+<===> references-to-local-functions/output.css
+.a {
+  a: 2 5 2 3 2 4;
+  a: 2 5;
+  a: 2 7;
+  z: 1 3;
+  from: wrap;
+  z: 2 3;
+  from: wrap;
+  named: 1 2 3;
+  map: (k: 4);
+  from: wrap;
+  named: 3 1;
+  map: ();
+  from: wrap;
+}
+
+.b {
+  a: b;
+}
+
+.b {
+  a: 3;
+}
+
+.b {
+  a: a b c;
+}
+
+.b {
+  a: a, b, c, d;
+}
+<===> references-to-local-functions/warning
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use meta.get-function instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+8 | @each $f, $rest in (get-function("nth"): (2,), get-function("length"): (), get-function("inspect"): (), get-function("append"): (d, comma)) { .b { a: call($f, (a b c), $rest...); } }
+  |                     ^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 8:21  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use meta.get-function instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+8 | @each $f, $rest in (get-function("nth"): (2,), get-function("length"): (), get-function("inspect"): (), get-function("append"): (d, comma)) { .b { a: call($f, (a b c), $rest...); } }
+  |                                                ^^^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 8:48  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use meta.get-function instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+8 | @each $f, $rest in (get-function("nth"): (2,), get-function("length"): (), get-function("inspect"): (), get-function("append"): (d, comma)) { .b { a: call($f, (a b c), $rest...); } }
+  |                                                                            ^^^^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 8:76  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use meta.get-function instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+8 | @each $f, $rest in (get-function("nth"): (2,), get-function("length"): (), get-function("inspect"): (), get-function("append"): (d, comma)) { .b { a: call($f, (a b c), $rest...); } }
+  |                                                                                                         ^^^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 8:105  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use meta.call instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+8 | @each $f, $rest in (get-function("nth"): (2,), get-function("length"): (), get-function("inspect"): (), get-function("append"): (d, comma)) { .b { a: call($f, (a b c), $rest...); } }
+  |                                                                                                                                                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 8:151  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use list.nth instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+8 | @each $f, $rest in (get-function("nth"): (2,), get-function("length"): (), get-function("inspect"): (), get-function("append"): (d, comma)) { .b { a: call($f, (a b c), $rest...); } }
+  |                                                                                                                                                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 8:151  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use list.length instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+8 | @each $f, $rest in (get-function("nth"): (2,), get-function("length"): (), get-function("inspect"): (), get-function("append"): (d, comma)) { .b { a: call($f, (a b c), $rest...); } }
+  |                                                                                                                                                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 8:151  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use meta.inspect instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+8 | @each $f, $rest in (get-function("nth"): (2,), get-function("length"): (), get-function("inspect"): (), get-function("append"): (d, comma)) { .b { a: call($f, (a b c), $rest...); } }
+  |                                                                                                                                                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 8:151  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use list.append instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+8 | @each $f, $rest in (get-function("nth"): (2,), get-function("length"): (), get-function("inspect"): (), get-function("append"): (d, comma)) { .b { a: call($f, (a b c), $rest...); } }
+  |                                                                                                                                                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 8:151  root stylesheet
+
+<===> loaded-everywhere/input.scss
+@use "sass:meta";
+.a { x: { @include meta.load-css("plain"); } }
+<===> loaded-everywhere/output.css
+<===> loaded-everywhere/_plain.scss
+$x: 1;

@@ -1057,3 +1057,144 @@ Error: Expected expression.
   input.scss 1:1  root stylesheet
 <===> css-with-empty-value/a.css
 a { b: foo(,); }
+<===> up-and-down/input.scss
+@use "dir/deep/one"; @import "./dir/../dir/two", "dir//two.scss"; @use "sass:meta"; .x { @include meta.load-css("dir/deep/../two"); }
+<===> up-and-down/error
+Error: @use rules must be written before any other rules.
+  ,
+1 | @use "dir/deep/one"; @import "./dir/../dir/two", "dir//two.scss"; @use "sass:meta"; .x { @include meta.load-css("dir/deep/../two"); }
+  |                                                                   ^^^^^^^^^^^^^^^^
+  '
+  input.scss 1:67  root stylesheet
+<===> up-and-down/dir/deep/_one.scss
+@use "../two"; @use "./three"; @use "../../other/four"; .one { a: b } @warn "in one";
+<===> up-and-down/dir/deep/_three.scss
+@forward "../two"; .three { a: b }
+<===> up-and-down/dir/_two.scss
+@charset "utf-8"; .two { a: b } @debug "in two";
+<===> up-and-down/other/_four/_index.scss
+@charset "utf-8"; @use "five"; .four { a: b }
+<===> up-and-down/other/_four/five.sass
+@charset "utf-8"
+.five
+  a: b
+<===> error-up/input.scss
+@use "dir/one";
+<===> error-up/error
+Error: Undefined mixin.
+  ,
+2 | /     @include missing($a,
+3 | |         "éé");  // é
+  | '-------------^
+  '
+  other/_two.scss 2:2  @use
+  dir/_one.scss 1:1    @use
+  input.scss 1:1       root stylesheet
+<===> error-up/dir/_one.scss
+@use "../other/two";
+<===> error-up/other/_two.scss
+a { b: c }
+	@include missing($a,
+		"éé");  // é
+<===> error-lines/input.scss
+@use "lib" as *;
+.a {
+  @include m(1,
+    2,
+      3
+  );
+}
+<===> error-lines/error
+Error: Only 2 arguments allowed, but 3 were passed.
+  ,--> input.scss
+3 | /   @include m(1,
+4 | |     2,
+5 | |       3
+6 | |   );
+  | '---^ invocation
+  '
+  ,--> _lib.scss
+1 |   @mixin m(
+  | ,--------^
+2 | |   $a,
+3 | |     $b
+4 | | ) {
+  | '-^ declaration
+  '
+  input.scss 3:3  m()
+  input.scss 3:3  root stylesheet
+<===> error-lines/_lib.scss
+@mixin m(
+  $a,
+	$b
+) {
+  x: y;
+}
+<===> error-lines-nested/input.scss
+@mixin m($a, $b) { x: y } .a { @include m(1, 2,
+  3,
+
+  4); }
+<===> error-lines-nested/error
+Error: Only 2 arguments allowed, but 4 were passed.
+  ,
+1 |   @mixin m($a, $b) { x: y } .a { @include m(1, 2,
+  | ,--------------------------------^
+  | |        ========= declaration
+2 | |   3,
+3 | | 
+4 | |   4); }
+  | '----^ invocation
+  '
+  input.scss 1:32  m()
+  input.scss 1:32  root stylesheet
+<===> error-long-expression/input.scss
+.a {
+  b: (1px +
+    2px +
+
+    3s) * 2;
+}
+<===> error-long-expression/error
+Error: 3px and 3s have incompatible units.
+  ,
+2 |     b: (1px +
+  | ,-------^
+3 | |     2px +
+4 | | 
+5 | |     3s) * 2;
+  | '------^
+  '
+  input.scss 2:7  root stylesheet
+<===> error-windows/input.scss
+@use "lib";
+.a {
+  @include lib.m(1,
+    2);
+}
+<===> error-windows/error
+Error: Only 0 arguments allowed, but 2 were passed.
+  ,--> input.scss
+3 | /   @include lib.m(1,
+4 | |     2);
+  | '------^ invocation
+  '
+  ,--> _lib.scss
+1 |   @mixin m() {
+  |          === declaration
+  '
+  input.scss 3:3  m()
+  input.scss 3:3  root stylesheet
+<===> error-windows/_lib.scss
+@mixin m() {
+  a: b;
+}
+<===> error-wide/input.scss
+.中文 { a: "😀"; b: "😀é" + $missing; }
+<===> error-wide/error
+Error: Undefined variable.
+  ,
+1 | .中文 { a: "😀"; b: "😀é" + $missing; }
+  |                           ^^^^^^^^
+  '
+  input.scss 1:27  root stylesheet

@@ -1562,3 +1562,381 @@ More info and automated migrator: https://sass-lang.com/d/import
   '
     input.scss 2:476  root stylesheet
 
+<===> grays-and-ranges/input.scss
+@use "sass:color"; @use "sass:meta"; $g: #808080;
+a { a: color.hue($g) color.saturation($g) color.lightness($g) color.channel($g, "hue", $space: hsl) color.channel(white, "hue", $space: hwb) adjust-hue($g, 40) saturate($g, 20%) color.adjust($g, $saturation: 50%) color.adjust(white, $lightness: -10%) color.adjust(black, $lightness: 10%) color.complement($g) color.to-space($g, hwb) color.to-space($g, oklch) color.to-space(black, hsl) color.to-space(white, hsl) color.scale($g, $saturation: 50%); b: hue(#f0a) hue(#0fa) hue(#00f) hue(#fa0) hue(#af0) hue(#0af) hue(#a0f) hue(#abc) hue(#cba) color.channel(#f0a, "hue", $space: lch) color.channel(#0fa, "hue", $space: oklch) color.channel(#fa0, "hue", $space: oklch); }
+b { a: hsl(-30, 50%, 50%) hsl(390, 50%, 50%) hsl(750, 50%, 50%) hsl(0, 150%, 50%) hsl(0, -10%, 50%) hsl(0, 50%, 120%) hsl(0, 50%, -20%) hsl(360deg, 50%, 50%) hsl(1turn, 50%, 50%) hsl(200grad, 50%, 50%) hsl(3.14rad, 50%, 50%) hwb(0 80% 80%) hwb(-30 10% 10%) hwb(400 0% 0%) lch(50% 10 -30) lch(50% 10 400) lch(50% -10 30) lch(150% 10 30) lab(150% 1 2) lab(-50% 1 2) lab(50% 200 -200) oklab(1.5 0 0) oklch(50% 0.5 400) oklch(-0.1 0.1 1) color(srgb 1.5 -0.5 0) color(display-p3 2 0 0) color(xyz 1 2 3) color(xyz-d50 0.1 0.2 0.3) color(srgb 50% 10% 200%) color(prophoto-rgb 0.1 0.2 0.3 / 2) rgb(1 2 3 / -1) rgb(1 2 3 / 200%) lab(100% 10 10) lab(0% 10 10) lch(100% 10 10) oklch(0% 0.1 10) oklch(100% 0.1 10); }
+c { a: meta.inspect(hsl(0, 150%, 50%)) meta.inspect(hsl(400, 50%, 50%)) meta.inspect(lab(150% 1 2)) meta.inspect(lab(150% none 2)) meta.inspect(rgb(300 0 0)) meta.inspect(rgba(300, 0, 0, 0.5)) meta.inspect(oklch(150% none 20)) meta.inspect(lch(-10% 1 1)) meta.inspect(color(srgb 2 0 none)) meta.inspect(hwb(0 80% 80%)) meta.inspect(hsl(none 50% 50%)) meta.inspect(rgb(none 1 2)) meta.inspect(rgb(1 2 3 / none)) meta.inspect(hsl(1 2% 3% / none)) meta.inspect(transparent) meta.inspect(rgba(0, 0, 0, 0)) meta.inspect(#0000); b: lab(150% none 2) lch(150% 1 none) oklab(none 0.1 0.1) lch(none 1 2) oklch(50% none none) color(srgb none none none) rgb(none none none) rgb(none 1 2 / 0.5) hsl(1 none 3%) hwb(none 1% 2%) hwb(1 none 2% / none) lab(50% 1 2 / none); }
+d { a: color.mix(color(srgb 1 0 0 / none), color(srgb 0 0 1 / none), $method: srgb) color.mix(color(srgb none 0 0), color(srgb none 0 1), $method: srgb) color.mix(lab(none 1 2), lab(50% none 2), $method: lab) color.mix(rgb(none 1 2), hsl(1 2% 3%), $method: hsl) color.mix(transparent, red) color.mix(transparent, red, 20%) color.mix(rgba(red, 0.3), rgba(blue, 0.7), 40%) color.mix(gray, red, $method: hsl) color.mix(gray, red, $method: oklch) color.mix(white, blue, $method: lch longer hue) color.mix(red, blue, 0%, $method: lab) color.mix(red, blue, 100%, $method: lab) color.mix(hsl(350 10% 10%), hsl(10 10% 10%), $method: hsl) color.mix(hsl(10 10% 10%), hsl(350 10% 10%), $method: hsl) color.mix(hsl(0 10% 10%), hsl(180 10% 10%), $method: hsl) color.mix(hsl(180 10% 10%), hsl(0 10% 10%), $method: hsl longer hue) color.mix(hsl(300 10% 10%), hsl(20 10% 10%), $method: hsl increasing hue) color.mix(hsl(20 10% 10%), hsl(300 10% 10%), $method: hsl decreasing hue); }
+e { $t: 3; a: rgb(1 2 #{$t}/0.5) rgb(1 2 #{$t}/50%) rgb(1 2 #{$t}/1e-1) rgb(1 2 #{$t}/.5) rgb(1 2 #{$t}/none) rgb(1 2 #{$t}/var(--a)) rgb(1 2 #{$t}/+0.5) rgb(1 2 #{$t} / 0.5) rgb(from red r g b) rgb(var(--a) var(--b)) rgb(var(--a), 1) hsl(var(--a), 50%, 50%) hsl(var(--a) 50% 50%) hsl(calc(1 + var(--a)) 50% 50%) rgb(calc(var(--a) * 1) 2 3) rgba(1, 2, 3, calc(1 - var(--a))) rgb(min(1, 2), 2, 3) rgb(env(a), 2, 3) hwb(var(--a) 1% 2%) lab(var(--a) 1 2) lab(from red l a b) color(from red srgb r g b) color(srgb var(--a) 1 2) color(var(--a)) color(srgb 1 2 var(--a) / 0.5) color(display-p3 calc(1 / 2) 0 0) lch(1% 2 calc(30deg * 2)) rgb(calc(1 / 0) 1 2) hsl(calc(0 / 0) 1% 2%) lab(calc(1% / 0) 1 2) alpha(a=b) hsla(1, 2%, var(--a), 0.5) rgba(red, calc(1 * var(--a))) rgba(var(--a), 1, 2, 3); }
+f { a: color.to-gamut(oklch(50% 0.3 30), $method: local-minde) color.to-gamut(oklch(70% 0.4 330), srgb, local-minde) color.to-gamut(oklch(70% 0.4 330), display-p3, local-minde) color.to-gamut(lch(50% 150 200), rgb, local-minde) color.to-gamut(oklch(99% 0.2 100), rgb, local-minde) color.to-gamut(oklch(1% 0.2 100), rgb, local-minde) color.to-gamut(hsl(10 120% 50%), hsl, clip) color.to-gamut(hwb(10 80% 80%), hwb, clip) color.to-gamut(lab(150% 0 0), $method: clip) color.to-gamut(color(xyz 2 2 2), rgb, clip) color.to-gamut(oklch(80% 0.05 100), rgb, local-minde); }
+<===> grays-and-ranges/output.css
+a {
+  a: 0deg 0% 50.1960784314% 0deg 0deg gray rgb(60.1568627451%, 40.2352941176%, 40.2352941176%) rgb(75.0980392157%, 25.2941176471%, 25.2941176471%) rgb(90%, 90%, 90%) rgb(10%, 10%, 10%) gray gray oklch(59.9870805622% 0 none) hsl(0, 0%, 0%) hsl(0, 0%, 100%) rgb(75.0980392157%, 25.2941176471%, 25.2941176471%);
+  b: 320deg 160deg 240deg 40deg 80deg 200deg 280deg 210deg 30deg 348.5764799625deg 160.1354644597deg 73.267001829deg;
+}
+
+b {
+  a: hsl(330, 50%, 50%) hsl(30, 50%, 50%) hsl(30, 50%, 50%) hsl(0, 150%, 50%) hsl(0, 0%, 50%) hsl(0, 50%, 120%) hsl(0, 50%, -20%) hsl(0, 50%, 50%) hsl(0, 50%, 50%) hsl(180, 50%, 50%) hsl(179.9087476711, 50%, 50%) hsl(0, 0%, 50%) hsl(330, 80%, 50%) #ffaa00 lch(50% 10 330deg) lch(50% 10 40deg) lch(50% 0 30deg) lch(100% 10 30deg) lab(100% 1 2) lab(0% 1 2) lab(50% 200 -200) oklab(100% 0 0) oklch(50% 0.5 40deg) oklch(0% 0.1 1deg) color(srgb 1.5 -0.5 0) color(display-p3 2 0 0) color(xyz 1 2 3) color(xyz-d50 0.1 0.2 0.3) color(srgb 0.5 0.1 2) color(prophoto-rgb 0.1 0.2 0.3) rgba(1, 2, 3, 0) rgb(1, 2, 3) lab(100% 10 10) lab(0% 10 10) lch(100% 10 10deg) oklch(0% 0.1 10deg) oklch(100% 0.1 10deg);
+}
+
+c {
+  a: hsl(0, 150%, 50%) hsl(40, 50%, 50%) lab(100% 1 2) lab(100% none 2) rgb(255, 0, 0) rgba(255, 0, 0, 0.5) oklch(100% none 20deg) lch(0% 1 1deg) color(srgb 2 0 none) hwb(0 50% 50%) hsl(none 50% 50%) rgb(none 1 2) rgb(1 2 3 / none) hsl(1deg 2% 3% / none) transparent rgba(0, 0, 0, 0) rgba(0, 0, 0, 0);
+  b: lab(100% none 2) lch(100% 1 none) oklab(none 0.1 0.1) lch(none 1 2deg) oklch(50% none none) color(srgb none none none) rgb(none none none) rgb(none 1 2 / 0.5) hsl(1deg none 3%) hwb(none 1% 2%) hwb(1deg none 2% / none) lab(50% 1 2 / none);
+}
+
+d {
+  a: color(srgb 0.5 0 0.5 / none) color(srgb none 0 0.5) lab(50% 1 2) rgb(2.142995098%, 0.8310784314%, 2.5610784314%) rgba(255, 0, 0, 0.5) rgba(255, 0, 0, 0.8) rgba(22.2222222222%, 0%, 77.7777777778%, 0.54) rgb(75.0490196078%, 25.1470588235%, 25.1470588235%) rgb(77.5396692585%, 38.7736268728%, 33.5369446945%) rgb(45.3481601292%, 67.6545909362%, 16.6238314625%) blue red hsl(0, 10%, 10%) hsl(0, 10%, 10%) hsl(90, 10%, 10%) hsl(90, 10%, 10%) hsl(340, 10%, 10%) hsl(340, 10%, 10%);
+}
+
+e {
+  a: rgba(1, 2, 3, 0.5) rgba(1, 2, 3, 0.5) rgba(1, 2, 3, 0.1) rgba(1, 2, 3, 0.5) rgb(1 2 3 / none) rgb(1, 2, 3, var(--a)) rgba(1, 2, 3, 0.5) rgba(1, 2, 3, 0.5) rgb(from red r g b) rgb(var(--a) var(--b)) rgb(var(--a), 1) hsl(var(--a), 50%, 50%) hsl(var(--a), 50%, 50%) hsl(calc(1 + var(--a)), 50%, 50%) rgb(calc(var(--a) * 1), 2, 3) rgba(1, 2, 3, calc(1 - var(--a))) rgb(1, 2, 3) rgb(env(a), 2, 3) hwb(var(--a) 1% 2%) lab(var(--a) 1 2) lab(from red l a b) color(from red srgb r g b) color(srgb var(--a) 1 2) color(var(--a)) color(srgb 1 2 var(--a)/0.5) color(display-p3 0.5 0 0) lch(1% 2 60deg) rgb(255, 1, 2) hsl(0, 1%, 2%) lab(100% 1 2) alpha(a=b) hsla(1, 2%, var(--a), 0.5) rgba(255, 0, 0, calc(1 * var(--a))) rgba(var(--a), 1, 2, 3);
+}
+
+f {
+  a: oklch(50% 0.3 30deg) oklch(70.1279600174% 0.3220746854 328.5071033693deg) oklch(71.0599326742% 0.3550696272 329.8244613051deg) lch(47.4656121839% 31.1305792426 200.2007459687deg) oklch(97.8079163402% 0.1149180179 107.9545643366deg) oklch(1.2398501023% 0.0035804147 44.4191918707deg) hsl(10, 100%, 50%) hsl(0, 0%, 50%) lab(100% 0 0) color(xyz 0.9504559271 1 1.0890577508) oklch(80% 0.05 100deg);
+}
+<===> grays-and-ranges/warning
+DEPRECATION WARNING [color-functions]: color.hue() is deprecated. Suggestion:
+
+color.channel($color, "hue", $space: hsl)
+
+More info: https://sass-lang.com/d/color-functions
+
+  ,
+2 | a { a: color.hue($g) color.saturation($g) color.lightness($g) color.channel($g, "hue", $space: hsl) color.channel(white, "hue", $space: hwb) adjust-hue($g, 40) saturate($g, 20%) color.adjust($g, $saturation: 50%) color.adjust(white, $lightness: -10%) color.adjust(black, $lightness: 10%) color.complement($g) color.to-space($g, hwb) color.to-space($g, oklch) color.to-space(black, hsl) color.to-space(white, hsl) color.scale($g, $saturation: 50%); b: hue(#f0a) hue(#0fa) hue(#00f) hue(#fa0) hue(#af0) hue(#0af) hue(#a0f) hue(#abc) hue(#cba) color.channel(#f0a, "hue", $space: lch) color.channel(#0fa, "hue", $space: oklch) color.channel(#fa0, "hue", $space: oklch); }
+  |        ^^^^^^^^^^^^^
+  '
+    input.scss 2:8  root stylesheet
+
+DEPRECATION WARNING [color-functions]: color.saturation() is deprecated. Suggestion:
+
+color.channel($color, "saturation", $space: hsl)
+
+More info: https://sass-lang.com/d/color-functions
+
+  ,
+2 | a { a: color.hue($g) color.saturation($g) color.lightness($g) color.channel($g, "hue", $space: hsl) color.channel(white, "hue", $space: hwb) adjust-hue($g, 40) saturate($g, 20%) color.adjust($g, $saturation: 50%) color.adjust(white, $lightness: -10%) color.adjust(black, $lightness: 10%) color.complement($g) color.to-space($g, hwb) color.to-space($g, oklch) color.to-space(black, hsl) color.to-space(white, hsl) color.scale($g, $saturation: 50%); b: hue(#f0a) hue(#0fa) hue(#00f) hue(#fa0) hue(#af0) hue(#0af) hue(#a0f) hue(#abc) hue(#cba) color.channel(#f0a, "hue", $space: lch) color.channel(#0fa, "hue", $space: oklch) color.channel(#fa0, "hue", $space: oklch); }
+  |                      ^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 2:22  root stylesheet
+
+DEPRECATION WARNING [color-functions]: color.lightness() is deprecated. Suggestion:
+
+color.channel($color, "lightness", $space: hsl)
+
+More info: https://sass-lang.com/d/color-functions
+
+  ,
+2 | a { a: color.hue($g) color.saturation($g) color.lightness($g) color.channel($g, "hue", $space: hsl) color.channel(white, "hue", $space: hwb) adjust-hue($g, 40) saturate($g, 20%) color.adjust($g, $saturation: 50%) color.adjust(white, $lightness: -10%) color.adjust(black, $lightness: 10%) color.complement($g) color.to-space($g, hwb) color.to-space($g, oklch) color.to-space(black, hsl) color.to-space(white, hsl) color.scale($g, $saturation: 50%); b: hue(#f0a) hue(#0fa) hue(#00f) hue(#fa0) hue(#af0) hue(#0af) hue(#a0f) hue(#abc) hue(#cba) color.channel(#f0a, "hue", $space: lch) color.channel(#0fa, "hue", $space: oklch) color.channel(#fa0, "hue", $space: oklch); }
+  |                                           ^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 2:43  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use color.adjust instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+2 | a { a: color.hue($g) color.saturation($g) color.lightness($g) color.channel($g, "hue", $space: hsl) color.channel(white, "hue", $space: hwb) adjust-hue($g, 40) saturate($g, 20%) color.adjust($g, $saturation: 50%) color.adjust(white, $lightness: -10%) color.adjust(black, $lightness: 10%) color.complement($g) color.to-space($g, hwb) color.to-space($g, oklch) color.to-space(black, hsl) color.to-space(white, hsl) color.scale($g, $saturation: 50%); b: hue(#f0a) hue(#0fa) hue(#00f) hue(#fa0) hue(#af0) hue(#0af) hue(#a0f) hue(#abc) hue(#cba) color.channel(#f0a, "hue", $space: lch) color.channel(#0fa, "hue", $space: oklch) color.channel(#fa0, "hue", $space: oklch); }
+  |                                                                                                                                              ^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 2:142  root stylesheet
+
+DEPRECATION WARNING [color-functions]: adjust-hue() is deprecated. Suggestion:
+
+color.adjust($color, $hue: 40deg)
+
+More info: https://sass-lang.com/d/color-functions
+
+  ,
+2 | a { a: color.hue($g) color.saturation($g) color.lightness($g) color.channel($g, "hue", $space: hsl) color.channel(white, "hue", $space: hwb) adjust-hue($g, 40) saturate($g, 20%) color.adjust($g, $saturation: 50%) color.adjust(white, $lightness: -10%) color.adjust(black, $lightness: 10%) color.complement($g) color.to-space($g, hwb) color.to-space($g, oklch) color.to-space(black, hsl) color.to-space(white, hsl) color.scale($g, $saturation: 50%); b: hue(#f0a) hue(#0fa) hue(#00f) hue(#fa0) hue(#af0) hue(#0af) hue(#a0f) hue(#abc) hue(#cba) color.channel(#f0a, "hue", $space: lch) color.channel(#0fa, "hue", $space: oklch) color.channel(#fa0, "hue", $space: oklch); }
+  |                                                                                                                                              ^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 2:142  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use color.adjust instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+2 | a { a: color.hue($g) color.saturation($g) color.lightness($g) color.channel($g, "hue", $space: hsl) color.channel(white, "hue", $space: hwb) adjust-hue($g, 40) saturate($g, 20%) color.adjust($g, $saturation: 50%) color.adjust(white, $lightness: -10%) color.adjust(black, $lightness: 10%) color.complement($g) color.to-space($g, hwb) color.to-space($g, oklch) color.to-space(black, hsl) color.to-space(white, hsl) color.scale($g, $saturation: 50%); b: hue(#f0a) hue(#0fa) hue(#00f) hue(#fa0) hue(#af0) hue(#0af) hue(#a0f) hue(#abc) hue(#cba) color.channel(#f0a, "hue", $space: lch) color.channel(#0fa, "hue", $space: oklch) color.channel(#fa0, "hue", $space: oklch); }
+  |                                                                                                                                                                 ^^^^^^^^^^^^^^^^^
+  '
+    input.scss 2:161  root stylesheet
+
+DEPRECATION WARNING [color-functions]: saturate() is deprecated. Suggestions:
+
+color.scale($color, $saturation: 20%)
+color.adjust($color, $saturation: 20%)
+
+More info: https://sass-lang.com/d/color-functions
+
+  ,
+2 | a { a: color.hue($g) color.saturation($g) color.lightness($g) color.channel($g, "hue", $space: hsl) color.channel(white, "hue", $space: hwb) adjust-hue($g, 40) saturate($g, 20%) color.adjust($g, $saturation: 50%) color.adjust(white, $lightness: -10%) color.adjust(black, $lightness: 10%) color.complement($g) color.to-space($g, hwb) color.to-space($g, oklch) color.to-space(black, hsl) color.to-space(white, hsl) color.scale($g, $saturation: 50%); b: hue(#f0a) hue(#0fa) hue(#00f) hue(#fa0) hue(#af0) hue(#0af) hue(#a0f) hue(#abc) hue(#cba) color.channel(#f0a, "hue", $space: lch) color.channel(#0fa, "hue", $space: oklch) color.channel(#fa0, "hue", $space: oklch); }
+  |                                                                                                                                                                 ^^^^^^^^^^^^^^^^^
+  '
+    input.scss 2:161  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use color.hue instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+2 | a { a: color.hue($g) color.saturation($g) color.lightness($g) color.channel($g, "hue", $space: hsl) color.channel(white, "hue", $space: hwb) adjust-hue($g, 40) saturate($g, 20%) color.adjust($g, $saturation: 50%) color.adjust(white, $lightness: -10%) color.adjust(black, $lightness: 10%) color.complement($g) color.to-space($g, hwb) color.to-space($g, oklch) color.to-space(black, hsl) color.to-space(white, hsl) color.scale($g, $saturation: 50%); b: hue(#f0a) hue(#0fa) hue(#00f) hue(#fa0) hue(#af0) hue(#0af) hue(#a0f) hue(#abc) hue(#cba) color.channel(#f0a, "hue", $space: lch) color.channel(#0fa, "hue", $space: oklch) color.channel(#fa0, "hue", $space: oklch); }
+  |                                                                                                                                                                                                                                                                                                                                                                                                                                                                    ^^^^^^^^^
+  '
+    input.scss 2:452  root stylesheet
+
+DEPRECATION WARNING [color-functions]: hue() is deprecated. Suggestion:
+
+color.channel($color, "hue", $space: hsl)
+
+More info: https://sass-lang.com/d/color-functions
+
+  ,
+2 | a { a: color.hue($g) color.saturation($g) color.lightness($g) color.channel($g, "hue", $space: hsl) color.channel(white, "hue", $space: hwb) adjust-hue($g, 40) saturate($g, 20%) color.adjust($g, $saturation: 50%) color.adjust(white, $lightness: -10%) color.adjust(black, $lightness: 10%) color.complement($g) color.to-space($g, hwb) color.to-space($g, oklch) color.to-space(black, hsl) color.to-space(white, hsl) color.scale($g, $saturation: 50%); b: hue(#f0a) hue(#0fa) hue(#00f) hue(#fa0) hue(#af0) hue(#0af) hue(#a0f) hue(#abc) hue(#cba) color.channel(#f0a, "hue", $space: lch) color.channel(#0fa, "hue", $space: oklch) color.channel(#fa0, "hue", $space: oklch); }
+  |                                                                                                                                                                                                                                                                                                                                                                                                                                                                    ^^^^^^^^^
+  '
+    input.scss 2:452  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use color.hue instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+2 | a { a: color.hue($g) color.saturation($g) color.lightness($g) color.channel($g, "hue", $space: hsl) color.channel(white, "hue", $space: hwb) adjust-hue($g, 40) saturate($g, 20%) color.adjust($g, $saturation: 50%) color.adjust(white, $lightness: -10%) color.adjust(black, $lightness: 10%) color.complement($g) color.to-space($g, hwb) color.to-space($g, oklch) color.to-space(black, hsl) color.to-space(white, hsl) color.scale($g, $saturation: 50%); b: hue(#f0a) hue(#0fa) hue(#00f) hue(#fa0) hue(#af0) hue(#0af) hue(#a0f) hue(#abc) hue(#cba) color.channel(#f0a, "hue", $space: lch) color.channel(#0fa, "hue", $space: oklch) color.channel(#fa0, "hue", $space: oklch); }
+  |                                                                                                                                                                                                                                                                                                                                                                                                                                                                              ^^^^^^^^^
+  '
+    input.scss 2:462  root stylesheet
+
+DEPRECATION WARNING [color-functions]: hue() is deprecated. Suggestion:
+
+color.channel($color, "hue", $space: hsl)
+
+More info: https://sass-lang.com/d/color-functions
+
+  ,
+2 | a { a: color.hue($g) color.saturation($g) color.lightness($g) color.channel($g, "hue", $space: hsl) color.channel(white, "hue", $space: hwb) adjust-hue($g, 40) saturate($g, 20%) color.adjust($g, $saturation: 50%) color.adjust(white, $lightness: -10%) color.adjust(black, $lightness: 10%) color.complement($g) color.to-space($g, hwb) color.to-space($g, oklch) color.to-space(black, hsl) color.to-space(white, hsl) color.scale($g, $saturation: 50%); b: hue(#f0a) hue(#0fa) hue(#00f) hue(#fa0) hue(#af0) hue(#0af) hue(#a0f) hue(#abc) hue(#cba) color.channel(#f0a, "hue", $space: lch) color.channel(#0fa, "hue", $space: oklch) color.channel(#fa0, "hue", $space: oklch); }
+  |                                                                                                                                                                                                                                                                                                                                                                                                                                                                              ^^^^^^^^^
+  '
+    input.scss 2:462  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use color.hue instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+2 | a { a: color.hue($g) color.saturation($g) color.lightness($g) color.channel($g, "hue", $space: hsl) color.channel(white, "hue", $space: hwb) adjust-hue($g, 40) saturate($g, 20%) color.adjust($g, $saturation: 50%) color.adjust(white, $lightness: -10%) color.adjust(black, $lightness: 10%) color.complement($g) color.to-space($g, hwb) color.to-space($g, oklch) color.to-space(black, hsl) color.to-space(white, hsl) color.scale($g, $saturation: 50%); b: hue(#f0a) hue(#0fa) hue(#00f) hue(#fa0) hue(#af0) hue(#0af) hue(#a0f) hue(#abc) hue(#cba) color.channel(#f0a, "hue", $space: lch) color.channel(#0fa, "hue", $space: oklch) color.channel(#fa0, "hue", $space: oklch); }
+  |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        ^^^^^^^^^
+  '
+    input.scss 2:472  root stylesheet
+
+DEPRECATION WARNING [color-functions]: hue() is deprecated. Suggestion:
+
+color.channel($color, "hue", $space: hsl)
+
+More info: https://sass-lang.com/d/color-functions
+
+  ,
+2 | a { a: color.hue($g) color.saturation($g) color.lightness($g) color.channel($g, "hue", $space: hsl) color.channel(white, "hue", $space: hwb) adjust-hue($g, 40) saturate($g, 20%) color.adjust($g, $saturation: 50%) color.adjust(white, $lightness: -10%) color.adjust(black, $lightness: 10%) color.complement($g) color.to-space($g, hwb) color.to-space($g, oklch) color.to-space(black, hsl) color.to-space(white, hsl) color.scale($g, $saturation: 50%); b: hue(#f0a) hue(#0fa) hue(#00f) hue(#fa0) hue(#af0) hue(#0af) hue(#a0f) hue(#abc) hue(#cba) color.channel(#f0a, "hue", $space: lch) color.channel(#0fa, "hue", $space: oklch) color.channel(#fa0, "hue", $space: oklch); }
+  |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        ^^^^^^^^^
+  '
+    input.scss 2:472  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use color.hue instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+2 | a { a: color.hue($g) color.saturation($g) color.lightness($g) color.channel($g, "hue", $space: hsl) color.channel(white, "hue", $space: hwb) adjust-hue($g, 40) saturate($g, 20%) color.adjust($g, $saturation: 50%) color.adjust(white, $lightness: -10%) color.adjust(black, $lightness: 10%) color.complement($g) color.to-space($g, hwb) color.to-space($g, oklch) color.to-space(black, hsl) color.to-space(white, hsl) color.scale($g, $saturation: 50%); b: hue(#f0a) hue(#0fa) hue(#00f) hue(#fa0) hue(#af0) hue(#0af) hue(#a0f) hue(#abc) hue(#cba) color.channel(#f0a, "hue", $space: lch) color.channel(#0fa, "hue", $space: oklch) color.channel(#fa0, "hue", $space: oklch); }
+  |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  ^^^^^^^^^
+  '
+    input.scss 2:482  root stylesheet
+
+DEPRECATION WARNING [color-functions]: hue() is deprecated. Suggestion:
+
+color.channel($color, "hue", $space: hsl)
+
+More info: https://sass-lang.com/d/color-functions
+
+  ,
+2 | a { a: color.hue($g) color.saturation($g) color.lightness($g) color.channel($g, "hue", $space: hsl) color.channel(white, "hue", $space: hwb) adjust-hue($g, 40) saturate($g, 20%) color.adjust($g, $saturation: 50%) color.adjust(white, $lightness: -10%) color.adjust(black, $lightness: 10%) color.complement($g) color.to-space($g, hwb) color.to-space($g, oklch) color.to-space(black, hsl) color.to-space(white, hsl) color.scale($g, $saturation: 50%); b: hue(#f0a) hue(#0fa) hue(#00f) hue(#fa0) hue(#af0) hue(#0af) hue(#a0f) hue(#abc) hue(#cba) color.channel(#f0a, "hue", $space: lch) color.channel(#0fa, "hue", $space: oklch) color.channel(#fa0, "hue", $space: oklch); }
+  |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  ^^^^^^^^^
+  '
+    input.scss 2:482  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use color.hue instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+2 | a { a: color.hue($g) color.saturation($g) color.lightness($g) color.channel($g, "hue", $space: hsl) color.channel(white, "hue", $space: hwb) adjust-hue($g, 40) saturate($g, 20%) color.adjust($g, $saturation: 50%) color.adjust(white, $lightness: -10%) color.adjust(black, $lightness: 10%) color.complement($g) color.to-space($g, hwb) color.to-space($g, oklch) color.to-space(black, hsl) color.to-space(white, hsl) color.scale($g, $saturation: 50%); b: hue(#f0a) hue(#0fa) hue(#00f) hue(#fa0) hue(#af0) hue(#0af) hue(#a0f) hue(#abc) hue(#cba) color.channel(#f0a, "hue", $space: lch) color.channel(#0fa, "hue", $space: oklch) color.channel(#fa0, "hue", $space: oklch); }
+  |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            ^^^^^^^^^
+  '
+    input.scss 2:492  root stylesheet
+
+DEPRECATION WARNING [color-functions]: hue() is deprecated. Suggestion:
+
+color.channel($color, "hue", $space: hsl)
+
+More info: https://sass-lang.com/d/color-functions
+
+  ,
+2 | a { a: color.hue($g) color.saturation($g) color.lightness($g) color.channel($g, "hue", $space: hsl) color.channel(white, "hue", $space: hwb) adjust-hue($g, 40) saturate($g, 20%) color.adjust($g, $saturation: 50%) color.adjust(white, $lightness: -10%) color.adjust(black, $lightness: 10%) color.complement($g) color.to-space($g, hwb) color.to-space($g, oklch) color.to-space(black, hsl) color.to-space(white, hsl) color.scale($g, $saturation: 50%); b: hue(#f0a) hue(#0fa) hue(#00f) hue(#fa0) hue(#af0) hue(#0af) hue(#a0f) hue(#abc) hue(#cba) color.channel(#f0a, "hue", $space: lch) color.channel(#0fa, "hue", $space: oklch) color.channel(#fa0, "hue", $space: oklch); }
+  |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            ^^^^^^^^^
+  '
+    input.scss 2:492  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use color.hue instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+2 | a { a: color.hue($g) color.saturation($g) color.lightness($g) color.channel($g, "hue", $space: hsl) color.channel(white, "hue", $space: hwb) adjust-hue($g, 40) saturate($g, 20%) color.adjust($g, $saturation: 50%) color.adjust(white, $lightness: -10%) color.adjust(black, $lightness: 10%) color.complement($g) color.to-space($g, hwb) color.to-space($g, oklch) color.to-space(black, hsl) color.to-space(white, hsl) color.scale($g, $saturation: 50%); b: hue(#f0a) hue(#0fa) hue(#00f) hue(#fa0) hue(#af0) hue(#0af) hue(#a0f) hue(#abc) hue(#cba) color.channel(#f0a, "hue", $space: lch) color.channel(#0fa, "hue", $space: oklch) color.channel(#fa0, "hue", $space: oklch); }
+  |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      ^^^^^^^^^
+  '
+    input.scss 2:502  root stylesheet
+
+DEPRECATION WARNING [color-functions]: hue() is deprecated. Suggestion:
+
+color.channel($color, "hue", $space: hsl)
+
+More info: https://sass-lang.com/d/color-functions
+
+  ,
+2 | a { a: color.hue($g) color.saturation($g) color.lightness($g) color.channel($g, "hue", $space: hsl) color.channel(white, "hue", $space: hwb) adjust-hue($g, 40) saturate($g, 20%) color.adjust($g, $saturation: 50%) color.adjust(white, $lightness: -10%) color.adjust(black, $lightness: 10%) color.complement($g) color.to-space($g, hwb) color.to-space($g, oklch) color.to-space(black, hsl) color.to-space(white, hsl) color.scale($g, $saturation: 50%); b: hue(#f0a) hue(#0fa) hue(#00f) hue(#fa0) hue(#af0) hue(#0af) hue(#a0f) hue(#abc) hue(#cba) color.channel(#f0a, "hue", $space: lch) color.channel(#0fa, "hue", $space: oklch) color.channel(#fa0, "hue", $space: oklch); }
+  |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      ^^^^^^^^^
+  '
+    input.scss 2:502  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use color.hue instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+2 | a { a: color.hue($g) color.saturation($g) color.lightness($g) color.channel($g, "hue", $space: hsl) color.channel(white, "hue", $space: hwb) adjust-hue($g, 40) saturate($g, 20%) color.adjust($g, $saturation: 50%) color.adjust(white, $lightness: -10%) color.adjust(black, $lightness: 10%) color.complement($g) color.to-space($g, hwb) color.to-space($g, oklch) color.to-space(black, hsl) color.to-space(white, hsl) color.scale($g, $saturation: 50%); b: hue(#f0a) hue(#0fa) hue(#00f) hue(#fa0) hue(#af0) hue(#0af) hue(#a0f) hue(#abc) hue(#cba) color.channel(#f0a, "hue", $space: lch) color.channel(#0fa, "hue", $space: oklch) color.channel(#fa0, "hue", $space: oklch); }
+  |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                ^^^^^^^^^
+  '
+    input.scss 2:512  root stylesheet
+
+DEPRECATION WARNING [color-functions]: hue() is deprecated. Suggestion:
+
+color.channel($color, "hue", $space: hsl)
+
+More info: https://sass-lang.com/d/color-functions
+
+  ,
+2 | a { a: color.hue($g) color.saturation($g) color.lightness($g) color.channel($g, "hue", $space: hsl) color.channel(white, "hue", $space: hwb) adjust-hue($g, 40) saturate($g, 20%) color.adjust($g, $saturation: 50%) color.adjust(white, $lightness: -10%) color.adjust(black, $lightness: 10%) color.complement($g) color.to-space($g, hwb) color.to-space($g, oklch) color.to-space(black, hsl) color.to-space(white, hsl) color.scale($g, $saturation: 50%); b: hue(#f0a) hue(#0fa) hue(#00f) hue(#fa0) hue(#af0) hue(#0af) hue(#a0f) hue(#abc) hue(#cba) color.channel(#f0a, "hue", $space: lch) color.channel(#0fa, "hue", $space: oklch) color.channel(#fa0, "hue", $space: oklch); }
+  |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                ^^^^^^^^^
+  '
+    input.scss 2:512  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use color.hue instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+2 | a { a: color.hue($g) color.saturation($g) color.lightness($g) color.channel($g, "hue", $space: hsl) color.channel(white, "hue", $space: hwb) adjust-hue($g, 40) saturate($g, 20%) color.adjust($g, $saturation: 50%) color.adjust(white, $lightness: -10%) color.adjust(black, $lightness: 10%) color.complement($g) color.to-space($g, hwb) color.to-space($g, oklch) color.to-space(black, hsl) color.to-space(white, hsl) color.scale($g, $saturation: 50%); b: hue(#f0a) hue(#0fa) hue(#00f) hue(#fa0) hue(#af0) hue(#0af) hue(#a0f) hue(#abc) hue(#cba) color.channel(#f0a, "hue", $space: lch) color.channel(#0fa, "hue", $space: oklch) color.channel(#fa0, "hue", $space: oklch); }
+  |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          ^^^^^^^^^
+  '
+    input.scss 2:522  root stylesheet
+
+DEPRECATION WARNING [color-functions]: hue() is deprecated. Suggestion:
+
+color.channel($color, "hue", $space: hsl)
+
+More info: https://sass-lang.com/d/color-functions
+
+  ,
+2 | a { a: color.hue($g) color.saturation($g) color.lightness($g) color.channel($g, "hue", $space: hsl) color.channel(white, "hue", $space: hwb) adjust-hue($g, 40) saturate($g, 20%) color.adjust($g, $saturation: 50%) color.adjust(white, $lightness: -10%) color.adjust(black, $lightness: 10%) color.complement($g) color.to-space($g, hwb) color.to-space($g, oklch) color.to-space(black, hsl) color.to-space(white, hsl) color.scale($g, $saturation: 50%); b: hue(#f0a) hue(#0fa) hue(#00f) hue(#fa0) hue(#af0) hue(#0af) hue(#a0f) hue(#abc) hue(#cba) color.channel(#f0a, "hue", $space: lch) color.channel(#0fa, "hue", $space: oklch) color.channel(#fa0, "hue", $space: oklch); }
+  |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          ^^^^^^^^^
+  '
+    input.scss 2:522  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use color.hue instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+2 | a { a: color.hue($g) color.saturation($g) color.lightness($g) color.channel($g, "hue", $space: hsl) color.channel(white, "hue", $space: hwb) adjust-hue($g, 40) saturate($g, 20%) color.adjust($g, $saturation: 50%) color.adjust(white, $lightness: -10%) color.adjust(black, $lightness: 10%) color.complement($g) color.to-space($g, hwb) color.to-space($g, oklch) color.to-space(black, hsl) color.to-space(white, hsl) color.scale($g, $saturation: 50%); b: hue(#f0a) hue(#0fa) hue(#00f) hue(#fa0) hue(#af0) hue(#0af) hue(#a0f) hue(#abc) hue(#cba) color.channel(#f0a, "hue", $space: lch) color.channel(#0fa, "hue", $space: oklch) color.channel(#fa0, "hue", $space: oklch); }
+  |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    ^^^^^^^^^
+  '
+    input.scss 2:532  root stylesheet
+
+DEPRECATION WARNING [color-functions]: hue() is deprecated. Suggestion:
+
+color.channel($color, "hue", $space: hsl)
+
+More info: https://sass-lang.com/d/color-functions
+
+  ,
+2 | a { a: color.hue($g) color.saturation($g) color.lightness($g) color.channel($g, "hue", $space: hsl) color.channel(white, "hue", $space: hwb) adjust-hue($g, 40) saturate($g, 20%) color.adjust($g, $saturation: 50%) color.adjust(white, $lightness: -10%) color.adjust(black, $lightness: 10%) color.complement($g) color.to-space($g, hwb) color.to-space($g, oklch) color.to-space(black, hsl) color.to-space(white, hsl) color.scale($g, $saturation: 50%); b: hue(#f0a) hue(#0fa) hue(#00f) hue(#fa0) hue(#af0) hue(#0af) hue(#a0f) hue(#abc) hue(#cba) color.channel(#f0a, "hue", $space: lch) color.channel(#0fa, "hue", $space: oklch) color.channel(#fa0, "hue", $space: oklch); }
+  |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    ^^^^^^^^^
+  '
+    input.scss 2:532  root stylesheet
+
+<===> old-functions-on-text/input.scss
+@use "sass:color"; a { a: saturate(50%) saturate(0.5) saturate(var(--a)) grayscale(50%) grayscale(var(--a)) invert(var(--a)) invert(calc(1 - var(--a))) opacity(var(--a)) opacity(0.3) alpha(opacity=50) alpha(opacity = 50) alpha(a=1, b=2) grayscale(1) invert(20%) color.adjust(#abc, $lightness: 0%) color.adjust(#abc, $red: 0) color.scale(#abc, $red: 0%) color.scale(#abc, $red: 100%) color.scale(#abc, $red: -100%) color.scale(rgb(300 0 0), $red: 10%) color.change(#abc, $red: 300) color.adjust(oklch(90% 0.1 20), $lightness: 50%) color.adjust(oklch(120% 0.1 20), $lightness: 10%) color.adjust(oklch(120% 0.1 20), $lightness: -10%) color.adjust(oklch(-10% 0.1 20), $lightness: -10%) color.adjust(oklch(-10% 0.1 20), $lightness: 5%) color.adjust(#abc, $alpha: 0.5) color.adjust(#abc, $alpha: -2) color.adjust(hsl(10 20% 30%), $hue: -20deg) color.adjust(lab(50% 20 30), $a: 200) color.adjust(color(srgb 0.5 0.5 0.5), $red: 1); }
+<===> old-functions-on-text/output.css
+a {
+  a: saturate(50%) saturate(0.5) saturate(var(--a)) grayscale(50%) grayscale(var(--a)) invert(var(--a)) invert(calc(1 - var(--a))) opacity(var(--a)) opacity(0.3) alpha(opacity=50) alpha(opacity=50) alpha(a=1, b=2) grayscale(1) invert(20%) #aabbcc #aabbcc #aabbcc #ffbbcc #00bbcc red hsl(350.9734513274, 491.3043478261%, 95.4901960784%) oklch(100% 0.1 20deg) oklch(100% 0.1 20deg) oklch(90% 0.1 20deg) oklch(0% 0.1 20deg) oklch(5% 0.1 20deg) #aabbcc rgba(170, 187, 204, 0) hsl(350, 20%, 30%) lab(50% 220 30) color(srgb 1.5 0.5 0.5);
+}
+<===> transparent-compressed/input.scss
+a { a: transparent rgba(0, 0, 0, 0) rgba(1, 2, 3, 0) #0000 red #f00 #ff0000 blue #aabbcc #aabbcd rgba(255, 255, 255, 0.5) rgba(1, 2, 3, 0.25) hsl(120, 100%, 25%) hsla(1, 2%, 3%, 0.5) lab(50% 1 2 / 0.5) lab(150% 1 2) oklch(0.5 0.1 20) color(srgb 0.5 0 0) white black fuchsia magenta cyan aqua darkgray darkgrey rgb(none 0 0) hsl(none 50% 50%) hwb(1 2% 3%) rgb(1.5 2 3) mix(red, blue) mix(#010203, #020304) rebeccapurple tan #d2b48c navajowhite #639 gray azure #f0ffff; b: 0.5 0.50em -0.5px +0.5 10px 0px 1.0 1.50 100000 0.00001 a, b, c a/b 1/2 "a" 'b"c' url( a ) foo(1, 2) calc(1px + 0.5%) (1 2, 3 4); }
+<===> transparent-compressed/output.css
+a{a:rgba(0,0,0,0) rgba(0,0,0,0) rgba(1,2,3,0) rgba(0,0,0,0) red red red blue #abc #aabbcd rgba(255,255,255,.5) rgba(1,2,3,.25) rgb(0%,50%,0%) hsla(1,2%,3%,.5) lab(50 1 2/.5) lab(100 1 2) oklch(.5 .1 20) color(srgb .5 0 0) #fff #000 #f0f #f0f aqua aqua #a9a9a9 #a9a9a9 rgb(none 0 0) hsl(none 50% 50%) rgb(97%,3.5833333333%,2%) hsl(220,33.3333333333%,.8823529412%) rgb(50%,0%,50%) hsl(210,40%,.9803921569%) #639 tan tan #ffdead #639 gray azure azure;b:.5 .5em 0px 10px 0px 1 1.5 100000 .00001 a,b,c a/b 1/2 "a" 'b"c' url(a) foo(1, 2) calc(1px + .5%) 1 2,3 4}
+<===> transparent-compressed/warning
+DEPRECATION WARNING [strict-unary]: This operation is parsed as:
+
+    -0.5px + 0.5
+
+but you may have intended it to mean:
+
+    -0.5px (+0.5)
+
+Add a space after + to clarify that it's meant to be a binary operation, or wrap
+it in parentheses to make it a unary operation. This will be an error in future
+versions of Sass.
+
+More info and automated migrator: https://sass-lang.com/d/strict-unary
+
+  ,
+1 | a { a: transparent rgba(0, 0, 0, 0) rgba(1, 2, 3, 0) #0000 red #f00 #ff0000 blue #aabbcc #aabbcd rgba(255, 255, 255, 0.5) rgba(1, 2, 3, 0.25) hsl(120, 100%, 25%) hsla(1, 2%, 3%, 0.5) lab(50% 1 2 / 0.5) lab(150% 1 2) oklch(0.5 0.1 20) color(srgb 0.5 0 0) white black fuchsia magenta cyan aqua darkgray darkgrey rgb(none 0 0) hsl(none 50% 50%) hwb(1 2% 3%) rgb(1.5 2 3) mix(red, blue) mix(#010203, #020304) rebeccapurple tan #d2b48c navajowhite #639 gray azure #f0ffff; b: 0.5 0.50em -0.5px +0.5 10px 0px 1.0 1.50 100000 0.00001 a, b, c a/b 1/2 "a" 'b"c' url( a ) foo(1, 2) calc(1px + 0.5%) (1 2, 3 4); }
+  |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   ^^^^^^^^^^^
+  '
+    input.scss 1:483  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use color.mix instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+1 | a { a: transparent rgba(0, 0, 0, 0) rgba(1, 2, 3, 0) #0000 red #f00 #ff0000 blue #aabbcc #aabbcd rgba(255, 255, 255, 0.5) rgba(1, 2, 3, 0.25) hsl(120, 100%, 25%) hsla(1, 2%, 3%, 0.5) lab(50% 1 2 / 0.5) lab(150% 1 2) oklch(0.5 0.1 20) color(srgb 0.5 0 0) white black fuchsia magenta cyan aqua darkgray darkgrey rgb(none 0 0) hsl(none 50% 50%) hwb(1 2% 3%) rgb(1.5 2 3) mix(red, blue) mix(#010203, #020304) rebeccapurple tan #d2b48c navajowhite #639 gray azure #f0ffff; b: 0.5 0.50em -0.5px +0.5 10px 0px 1.0 1.50 100000 0.00001 a, b, c a/b 1/2 "a" 'b"c' url( a ) foo(1, 2) calc(1px + 0.5%) (1 2, 3 4); }
+  |                                                                                                                                                                                                                                                                                                                                                                                 ^^^^^^^^^^^^^^
+  '
+    input.scss 1:369  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use color.mix instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+1 | a { a: transparent rgba(0, 0, 0, 0) rgba(1, 2, 3, 0) #0000 red #f00 #ff0000 blue #aabbcc #aabbcd rgba(255, 255, 255, 0.5) rgba(1, 2, 3, 0.25) hsl(120, 100%, 25%) hsla(1, 2%, 3%, 0.5) lab(50% 1 2 / 0.5) lab(150% 1 2) oklch(0.5 0.1 20) color(srgb 0.5 0 0) white black fuchsia magenta cyan aqua darkgray darkgrey rgb(none 0 0) hsl(none 50% 50%) hwb(1 2% 3%) rgb(1.5 2 3) mix(red, blue) mix(#010203, #020304) rebeccapurple tan #d2b48c navajowhite #639 gray azure #f0ffff; b: 0.5 0.50em -0.5px +0.5 10px 0px 1.0 1.50 100000 0.00001 a, b, c a/b 1/2 "a" 'b"c' url( a ) foo(1, 2) calc(1px + 0.5%) (1 2, 3 4); }
+  |                                                                                                                                                                                                                                                                                                                                                                                                ^^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 1:384  root stylesheet
+

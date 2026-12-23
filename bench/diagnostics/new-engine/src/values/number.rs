@@ -16,7 +16,7 @@ pub fn fuzzy_le(a: f64, b: f64) -> bool {
 }
 pub fn fuzzy_int(n: f64) -> Option<i64> {
     let r = n.round();
-    (n.is_finite() && fuzzy_eq(n, r) && r.abs() < 9e18).then_some(r as i64)
+    (n.is_finite() && fuzzy_eq(n, r)).then_some(r as i64)
 }
 pub fn fuzzy_round(n: f64) -> f64 {
     if n > 0.0 {
@@ -176,12 +176,15 @@ fn write_int(out: &mut Vec<u8>, mut n: u64) {
     out.extend_from_slice(&buf[at..]);
 }
 
-/// Writes a character as an escape.
-pub fn write_escape(out: &mut Vec<u8>, c: char) {
+/// Writes a character as an escape, with a space if `next` would join it.
+pub fn write_escape(out: &mut Vec<u8>, c: char, next: Option<&char>) {
     let digits = (32 - (c as u32 | 1).leading_zeros()).div_ceil(4);
     out.push(b'\\');
     for i in (0..digits).rev() {
         out.push(b"0123456789abcdef"[(c as usize >> (i * 4)) & 15]);
+    }
+    if next.is_some_and(|n| n.is_ascii_hexdigit() || matches!(n, ' ' | '\t')) {
+        out.push(b' ');
     }
 }
 

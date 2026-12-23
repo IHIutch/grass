@@ -388,22 +388,15 @@ pub fn write_unquoted(out: &mut Vec<u8>, s: &str, form: Form) {
         return;
     }
     let mut after_newline = false;
-    for c in s.chars() {
+    let mut chars = s.chars().peekable();
+    while let Some(c) = chars.next() {
         match c {
-            '\n' => {
-                out.push(b' ');
-                after_newline = true;
-            }
-            ' ' if after_newline => {}
-            _ => {
-                if is_private_use(c) && form != Form::Short {
-                    write_escape(out, c);
-                } else {
-                    put(out, c.encode_utf8(&mut [0; 4]).as_bytes());
-                }
-                after_newline = false;
-            }
+            '\n' => out.push(b' '),
+            ' ' if after_newline => continue,
+            _ if is_private_use(c) && form != Form::Short => write_escape(out, c, chars.peek()),
+            _ => put(out, c.encode_utf8(&mut [0; 4]).as_bytes()),
         }
+        after_newline = c == '\n';
     }
 }
 
@@ -428,8 +421,7 @@ pub fn identifier(text: &str) -> Option<String> {
         if c == '\0' {
             return None;
         } else if is_private_use(c) || c.is_ascii_control() || starts && c.is_ascii_digit() {
-            write_escape(&mut out, c);
-            out.push(b' ');
+            write_escape(&mut out, c, Some(&' '));
         } else {
             put(&mut out, if plain { "" } else { "\\" }.as_bytes());
             put(&mut out, c.encode_utf8(&mut [0; 4]).as_bytes());
@@ -474,33 +466,18 @@ fn is_private_use(c: char) -> bool {
 }
 
 pub fn write_quoted(out: &mut Vec<u8>, s: &str, form: Form) {
-    let plain = s.bytes().all(|b| b >= b' ' && b != b'"' && b != b'\\' && b != 0x7f && b < 0xee);
-    if plain {
-        out.push(b'"');
-        put(out, s.as_bytes());
-        out.push(b'"');
-        return;
-    }
-    let has_double = s.contains('"');
-    let quote = if has_double && !s.contains('\'') { '\'' } else { '"' };
+    let quote = if s.contains('"') && !s.contains('\'') { '\'' } else { '"' };
     out.push(quote as u8);
     let mut chars = s.chars().peekable();
     while let Some(c) = chars.next() {
-        match c {
-            '\t' => out.push(b'\t'),
-            _ if (c as u32) < 0x20 || c as u32 == 0x7f || is_private_use(c) && form != Form::Short => {
-                write_escape(out, c);
-                if chars.peek().is_some_and(|&n| n.is_ascii_hexdigit() || n == ' ' || n == '\t') {
-                    out.push(b' ');
-                }
-            }
-            _ => {
-                if c == '\\' || c == quote {
-                    out.push(b'\\');
-                }
-                put(out, c.encode_utf8(&mut [0; 4]).as_bytes());
-            }
+        if c != '\t' && c.is_ascii_control() || is_private_use(c) && form != Form::Short {
+            write_escape(out, c, chars.peek());
+            continue;
         }
+        if c == '\\' || c == quote {
+            out.push(b'\\');
+        }
+        put(out, c.encode_utf8(&mut [0; 4]).as_bytes());
     }
     out.push(quote as u8);
 }

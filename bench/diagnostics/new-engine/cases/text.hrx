@@ -827,3 +827,45 @@ More info and automated migrator: https://sass-lang.com/d/import
   '
     input.scss 1:1137  root stylesheet
 
+<===> escapes-in-names/input.scss
+@use "sass:meta"; a { a: a\31 b a\31b a\31  b \31 a \31\32 a \-a -\31 a\.b a\  b \e000 a\e000 b \{ \41 \62 c a\0 b A\2d b \2d a --\31 a\/b; $a\31: 1; c: $a\31 $a1; $\62: 2; d: $b; \62 order: 1; e\3a f: 2; e: "a\31 b" "\e000" "a\2d b" "\22" '\27' "\5c" "a\a b" "\9" "\20" "\7f" "\80" "\1F600" "\110000" "\d800"; f: meta.inspect(a\31 b) meta.inspect("\e000") meta.inspect("a\22 'b"); } .a\31 b, .\31 a, .-\31 a, .a\e000 b, .\e000, #\31, #a\31, a\31, .\\, .a\|b, .\--a, .\-\-a, .\-1 { b: c } .a\|b .c { @extend .a\7c b !optional; } .a\7c b, [a\:b], [a="\31 b"], [a='c\'d'], [a="c'd"], [a="c\"d"], [a="\e000"], [a=\31 b], :a\62 c, ::a\31 { b: c } %a\31 { c: d } .f { @extend %a1; }
+@function f\31($a\62: 1) { @return $ab } @mixin m\6e { x: y } .g { a: f1() f1($a\62: 2) f\31(3); @include mn; @include m\6e; }
+<===> escapes-in-names/output.css
+@charset "UTF-8";
+a {
+  a: a1b a̛a1 b \31 a \31 2a \-a -\31 a\.b a\  b \e000 a\e000 b \{ Abc a�b A-b \-a --1a\/b;
+  c: 1 1;
+  d: 2;
+  \62 order: 1;
+  e\3a f: 2;
+  e: "a1b" "\e000" "a-b" '"' "'" "\\" "a\a b" "	" " " "\7f" "" "😀" "�" "�";
+  f: a1b "\e000" "a\"'b";
+}
+
+.a1b, .\31 a, .-\31 a, .a\e000 b, .\e000 , #\31 , #a1, a1, .\\, .a\|b, .a\|b .c, .--a, .-\31  {
+  b: c;
+}
+
+.a\|b, .a\|b .c, [a\:b], [a="1b"], [a="c'd"], [a='c"d'], [a="\e000"], :abc, ::a1 {
+  b: c;
+}
+
+.f {
+  c: d;
+}
+
+.g {
+  a: 1 2 3;
+  x: y;
+  x: y;
+}
+<===> selectors-with-escapes-compressed/input.scss
+[a="\31 b"], [a="b c" i], [a="b" i], [a='b"c'], [a="b'c"], [a="\e000"], [a="x\e000 y"], [a="a-b"], [a="-1"], [a="--a"], [a=""], [a="é"], [a="\e9"] { b: c } a:foo("a, b"), a:foo(")"), a:foo('(') , a:foo([b], c) { b: c } .a\31 b , .\e000 { b: "\e000" "a\a b" 'c' } a[b = "c"] , a[b|c="d"] > d { e: f }
+<===> selectors-with-escapes-compressed/output.css
+﻿[a="1b"],[a="b c"i],[a=b i],[a='b"c'],[a="b'c"],[a=""],[a="xy"],[a=a-b],[a="-1"],[a="--a"],[a=""],[a=é],[a=é]{b:c}a:foo("a, b"),a:foo(")"),a:foo('('),a:foo([b], c){b:c}.a1b,.\e000 {b:"" "a\a b" "c"}a[b=c],a[b|c=d]>d{e:f}
+<===> inspected-nested/input.scss
+@use "sass:meta"; a { a: meta.inspect(([1, 2], 3)) meta.inspect(([1, 2] 3)) meta.inspect(((1, 2), (3, 4))) meta.inspect(((1, 2) (3, 4))) meta.inspect([(1, 2), 3]) meta.inspect([(1 2) 3]) meta.inspect([1 2, 3]) meta.inspect(((1 2),)) meta.inspect(([],)) meta.inspect(((),)) meta.inspect((() ())) meta.inspect((a: [1, 2])) meta.inspect((a: (1,), b: ())) meta.inspect(((1, 2): 3)) meta.inspect((1/2 3)) meta.inspect(("a,b", c)) meta.inspect((a: "b")) meta.inspect((1 (2 (3 4)))) meta.inspect(((1, 2) 3, 4)); }
+<===> inspected-nested/output.css
+a {
+  a: [1, 2], 3 [1, 2] 3 (1, 2), (3, 4) (1, 2) (3, 4) [(1, 2), 3] [(1 2) 3] [1 2, 3] (1 2,) ([],) ((),) () () (a: [1, 2]) (a: ((1,)), b: ()) ((1, 2): 3) 1/2 3 "a,b", c (a: "b") 1 (2 (3 4)) (1, 2) 3, 4;
+}

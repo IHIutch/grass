@@ -1222,3 +1222,211 @@ More info and automated migrator: https://sass-lang.com/d/import
   '
     input.scss 5:197  root stylesheet
 
+<===> pseudo-arguments/input.scss
+a:foo("(") { b: c } a:foo(")") { b: c } a:foo("a,b", c) { b: c } a:foo( b  c ) { b: c } a:foo(b/* c */d) { b: c } a:foo(url(x)) { b: c } a:foo(url( "x" )) { b: c } a:foo(a\)b) { b: c } a:foo() { b: c } a:foo(>) { b: c } a:foo(a  b) { b: c } a:foo(a, .b, #c) { b: c } a::foo(b c) { b: c } a::foo( b , c ) { b: c } a:nth-child(2n) { b: c } a:nth-child( n ) { b: c } a:nth-child(-2n+1) { b: c } a:nth-child(+n) { b: c } a:nth-child(5) { b: c } a:nth-child(2N + 1) { b: c } a:nth-child(EVEN) { b: c } a:nth-child(2n+1 OF .a) { b: c } a:nth-child(n+ 2) { b: c } a:nth-last-of-type(2) { b: c } a:-foo-any(b) { b: c } a:not([b]) { b: c } a:not(*) { b: c } a:not(:not(b)) { b: c } a:is(b c, d > e) { b: c } a:is(  b  ,  c  ) { b: c }
+<===> pseudo-arguments/output.css
+a:foo("(") {
+  b: c;
+}
+
+a:foo(")") {
+  b: c;
+}
+
+a:foo("a,b", c) {
+  b: c;
+}
+
+a:foo(b c) {
+  b: c;
+}
+
+a:foo(b/* c */d) {
+  b: c;
+}
+
+a:foo(url(x)) {
+  b: c;
+}
+
+a:foo(url( "x" )) {
+  b: c;
+}
+
+a:foo(a\)b) {
+  b: c;
+}
+
+a:foo() {
+  b: c;
+}
+
+a:foo(>) {
+  b: c;
+}
+
+a:foo(a b) {
+  b: c;
+}
+
+a:foo(a, .b, #c) {
+  b: c;
+}
+
+a::foo(b c) {
+  b: c;
+}
+
+a::foo(b , c ) {
+  b: c;
+}
+
+a:nth-child(2n) {
+  b: c;
+}
+
+a:nth-child(n) {
+  b: c;
+}
+
+a:nth-child(-2n+1) {
+  b: c;
+}
+
+a:nth-child(+n) {
+  b: c;
+}
+
+a:nth-child(5) {
+  b: c;
+}
+
+a:nth-child(2n+1) {
+  b: c;
+}
+
+a:nth-child(even) {
+  b: c;
+}
+
+a:nth-child(2n+1 of .a) {
+  b: c;
+}
+
+a:nth-child(n+2) {
+  b: c;
+}
+
+a:nth-last-of-type(2) {
+  b: c;
+}
+
+a:-foo-any(b) {
+  b: c;
+}
+
+a:not([b]) {
+  b: c;
+}
+
+a:not(*) {
+  b: c;
+}
+
+a:not(:not(b)) {
+  b: c;
+}
+
+a:is(b c, d > e) {
+  b: c;
+}
+
+a:is(b, c) {
+  b: c;
+}
+<===> written-with-comments/input.scss
+a/**/b { c: d } a/* x */.b { c: d } a /* x */ > /* y */ b { c: d } /* x */ a { b: c } a, /* x */ b { c: d } a // x
+{ b: c } a, // x
+b { c: d } a /* x
+y */ b { c: d } @keyframes k { from /* x */ { a: b } /* y */ 50% /* z */, to { c: d } 10%,20%/* w */ { e: f } } a:hover/* x */ { b: c } a:not(/* x */ b) { b: c } [a/* x */=b] { b: c } .a /* x */ { /* y */ & /* z */ .b { c: d } }
+<===> written-with-comments/output.css
+a b {
+  c: d;
+}
+
+a .b {
+  c: d;
+}
+
+a > b {
+  c: d;
+} /* x */
+a {
+  b: c;
+}
+
+a, b {
+  c: d;
+}
+
+a {
+  b: c;
+}
+
+a,
+b {
+  c: d;
+}
+
+a b {
+  c: d;
+}
+
+@keyframes k {
+  from {
+    a: b;
+  } /* y */
+  50%, to {
+    c: d;
+  }
+  10%, 20% {
+    e: f;
+  }
+}
+a:hover {
+  b: c;
+}
+
+a:not(b) {
+  b: c;
+}
+
+[a=b] {
+  b: c;
+}
+
+.a { /* y */ }
+.a .b {
+  c: d;
+}
+<===> appended/input.scss
+@use "sass:selector"; @use "sass:meta"; a { a: selector.append(".a", "b") selector.append("a", "b") selector.append(".a", "b.c, d") selector.append("a, .b", "-c") selector.append(".a", ".b", ".c", "-d") selector.append(".a b", ".c") selector.append(".a", ":not(.b)") ; b: selector.nest("a", "b", "c") selector.nest("a", "& b") selector.nest("a, b", "c, d", "e") selector.nest("a", "&-b", "&-c") selector.nest(a, b) selector.nest(a b, c) selector.nest((a, b), (c d, e)) selector.nest("a", "b &") selector.nest("a", ":is(&, b)"); c: selector.parse(a b) selector.parse((a b, c)) selector.parse((a, b)) selector.parse("a > b, c"); } .x { &:hover { a: b } &-y { a: b } .z & { a: b } c: meta.inspect(selector.nest(&, "&-y")) meta.inspect(selector.append(&, "-z")) meta.inspect(selector.nest("a", "&:hover")) meta.inspect(&); }
+<===> appended/output.css
+a {
+  a: .ab ab .ab.c, .ad a-c, .b-c .a.b.c-d .a b.c .a:not(.b);
+  b: a b c a b a c e, a d e, b c e, b d e a-b-c a b a b c a c d, a e, b c d, b e b a :is(a, b);
+  c: a b a b, c a, b a > b, c;
+}
+
+.x:hover {
+  a: b;
+}
+.x-y {
+  a: b;
+}
+.z .x {
+  a: b;
+}
+.x {
+  c: (.x-y,) (.x-z,) (a:hover,) (.x,);
+}

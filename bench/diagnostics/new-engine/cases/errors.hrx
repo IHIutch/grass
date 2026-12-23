@@ -5376,3 +5376,805 @@ a { b: max(1px + 1%, 1); }
 a {
   b: max(1px + 1%, 1);
 }
+<===> selector-parse-parent/input.scss
+@use "sass:selector"; .x { &:hover { a: b } } .y { c: selector.parse("&:hover") }
+<===> selector-parse-parent/error
+Error: $selector: Parent selectors aren't allowed here.
+  ,
+1 | &:hover
+  | ^
+  '
+  - 1:1  root stylesheet
+  ,
+1 | @use "sass:selector"; .x { &:hover { a: b } } .y { c: selector.parse("&:hover") }
+  |                                                       ^^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+  input.scss 1:55  root stylesheet
+<===> selector-append-star/input.scss
+@use "sass:selector"; a { b: selector.append("a", "*") }
+<===> selector-append-star/error
+Error: Can't append * to a.
+  ,
+1 | @use "sass:selector"; a { b: selector.append("a", "*") }
+  |                              ^^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+  input.scss 1:30  root stylesheet
+<===> selector-append-namespace/input.scss
+@use "sass:selector"; a { b: selector.append("a", "x|b") }
+<===> selector-append-namespace/error
+Error: Can't append x|b to a.
+  ,
+1 | @use "sass:selector"; a { b: selector.append("a", "x|b") }
+  |                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+  input.scss 1:30  root stylesheet
+<===> selector-append-combinator/input.scss
+@use "sass:selector"; a { b: selector.append("a", "> b") }
+<===> selector-append-combinator/error
+Error: Can't append > b to a.
+  ,
+1 | @use "sass:selector"; a { b: selector.append("a", "> b") }
+  |                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+  input.scss 1:30  root stylesheet
+<===> selector-append-ends/input.scss
+@use "sass:selector"; a { b: selector.append("a >", "b") }
+<===> selector-append-ends/error
+Error: Selector "a >" can't be used as a parent in a compound selector.
+  ,
+1 | a >
+  | ^^^ outer selector
+  '
+  ,--> input.scss
+1 | @use "sass:selector"; a { b: selector.append("a >", "b") }
+  |                              =========================== parent selector
+  '
+  - 1:1  root stylesheet
+<===> selector-append-second/input.scss
+@use "sass:selector"; a { b: selector.append(".a", ".b", "*") }
+<===> selector-append-second/error
+Error: Can't append * to .a.b.
+  ,
+1 | @use "sass:selector"; a { b: selector.append(".a", ".b", "*") }
+  |                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+  input.scss 1:30  root stylesheet
+<===> selector-append-empty/input.scss
+@use "sass:selector"; a { b: selector.append() }
+<===> selector-append-empty/error
+Error: $selectors: At least one selector must be passed.
+  ,
+1 | @use "sass:selector"; a { b: selector.append() }
+  |                              ^^^^^^^^^^^^^^^^^
+  '
+  input.scss 1:30  root stylesheet
+<===> selector-nest-empty/input.scss
+@use "sass:selector"; a { b: selector.nest() }
+<===> selector-nest-empty/error
+Error: $selectors: At least one selector must be passed.
+  ,
+1 | @use "sass:selector"; a { b: selector.nest() }
+  |                              ^^^^^^^^^^^^^^^
+  '
+  input.scss 1:30  root stylesheet
+<===> selector-nest-first-parent/input.scss
+@use "sass:selector"; a { b: selector.nest("&", "b") }
+<===> selector-nest-first-parent/output.css
+a {
+  b: & b;
+}
+<===> selector-nest-suffix/input.scss
+@use "sass:selector"; a { b: selector.nest("a", "*", "&-b") }
+<===> selector-nest-suffix/error
+Error: Selector "*" can't have a suffix
+  ,
+1 | *
+  | ^ outer selector
+  '
+  ,
+1 | &-b
+  | === parent selector
+  '
+  - 1:1  root stylesheet
+<===> selector-nest-number/input.scss
+@use "sass:selector"; a { b: selector.nest(1, "b") }
+<===> selector-nest-number/error
+Error: 1 is not a valid selector: it must be a string,
+a list of strings, or a list of lists of strings.
+  ,
+1 | @use "sass:selector"; a { b: selector.nest(1, "b") }
+  |                              ^^^^^^^^^^^^^^^^^^^^^
+  '
+  input.scss 1:30  root stylesheet
+<===> selector-parse-list/input.scss
+@use "sass:selector"; a { b: selector.parse((a (b, c))) }
+<===> selector-parse-list/error
+Error: $selector: (a (b, c)) is not a valid selector: it must be a string,
+a list of strings, or a list of lists of strings.
+  ,
+1 | @use "sass:selector"; a { b: selector.parse((a (b, c))) }
+  |                              ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+  input.scss 1:30  root stylesheet
+<===> selector-parse-slash/input.scss
+@use "sass:selector"; @use "sass:list"; a { b: selector.parse(list.slash(a, b)) }
+<===> selector-parse-slash/error
+Error: $selector: (a / b) is not a valid selector: it must be a string,
+a list of strings, or a list of lists of strings.
+  ,
+1 | @use "sass:selector"; @use "sass:list"; a { b: selector.parse(list.slash(a, b)) }
+  |                                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+  input.scss 1:48  root stylesheet
+<===> selector-parse-empty/input.scss
+@use "sass:selector"; a { b: selector.parse("") }
+<===> selector-parse-empty/error
+Error: $selector: expected selector.
+  ,
+1 | 
+  | ^
+  '
+  - 1:1  root stylesheet
+  ,
+1 | @use "sass:selector"; a { b: selector.parse("") }
+  |                              ^^^^^^^^^^^^^^^^^^
+  '
+  input.scss 1:30  root stylesheet
+<===> selector-parse-map/input.scss
+@use "sass:selector"; a { b: selector.parse((a: b)) }
+<===> selector-parse-map/error
+Error: $selector: (a: b) is not a valid selector: it must be a string,
+a list of strings, or a list of lists of strings.
+  ,
+1 | @use "sass:selector"; a { b: selector.parse((a: b)) }
+  |                              ^^^^^^^^^^^^^^^^^^^^^^
+  '
+  input.scss 1:30  root stylesheet
+<===> selector-parse-bad/input.scss
+@use "sass:selector"; a { b: selector.parse("a, (b)") }
+<===> selector-parse-bad/error
+Error: $selector: expected selector.
+  ,
+1 | a, (b)
+  |    ^
+  '
+  - 1:4  root stylesheet
+  ,
+1 | @use "sass:selector"; a { b: selector.parse("a, (b)") }
+  |                              ^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+  input.scss 1:30  root stylesheet
+<===> selector-simple-complex/input.scss
+@use "sass:selector"; a { b: selector.simple-selectors("a b") }
+<===> selector-simple-complex/error
+Error: $selector: expected selector.
+  ,
+1 | a b
+  |  ^
+  '
+  - 1:2  root stylesheet
+  ,
+1 | @use "sass:selector"; a { b: selector.simple-selectors("a b") }
+  |                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+  input.scss 1:30  root stylesheet
+<===> selector-simple-list/input.scss
+@use "sass:selector"; a { b: selector.simple-selectors("a, b") }
+<===> selector-simple-list/error
+Error: $selector: expected selector.
+  ,
+1 | a, b
+  |  ^
+  '
+  - 1:2  root stylesheet
+  ,
+1 | @use "sass:selector"; a { b: selector.simple-selectors("a, b") }
+  |                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+  input.scss 1:30  root stylesheet
+<===> selector-replace-complex/input.scss
+@use "sass:selector"; a { b: selector.replace("a b", "a b", "c") }
+<===> selector-replace-complex/error
+Error: Can't extend complex selector a b.
+  ,
+1 | @use "sass:selector"; a { b: selector.replace("a b", "a b", "c") }
+  |                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+  input.scss 1:30  root stylesheet
+<===> selector-is-super-bad/input.scss
+@use "sass:selector"; a { b: selector.is-superselector("a", "1") }
+<===> selector-is-super-bad/error
+Error: $sub: expected selector.
+  ,
+1 | 1
+  | ^
+  '
+  - 1:1  root stylesheet
+  ,
+1 | @use "sass:selector"; a { b: selector.is-superselector("a", "1") }
+  |                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+  input.scss 1:30  root stylesheet
+<===> selector-unify-parent/input.scss
+@use "sass:selector"; a { b: selector.unify("a", "&b") }
+<===> selector-unify-parent/error
+Error: $selector2: Parent selectors aren't allowed here.
+  ,
+1 | &b
+  | ^^
+  '
+  - 1:1  root stylesheet
+  ,
+1 | @use "sass:selector"; a { b: selector.unify("a", "&b") }
+  |                              ^^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+  input.scss 1:30  root stylesheet
+<===> selector-pseudo-bracket/input.scss
+a:foo(b]) { c: d }
+<===> selector-pseudo-bracket/error
+Error: expected ")".
+  ,
+1 | a:foo(b]) { c: d }
+  |        ^
+  '
+  input.scss 1:8  root stylesheet
+<===> selector-pseudo-unclosed/input.scss
+a:foo(b { c: d }
+<===> selector-pseudo-unclosed/error
+Error: expected ")".
+  ,
+1 | a:foo(b { c: d }
+  |         ^
+  '
+  input.scss 1:9  root stylesheet
+<===> selector-pseudo-not-empty/input.scss
+a:not() { c: d }
+<===> selector-pseudo-not-empty/error
+Error: expected selector.
+  ,
+1 | a:not() { c: d }
+  |       ^
+  '
+  input.scss 1:7  root stylesheet
+<===> selector-pseudo-not-bad/input.scss
+a:not(1) { c: d }
+<===> selector-pseudo-not-bad/error
+Error: expected selector.
+  ,
+1 | a:not(1) { c: d }
+  |       ^
+  '
+  input.scss 1:7  root stylesheet
+<===> selector-attribute-operator/input.scss
+a[b?c] { c: d }
+<===> selector-attribute-operator/error
+Error: Expected "]".
+  ,
+1 | a[b?c] { c: d }
+  |    ^
+  '
+  input.scss 1:4  root stylesheet
+<===> selector-attribute-value/input.scss
+a[b=1] { c: d }
+<===> selector-attribute-value/error
+Error: Expected identifier.
+  ,
+1 | a[b=1] { c: d }
+  |     ^
+  '
+  input.scss 1:5  root stylesheet
+<===> selector-attribute-empty/input.scss
+a[] { c: d }
+<===> selector-attribute-empty/error
+Error: Expected identifier.
+  ,
+1 | a[] { c: d }
+  |   ^
+  '
+  input.scss 1:3  root stylesheet
+<===> selector-namespace-empty/input.scss
+a|1 { c: d }
+<===> selector-namespace-empty/error
+Error: Expected identifier.
+  ,
+1 | a|1 { c: d }
+  |   ^
+  '
+  input.scss 1:3  root stylesheet
+<===> selector-comma-double/input.scss
+a,, b { c: d }
+<===> selector-comma-double/output.css
+a, b {
+  c: d;
+}
+<===> selector-suffix-after/input.scss
+a { &b& { c: d } }
+<===> selector-suffix-after/error
+Error: "&" may only used at the beginning of a compound selector.
+  ,
+1 | a { &b& { c: d } }
+  |       ^
+  '
+  input.scss 1:7  root stylesheet
+<===> selector-parent-after/input.scss
+a { .b& { c: d } }
+<===> selector-parent-after/error
+Error: "&" may only used at the beginning of a compound selector.
+  ,
+1 | a { .b& { c: d } }
+  |       ^
+  '
+  input.scss 1:7  root stylesheet
+<===> selector-parent-after-star/input.scss
+a { *& { c: d } }
+<===> selector-parent-after-star/error
+Error: "&" may only used at the beginning of a compound selector.
+  ,
+1 | a { *& { c: d } }
+  |      ^
+  '
+  input.scss 1:6  root stylesheet
+<===> selector-suffix-on-pseudo/input.scss
+a:not(b) { &-c { d: e } }
+<===> selector-suffix-on-pseudo/error
+Error: Selector ":not(b)" can't have a suffix
+  ,
+1 | a:not(b) { &-c { d: e } }
+  |  ^^^^^^^ outer selector
+  |            === parent selector
+  '
+  input.scss 1:2  root stylesheet
+<===> selector-suffix-on-list/input.scss
+a, b:hover(c), * { &-c { d: e } }
+<===> selector-suffix-on-list/error
+Error: Selector ":hover(c)" can't have a suffix
+  ,
+1 | a, b:hover(c), * { &-c { d: e } }
+  |     ^^^^^^^^^ outer selector
+  |                    === parent selector
+  '
+  input.scss 1:5  root stylesheet
+<===> selector-interpolated-place/input.scss
+$x: "b (c)"; a, #{$x} d { e: f }
+<===> selector-interpolated-place/error
+Error: expected selector.
+  ,--> input.scss
+1 | $x: "b (c)"; a, #{$x} d { e: f }
+  |                   ^^ 
+  '
+  ,
+1 | a, b (c) d 
+  |      = error in interpolated output
+  '
+  input.scss 1:19  root stylesheet
+<===> selector-interpolated-late/input.scss
+$x: "b"; a, #{$x} (d) { e: f }
+<===> selector-interpolated-late/error
+Error: expected selector.
+  ,
+1 | $x: "b"; a, #{$x} (d) { e: f }
+  |                   ^
+  '
+  input.scss 1:19  root stylesheet
+<===> selector-interpolated-nested/input.scss
+.a { $x: "&&"; .b, #{$x} { e: f } }
+<===> selector-interpolated-nested/error
+Error: "&" may only used at the beginning of a compound selector.
+  ,--> input.scss
+1 | .a { $x: "&&"; .b, #{$x} { e: f } }
+  |                      ^^ 
+  '
+  ,
+1 | .b, && 
+  |      = error in interpolated output
+  '
+  input.scss 1:22  root stylesheet
+<===> selector-comment-and-error/input.scss
+a /* x, y */ , 1b { e: f }
+<===> selector-comment-and-error/error
+Error: expected selector.
+  ,
+1 | a /* x, y */ , 1b { e: f }
+  |                ^
+  '
+  input.scss 1:16  root stylesheet
+<===> extend-list-with-arguments/input.scss
+a { @extend :is(b, c), .c.d; }
+<===> extend-list-with-arguments/error
+Error: compound selectors may no longer be extended.
+Consider `@extend .c, .d` instead.
+See https://sass-lang.com/d/extend-compound for details.
+
+  ,
+1 | a { @extend :is(b, c), .c.d; }
+  |                        ^^^^
+  '
+  input.scss 1:24  root stylesheet
+<===> extend-list-with-parent/input.scss
+a { @extend .b, &; }
+<===> extend-list-with-parent/error
+Error: Parent selectors aren't allowed here.
+  ,
+1 | a { @extend .b, &; }
+  |                 ^
+  '
+  input.scss 1:17  root stylesheet
+<===> extend-list-with-complex/input.scss
+a { @extend .b, .c .d; }
+<===> extend-list-with-complex/error
+Error: complex selectors may not be extended.
+  ,
+1 | a { @extend .b, .c .d; }
+  |                 ^^^^^
+  '
+  input.scss 1:17  root stylesheet
+<===> extend-interpolated-bad/input.scss
+$x: ".b .c"; a { @extend #{$x}; }
+<===> extend-interpolated-bad/error
+Error: complex selectors may not be extended.
+  ,
+1 | $x: ".b .c"; a { @extend #{$x}; }
+  |                            ^^
+  '
+  input.scss 1:28  root stylesheet
+<===> extend-interpolated-unknown/input.scss
+$x: ".nope"; a { @extend #{$x}; }
+<===> extend-interpolated-unknown/error
+Error: The target selector was not found.
+Use "@extend .nope !optional" to avoid this error.
+  ,
+1 | $x: ".nope"; a { @extend #{$x}; }
+  |                  ^^^^^^^^^^^^^
+  '
+  input.scss 1:18  root stylesheet
+<===> keyframes-list/input.scss
+@keyframes a { from, 50 { b: c } }
+<===> keyframes-list/error
+Error: expected "%".
+  ,
+1 | @keyframes a { from, 50 { b: c } }
+  |                        ^
+  '
+  input.scss 1:24  root stylesheet
+<===> keyframes-negative/input.scss
+@keyframes a { -10% { b: c } }
+<===> keyframes-negative/error
+Error: Expected number.
+  ,
+1 | @keyframes a { -10% { b: c } }
+  |                ^
+  '
+  input.scss 1:16  root stylesheet
+<===> keyframes-exponent/input.scss
+@keyframes a { 1e% { b: c } }
+<===> keyframes-exponent/error
+Error: Expected digit.
+  ,
+1 | @keyframes a { 1e% { b: c } }
+  |                  ^
+  '
+  input.scss 1:18  root stylesheet
+<===> keyframes-dot/input.scss
+@keyframes a { .% { b: c } }
+<===> keyframes-dot/output.css
+@keyframes a {
+  .% {
+    b: c;
+  }
+}
+<===> keyframes-empty-interpolated/input.scss
+$x: ""; @keyframes a { #{$x} { b: c } }
+<===> keyframes-empty-interpolated/error
+Error: Expected number.
+  ,
+1 | $x: ""; @keyframes a { #{$x} { b: c } }
+  |                              ^
+  '
+  input.scss 1:30  root stylesheet
+<===> number-nth-infinite/input.scss
+@use "sass:math"; a { b: nth(a b, math.div(1, 0)) }
+<===> number-nth-infinite/error
+Error: $n: calc(infinity) is not an int.
+  ,
+1 | @use "sass:math"; a { b: nth(a b, math.div(1, 0)) }
+  |                          ^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+  input.scss 1:26  root stylesheet
+<===> number-nth-infinite/warning
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use list.nth instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+1 | @use "sass:math"; a { b: nth(a b, math.div(1, 0)) }
+  |                          ^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 1:26  root stylesheet
+
+<===> number-nth-large/input.scss
+a { b: nth(a b, 100000000000000000000) }
+<===> number-nth-large/error
+Error: $n: Invalid index 100000000000000000000 for a list with 2 elements.
+  ,
+1 | a { b: nth(a b, 100000000000000000000) }
+  |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+  input.scss 1:8  root stylesheet
+<===> number-nth-large/warning
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use list.nth instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+1 | a { b: nth(a b, 100000000000000000000) }
+  |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 1:8  root stylesheet
+
+<===> color-invert-var-in-module/input.scss
+@use "sass:color"; a { b: color.invert(var(--a)) }
+<===> color-invert-var-in-module/error
+Error: $color: var(--a) is not a color.
+  ,
+1 | @use "sass:color"; a { b: color.invert(var(--a)) }
+  |                           ^^^^^^^^^^^^^^^^^^^^^^
+  '
+  input.scss 1:27  root stylesheet
+<===> color-grayscale-var-in-module/input.scss
+@use "sass:color"; a { b: color.grayscale(var(--a)) }
+<===> color-grayscale-var-in-module/error
+Error: $color: var(--a) is not a color.
+  ,
+1 | @use "sass:color"; a { b: color.grayscale(var(--a)) }
+  |                           ^^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+  input.scss 1:27  root stylesheet
+<===> color-alpha-var-in-module/input.scss
+@use "sass:color"; a { b: color.alpha(var(--a)) }
+<===> color-alpha-var-in-module/error
+Error: $color: var(--a) is not a color.
+  ,
+1 | @use "sass:color"; a { b: color.alpha(var(--a)) }
+  |                           ^^^^^^^^^^^^^^^^^^^^^
+  '
+  input.scss 1:27  root stylesheet
+<===> color-alpha-var-in-module/warning
+DEPRECATION WARNING [color-opacity]: color.alpha() is deprecated. Suggestion:
+
+color.channel($color, "alpha")
+
+More info: https://sass-lang.com/d/color-opacity
+
+  ,
+1 | @use "sass:color"; a { b: color.alpha(var(--a)) }
+  |                           ^^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 1:27  root stylesheet
+
+<===> color-channels-separated/input.scss
+@use "sass:list"; a { b: rgb(list.slash(1, 2, 3)) }
+<===> color-channels-separated/error
+Error: $channels: Only 2 slash-separated elements allowed, but 3 were passed.
+  ,
+1 | @use "sass:list"; a { b: rgb(list.slash(1, 2, 3)) }
+  |                          ^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+  input.scss 1:26  root stylesheet
+<===> color-channels-nested/input.scss
+a { b: rgb((1, 2, 3)) }
+<===> color-channels-nested/error
+Error: $channels: Expected a space- or slash-separated list, was (1, 2, 3)
+  ,
+1 | a { b: rgb((1, 2, 3)) }
+  |        ^^^^^^^^^^^^^^
+  '
+  input.scss 1:8  root stylesheet
+<===> color-channels-bracketed/input.scss
+a { b: rgb([1 2 3]) }
+<===> color-channels-bracketed/error
+Error: $channels: Expected an unbracketed list, was [1 2 3]
+  ,
+1 | a { b: rgb([1 2 3]) }
+  |        ^^^^^^^^^^^^
+  '
+  input.scss 1:8  root stylesheet
+<===> color-channels-four/input.scss
+a { b: rgb(1 2 3 4) }
+<===> color-channels-four/error
+Error: $channels: The rgb color space has 3 channels but (1 2 3 4) has 4.
+  ,
+1 | a { b: rgb(1 2 3 4) }
+  |        ^^^^^^^^^^^^
+  '
+  input.scss 1:8  root stylesheet
+<===> color-channels-percent-lab/input.scss
+a { b: lab(1 2px 3) }
+<===> color-channels-percent-lab/error
+Error: $a: Expected 2px to have unit "%" or no units.
+  ,
+1 | a { b: lab(1 2px 3) }
+  |        ^^^^^^^^^^^^
+  '
+  input.scss 1:8  root stylesheet
+<===> color-hsl-percent-missing/input.scss
+a { b: hwb(1 2 3) }
+<===> color-hsl-percent-missing/error
+Error: $whiteness: Expected 2 to have unit "%".
+  ,
+1 | a { b: hwb(1 2 3) }
+  |        ^^^^^^^^^^
+  '
+  input.scss 1:8  root stylesheet
+<===> color-hsl-legacy-two/input.scss
+a { b: hsl(1, 2%) }
+<===> color-hsl-legacy-two/error
+Error: Missing argument $lightness.
+  ,
+1 | a { b: hsl(1, 2%) }
+  |        ^^^^^^^^^^
+  '
+  input.scss 1:8  root stylesheet
+<===> color-hsl-legacy-text/input.scss
+a { b: hsl(1, a, 3%) }
+<===> color-hsl-legacy-text/error
+Error: $saturation: a is not a number.
+  ,
+1 | a { b: hsl(1, a, 3%) }
+  |        ^^^^^^^^^^^^^
+  '
+  input.scss 1:8  root stylesheet
+<===> color-alpha-text/input.scss
+a { b: rgba(red, foo) }
+<===> color-alpha-text/error
+Error: $alpha: foo is not a number.
+  ,
+1 | a { b: rgba(red, foo) }
+  |        ^^^^^^^^^^^^^^
+  '
+  input.scss 1:8  root stylesheet
+<===> color-alpha-unit/input.scss
+a { b: rgba(1, 2, 3, 1px) }
+<===> color-alpha-unit/error
+Error: $alpha: Expected 1px to have unit "%" or no units.
+  ,
+1 | a { b: rgba(1, 2, 3, 1px) }
+  |        ^^^^^^^^^^^^^^^^^^
+  '
+  input.scss 1:8  root stylesheet
+<===> color-adjust-hue-text/input.scss
+a { b: adjust-hue(red, foo) }
+<===> color-adjust-hue-text/error
+Error: $degrees: foo is not a number.
+  ,
+1 | a { b: adjust-hue(red, foo) }
+  |        ^^^^^^^^^^^^^^^^^^^^
+  '
+  input.scss 1:8  root stylesheet
+<===> color-adjust-hue-text/warning
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use color.adjust instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+1 | a { b: adjust-hue(red, foo) }
+  |        ^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 1:8  root stylesheet
+
+<===> color-change-lab-legacy/input.scss
+@use "sass:color"; a { b: color.change(lab(1% 2 3), $red: 1) }
+<===> color-change-lab-legacy/error
+Error: $red: Color space lab doesn't have a channel with this name.
+  ,
+1 | @use "sass:color"; a { b: color.change(lab(1% 2 3), $red: 1) }
+  |                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+  input.scss 1:27  root stylesheet
+<===> color-scale-hue/input.scss
+@use "sass:color"; a { b: color.scale(red, $hue: 10%) }
+<===> color-scale-hue/error
+Error: $hue: Channel isn't scalable.
+  ,
+1 | @use "sass:color"; a { b: color.scale(red, $hue: 10%) }
+  |                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+  input.scss 1:27  root stylesheet
+<===> color-scale-text/input.scss
+@use "sass:color"; a { b: color.scale(red, $red: a) }
+<===> color-scale-text/error
+Error: $red: a is not a number.
+  ,
+1 | @use "sass:color"; a { b: color.scale(red, $red: a) }
+  |                           ^^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+  input.scss 1:27  root stylesheet
+<===> color-adjust-mixed-spaces/input.scss
+@use "sass:color"; a { b: color.adjust(red, $lightness: 1%, $whiteness: 1%) }
+<===> color-adjust-mixed-spaces/error
+Error: $whiteness: Color space hsl doesn't have a channel with this name.
+  ,
+1 | @use "sass:color"; a { b: color.adjust(red, $lightness: 1%, $whiteness: 1%) }
+  |                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+  input.scss 1:27  root stylesheet
+<===> color-mix-weight-text/input.scss
+a { b: mix(red, blue, a) }
+<===> color-mix-weight-text/error
+Error: $weight: a is not a number.
+  ,
+1 | a { b: mix(red, blue, a) }
+  |        ^^^^^^^^^^^^^^^^^
+  '
+  input.scss 1:8  root stylesheet
+<===> color-mix-weight-text/warning
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use color.mix instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+1 | a { b: mix(red, blue, a) }
+  |        ^^^^^^^^^^^^^^^^^
+  '
+    input.scss 1:8  root stylesheet
+
+<===> color-mix-weight-unit/input.scss
+a { b: mix(red, blue, 10px) }
+<===> color-mix-weight-unit/output.css
+a {
+  b: rgb(10%, 0%, 90%);
+}
+<===> color-mix-weight-unit/warning
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use color.mix instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+1 | a { b: mix(red, blue, 10px) }
+  |        ^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 1:8  root stylesheet
+
+DEPRECATION WARNING [function-units]: $weight: Passing a number without unit % (10px) is deprecated.
+
+To preserve current behavior: calc($weight / 1px * 1%)
+
+More info: https://sass-lang.com/d/function-units
+
+  ,
+1 | a { b: mix(red, blue, 10px) }
+  |        ^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 1:8  root stylesheet
+
+<===> color-channel-number/input.scss
+@use "sass:color"; a { b: color.channel(red, 1) }
+<===> color-channel-number/error
+Error: $channel: 1 is not a string.
+  ,
+1 | @use "sass:color"; a { b: color.channel(red, 1) }
+  |                           ^^^^^^^^^^^^^^^^^^^^^
+  '
+  input.scss 1:27  root stylesheet
+<===> color-is-powerless-bad/input.scss
+@use "sass:color"; a { b: color.is-powerless(red, "foo") }
+<===> color-is-powerless-bad/error
+Error: $channel: Color red doesn't have a channel named "foo".
+  ,
+1 | @use "sass:color"; a { b: color.is-powerless(red, "foo") }
+  |                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+  input.scss 1:27  root stylesheet
+<===> color-to-gamut-space/input.scss
+@use "sass:color"; a { b: color.to-gamut(red, foo, clip) }
+<===> color-to-gamut-space/error
+Error: $space: Unknown color space "foo".
+  ,
+1 | @use "sass:color"; a { b: color.to-gamut(red, foo, clip) }
+  |                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+  input.scss 1:27  root stylesheet
