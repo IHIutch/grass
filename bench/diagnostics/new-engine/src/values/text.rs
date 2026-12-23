@@ -407,6 +407,9 @@ pub fn write_unquoted(out: &mut Vec<u8>, s: &str, form: Form) {
 
 /// The name whose characters are `text`, with escapes where it needs them.
 pub fn identifier(text: &str) -> Option<String> {
+    if text.bytes().next().is_some_and(is_name_start) && text.bytes().all(|c| is_name(c) && c.is_ascii()) {
+        return Some(text.to_owned());
+    }
     let mut out = Vec::new();
     let mut chars = text.chars().peekable();
     let dashes = text.bytes().take(2).take_while(|&c| c == b'-').count();

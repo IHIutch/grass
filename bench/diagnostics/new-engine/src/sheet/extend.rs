@@ -89,7 +89,7 @@ struct Ext {
 struct Slices {
     data: Vec<u32>,
     spans: Vec<(u32, u32)>,
-    by_hash: HashMap<u64, Vec<u32>, BuildHasherDefault<IdHasher>>,
+    by_hash: HashMap<u64, u32, BuildHasherDefault<IdHasher>>,
 }
 
 impl Slices {
@@ -99,16 +99,19 @@ impl Slices {
     }
 
     fn intern(&mut self, ids: &[u32]) -> (u32, bool) {
-        let hash = ids.iter().fold(ids.len() as u64, |h, &i| mix(h, u64::from(i)));
-        let known = self.by_hash.entry(hash).or_default();
-        for &id in known.iter() {
-            let (start, end) = self.spans[id as usize];
-            if self.data[start as usize..end as usize] == *ids {
-                return (id, false);
-            }
-        }
         let id = self.spans.len() as u32;
-        known.push(id);
+        let mut hash = ids.iter().fold(ids.len() as u64, |h, &i| mix(h, u64::from(i)));
+        loop {
+            let known = *self.by_hash.entry(hash).or_insert(id);
+            if known == id {
+                break;
+            }
+            if self.get(known) == ids {
+                return (known, false);
+            }
+            // Another one has the same hash.
+            hash = hash.wrapping_add(1);
+        }
         let start = self.data.len() as u32;
         self.data.extend_from_slice(ids);
         self.spans.push((start, self.data.len() as u32));

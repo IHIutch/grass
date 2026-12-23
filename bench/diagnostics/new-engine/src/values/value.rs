@@ -349,19 +349,20 @@ impl<'a> Values<'a> {
     #[inline]
     pub fn symbol(&mut self, name: &'a str) -> u32 {
         let id = self.strs.intern_static(name);
+        self.symbol_of(id)
+    }
+
+    /// `symbol` for a text that has an id.
+    #[inline]
+    pub fn symbol_of(&mut self, id: u32) -> u32 {
         let known = self.symbols.get(id);
         if known != NONE {
             return known;
         }
-        let sym = self.symbol_of(id);
+        let name = self.strs.get(id);
+        let sym = if name.contains('_') { self.strs.intern(&name.replace('_', "-")) } else { id };
         self.symbols.set(id, sym);
         sym
-    }
-
-    /// `symbol` for a text that is not a name in the source.
-    pub fn symbol_of(&mut self, id: u32) -> u32 {
-        let name = self.strs.get(id);
-        if name.contains('_') { self.strs.intern(&name.replace('_', "-")) } else { id }
     }
 
     /// Gives the user function or mixin with the next id its name.

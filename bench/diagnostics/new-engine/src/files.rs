@@ -48,33 +48,16 @@ impl FileTree {
     /// The file that `@import "url"` or `@use "url"` names, seen from a
     /// directory.
     fn resolve_in(&self, dir: &str, url: &str, import: bool) -> R<Option<String>> {
-        // Nothing to normalize: the directory of a known file and plain names.
-        if dir.len() > 1 && !url.is_empty() && !url.starts_with('/') && !url.ends_with('/') && !url.contains("//") && !url.contains("./") {
-            let mut path = String::with_capacity(dir.len() + url.len() + 8);
-            for part in [dir, "/", url] {
-                path.push_str(part);
-            }
-            if let Some(found) = self.resolve_partial(&path, import)? {
-                return Ok(Some(found));
-            }
+        let mut path = String::with_capacity(dir.len() + url.len() + 8);
+        let odd = |two: &[u8]| two[0] == b'/' && matches!(two[1], b'/' | b'.');
+        if url.starts_with('/') {
+            path.push('/');
+        } else if dir.starts_with('/') && !dir.as_bytes().windows(2).any(odd) {
+            path.push_str(dir);
+        } else {
+            append(&mut path, dir);
         }
-        let dir = if url.starts_with('/') { "/" } else { dir };
-        let mut parts: Vec<&str> = dir.split('/').filter(|p| !p.is_empty() && *p != ".").collect();
-        for part in url.split('/') {
-            match part {
-                "" | "." => {}
-                ".." => {
-                    if parts.last().is_some_and(|p| *p != "..") {
-                        parts.pop();
-                    } else {
-                        parts.push("..");
-                    }
-                }
-                _ => parts.push(part),
-            }
-        }
-        let root = if dir.starts_with('/') { "/" } else { "" };
-        let path = format!("{root}{}", parts.join("/"));
+        append(&mut path, url);
         if !url.ends_with('/') {
             if let Some(found) = self.resolve_partial(&path, import)? {
                 return Ok(Some(found));
@@ -83,7 +66,8 @@ impl FileTree {
         if [".scss", ".sass", ".css"].iter().any(|e| path.ends_with(e)) {
             return Ok(None);
         }
-        self.resolve_partial(&format!("{path}/index"), import)
+        append(&mut path, "index");
+        self.resolve_partial(&path, import)
     }
 
     fn resolve_partial(&self, path: &str, import: bool) -> R<Option<String>> {
@@ -118,6 +102,26 @@ impl FileTree {
             return error(format!("It's not clear which file to import. Found:\n  {files}"));
         }
         Ok(found.pop())
+    }
+}
+
+/// Goes from one path to another one.
+fn append(path: &mut String, to: &str) {
+    if path.is_empty() && to.starts_with('/') {
+        path.push('/');
+    }
+    for part in to.split('/').filter(|part| !matches!(*part, "" | ".")) {
+        if part == ".." {
+            let last = path.rfind('/');
+            if !matches!(&path[last.map_or(0, |at| at + 1)..], "" | "..") {
+                path.truncate(last.map_or(0, |at| at.max(1)));
+                continue;
+            }
+        }
+        if !path.is_empty() && !path.ends_with('/') {
+            path.push('/');
+        }
+        path.push_str(part);
     }
 }
 
@@ -305,43 +309,38 @@ pub(crate) fn width(text: &str) -> usize {
     if text.is_ascii() { text.len() } else { text.encode_utf16().count() }
 }
 
-/// The places of the newlines in a text, found eight bytes at a time.
-pub(crate) struct Newlines<'t> {
-    text: &'t [u8],
-    /// Where the next eight bytes start.
-    next: usize,
-    /// The highest bit of each of the last eight that is a newline.
-    found: u64,
-}
-
-impl<'t> Newlines<'t> {
-    pub fn new(text: &'t [u8]) -> Self {
-        Newlines { text, next: 0, found: 0 }
-    }
-
-    #[inline]
-    pub fn next(&mut self) -> Option<usize> {
-        while self.found == 0 {
-            let rest = &self.text[self.next.min(self.text.len())..];
-            let eight = match rest.first_chunk::<8>() {
-                Some(eight) => *eight,
-                None if rest.is_empty() => return None,
-                None => {
-                    let mut last = [0; 8];
-                    last[..rest.len()].copy_from_slice(rest);
-                    last
-                }
-            };
-            const LOW: u64 = u64::from_ne_bytes([0x7f; 8]);
-            // Zero where there is a newline.
-            let other = u64::from_le_bytes(eight) ^ u64::from_ne_bytes([b'\n'; 8]);
-            self.found = !(((other & LOW) + LOW) | other | LOW);
-            self.next += 8;
+/// Where the lines of a text start, if only newlines end them. Nothing here
+/// depends on whether the next bytes have one, which the CPU could not guess.
+pub(crate) fn line_starts(text: &[u8]) -> Vec<u32> {
+    const LOW: u64 = u64::from_ne_bytes([0x7f; 8]);
+    let mut starts = vec![0; text.len() / 24 + 16];
+    let mut len = 1;
+    let mut add = |at: usize, bytes: [u8; 8]| {
+        // Zero where there is a newline.
+        let other = u64::from_le_bytes(bytes) ^ u64::from_ne_bytes([b'\n'; 8]);
+        // One bit for each newline.
+        let mut found = !(((other & LOW) + LOW) | other | LOW);
+        if starts.len() < len + 8 {
+            starts.resize(len * 2 + 8, 0);
         }
-        let at = self.next - 8 + self.found.trailing_zeros() as usize / 8;
-        self.found &= self.found - 1;
-        Some(at)
+        loop {
+            starts[len] = (at + found.trailing_zeros() as usize / 8 + 1) as u32;
+            len += usize::from(found != 0);
+            found &= found.wrapping_sub(1);
+            if found == 0 {
+                break;
+            }
+        }
+    };
+    let (words, rest) = text.as_chunks();
+    for (i, &bytes) in words.iter().enumerate() {
+        add(i * 8, bytes);
     }
+    let mut last = [0; 8];
+    last[..rest.len()].copy_from_slice(rest);
+    add(words.len() * 8, last);
+    starts.truncate(len);
+    starts
 }
 
 /// A text with the places where its lines start.
@@ -353,12 +352,7 @@ pub(crate) struct Lines<'a> {
 
 impl<'a> Lines<'a> {
     pub fn new(text: &'a str) -> Lines<'a> {
-        let mut starts = Vec::with_capacity(text.len() / 24 + 1);
-        starts.push(0);
-        let mut newlines = Newlines::new(text.as_bytes());
-        while let Some(at) = newlines.next() {
-            starts.push(at as u32 + 1);
-        }
+        let mut starts = line_starts(text.as_bytes());
         // Seldom does a carriage return stand alone and end a line too.
         let bytes = text.as_bytes();
         if bytes.contains(&b'\r') {

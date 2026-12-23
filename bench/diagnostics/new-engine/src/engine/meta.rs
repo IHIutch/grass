@@ -68,7 +68,7 @@ impl<'a> Engine<'a> {
         };
         // In the order that Dart Sass looks at them, which it warns in.
         let mut found = if ask == Ask::GetFunction { of_module(self)? } else { None };
-        let sym = self.v.meta_name(a[0], function, &format!("meta.{function}(%s)")).unwrap_or(0);
+        let sym = self.v.meta_name(a[0], function, |name| format!("meta.{function}({name})")).unwrap_or(0);
         if ask != Ask::GetFunction {
             found = of_module(self)?;
         }
@@ -114,8 +114,11 @@ impl<'a> Engine<'a> {
             K::Str(_, id) => id,
             _ => return error(format!("$module: {} is neither a string nor a module reference.", self.v.show(v))),
         };
-        let call = caller.map_or("meta.get-module(%s)".to_owned(), |caller| format!("meta.{caller}(..., $module: %s)"));
-        match self.v.meta_name(v, caller.unwrap_or("get-module"), &call) {
+        let call = |name: &str| match caller {
+            Some(caller) => format!("meta.{caller}(..., $module: {name})"),
+            None => format!("meta.get-module({name})"),
+        };
+        match self.v.meta_name(v, caller.unwrap_or("get-module"), call) {
             Some(_) => match self.vars.used_as(&self.v, self.caller(), id)? {
                 Used::Module(module) => Ok(module),
                 Used::BuiltIn(name) => self.built_in(name),
@@ -349,7 +352,7 @@ impl<'a> Engine<'a> {
             let origin = if self.origins.on { self.origins.of_place(at) } else { NONE };
             for entry in the_map(&self.v, with, "with")?.entries() {
                 let (_, key) = string(&self.v, entry.key, "with key")?;
-                let sym = self.v.meta_name(entry.key, caller, &format!("meta.{caller}(..., $with: (%s: ...))"));
+                let sym = self.v.meta_name(entry.key, caller, |name| format!("meta.{caller}(..., $with: ({name}: ...))"));
                 self.pass_on(at);
                 let name = self.v.text(key);
                 let Some(sym) = sym else {

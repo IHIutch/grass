@@ -197,11 +197,11 @@ impl Values<'_> {
 
     /// The name that `v` stands for in a function of `sass:meta`, or None if it
     /// is not written the way every name can be. `call` shows what to write
-    /// instead, with `%s` for the name.
-    pub fn meta_name(&mut self, v: V, function: &str, call: &str) -> Option<u32> {
+    /// instead with a name.
+    pub fn meta_name(&mut self, v: V, function: &str, call: impl Fn(&str) -> String) -> Option<u32> {
         let K::Str(quoted, id) = v.k() else { return None };
         let text = self.text(id);
-        if text.bytes().all(is_name) && text.is_ascii() && text.bytes().next().is_some_and(is_name_start) {
+        if text.bytes().next().is_some_and(is_name_start) && text.bytes().all(|c| is_name(c) && c.is_ascii()) {
             return Some(self.symbol_of(id));
         }
         let name = resolved(text);
@@ -217,7 +217,7 @@ impl Values<'_> {
                     "meta.{function}() will interpret the\nquoted string {shown} as the semantic value of an \
                      identifier\nin Dart Sass 3.0.0. For forwards-compatibility, use an unquoted string \
                      instead:\n\nSuggestion: {})\n\n{more}",
-                    call.replace("%s", &name)
+                    call(&name)
                 ),
                 None => format!(
                     "meta.{function}() will throw an error for\nthe string {shown} in Dart Sass 3.0.0 because it \
@@ -230,7 +230,7 @@ impl Values<'_> {
                     "meta.{function}() will interpret the\nunquoted string `{shown}` as its value with escapes \
                      resolved in Dart Sass 3.0.0. For forwards-compatibility, use an unquoted string in canonical \
                      form instead:\n\nSuggestion: {}\n\n{more}",
-                    call.replace("%s", name)
+                    call(name)
                 ),
                 None => format!(
                     "meta.{function}() will throw an error or\nthe unquoted string `{shown}` in Dart Sass 3.0.0 \

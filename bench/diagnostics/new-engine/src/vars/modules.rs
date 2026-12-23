@@ -168,6 +168,8 @@ impl Passed {
     }
 }
 
+const UNKNOWN: u32 = NONE - 1;
+
 /// What the code of a module, or of a file that it imports, sees of others.
 #[derive(Default)]
 struct Env {
@@ -191,9 +193,9 @@ struct Env {
     /// Where two modules forward the same member with values of their own, the
     /// last one counts, but the first one if this is a file that is imported.
     first: Vec<(Member, u32, u32)>,
-    /// Per own slot and kind of member: the slot that others supply, or NONE.
-    /// It only counts if it was found in this `age`.
-    found: [Vec<(u32, u32)>; 3],
+    /// Per own slot and kind of member: the slot that others supply, NONE, or
+    /// UNKNOWN.
+    found: [Vec<u32>; 3],
 }
 
 impl Env {
@@ -265,8 +267,6 @@ pub struct Modules {
     configs: u32,
     /// Whether anything but namespaces brings members of others in sight.
     any_stars: bool,
-    /// Goes up when others may supply other members than before.
-    age: u32,
     merged: Merged,
     waiting: Vec<Waiting>,
 }
@@ -284,7 +284,6 @@ impl Modules {
             config: Config::default(),
             configs: 0,
             any_stars: false,
-            age: 1,
             merged: Merged::default(),
             waiting: Vec::new(),
         }
@@ -417,7 +416,7 @@ impl Modules {
             None => self.envs[env].stars.push((module, at)),
         }
         self.any_stars = true;
-        self.forget_found();
+        self.forget_found(self.envs[env].module);
         let both = |&(sym, own): &(u32, u32)| {
             slots.defined(Member::Var, own) && self.exported(slots, v, module, Member::Var, sym).is_some()
         };
@@ -427,9 +426,11 @@ impl Modules {
         })
     }
 
-    /// Others may supply other members now.
-    fn forget_found(&mut self) {
-        self.age += 1;
+    /// Others may supply other members to this module now.
+    fn forget_found(&mut self, module: u32) {
+        for env in self.envs.iter_mut().filter(|env| env.module == module) {
+            env.found.iter_mut().for_each(Vec::clear);
+        }
     }
 
     /// The running module is a built-in one.
@@ -541,7 +542,7 @@ impl Modules {
             }
         }
         self.any_stars = true;
-        self.forget_found();
+        self.forget_found(module);
     }
 
     /// The same for an `@import` in a block. Returns how many entries the list
@@ -842,12 +843,8 @@ impl Modules {
             return Ok(Some(found));
         }
         let env = self.current.env as usize;
-        let table = &mut self.envs[env].found[member as usize];
-        if table.len() <= slot as usize {
-            table.resize(slot as usize + 256, (0, NONE));
-        }
-        let (age, known) = table[slot as usize];
-        if age == self.age {
+        let known = self.envs[env].found[member as usize].get(slot as usize).copied().unwrap_or(UNKNOWN);
+        if known != UNKNOWN {
             return Ok(Some(known).filter(|&s| s != NONE));
         }
         let Env { module, stars, .. } = &self.envs[env];
@@ -875,7 +872,11 @@ impl Modules {
         }
         // A variable may still come to exist.
         if found != NONE || member != Member::Var {
-            self.envs[env].found[member as usize][slot as usize] = (self.age, found);
+            let table = &mut self.envs[env].found[member as usize];
+            if table.len() <= slot as usize {
+                table.resize(slot as usize + 64, UNKNOWN);
+            }
+            table[slot as usize] = found;
         }
         Ok(Some(found).filter(|&s| s != NONE))
     }

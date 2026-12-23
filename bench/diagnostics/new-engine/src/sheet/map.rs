@@ -2,7 +2,7 @@
 //! What gets a mapping, and which mappings are left out as redundant, follows
 //! `SourceMapBuffer` of Dart Sass, so that the maps are the same.
 
-use crate::files::{Newlines, Placer, Sources};
+use crate::files::{line_starts, Placer, Sources};
 use crate::values::*;
 
 /// A piece of CSS that starts at `at` comes from the offset `source` of the
@@ -41,17 +41,18 @@ pub fn encode(css: &[u8], marks: &[Mark], sources: &Sources, [skipped, columns]:
     to.text.extend(std::iter::repeat_n(b';', skipped));
     let mut placer = Placer::new(sources);
     let ascii = css.is_ascii();
-    // Where the last line that was reached starts, and the newline after it.
-    let mut newlines = Newlines::new(css);
-    let (mut line_start, mut newline) = (0, newlines.next());
+    // Where the last line that was reached starts, and where the next ones do.
+    let starts = line_starts(css);
+    let (mut line_start, mut next_lines) = (0, starts[1..].iter());
+    let mut next_line = next_lines.next();
     // The file, line and column of the last mapping, and whether it is on the
     // line reached.
     let (mut source, mut same_line, mut last_at) = ([0; 3], false, NONE);
     for &mark in marks {
         let at = mark.at as usize;
-        while let Some(end) = newline.filter(|&end| end < at) {
-            line_start = end + 1;
-            newline = newlines.next();
+        while let Some(&start) = next_line.filter(|&&start| start <= mark.at) {
+            line_start = start as usize;
+            next_line = next_lines.next();
             to.text.push(b';');
             to.last[0] = 0;
             same_line = false;
