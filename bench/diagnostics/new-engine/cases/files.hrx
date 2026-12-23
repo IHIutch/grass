@@ -1,0 +1,663 @@
+<===> found/input.scss
+@use "dir/a";
+@use "./dir/../b";
+@use "dir/sub/../sub/c";
+@use "sp%20ace" as sp;
+@use "dir/index-only";
+@import "d", "dir/e.scss", "dir//a";
+@import "both";
+.x { a: a.$a; b: b.$b; c: c.$c }
+<===> found/output.css
+.b {
+  once: yes;
+}
+
+.sass {
+  is: indented;
+}
+
+.a {
+  b: c;
+  n: 1;
+}
+
+.space {
+  a: b;
+}
+
+.index {
+  a: b;
+}
+
+.d {
+  css: yes;
+  &:hover {
+    a: b;
+  }
+}
+
+.e .f {
+  g: h;
+}
+i {
+  j: k;
+}
+
+.e .f > l {
+  m: n;
+}
+
+.b {
+  once: yes;
+}
+
+.sass {
+  is: indented;
+}
+
+.a {
+  b: c;
+  n: 1;
+}
+
+.both {
+  from: file;
+}
+
+.x {
+  a: a b;
+  b: b;
+  c: c;
+}
+<===> found/warning
+DEPRECATION WARNING [import]: Sass @import rules are deprecated and will be removed in Dart Sass 3.0.0.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+6 | @import "d", "dir/e.scss", "dir//a";
+  |         ^^^
+  '
+    input.scss 6:9  root stylesheet
+
+DEPRECATION WARNING [import]: Sass @import rules are deprecated and will be removed in Dart Sass 3.0.0.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+6 | @import "d", "dir/e.scss", "dir//a";
+  |              ^^^^^^^^^^^^
+  '
+    input.scss 6:14  root stylesheet
+
+DEPRECATION WARNING [import]: Sass @import rules are deprecated and will be removed in Dart Sass 3.0.0.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+6 | @import "d", "dir/e.scss", "dir//a";
+  |                            ^^^^^^^^
+  '
+    input.scss 6:28  root stylesheet
+
+DEPRECATION WARNING [import]: Sass @import rules are deprecated and will be removed in Dart Sass 3.0.0.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+7 | @import "both";
+  |         ^^^^^^
+  '
+    input.scss 7:9  root stylesheet
+
+DEPRECATION WARNING [import]: Sass @import rules are deprecated and will be removed in Dart Sass 3.0.0.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+1 | .e { @import "sub/f"; }
+  |              ^^^^^^^
+  '
+    dir/_e.scss 1:14  @import
+    input.scss 6:14   root stylesheet
+
+<===> found/dir/_a.scss
+@use "../b"; @use "sub/c"; @use "nested"; $a: a b.$b; .a { b: c; n: nested.$n }
+<===> found/dir/_nested.sass
+$n: 1
+.sass
+  is: indented
+<===> found/dir/sub/_c.scss
+$c: c;
+<===> found/_b.scss
+$b: b; .b { once: yes }
+<===> found/sp ace.scss
+.space { a: b }
+<===> found/dir/index-only/_index.scss
+.index { a: b }
+<===> found/d.css
+.d { css: yes; &:hover { a: b } }
+<===> found/dir/_e.scss
+.e { @import "sub/f"; }
+<===> found/dir/sub/_f.scss
+.f { g: h; @at-root i { j: k } & > l { m: n } }
+<===> found/both.scss
+.both { from: file }
+<===> found/both/_index.scss
+.both { from: index }
+<===> error-in-file/input.scss
+@use "sass:math";
+@use "dir/library";
+.a { @include library.outer(1px); }
+<===> error-in-file/error
+Error: 1px and 1s have incompatible units.
+  ,
+2 | @function f($x) { @return $x + 1s }
+  |                           ^^^^^^^
+  '
+  dir/_library.scss 2:27  f()
+  dir/_library.scss 1:63  inner()
+  dir/_library.scss 1:20  outer()
+  input.scss 3:6          root stylesheet
+<===> error-in-file/dir/_library.scss
+@mixin outer($x) { @include inner($x) } @mixin inner($x) { b: f($x) }
+@function f($x) { @return $x + 1s }
+<===> error-in-import/input.scss
+a { @import "part"; }
+<===> error-in-import/error
+Error: Undefined variable.
+  ,
+2 | e { f: $nope }
+  |        ^^^^^
+  '
+  _part.scss 2:8   @import
+  input.scss 1:13  root stylesheet
+<===> error-in-import/warning
+DEPRECATION WARNING [import]: Sass @import rules are deprecated and will be removed in Dart Sass 3.0.0.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+1 | a { @import "part"; }
+  |             ^^^^^^
+  '
+    input.scss 1:13  root stylesheet
+
+<===> error-in-import/_part.scss
+b { c: d; }
+e { f: $nope }
+<===> error-in-parsing/input.scss
+@import "part";
+<===> error-in-parsing/error
+Error: unmatched "}".
+  ,
+1 | a { b: c; } }
+  |             ^
+  '
+  _part.scss 1:13  @import
+  input.scss 1:9   root stylesheet
+<===> error-in-parsing/warning
+DEPRECATION WARNING [import]: Sass @import rules are deprecated and will be removed in Dart Sass 3.0.0.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+1 | @import "part";
+  |         ^^^^^^
+  '
+    input.scss 1:9  root stylesheet
+
+<===> error-in-parsing/_part.scss
+a { b: c; } }
+<===> ambiguous/input.scss
+@use "a";
+<===> ambiguous/error
+Error: It's not clear which file to import. Found:
+  _a.scss
+  a.scss
+  ,
+1 | @use "a";
+  | ^^^^^^^^
+  '
+  input.scss 1:1  root stylesheet
+<===> ambiguous/a.scss
+a { b: c }
+<===> ambiguous/_a.scss
+a { b: c }
+<===> ambiguous-types/input.scss
+@import "a";
+<===> ambiguous-types/error
+Error: It's not clear which file to import. Found:
+  a.sass
+  a.scss
+  ,
+1 | @import "a";
+  |         ^^^
+  '
+  input.scss 1:9  root stylesheet
+<===> ambiguous-types/warning
+DEPRECATION WARNING [import]: Sass @import rules are deprecated and will be removed in Dart Sass 3.0.0.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+1 | @import "a";
+  |         ^^^
+  '
+    input.scss 1:9  root stylesheet
+
+<===> ambiguous-types/a.scss
+a { b: c }
+<===> ambiguous-types/a.sass
+a
+  b: c
+<===> loop/input.scss
+@use "a";
+<===> loop/error
+Error: Module loop: this module is already being loaded.
+  ,--> _b.scss
+1 | @use "a";
+  | ^^^^^^^^ new load
+  '
+  ,--> input.scss
+1 | @use "a";
+  | ======== original load
+  '
+  _b.scss 1:1     @use
+  _a.scss 1:1     @use
+  input.scss 1:1  root stylesheet
+<===> loop/_a.scss
+@use "b";
+<===> loop/_b.scss
+@use "a";
+<===> import-loop/input.scss
+@import "a";
+<===> import-loop/error
+Error: This file is already being loaded.
+  ,--> _a.scss
+1 | b { c: d } @import "a";
+  |                    ^^^ new load
+  '
+  ,--> input.scss
+1 | @import "a";
+  |         === original load
+  '
+  _a.scss 1:20    @import
+  input.scss 1:9  root stylesheet
+<===> import-loop/warning
+DEPRECATION WARNING [import]: Sass @import rules are deprecated and will be removed in Dart Sass 3.0.0.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+1 | @import "a";
+  |         ^^^
+  '
+    input.scss 1:9  root stylesheet
+
+DEPRECATION WARNING [import]: Sass @import rules are deprecated and will be removed in Dart Sass 3.0.0.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+1 | b { c: d } @import "a";
+  |                    ^^^
+  '
+    _a.scss 1:20    @import
+    input.scss 1:9  root stylesheet
+
+<===> import-loop/_a.scss
+b { c: d } @import "a";
+<===> use-itself/input.scss
+@use "input";
+<===> use-itself/error
+Error: Module loop: this module is already being loaded.
+  ,
+1 | @use "input";
+  | ^^^^^^^^^^^^
+  '
+  input.scss 1:1  root stylesheet
+<===> missing-in-file/input.scss
+@use "a";
+<===> missing-in-file/error
+Error: Can't find stylesheet to import.
+  ,
+1 | @forward "nope";
+  | ^^^^^^^^^^^^^^^
+  '
+  _a.scss 1:1     @use
+  input.scss 1:1  root stylesheet
+<===> missing-in-file/_a.scss
+@forward "nope";
+<===> not-configurable/input.scss
+@use "a" with ($nope: 1);
+<===> not-configurable/error
+Error: This variable was not declared with !default in the @used module.
+  ,
+1 | @use "a" with ($nope: 1);
+  |                ^^^^^^^^
+  '
+  input.scss 1:16  root stylesheet
+<===> not-configurable/_a.scss
+$yes: 1 !default; $nope: 2;
+<===> configured-twice/input.scss
+@use "b"; @use "a" with ($x: 1);
+<===> configured-twice/error
+Error: This module was already loaded, so it can't be configured using "with".
+  ,--> input.scss
+1 | @use "b"; @use "a" with ($x: 1);
+  |           ^^^^^^^^^^^^^^^^^^^^^ new load
+  '
+  ,--> _b.scss
+1 | @use "a";
+  | ======== original load
+  '
+  input.scss 1:11  root stylesheet
+<===> configured-twice/_a.scss
+$x: 2 !default;
+<===> configured-twice/_b.scss
+@use "a";
+<===> configured-the-same/input.scss
+@use "b"; @use "a" as c with ($x: 1);
+<===> configured-the-same/error
+Error: This module was already loaded, so it can't be configured using "with".
+  ,--> input.scss
+1 | @use "b"; @use "a" as c with ($x: 1);
+  |           ^^^^^^^^^^^^^^^^^^^^^^^^^^ new load
+  '
+  ,--> _b.scss
+1 | @use "a" with ($x: 1);
+  | ===================== original load
+  '
+  input.scss 1:11  root stylesheet
+<===> configured-the-same/_a.scss
+$x: 2 !default;
+<===> configured-the-same/_b.scss
+@use "a" with ($x: 1);
+<===> star-clash/input.scss
+@use "a" as *; @use "b" as *;
+c { d: $x }
+<===> star-clash/error
+Error: This variable is available from multiple global modules.
+  ,
+1 | @use "a" as *; @use "b" as *;
+  | ============= includes variable
+  |                ============= includes variable
+2 | c { d: $x }
+  |        ^^ variable use
+  '
+  input.scss 2:8  root stylesheet
+<===> star-clash/_a.scss
+$x: 1;
+<===> star-clash/_b.scss
+$x: 2;
+<===> star-clash-function/input.scss
+@use "a" as *; @use "b" as *;
+c { d: f() }
+<===> star-clash-function/error
+Error: This function is available from multiple global modules.
+  ,
+1 | @use "a" as *; @use "b" as *;
+  | ============= includes function
+  |                ============= includes function
+2 | c { d: f() }
+  |        ^^^ function use
+  '
+  input.scss 2:8  root stylesheet
+<===> star-clash-function/_a.scss
+@function f() { @return 1 }
+<===> star-clash-function/_b.scss
+@function f() { @return 1 }
+<===> star-clash-own/input.scss
+@use "a" as *; $x: 2; c { d: $x }
+<===> star-clash-own/output.css
+c {
+  d: 2;
+}
+<===> star-clash-own/_a.scss
+$x: 1;
+<===> forward-clash/input.scss
+@use "both";
+<===> forward-clash/error
+Error: Two forwarded modules both define a function named f.
+  ,
+1 | @forward "a"; @forward "b";
+  |               ^^^^^^^^^^^^ new @forward
+  | ============ original @forward
+  '
+  _both.scss 1:15  @use
+  input.scss 1:1   root stylesheet
+<===> forward-clash/_both.scss
+@forward "a"; @forward "b";
+<===> forward-clash/_a.scss
+@function f() { @return 1 } $x: 1;
+<===> forward-clash/_b.scss
+@function f() { @return 1 }
+<===> forward-hidden/input.scss
+@use "both"; a { b: both.$x; c: both.$y }
+<===> forward-hidden/error
+Error: Undefined variable.
+  ,
+1 | @use "both"; a { b: both.$x; c: both.$y }
+  |                                 ^^^^^^^
+  '
+  input.scss 1:33  root stylesheet
+<===> forward-hidden/_both.scss
+@forward "a" show $x, f;
+<===> forward-hidden/_a.scss
+$x: 1; $y: 2; @function f() { @return 1 }
+<===> forward-hidden-mixin/input.scss
+@use "both"; a { @include both.m }
+<===> forward-hidden-mixin/error
+Error: Undefined mixin.
+  ,
+1 | @use "both"; a { @include both.m }
+  |                  ^^^^^^^^^^^^^^^^
+  '
+  input.scss 1:18  root stylesheet
+<===> forward-hidden-mixin/_both.scss
+@forward "a" as b-* hide b-m;
+<===> forward-hidden-mixin/_a.scss
+@mixin m { a: b }
+<===> private-in-module/input.scss
+@use "a"; b { c: a.$-x }
+<===> private-in-module/error
+Error: Private members can't be accessed from outside their modules.
+  ,
+1 | @use "a"; b { c: a.$-x }
+  |                  ^^^^^
+  '
+  input.scss 1:18  root stylesheet
+<===> private-in-module/_a.scss
+$-x: 1;
+<===> assign-in-module/input.scss
+@use "a"; a.$nope: 1;
+<===> assign-in-module/error
+Error: Undefined variable.
+  ,
+1 | @use "a"; a.$nope: 1;
+  |           ^^^^^^^^^^
+  '
+  input.scss 1:11  root stylesheet
+<===> assign-in-module/_a.scss
+$x: 1;
+<===> assign-in-block/input.scss
+@use "a"; b { a.$x: 2; c: a.$x; d: a.f(); }
+<===> assign-in-block/output.css
+b {
+  c: 2;
+  d: 2;
+}
+<===> assign-in-block/_a.scss
+$x: 1; @function f() { @return $x }
+<===> mixin-is-not-function/input.scss
+@use "a"; b { c: a.m() }
+<===> mixin-is-not-function/error
+Error: Undefined function.
+  ,
+1 | @use "a"; b { c: a.m() }
+  |                  ^^^^^
+  '
+  input.scss 1:18  root stylesheet
+<===> mixin-is-not-function/_a.scss
+@mixin m { a: b }
+<===> load-css-loop/input.scss
+@use "sass:meta"; @include meta.load-css("a");
+<===> load-css-loop/error
+Error: Module loop: _a.scss is already being loaded.
+  ,--> _a.scss
+1 | @use "sass:meta"; @include meta.load-css("a");
+  |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^ new load
+  '
+  ,--> input.scss
+1 | @use "sass:meta"; @include meta.load-css("a");
+  |                   =========================== original load
+  '
+  _a.scss 1:19     load-css()
+  input.scss 1:19  root stylesheet
+<===> load-css-loop/_a.scss
+@use "sass:meta"; @include meta.load-css("a");
+<===> load-css-configured/input.scss
+@use "sass:meta"; @use "a"; a { @include meta.load-css("a", $with: (x: 1)); }
+<===> load-css-configured/error
+Error: _a.scss was already loaded, so it can't be configured using "with".
+  ,
+1 | @use "sass:meta"; @use "a"; a { @include meta.load-css("a", $with: (x: 1)); }
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ new load
+  |                   ======== original load
+  '
+  input.scss 1:33  root stylesheet
+<===> load-css-configured/_a.scss
+$x: 1 !default; b { c: $x }
+<===> extend-in-module/input.scss
+@use "a"; .b { @extend .nope }
+<===> extend-in-module/error
+Error: The target selector was not found.
+Use "@extend .nope !optional" to avoid this error.
+  ,
+1 | @use "a"; .b { @extend .nope }
+  |                ^^^^^^^^^^^^^^
+  '
+  input.scss 1:16  root stylesheet
+<===> extend-in-module/_a.scss
+.a { .private { b: c } @extend .also-nope; }
+<===> css-with-sass/input.scss
+@use "a";
+<===> css-with-sass/error
+Error: Sass variables aren't allowed in plain CSS.
+  ,
+1 | a { b: $x; }
+  |        ^^
+  '
+  a.css 1:8       @use
+  input.scss 1:1  root stylesheet
+<===> css-with-sass/a.css
+a { b: $x; }
+<===> css-with-nested-properties/input.scss
+@use "a";
+<===> css-with-nested-properties/error
+Error: Nested declarations aren't allowed in plain CSS.
+  ,
+1 | a { b: { c: d } }
+  |        ^
+  '
+  a.css 1:8       @use
+  input.scss 1:1  root stylesheet
+<===> css-with-nested-properties/a.css
+a { b: { c: d } }
+<===> css-with-silent-comment/input.scss
+@use "a";
+<===> css-with-silent-comment/error
+Error: Silent comments aren't allowed in plain CSS.
+  ,
+1 | a { b: c } // no
+  |            ^^^^^
+  '
+  a.css 1:12      @use
+  input.scss 1:1  root stylesheet
+<===> css-with-silent-comment/a.css
+a { b: c } // no
+<===> css-with-interpolation/input.scss
+@use "a";
+<===> css-with-interpolation/error
+Error: Interpolation isn't allowed in plain CSS.
+  ,
+1 | a { b: #{c} }
+  |        ^^^^
+  '
+  a.css 1:8       @use
+  input.scss 1:1  root stylesheet
+<===> css-with-interpolation/a.css
+a { b: #{c} }
+<===> css-with-rule/input.scss
+@use "a";
+<===> css-with-rule/error
+Error: This at-rule isn't allowed in plain CSS.
+  ,
+1 | @include x;
+  | ^^^^^^^^^^
+  '
+  a.css 1:1       @use
+  input.scss 1:1  root stylesheet
+<===> css-with-rule/a.css
+@include x;
+<===> css-with-placeholder/input.scss
+@use "a";
+<===> css-with-placeholder/error
+Error: Placeholder selectors aren't allowed in plain CSS.
+  ,
+1 | %a { b: c }
+  | ^^
+  '
+  a.css 1:1       @use
+  input.scss 1:1  root stylesheet
+<===> css-with-placeholder/a.css
+%a { b: c }
+<===> css-with-function/input.scss
+@use "a";
+<===> css-with-function/error
+Error: This function isn't allowed in plain CSS.
+  ,
+1 | a { b: map-get(a, b); c: str-length("a"); d: rgb(1, 2, 3); e: foo(1 + 2) }
+  |        ^^^^^^^^^^^^^
+  '
+  a.css 1:8       @use
+  input.scss 1:1  root stylesheet
+<===> css-with-function/a.css
+a { b: map-get(a, b); c: str-length("a"); d: rgb(1, 2, 3); e: foo(1 + 2) }
+<===> css-with-parent/input.scss
+@use "a";
+<===> css-with-parent/error
+Error: Parent selectors can't have suffixes in plain CSS.
+  ,
+1 | & > a { b: c } a { &-b { c: d } }
+  |                    ^^^
+  '
+  a.css 1:20      @use
+  input.scss 1:1  root stylesheet
+<===> css-with-parent/a.css
+& > a { b: c } a { &-b { c: d } }
+<===> css-with-leading-combinator/input.scss
+@use "a";
+<===> css-with-leading-combinator/error
+Error: Top-level leading combinators aren't allowed in plain CSS.
+  ,
+1 | > a { b: c }
+  | ^
+  '
+  a.css 1:1       @use
+  input.scss 1:1  root stylesheet
+<===> css-with-leading-combinator/a.css
+> a { b: c }
+<===> css-with-variable-call/input.scss
+@use "a";
+<===> css-with-variable-call/error
+Error: Expected digit.
+  ,
+1 | a { b: c(...); }
+  |           ^
+  '
+  a.css 1:11      @use
+  input.scss 1:1  root stylesheet
+<===> css-with-variable-call/a.css
+a { b: c(...); }

@@ -1,0 +1,451 @@
+<===> strings/input.scss
+@use "sass:string";
+@use "sass:meta";
+a {
+  slice: string.slice("abcdef", 2, 4), string.slice("abc", -2), string.slice("abc", 2, -2), string.slice("abc", 3, 2), string.slice("abc", 0), string.slice(abc, 2), string.slice("abc", 2, 10), string.slice("aéb", 2, 2), string.slice("a😀b", 2, 2), string.slice("abc", 1, 0), string.slice("abc", 1, -4);
+  insert: string.insert("abc", "X", 1), string.insert("abc", "X", -1), string.insert("abc", "X", 10), string.insert("abc", "X", -10), string.insert("abc", "X", 0), string.insert(abc, "X", 2), string.insert("a😀b", "X", 3), string.insert("abc", X, -2);
+  index: string.index("abcabc", "ca"), meta.inspect(string.index("abc", "x")), string.index("a😀b", "b"), string.index("abc", "");
+  case: string.to-upper-case("aBcé"), string.to-lower-case("ABcÉ"), string.length("aé😀"), string.length("");
+  quotes: string.quote(abc), string.quote("a"), string.unquote("a b"), string.unquote("a\"b"), string.unquote(a);
+  split: meta.inspect(string.split("a,b,c", ",")), meta.inspect(string.split("a,b,c", ",", 1)), meta.inspect(string.split("abc", "")), meta.inspect(string.split("abc", "x")), meta.inspect(string.split("", "x")), meta.inspect(string.split(abc, "b"));
+  old: str-slice("abc", 2), str-insert("abc", "x", 2), str-index("abc", "c"), to-upper-case(a), to-lower-case("A"), str-length("abc"), quote(a), unquote("a");
+  unique: string.unique-id() != string.unique-id(), string.length(string.unique-id()) > 1;
+}
+<===> strings/output.css
+@charset "UTF-8";
+a {
+  slice: "bcd", "bc", "b", "", "abc", bc, "bc", "é", "😀", "", "";
+  insert: "Xabc", "abcX", "abcX", "Xabc", "Xabc", aXbc, "a😀Xb", "abXc";
+  index: 3, null, 3, 1;
+  case: "ABCé", "abcÉ", 3, 0;
+  quotes: "abc", "a", a b, a"b, a;
+  split: ["a", "b", "c"], ["a", "b,c"], ["a", "b", "c"], ["abc",], [], [a, c];
+  old: "bc", "axbc", 3, A, "a", 3, "a", a;
+  unique: true, true;
+}
+<===> strings/warning
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use string.slice instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+   ,
+10 |   old: str-slice("abc", 2), str-insert("abc", "x", 2), str-index("abc", "c"), to-upper-case(a), to-lower-case("A"), str-length("abc"), quote(a), unquote("a");
+   |        ^^^^^^^^^^^^^^^^^^^
+   '
+    input.scss 10:8  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use string.insert instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+   ,
+10 |   old: str-slice("abc", 2), str-insert("abc", "x", 2), str-index("abc", "c"), to-upper-case(a), to-lower-case("A"), str-length("abc"), quote(a), unquote("a");
+   |                             ^^^^^^^^^^^^^^^^^^^^^^^^^
+   '
+    input.scss 10:29  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use string.index instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+   ,
+10 |   old: str-slice("abc", 2), str-insert("abc", "x", 2), str-index("abc", "c"), to-upper-case(a), to-lower-case("A"), str-length("abc"), quote(a), unquote("a");
+   |                                                        ^^^^^^^^^^^^^^^^^^^^^
+   '
+    input.scss 10:56  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use string.to-upper-case instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+   ,
+10 |   old: str-slice("abc", 2), str-insert("abc", "x", 2), str-index("abc", "c"), to-upper-case(a), to-lower-case("A"), str-length("abc"), quote(a), unquote("a");
+   |                                                                               ^^^^^^^^^^^^^^^^
+   '
+    input.scss 10:79  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use string.to-lower-case instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+   ,
+10 |   old: str-slice("abc", 2), str-insert("abc", "x", 2), str-index("abc", "c"), to-upper-case(a), to-lower-case("A"), str-length("abc"), quote(a), unquote("a");
+   |                                                                                                 ^^^^^^^^^^^^^^^^^^
+   '
+    input.scss 10:97  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use string.length instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+   ,
+10 |   old: str-slice("abc", 2), str-insert("abc", "x", 2), str-index("abc", "c"), to-upper-case(a), to-lower-case("A"), str-length("abc"), quote(a), unquote("a");
+   |                                                                                                                     ^^^^^^^^^^^^^^^^^
+   '
+    input.scss 10:117  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use string.quote instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+   ,
+10 |   old: str-slice("abc", 2), str-insert("abc", "x", 2), str-index("abc", "c"), to-upper-case(a), to-lower-case("A"), str-length("abc"), quote(a), unquote("a");
+   |                                                                                                                                        ^^^^^^^^
+   '
+    input.scss 10:136  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use string.unquote instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+   ,
+10 |   old: str-slice("abc", 2), str-insert("abc", "x", 2), str-index("abc", "c"), to-upper-case(a), to-lower-case("A"), str-length("abc"), quote(a), unquote("a");
+   |                                                                                                                                                  ^^^^^^^^^^^^
+   '
+    input.scss 10:146  root stylesheet
+
+<===> escapes/input.scss
+@use "sass:meta";
+.a\:b, .\31 0, .w-1\/2, .\-a, .-\31, .\!x, .a\.b, #\#a, .\e9, .a\20 b { c: d }
+a {
+  names: a\:b, \31 0, \-a, -\31, a\20 b, \e9 x, \65 x, \0041, a\\b, \7f, \e000, \66 oo;
+  strings: "\31 0", "\e9", "a\:b", "\a", "\9", "\d", "\7f", "\1", "\e000", "a\
+b", "\"", '\'', "'", '"', "\\", "a\0 b", "\10ffff", "\110000", "\fdd0";
+  digits: "\a 1", "\a b", "\a  c", "\a g", "\1g", "\1 2";
+  interpolated: "a#{"b"}c", "a#{"\""}c", a#{"\\"}b, "#{1 + 1}px", #{"a b"}, "#{"a#{b}"}", "\#{a}", "#a", "##{a}";
+  both: "a'b" + '"', "a'" + '"b', 'a"' + b;
+  tab: "a	b", a#{"	"}b;
+}
+<===> escapes/output.css
+@charset "UTF-8";
+.a\:b, .\31 0, .w-1\/2, .-a, .-\31 , .\!x, .a\.b, #\#a, .é, .a\ b {
+  c: d;
+}
+
+a {
+  names: a\:b, \31 0, \-a, -\31 , a\ b, éx, ex, A, a\\b, \7f , \e000, foo;
+  strings: "10", "é", "a:b", "\a", "	", "\d", "\7f", "\1", "\e000", "ab", '"', "'", "'", '"', "\\", "a�b", "\10ffff", "�", "﷐";
+  digits: "\a 1", "\a b", "\a  c", "\ag", "\1g", "\1 2";
+  interpolated: "abc", 'a"c', a\b, "2px", a b, "ab", "#{a}", "#a", "#a";
+  both: "a'b\"", "a'\"b", 'a"b';
+  tab: "a	b", a	b;
+}
+<===> operators/input.scss
+a {
+  plus: "a" + "b", "a" + b, a + "b", a + b, "a" + 1, 1 + "a", a + 1px, 1px + a, a + null, null + a, "a" + null, "" + a, a + "", a + (1 2), "a" + red, a + true;
+  minus: a - b, "a" - b, a - 1, 1 - a, a -b, a- b, null - a;
+  slash: a / b, a/b, 1 / a, "a"/b, 1/2, 1/2/3, 1/2 3/4, (1/2), 1px/1em;
+  spaced: a +b, a+ b, a+b, 1 +a, 1+ a;
+}
+<===> operators/output.css
+a {
+  plus: "ab", "ab", ab, ab, "a1", "1a", a1px, 1pxa, a, a, "a", "a", a, a1 2, "ared", atrue;
+  minus: a-b, "a"-b, a-1, 1-a, a -b, a- b, -a;
+  slash: a/b, a/b, 1/a, "a"/b, 1/2, 1/2/3, 1/2 3/4, 0.5, 1px/1em;
+  spaced: ab, ab, ab, 1a, 1a;
+}
+<===> operators/warning
+DEPRECATION WARNING [strict-unary]: This operation is parsed as:
+
+    a + b
+
+but you may have intended it to mean:
+
+    a (+b)
+
+Add a space after + to clarify that it's meant to be a binary operation, or wrap
+it in parentheses to make it a unary operation. This will be an error in future
+versions of Sass.
+
+More info and automated migrator: https://sass-lang.com/d/strict-unary
+
+  ,
+5 |   spaced: a +b, a+ b, a+b, 1 +a, 1+ a;
+  |           ^^^^
+  '
+    input.scss 5:11  root stylesheet
+
+DEPRECATION WARNING [strict-unary]: This operation is parsed as:
+
+    1 + a
+
+but you may have intended it to mean:
+
+    1 (+a)
+
+Add a space after + to clarify that it's meant to be a binary operation, or wrap
+it in parentheses to make it a unary operation. This will be an error in future
+versions of Sass.
+
+More info and automated migrator: https://sass-lang.com/d/strict-unary
+
+  ,
+5 |   spaced: a +b, a+ b, a+b, 1 +a, 1+ a;
+  |                            ^^^^
+  '
+    input.scss 5:28  root stylesheet
+
+DEPRECATION WARNING [slash-div]: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.
+
+Recommendation: math.div(1, 2) or calc(1 / 2)
+
+More info and automated migrator: https://sass-lang.com/d/slash-div
+
+  ,
+4 |   slash: a / b, a/b, 1 / a, "a"/b, 1/2, 1/2/3, 1/2 3/4, (1/2), 1px/1em;
+  |                                                          ^^^
+  '
+    input.scss 4:58  root stylesheet
+
+<===> imports-and-urls/input.scss
+$x: b;
+a {
+  url: url(a/b.png), url("a.png"), url( a.png ), url(a#{$x}c), url("a#{$x}"), url(), url(a\)b), url($x + "c"), url(data:image/png;base64,iVBOR==), url(//a.b/c?d=e&f=g#h), URL(a), url(a!b);
+  others: src(a), local("A"), format("woff2"), U+26, U+0025-00FF, u+4??, U+0-7F, progid;
+  filter: alpha(opacity=50);
+  -ms-filter: "progid:DXImageTransform.Microsoft.gradient(startColorstr='#1e5799', endColorstr='#7db9e8')";
+  filter: progid:DXImageTransform.Microsoft.gradient(startColorstr='#{$x}', endColorstr='#7db9e8', GradientType=0);
+  important: 1 !important, 1 ! important, 1 !IMPORTANT;
+  width: expression(document.body.clientWidth > 800 ? "800px" : "auto"), element(#a), -moz-element(#a#{$x});
+  behavior: url(#default#VML);
+}
+<===> imports-and-urls/output.css
+a {
+  url: url(a/b.png), url("a.png"), url(a.png), url(abc), url("ab"), url(), url(a\)b), url(bc), url(data:image/png;base64,iVBOR==), url(//a.b/c?d=e&f=g#h), url(a), url(a!b);
+  others: src(a), local("A"), format("woff2"), U+26, U+0025-00FF, u+4??, U+0-7F, progid;
+  filter: alpha(opacity=50);
+  -ms-filter: "progid:DXImageTransform.Microsoft.gradient(startColorstr='#1e5799', endColorstr='#7db9e8')";
+  filter: progid:DXImageTransform.Microsoft.gradient(startColorstr='b', endColorstr='#7db9e8', GradientType=0);
+  important: 1 !important, 1 !important, 1 !important;
+  width: expression(document.body.clientWidth > 800 ? "800px" : "auto"), element(#a), -moz-element(#ab);
+  behavior: url(#default#VML);
+}
+<===> unknown-functions/input.scss
+@use "sass:meta";
+$x: 3px;
+a {
+  plain: foo(1, 2), foo($x + 1), foo("a", b c), foo(), foo((1 2) 3), foo((1, 2)...), foo(1/2), -foo(1);
+  var: var(--a), var(--a, 1px + 2), var(--a,), var(--#{$x}), env(safe-area-inset-top, 1px);
+  gradient: linear-gradient(to right, rgba(#000, .5) 0%, transparent 50% 60%), repeat(2, minmax(0, 1fr)), cubic-bezier(.4, 0, .2, 1), translate(-50%, -$x), attr(data-a), counter(a) ". ";
+  case: Foo(1), TRANSLATE(1px), fooBar(1);
+  inspected: meta.inspect(foo(1, 2)), meta.type-of(foo(1)), meta.inspect(foo(1) + 1);
+}
+<===> unknown-functions/output.css
+a {
+  plain: foo(1, 2), foo(4px), foo("a", b c), foo(), foo(1 2 3), foo(1, 2), foo(1/2), -foo(1);
+  var: var(--a), var(--a, 3px), var(--a, ), var(--3px), env(safe-area-inset-top, 1px);
+  gradient: linear-gradient(to right, rgba(0, 0, 0, 0.5) 0%, transparent 50% 60%), repeat(2, minmax(0, 1fr)), cubic-bezier(0.4, 0, 0.2, 1), translate(-50%, -3px), attr(data-a), counter(a) ". ";
+  case: Foo(1), TRANSLATE(1px), fooBar(1);
+  inspected: foo(1, 2), string, foo(1)1;
+}
+<===> type-of/input.scss
+@use "sass:meta";
+a { b: type-of(1), type-of(a), type-of("a"), type-of(red), type-of(null), type-of(true), type-of(1 2), type-of((a: 1)), type-of(()), type-of(calc(1px + 1%)), type-of(calc(1px)), type-of(var(--a)), type-of(meta.get-function("rgb")), type-of(1/2), type-of([]); }
+@function args($a...) { @return type-of($a) }
+b { c: args(1) }
+<===> type-of/output.css
+a {
+  b: number, string, string, color, null, bool, list, map, list, calculation, number, string, function, number, list;
+}
+
+b {
+  c: arglist;
+}
+<===> type-of/warning
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use meta.type-of instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+2 | a { b: type-of(1), type-of(a), type-of("a"), type-of(red), type-of(null), type-of(true), type-of(1 2), type-of((a: 1)), type-of(()), type-of(calc(1px + 1%)), type-of(calc(1px)), type-of(var(--a)), type-of(meta.get-function("rgb")), type-of(1/2), type-of([]); }
+  |        ^^^^^^^^^^
+  '
+    input.scss 2:8  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use meta.type-of instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+2 | a { b: type-of(1), type-of(a), type-of("a"), type-of(red), type-of(null), type-of(true), type-of(1 2), type-of((a: 1)), type-of(()), type-of(calc(1px + 1%)), type-of(calc(1px)), type-of(var(--a)), type-of(meta.get-function("rgb")), type-of(1/2), type-of([]); }
+  |                    ^^^^^^^^^^
+  '
+    input.scss 2:20  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use meta.type-of instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+2 | a { b: type-of(1), type-of(a), type-of("a"), type-of(red), type-of(null), type-of(true), type-of(1 2), type-of((a: 1)), type-of(()), type-of(calc(1px + 1%)), type-of(calc(1px)), type-of(var(--a)), type-of(meta.get-function("rgb")), type-of(1/2), type-of([]); }
+  |                                ^^^^^^^^^^^^
+  '
+    input.scss 2:32  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use meta.type-of instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+2 | a { b: type-of(1), type-of(a), type-of("a"), type-of(red), type-of(null), type-of(true), type-of(1 2), type-of((a: 1)), type-of(()), type-of(calc(1px + 1%)), type-of(calc(1px)), type-of(var(--a)), type-of(meta.get-function("rgb")), type-of(1/2), type-of([]); }
+  |                                              ^^^^^^^^^^^^
+  '
+    input.scss 2:46  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use meta.type-of instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+2 | a { b: type-of(1), type-of(a), type-of("a"), type-of(red), type-of(null), type-of(true), type-of(1 2), type-of((a: 1)), type-of(()), type-of(calc(1px + 1%)), type-of(calc(1px)), type-of(var(--a)), type-of(meta.get-function("rgb")), type-of(1/2), type-of([]); }
+  |                                                            ^^^^^^^^^^^^^
+  '
+    input.scss 2:60  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use meta.type-of instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+2 | a { b: type-of(1), type-of(a), type-of("a"), type-of(red), type-of(null), type-of(true), type-of(1 2), type-of((a: 1)), type-of(()), type-of(calc(1px + 1%)), type-of(calc(1px)), type-of(var(--a)), type-of(meta.get-function("rgb")), type-of(1/2), type-of([]); }
+  |                                                                           ^^^^^^^^^^^^^
+  '
+    input.scss 2:75  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use meta.type-of instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+2 | a { b: type-of(1), type-of(a), type-of("a"), type-of(red), type-of(null), type-of(true), type-of(1 2), type-of((a: 1)), type-of(()), type-of(calc(1px + 1%)), type-of(calc(1px)), type-of(var(--a)), type-of(meta.get-function("rgb")), type-of(1/2), type-of([]); }
+  |                                                                                          ^^^^^^^^^^^^
+  '
+    input.scss 2:90  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use meta.type-of instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+2 | a { b: type-of(1), type-of(a), type-of("a"), type-of(red), type-of(null), type-of(true), type-of(1 2), type-of((a: 1)), type-of(()), type-of(calc(1px + 1%)), type-of(calc(1px)), type-of(var(--a)), type-of(meta.get-function("rgb")), type-of(1/2), type-of([]); }
+  |                                                                                                        ^^^^^^^^^^^^^^^
+  '
+    input.scss 2:104  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use meta.type-of instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+2 | a { b: type-of(1), type-of(a), type-of("a"), type-of(red), type-of(null), type-of(true), type-of(1 2), type-of((a: 1)), type-of(()), type-of(calc(1px + 1%)), type-of(calc(1px)), type-of(var(--a)), type-of(meta.get-function("rgb")), type-of(1/2), type-of([]); }
+  |                                                                                                                         ^^^^^^^^^^^
+  '
+    input.scss 2:121  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use meta.type-of instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+2 | a { b: type-of(1), type-of(a), type-of("a"), type-of(red), type-of(null), type-of(true), type-of(1 2), type-of((a: 1)), type-of(()), type-of(calc(1px + 1%)), type-of(calc(1px)), type-of(var(--a)), type-of(meta.get-function("rgb")), type-of(1/2), type-of([]); }
+  |                                                                                                                                      ^^^^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 2:134  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use meta.type-of instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+2 | a { b: type-of(1), type-of(a), type-of("a"), type-of(red), type-of(null), type-of(true), type-of(1 2), type-of((a: 1)), type-of(()), type-of(calc(1px + 1%)), type-of(calc(1px)), type-of(var(--a)), type-of(meta.get-function("rgb")), type-of(1/2), type-of([]); }
+  |                                                                                                                                                               ^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 2:159  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use meta.type-of instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+2 | a { b: type-of(1), type-of(a), type-of("a"), type-of(red), type-of(null), type-of(true), type-of(1 2), type-of((a: 1)), type-of(()), type-of(calc(1px + 1%)), type-of(calc(1px)), type-of(var(--a)), type-of(meta.get-function("rgb")), type-of(1/2), type-of([]); }
+  |                                                                                                                                                                                   ^^^^^^^^^^^^^^^^^
+  '
+    input.scss 2:179  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use meta.type-of instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+2 | a { b: type-of(1), type-of(a), type-of("a"), type-of(red), type-of(null), type-of(true), type-of(1 2), type-of((a: 1)), type-of(()), type-of(calc(1px + 1%)), type-of(calc(1px)), type-of(var(--a)), type-of(meta.get-function("rgb")), type-of(1/2), type-of([]); }
+  |                                                                                                                                                                                                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 2:198  root stylesheet
+
+DEPRECATION WARNING [slash-div]: Using / for division is deprecated and will be removed in Dart Sass 2.0.0.
+
+Recommendation: math.div(1, 2)
+
+More info and automated migrator: https://sass-lang.com/d/slash-div
+
+  ,
+2 | a { b: type-of(1), type-of(a), type-of("a"), type-of(red), type-of(null), type-of(true), type-of(1 2), type-of((a: 1)), type-of(()), type-of(calc(1px + 1%)), type-of(calc(1px)), type-of(var(--a)), type-of(meta.get-function("rgb")), type-of(1/2), type-of([]); }
+  |                                                                                                                                                                                                                                                 ^^^
+  '
+    input.scss 2:241  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use meta.type-of instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+2 | a { b: type-of(1), type-of(a), type-of("a"), type-of(red), type-of(null), type-of(true), type-of(1 2), type-of((a: 1)), type-of(()), type-of(calc(1px + 1%)), type-of(calc(1px)), type-of(var(--a)), type-of(meta.get-function("rgb")), type-of(1/2), type-of([]); }
+  |                                                                                                                                                                                                                                         ^^^^^^^^^^^^
+  '
+    input.scss 2:233  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use meta.type-of instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+2 | a { b: type-of(1), type-of(a), type-of("a"), type-of(red), type-of(null), type-of(true), type-of(1 2), type-of((a: 1)), type-of(()), type-of(calc(1px + 1%)), type-of(calc(1px)), type-of(var(--a)), type-of(meta.get-function("rgb")), type-of(1/2), type-of([]); }
+  |                                                                                                                                                                                                                                                       ^^^^^^^^^^^
+  '
+    input.scss 2:247  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use meta.type-of instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+3 | @function args($a...) { @return type-of($a) }
+  |                                 ^^^^^^^^^^^
+  '
+    input.scss 3:33  args()
+    input.scss 4:8   root stylesheet
+

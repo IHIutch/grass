@@ -1,0 +1,642 @@
+<===> configure/input.scss
+@use "library" with ($color: blue, $list: 1 2 3);
+@use "sass:map";
+.a { color: library.$color; list: library.$list; kept: library.$kept; f: library.double(2); @include library.box(3px) { inner: yes; } }
+library.$kept: changed;
+.b { kept: library.$kept; read: library.read(); }
+<===> configure/output.css
+.library {
+  color: blue;
+}
+
+.a {
+  color: blue;
+  list: 1 2 3;
+  kept: kept;
+  f: 4;
+  box: 3px blue 1;
+  inner: yes;
+}
+
+.b {
+  kept: changed;
+  read: changed;
+}
+<===> configure/_library.scss
+$color: red !default;
+$list: a b !default;
+$kept: kept !default;
+$-private: 1;
+@function double($x) { @return $x * 2 }
+@function read() { @return $kept }
+@mixin box($size: 1px) { box: $size $color $-private; @content; }
+.library { color: $color; }
+<===> names/input.scss
+@use "a/b" as *;
+@use "a/c" as other;
+@use "a/d.scss";
+@use "a/_e.scss" as e;
+@use "a/f/index" as f;
+@use "a/g";
+.x { a: $b; b: other.$c; c: d.$d; d: e.$e; e: f.$f; f: g.$g; @extend %b; g: under_score(); h: other.$dashed-name; }
+<===> names/output.css
+.x {
+  from: b;
+}
+
+.x {
+  a: b;
+  b: c;
+  c: d;
+  d: e;
+  e: f;
+  f: g;
+  g: yes;
+  h: 1;
+}
+<===> names/a/_b.scss
+$b: b;
+%b { from: b }
+@function under-score() { @return yes }
+<===> names/a/_c.scss
+$c: c;
+$dashed_name: 1;
+<===> names/a/d.scss
+$d: d;
+<===> names/a/_e.scss
+$e: e;
+<===> names/a/f/_index.scss
+$f: f;
+<===> names/a/g/index.scss
+$g: g;
+<===> forward/input.scss
+@use "middle" with ($a: 2, $p-c: 5);
+@use "middle" as again;
+.x { a: middle.$a; b: middle.$b; c: middle.$p-c; f: middle.f(); g: middle.p-g(); @include middle.m; same: again.$a; }
+<===> forward/output.css
+.x {
+  a: 2;
+  b: own;
+  c: 5;
+  f: f;
+  g: g 5;
+  from: one 2;
+  same: 2;
+}
+<===> forward/_middle.scss
+@forward "one" hide $hidden, secret;
+@forward "two" as p-*;
+@forward "three" show f, $b;
+$b: own !default;
+<===> forward/_one.scss
+$a: 1 !default;
+$hidden: 1;
+@mixin m { from: one $a }
+@mixin secret { a: b }
+<===> forward/_two.scss
+$c: 3 !default;
+@function g() { @return g $c }
+<===> forward/_three.scss
+@function f() { @return f }
+@function hidden() { @return no }
+<===> forward-with/input.scss
+@use "outer" with ($size: 10px);
+.x { size: outer.$size; color: outer.$color; other: outer.$other; }
+<===> forward-with/output.css
+.inner {
+  size: 10px;
+  color: green;
+  other: 7;
+}
+
+.x {
+  size: 10px;
+  color: green;
+  other: 7;
+}
+<===> forward-with/_outer.scss
+@forward "inner" with ($size: 5px !default, $color: green, $other: 7 !default);
+<===> forward-with/_inner.scss
+$size: 1px !default;
+$color: red !default;
+$other: x !default;
+.inner { size: $size; color: $color; other: $other; }
+<===> loaded-once/input.scss
+@use "a";
+@use "b";
+.x { a: a.$count; b: b.count(); }
+<===> loaded-once/output.css
+.shared {
+  once: yes;
+}
+
+.x {
+  a: 2;
+  b: 2;
+}
+<===> loaded-once/_shared.scss
+$count: 0;
+@mixin more { $count: $count + 1 !global; }
+.shared { once: yes }
+<===> loaded-once/_a.scss
+@use "shared";
+@forward "shared";
+@include shared.more;
+<===> loaded-once/_b.scss
+@use "shared";
+@include shared.more;
+@function count() { @return shared.$count }
+<===> star/input.scss
+@use "one" as *;
+@use "two" as *;
+$own: own;
+.x { a: $a; b: $b; f: f(); g: g(); own: $own; @include m; @include n; }
+$a: changed;
+.y { a: $a; f: f(); }
+<===> star/output.css
+.x {
+  a: 1;
+  b: 2;
+  f: 1;
+  g: 2;
+  own: own;
+  m: 1;
+  n: 2;
+}
+
+.y {
+  a: changed;
+  f: changed;
+}
+<===> star/_one.scss
+$a: 1;
+@function f() { @return $a }
+@mixin m { m: $a }
+<===> star/_two.scss
+$b: 2;
+@function g() { @return $b }
+@mixin n { n: $b }
+<===> star-of-the-same/input.scss
+@use "one" as *;
+@use "two" as *;
+.x { a: $a; f: f(); }
+<===> star-of-the-same/output.css
+.x {
+  a: 1;
+  f: 1;
+}
+<===> star-of-the-same/_one.scss
+@forward "shared";
+<===> star-of-the-same/_two.scss
+@forward "shared";
+<===> star-of-the-same/_shared.scss
+$a: 1;
+@function f() { @return $a }
+<===> built-in/input.scss
+@use "sass:math" as m;
+@use "sass:string" as *;
+@use "sass:color";
+@forward "sass:list";
+a { b: m.div(1, 2), m.$pi, to-upper-case(a), color.mix(red, blue), index("abc", "b"); }
+<===> built-in/output.css
+a {
+  b: 0.5, 3.1415926536, A, rgb(50%, 0%, 50%), 2;
+}
+<===> meta/input.scss
+@use "sass:meta";
+@use "sass:map";
+@use "library" as lib;
+@mixin mine { mine: yes }
+@function own($a, $b: 2) { @return $a + $b }
+$global: 1;
+.x {
+  $local: 1;
+  variables: meta.inspect(meta.module-variables("lib")), map.keys(meta.module-functions("lib")), map.keys(meta.module-mixins("lib"));
+  exists: meta.variable-exists("local"), meta.variable-exists("global"), meta.variable-exists("nope"), meta.global-variable-exists("local"), meta.global-variable-exists("global"), meta.global-variable-exists("a", "lib"), meta.function-exists("own"), meta.function-exists("nope"), meta.function-exists("f", "lib"), meta.function-exists("rgb"), meta.mixin-exists("mine"), meta.mixin-exists("nope"), meta.mixin-exists("m", "lib");
+  call: meta.call(meta.get-function("own"), 1), meta.call(meta.get-function("own"), $a: 1, $b: 5), meta.call(meta.get-function("f", $module: "lib")), meta.call(meta.get-function("rgb"), 1, 2, 3), meta.call(meta.get-function("foo", $css: true), 1, 2), call("own", 3), meta.call(meta.get-function("own"), (1 2)...);
+}
+<===> meta/output.css
+.x {
+  variables: ("a": 1, "b": 2), "f", "m";
+  exists: true, true, false, false, true, true, true, false, true, true, true, false, true;
+  call: 3, 6, f, rgb(1, 2, 3), foo(1, 2), 5, 3;
+}
+<===> meta/warning
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use meta.call instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+   ,
+11 |   call: meta.call(meta.get-function("own"), 1), meta.call(meta.get-function("own"), $a: 1, $b: 5), meta.call(meta.get-function("f", $module: "lib")), meta.call(meta.get-function("rgb"), 1, 2, 3), meta.call(meta.get-function("foo", $css: true), 1, 2), call("own", 3), meta.call(meta.get-function("own"), (1 2)...);
+   |                                                                                                                                                                                                                                                            ^^^^^^^^^^^^^^
+   '
+    input.scss 11:252  root stylesheet
+
+DEPRECATION WARNING [call-string]: Passing a string to call() is deprecated and will be illegal in Dart Sass 2.0.0.
+
+Recommendation: call(get-function("own"))
+
+   ,
+11 |   call: meta.call(meta.get-function("own"), 1), meta.call(meta.get-function("own"), $a: 1, $b: 5), meta.call(meta.get-function("f", $module: "lib")), meta.call(meta.get-function("rgb"), 1, 2, 3), meta.call(meta.get-function("foo", $css: true), 1, 2), call("own", 3), meta.call(meta.get-function("own"), (1 2)...);
+   |                                                                                                                                                                                                                                                            ^^^^^^^^^^^^^^
+   '
+    input.scss 11:252  root stylesheet
+
+<===> meta/_library.scss
+$a: 1;
+$b: 2;
+@function f() { @return f }
+@mixin m { m: yes }
+<===> mixins-as-values/input.scss
+@use "sass:meta";
+@use "library";
+@mixin a($x, $y: 2) { a: $x $y; @content; }
+@mixin block($x) { @content(1) }
+.x {
+  @include meta.apply(meta.get-mixin("a"), 1);
+  @include meta.apply(meta.get-mixin("a"), 1, $y: 3) { c: d }
+  @include meta.apply(meta.get-mixin("block"), 1) using ($v) { v: $v }
+  @include meta.apply(meta.get-mixin("m", "library"), 4);
+  b: meta.type-of(meta.get-mixin("a")), meta.accepts-content(meta.get-mixin("a")), meta.accepts-content(meta.get-mixin("m", "library")), meta.get-mixin("a") == meta.get-mixin("a"), meta.inspect(meta.get-mixin("a"));
+}
+<===> mixins-as-values/output.css
+.x {
+  a: 1 2;
+  a: 1 3;
+  c: d;
+  v: 1;
+  m: 4;
+  b: mixin, true, false, true, get-mixin("a");
+}
+<===> mixins-as-values/_library.scss
+@mixin m($x) { m: $x }
+<===> load-css/input.scss
+@use "sass:meta";
+$file: "part";
+.outer { @include meta.load-css($file, $with: (color: green)); own: 1; }
+@media print { @include meta.load-css("other"); }
+@include meta.load-css("other");
+<===> load-css/output.css
+.outer .part {
+  color: green;
+}
+.outer .part:hover {
+  a: b;
+}
+.outer .deep .part {
+  c: d;
+}
+@media screen {
+  .outer .in-media {
+    e: f;
+  }
+}
+@keyframes k {
+  from {
+    g: h;
+  }
+  to {
+    i: j;
+  }
+}
+@font-face {
+  font-family: x;
+}
+.outer {
+  /* comment */
+  own: 1;
+}
+
+@media print {
+  .other {
+    a: b;
+  }
+  .other > .child {
+    c: d;
+  }
+  @supports (a: b) {
+    .s {
+      e: f;
+    }
+  }
+}
+.other {
+  a: b;
+}
+
+.other > .child {
+  c: d;
+}
+
+@supports (a: b) {
+  .s {
+    e: f;
+  }
+}
+<===> load-css/_part.scss
+$color: red !default;
+.part { color: $color; &:hover { a: b } .deep & { c: d } }
+@media screen { .in-media { e: f } }
+@keyframes k { from { g: h } to { i: j } }
+@font-face { font-family: x }
+/* comment */
+<===> load-css/_other.scss
+.other { a: b; > .child { c: d } }
+@supports (a: b) { .s { e: f } }
+<===> functions-remember/input.scss
+@use "settings" as s;
+$scale: 2;
+@function helper($x) { @return $x * $scale + s.$base }
+@function f($x) { @return helper($x) + 1 }
+@mixin set($v) { $scale: $v !global; }
+a { b: f(1) f(1) f(2); }
+$scale: 3;
+a { b: f(1); @include set(4); c: f(1); }
+s.$base: 100;
+a { b: f(1); }
+@function f($x) { @return redefined }
+a { b: f(1); }
+@function helper($x) { @return x }
+@function indirect($name, $x) { @return call($name, $x) }
+a { b: indirect("helper", 1); }
+@function helper($x) { @return y }
+a { b: indirect("helper", 1); $scale: 7; c: f(1); }
+@function recursive($n) { @if $n <= 0 { @return 0 } @return $n + recursive($n - 1) }
+@function lists($l...) { @return length($l) nth($l, 1) }
+@function maps($m) { @return map-get($m, a) }
+a { b: recursive(5) recursive(5) recursive(6); c: lists(1, 2) lists(1, 2) lists(1); d: maps((a: 1)) maps((a: 2)) maps((a: 1px)) maps((a: 1)); }
+@function same($x) { @return $x }
+a { b: same(1px) same(1) same("1px") same(red) same(#f00) same("a") same(a) same((1, 2)) same([1, 2]) same(1 2); }
+<===> functions-remember/output.css
+a {
+  b: 13 13 15;
+}
+
+a {
+  b: 14;
+  c: 15;
+}
+
+a {
+  b: 105;
+}
+
+a {
+  b: redefined;
+}
+
+a {
+  b: x;
+}
+
+a {
+  b: y;
+  c: redefined;
+}
+
+a {
+  b: 15 15 21;
+  c: 2 1 2 1 1 1;
+  d: 1 2 1px 1;
+}
+
+a {
+  b: 1px 1 "1px" red #f00 "a" a 1, 2 [1, 2] 1 2;
+}
+<===> functions-remember/warning
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use meta.call instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+   ,
+14 | @function indirect($name, $x) { @return call($name, $x) }
+   |                                         ^^^^^^^^^^^^^^^
+   '
+    input.scss 14:41  indirect()
+    input.scss 15:8   root stylesheet
+
+DEPRECATION WARNING [call-string]: Passing a string to call() is deprecated and will be illegal in Dart Sass 2.0.0.
+
+Recommendation: call(get-function("helper"))
+
+   ,
+14 | @function indirect($name, $x) { @return call($name, $x) }
+   |                                         ^^^^^^^^^^^^^^^
+   '
+    input.scss 14:41  indirect()
+    input.scss 15:8   root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use list.length instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+   ,
+19 | @function lists($l...) { @return length($l) nth($l, 1) }
+   |                                  ^^^^^^^^^^
+   '
+    input.scss 19:34  lists()
+    input.scss 21:51  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use list.nth instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+   ,
+19 | @function lists($l...) { @return length($l) nth($l, 1) }
+   |                                             ^^^^^^^^^^
+   '
+    input.scss 19:45  lists()
+    input.scss 21:51  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use map.get instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+   ,
+20 | @function maps($m) { @return map-get($m, a) }
+   |                              ^^^^^^^^^^^^^^
+   '
+    input.scss 20:30  maps()
+    input.scss 21:88  root stylesheet
+
+<===> functions-remember/_settings.scss
+$base: 10;
+<===> many-function-results/input.scss
+@function f($i, $j: 1) { @return $i * 2 + $j }
+$sum: 0;
+@for $i from 1 through 5000 { $sum: $sum + f($i) - f($i, 0); }
+a { b: $sum f(1) f(5000) f(3, 0); }
+<===> many-function-results/output.css
+a {
+  b: 5000 3 10001 6;
+}
+<===> imported/input.scss
+$before: 1;
+@import "part", "module";
+.x { a: $a; b: part-f(); c: $from-module; d: $before; e: pre-f(); }
+.y { @import "part"; z: $a; }
+$a: changed;
+.z { a: $a; b: part-f(); }
+<===> imported/output.css
+.part {
+  a: b;
+}
+
+.x {
+  a: a;
+  b: a 2;
+  c: 0.5;
+  d: 2;
+  e: f red;
+}
+
+.y .part {
+  a: b;
+}
+.y {
+  z: a;
+}
+
+.z {
+  a: changed;
+  b: changed 2;
+}
+<===> imported/warning
+DEPRECATION WARNING [import]: Sass @import rules are deprecated and will be removed in Dart Sass 3.0.0.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+2 | @import "part", "module";
+  |         ^^^^^^
+  '
+    input.scss 2:9  root stylesheet
+
+DEPRECATION WARNING [import]: Sass @import rules are deprecated and will be removed in Dart Sass 3.0.0.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+2 | @import "part", "module";
+  |                 ^^^^^^^^
+  '
+    input.scss 2:17  root stylesheet
+
+DEPRECATION WARNING [import]: Sass @import rules are deprecated and will be removed in Dart Sass 3.0.0.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+4 | .y { @import "part"; z: $a; }
+  |              ^^^^^^
+  '
+    input.scss 4:14  root stylesheet
+
+<===> imported/_part.scss
+$a: a !default;
+$before: 2;
+@function part-f() { @return $a $before }
+.part { a: b }
+<===> imported/_module.scss
+@use "sass:math";
+@forward "library" as pre-*;
+$from-module: math.div(1, 2);
+<===> imported/_library.scss
+$configured: red !default;
+@function f() { @return f $configured }
+<===> imported-with-configuration/input.scss
+$configured: blue;
+$pre-size: 5px;
+@import "module";
+a { b: $configured; c: $pre-size; }
+.nested { $configured: green; @import "module"; }
+<===> imported-with-configuration/output.css
+.library {
+  a: blue;
+}
+
+.sizes {
+  a: 5px;
+}
+
+a {
+  b: blue;
+  c: 5px;
+}
+
+.nested .library {
+  a: blue;
+}
+.nested .sizes {
+  a: 5px;
+}
+<===> imported-with-configuration/warning
+DEPRECATION WARNING [import]: Sass @import rules are deprecated and will be removed in Dart Sass 3.0.0.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+3 | @import "module";
+  |         ^^^^^^^^
+  '
+    input.scss 3:9  root stylesheet
+
+DEPRECATION WARNING [import]: Sass @import rules are deprecated and will be removed in Dart Sass 3.0.0.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+5 | .nested { $configured: green; @import "module"; }
+  |                                       ^^^^^^^^
+  '
+    input.scss 5:39  root stylesheet
+
+<===> imported-with-configuration/_module.scss
+@forward "library";
+@forward "sizes" as pre-*;
+<===> imported-with-configuration/_library.scss
+$configured: red !default;
+.library { a: $configured }
+<===> imported-with-configuration/_sizes.scss
+$size: 1px !default;
+.sizes { a: $size }
+<===> import-only/input.scss
+@import "library";
+@import "other.css";
+@import "https://example.com/a.css", url(b.css), "d" supports(a: b), "c" screen and (min-width: 1px), print;
+@import "e" layer(x) supports(display: grid) screen;
+@import url("f#{1 + 1}") print;
+a { b: $lib-x; }
+<===> import-only/output.css
+@import "other.css";
+@import "https://example.com/a.css";
+@import url(b.css);
+@import "d" supports(a: b);
+@import "c" screen and (min-width: 1px), print;
+@import "e" layer(x) supports(display: grid) screen;
+@import url("f2") print;
+a {
+  b: right;
+}
+<===> import-only/warning
+DEPRECATION WARNING [import]: Sass @import rules are deprecated and will be removed in Dart Sass 3.0.0.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+1 | @import "library";
+  |         ^^^^^^^^^
+  '
+    input.scss 1:9  root stylesheet
+
+<===> import-only/_library.scss
+$x: wrong;
+<===> import-only/_library.import.scss
+@forward "other" as lib-*;
+<===> import-only/_other.scss
+$x: right;

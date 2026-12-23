@@ -1,0 +1,488 @@
+<===> error-tabs/input.sass
+a
+  b: c
+	d: e
+<===> error-tabs/error
+Error: Expected spaces, was tabs.
+  ,
+3 |     d: e
+  | ^^^^
+  '
+  input.sass 3:1  root stylesheet
+<===> error-mixed/input.sass
+a
+ 	b: c
+<===> error-mixed/error
+Error: Tabs and spaces may not be mixed.
+  ,
+2 |      b: c
+  | ^^^^^
+  '
+  input.sass 2:1  root stylesheet
+<===> error-inconsistent/input.sass
+a
+  b: c
+   d: e
+<===> error-inconsistent/output.css
+a {
+  b: c;
+  b-d: e;
+}
+<===> error-inconsistent-back/input.sass
+a
+    b: c
+  d: e
+<===> error-inconsistent-back/error
+Error: Inconsistent indentation, expected 4 spaces.
+  ,
+3 |   d: e
+  | ^^
+  '
+  input.sass 3:1  root stylesheet
+<===> error-first-line/input.sass
+  a
+    b: c
+<===> error-first-line/error
+Error: Indenting at the beginning of the document is illegal.
+  ,
+1 |   a
+  | ^^
+  '
+  input.sass 1:1  root stylesheet
+<===> error-beneath-property/input.sass
+a
+  b: c
+    d: e
+<===> error-beneath-property/output.css
+a {
+  b: c;
+  b-d: e;
+}
+<===> error-beneath-include/input.sass
+@mixin m
+  a: b
+a
+  @include m
+    c: d
+<===> error-beneath-include/error
+Error: Mixin doesn't accept a content block.
+    ,
+1   | @mixin m
+    |        = declaration
+... |
+4   |   @include m
+    |   ^^^^^^^^^^ invocation
+    '
+  input.sass 4:3  root stylesheet
+<===> error-brace/input.sass
+a { b: c }
+<===> error-brace/error
+Error: Expected newline.
+  ,
+1 | a { b: c }
+  |   ^
+  '
+  input.sass 1:3  root stylesheet
+<===> error-close/input.sass
+a
+  b: c }
+<===> error-close/error
+Error: expected newline.
+  ,
+2 |   b: c }
+  |        ^
+  '
+  input.sass 2:8  root stylesheet
+<===> error-semicolon/input.sass
+a
+  b: c; d: e
+<===> error-semicolon/error
+Error: multiple statements on one line are not supported in the indented syntax.
+  ,
+2 |   b: c; d: e
+  |         ^
+  '
+  input.sass 2:9  root stylesheet
+<===> error-value/input.sass
+a
+  b:
+<===> error-value/error
+Error: Expected expression.
+  ,
+2 |   b:
+  |     ^
+  '
+  input.sass 2:5  root stylesheet
+<===> error-no-children/input.sass
+@mixin m
+@if
+<===> error-no-children/error
+Error: Expected expression.
+  ,
+2 | @if
+  |    ^
+  '
+  input.sass 2:4  root stylesheet
+<===> error-variable/input.sass
+$a:
+  1
+<===> error-variable/output.css
+<===> error-string/input.sass
+a
+  b: "c
+<===> error-string/error
+Error: Expected ".
+  ,
+2 |   b: "c
+  |        ^
+  '
+  input.sass 2:8  root stylesheet
+<===> error-else/input.sass
+a
+  b: c
+@else
+  d: e
+<===> error-else/error
+Error: This at-rule is not allowed here.
+  ,
+3 | @else
+  | ^^^^^
+  '
+  input.sass 3:1  root stylesheet
+<===> error-function/input.sass
+@function f()
+  b: c
+<===> error-function/error
+Error: @function rules may not contain declarations.
+  ,
+2 |   b: c
+  |   ^^^^
+  '
+  input.sass 2:3  root stylesheet
+<===> error-import/input.sass
+@import nope
+<===> error-import/error
+Error: Can't find stylesheet to import.
+  ,
+1 | @import nope
+  |         ^^^^
+  '
+  input.sass 1:9  root stylesheet
+<===> error-import/warning
+DEPRECATION WARNING [import]: Sass @import rules are deprecated and will be removed in Dart Sass 3.0.0.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+1 | @import nope
+  |         ^^^^
+  '
+    input.sass 1:9  root stylesheet
+
+<===> error-extend/input.sass
+a
+  @extend .b
+<===> error-extend/error
+Error: The target selector was not found.
+Use "@extend .b !optional" to avoid this error.
+  ,
+2 |   @extend .b
+  |   ^^^^^^^^^^
+  '
+  input.sass 2:3  root stylesheet
+<===> error-undefined/input.sass
+a
+  &:hover
+    b: $c
+<===> error-undefined/error
+Error: Undefined variable.
+  ,
+3 |     b: $c
+  |        ^^
+  '
+  input.sass 3:8  root stylesheet
+<===> error-selector/input.sass
+a,
+  b: c
+<===> error-selector/error
+Error: Expected identifier.
+  ,
+2 |   b: c
+  |     ^
+  '
+  input.sass 2:5  root stylesheet
+<===> error-selector/warning
+WARNING: This selector doesn't have any properties and won't be rendered.
+
+  ,
+1 | / a,
+2 | \   b: c
+  '
+    input.sass 1:1  root stylesheet
+
+<===> error-comment/input.sass
+a
+  /* b
+ c: d
+<===> error-comment/error
+Error: Inconsistent indentation, expected 2 spaces.
+  ,
+3 |  c: d
+  | ^
+  '
+  input.sass 3:1  root stylesheet
+<===> old-syntax/input.sass
+a
+  :b c
+=m
+  a: b
+a
+  +m
+  +m()
+b
+  c: d
+  \:hover
+    e: f
+<===> old-syntax/output.css
+a {
+  a: b;
+  a: b;
+}
+
+b {
+  c: d;
+}
+b :hover {
+  e: f;
+}
+<===> old-syntax/warning
+WARNING: This selector doesn't have any properties and won't be rendered.
+
+  ,
+2 |   :b c
+  |   ^^^^
+  '
+    input.sass 2:3  root stylesheet
+
+<===> spaces/input.sass
+
+
+a
+
+  b: c
+
+
+  d: e
+   
+  
+  f: g
+
+
+h
+  i: j
+<===> spaces/output.css
+a {
+  b: c;
+  d: e;
+  f: g;
+}
+
+h {
+  i: j;
+}
+<===> tabs/input.sass
+a
+	b: c
+	d
+		e: f
+<===> tabs/output.css
+a {
+  b: c;
+}
+a d {
+  e: f;
+}
+<===> continued/input.sass
+$map: (a: 1, b: 2)
+$long: foo(1, 2) + bar
+@mixin m($a: 1, $b: 2)
+  c: $a $b
+  @content
+a
+  @include m($b: 3)
+  b: map-get($map, b)
+  c: $long
+  @media screen and (min-width: 1px), print
+    d: e
+  @if $long == 1 or $map
+    f: g
+  @else if false
+    h: i
+  @else
+    j: k
+last
+  @include m
+    l: m
+<===> continued/output.css
+a {
+  c: 1 3;
+  b: 2;
+  c: foo(1, 2)bar;
+}
+@media screen and (min-width: 1px), print {
+  a {
+    d: e;
+  }
+}
+a {
+  f: g;
+}
+
+last {
+  c: 1 2;
+  l: m;
+}
+<===> continued/warning
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use map.get instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+8 |   b: map-get($map, b)
+  |      ^^^^^^^^^^^^^^^^
+  '
+    input.sass 8:6  root stylesheet
+
+<===> continued-valid/input.sass
+$map: (a: 1,
+  b: 2)
+@mixin m($a: 1,
+  $b: 2)
+  c: $a $b
+.a,
+.b > .c,
+  .d
+  @include m(1,
+    $b: 3)
+  b: map-get($map, b)
+  c: [1,
+    2]
+  d: "a#{1 +
+    2}"
+@each $a, $b in (a: 1, b: 2)
+  .#{$a}
+    b: $b
+@font-face
+  font-family: x
+  src: url(a), url(b)
+@keyframes x
+  from
+    a: b
+  50%, 60%
+    a: c
+  to
+    a: d
+@debug 1 + 2
+@warn "x"
+a
+  --y: z z
+  c /* d */: e
+  > f
+    g: h
+  ~ i, + j
+    k: l
+  #{"m"}: n
+  #{"o"} p
+    q: r
+  *zoom: 1
+  @at-root .s
+    t: u
+  @extend %v
+  %v
+    w: x
+@while false
+  a: b
+<===> continued-valid/output.css
+.a,
+.b > .c,
+.d {
+  c: 1 3;
+  b: 2;
+  c: [1, 2];
+  d: "a3";
+}
+
+.a {
+  b: 1;
+}
+
+.b {
+  b: 2;
+}
+
+@font-face {
+  font-family: x;
+  src: url(a), url(b);
+}
+@keyframes x {
+  from {
+    a: b;
+  }
+  50%, 60% {
+    a: c;
+  }
+  to {
+    a: d;
+  }
+}
+a {
+  --y: z z;
+  c: e;
+}
+a > f {
+  g: h;
+}
+a ~ i, a + j {
+  k: l;
+}
+a {
+  m: n;
+}
+a o p {
+  q: r;
+}
+a {
+  *zoom: 1;
+}
+.s {
+  t: u;
+}
+
+a a {
+  w: x;
+}
+<===> continued-valid/warning
+WARNING: This selector doesn't have any properties and won't be rendered.
+
+   ,
+48 |   a: b
+   |   ^^^^
+   '
+    input.sass 48:3  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use map.get instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+   ,
+11 |   b: map-get($map, b)
+   |      ^^^^^^^^^^^^^^^^
+   '
+    input.sass 11:6  root stylesheet
+
+input.sass:29 DEBUG: 3
+WARNING: x
+    input.sass 30:1  root stylesheet
+

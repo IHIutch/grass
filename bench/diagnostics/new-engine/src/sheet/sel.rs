@@ -330,9 +330,9 @@ impl<'s> P<'s> {
         let end = self.text[self.at + 2..].find("*/");
         self.at = end.map_or(self.s.len(), |end| self.at + end + 4);
     }
-    /// Reads the characters of a name, or of one that `starts` here. Returns
-    /// the name if it is not what the text says.
-    fn name(&mut self, starts: bool) -> R<Option<String>> {
+    /// Reads the characters of a name, with escapes where it needs them after
+    /// `before`. Returns the name if it is not what the text says.
+    fn name(&mut self, before: &str) -> R<Option<String>> {
         let start = self.at;
         while is_name(self.peek()) {
             self.at += 1;
@@ -340,22 +340,14 @@ impl<'s> P<'s> {
         if self.peek() != b'\\' {
             return Ok(None);
         }
-        let mut name = self.text[start..self.at].to_owned();
-        loop {
-            let first = starts && matches!(&name[..], "" | "-");
-            match unescape(self.text, self.at, first, &mut name) {
-                Some(end) => self.at = end,
-                None => return error_in(self.text, self.at + 1, self.at + 1, "Expected escape sequence."),
-            }
-            let from = self.at;
-            while is_name(self.peek()) {
-                self.at += 1;
-            }
-            name.push_str(&self.text[from..self.at]);
-            if self.peek() != b'\\' {
-                return Ok(Some(name));
-            }
+        self.at = start;
+        let mut name = before.to_owned();
+        while is_name(self.peek()) || self.peek() == b'\\' {
+            let (c, end) = self.next_letter()?;
+            name.push(c);
+            self.at = end;
         }
+        Ok(identifier(&name).map(|name| name[before.len()..].to_owned()))
     }
     /// Skips combinators and white space, and returns where the last one ends.
     fn combinators(&mut self) -> usize {
@@ -381,7 +373,7 @@ impl<'s> P<'s> {
             self.at += usize::from(self.peek() == b'-');
             return self.err("Expected identifier.");
         }
-        self.name(true)
+        self.name("")
     }
     /// A name with its escapes in the usual form.
     pub fn ident_text(&mut self) -> R<String> {
@@ -419,10 +411,10 @@ impl<'s> P<'s> {
     }
     /// The next character, or the one an escape stands for, and where it ends.
     fn next_letter(&self) -> R<(char, usize)> {
-        if self.peek() != b'\\' {
-            return Ok((self.peek() as char, self.at + 1));
-        }
-        let found = escaped(self.text, self.at);
+        let found = match self.text[self.at..].chars().next() {
+            Some('\\') => escaped(self.text, self.at),
+            c => c.map(|c| (c, self.at + c.len_utf8())).or(Some(('\0', self.at + 1))),
+        };
         found.map_or_else(|| error_in(self.text, self.at + 1, self.at + 1, "Expected escape sequence."), Ok)
     }
     fn word(&mut self, word: &str) -> R<()> {
@@ -564,9 +556,9 @@ impl<'s> P<'s> {
                         newline = false;
                         continue;
                     }
-                    None => _ = self.name(true)?,
+                    None => _ = self.name("")?,
                 },
-                _ if self.starts_ident() => _ = self.name(true)?,
+                _ if self.starts_ident() => _ = self.name("")?,
                 _ => self.at += 1,
             }
             newline = false;
@@ -928,7 +920,7 @@ impl Sels {
                         return p.err("\"&\" may only used at the beginning of a compound selector.");
                     }
                     p.at += 1;
-                    let suffix = p.name(false)?;
+                    let suffix = p.name("a")?;
                     if p.allow.plain && p.at > start + 1 {
                         return error_in(p.text, start, p.at, "Parent selectors can't have suffixes in plain CSS.");
                     }

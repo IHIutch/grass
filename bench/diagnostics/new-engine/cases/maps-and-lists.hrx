@@ -1,0 +1,294 @@
+<===> maps/input.scss
+@use "sass:map";
+@use "sass:meta";
+$a: (a: 1, b: (c: 2, d: (e: 3)));
+$big: (a: 1, b: 2, c: 3, d: 4, e: 5, f: 6, g: 7, h: 8, i: 9, j: 10);
+@function show($v) { @return meta.inspect($v) }
+a {
+  get: map.get($a, b, c), map.get($a, b, d, e), show(map.get($a, b, x)), show(map.get($a, a, c)), show(map.get($a, z));
+  has: map.has-key($a, b, d), map.has-key($a, b, x), map.has-key($a, a, c), map.has-key((), a);
+  set: show(map.set($a, b, d, 4)), show(map.set($a, x, y, 5)), show(map.set((), a, 1)), show(map.set($a, a, 2)), show(map.set($a, a, b, 2));
+  merge: show(map.merge($a, (z: 1, a: 5))), show(map.merge($a, b, (c: 9))), show(map.merge((), $a)), show(map.merge($a, ()));
+  merge-big: show(map.merge($big, (c: x, k: y, l: z))), show(map.merge($big, (z: 1))), show(map.merge((z: 1, j: 0), $big));
+  deep-merge: show(map.deep-merge($a, (b: (d: (f: 4), c: 1)))), show(map.deep-merge($a, (b: ()))), show(map.deep-merge($a, ())), show(map.deep-merge((), $a)), show(map.deep-merge($a, (b: 1))), show(map.deep-merge((b: 1), $a));
+  remove: show(map.remove($a, a)), show(map.remove($a, a, b)), show(map.remove($a)), show(map.remove($a, x));
+  deep-remove: show(map.deep-remove($a, b, c)), show(map.deep-remove($a, b, d, e)), show(map.deep-remove($a, b, x)), show(map.deep-remove($a, a, x)), show(map.deep-remove($a, a));
+  keys: map.keys($a), show(map.values($a)), show(map.keys(())), show(map.values(()));
+  old: map-get($a, a), show(map-merge($a, (a: 2))), show(map-remove($a, b)), map-keys($a), show(map-values((a: 1))), map-has-key($a, a);
+  empty: show(map.merge((), ())), show(map.remove((a: 1), a)), map.get((), a) == null;
+}
+@each $k, $v in $a { b { #{$k}: show($v) } }
+@each $pair in $a { c { d: show($pair) } }
+@each $a, $b, $c in (1 2 3, 4 5, 6) { e { f: show($a $b $c) } }
+<===> maps/output.css
+a {
+  get: 2, 3, null, null, null;
+  has: true, false, false, false;
+  set: (a: 1, b: (c: 2, d: 4)), (a: 1, b: (c: 2, d: (e: 3)), x: (y: 5)), (a: 1), (a: 2, b: (c: 2, d: (e: 3))), (a: (b: 2), b: (c: 2, d: (e: 3)));
+  merge: (a: 5, b: (c: 2, d: (e: 3)), z: 1), (a: 1, b: (c: 9, d: (e: 3))), (a: 1, b: (c: 2, d: (e: 3))), (a: 1, b: (c: 2, d: (e: 3)));
+  merge-big: (a: 1, b: 2, c: x, d: 4, e: 5, f: 6, g: 7, h: 8, i: 9, j: 10, k: y, l: z), (a: 1, b: 2, c: 3, d: 4, e: 5, f: 6, g: 7, h: 8, i: 9, j: 10, z: 1), (z: 1, j: 10, a: 1, b: 2, c: 3, d: 4, e: 5, f: 6, g: 7, h: 8, i: 9);
+  deep-merge: (a: 1, b: (c: 1, d: (e: 3, f: 4))), (a: 1, b: (c: 2, d: (e: 3))), (a: 1, b: (c: 2, d: (e: 3))), (a: 1, b: (c: 2, d: (e: 3))), (a: 1, b: 1), (b: (c: 2, d: (e: 3)), a: 1);
+  remove: (b: (c: 2, d: (e: 3))), (), (a: 1, b: (c: 2, d: (e: 3))), (a: 1, b: (c: 2, d: (e: 3)));
+  deep-remove: (a: 1, b: (d: (e: 3))), (a: 1, b: (c: 2, d: ())), (a: 1, b: (c: 2, d: (e: 3))), (a: 1, b: (c: 2, d: (e: 3))), (b: (c: 2, d: (e: 3)));
+  keys: a, b, 1, (c: 2, d: (e: 3)), (), ();
+  old: 1, (a: 2, b: (c: 2, d: (e: 3))), (a: 1), a, b, (1,), true;
+  empty: (), (), true;
+}
+
+b {
+  a: 1;
+}
+
+b {
+  b: (c: 2, d: (e: 3));
+}
+
+c {
+  d: a 1;
+}
+
+c {
+  d: b (c: 2, d: (e: 3));
+}
+
+e {
+  f: 1 2 3;
+}
+
+e {
+  f: 4 5 null;
+}
+
+e {
+  f: 6 null null;
+}
+<===> maps/warning
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use map.get instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+   ,
+16 |   old: map-get($a, a), show(map-merge($a, (a: 2))), show(map-remove($a, b)), map-keys($a), show(map-values((a: 1))), map-has-key($a, a);
+   |        ^^^^^^^^^^^^^^
+   '
+    input.scss 16:8  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use map.merge instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+   ,
+16 |   old: map-get($a, a), show(map-merge($a, (a: 2))), show(map-remove($a, b)), map-keys($a), show(map-values((a: 1))), map-has-key($a, a);
+   |                             ^^^^^^^^^^^^^^^^^^^^^
+   '
+    input.scss 16:29  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use map.remove instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+   ,
+16 |   old: map-get($a, a), show(map-merge($a, (a: 2))), show(map-remove($a, b)), map-keys($a), show(map-values((a: 1))), map-has-key($a, a);
+   |                                                          ^^^^^^^^^^^^^^^^^
+   '
+    input.scss 16:58  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use map.keys instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+   ,
+16 |   old: map-get($a, a), show(map-merge($a, (a: 2))), show(map-remove($a, b)), map-keys($a), show(map-values((a: 1))), map-has-key($a, a);
+   |                                                                              ^^^^^^^^^^^^
+   '
+    input.scss 16:78  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use map.values instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+   ,
+16 |   old: map-get($a, a), show(map-merge($a, (a: 2))), show(map-remove($a, b)), map-keys($a), show(map-values((a: 1))), map-has-key($a, a);
+   |                                                                                                 ^^^^^^^^^^^^^^^^^^
+   '
+    input.scss 16:97  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use map.has-key instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+   ,
+16 |   old: map-get($a, a), show(map-merge($a, (a: 2))), show(map-remove($a, b)), map-keys($a), show(map-values((a: 1))), map-has-key($a, a);
+   |                                                                                                                      ^^^^^^^^^^^^^^^^^^
+   '
+    input.scss 16:118  root stylesheet
+
+<===> lists/input.scss
+@use "sass:list";
+@use "sass:meta";
+$l: a b c;
+@function show($v) { @return meta.inspect($v) }
+a {
+  nth: list.nth($l, 1), list.nth($l, -1), list.nth((a: 1, b: 2), 2), list.nth([a, b], 2), list.nth(x, 1);
+  set-nth: list.set-nth($l, 2, x), list.set-nth($l, -1, x), show(list.set-nth((a: 1), 1, x)), show(list.set-nth(x, 1, y));
+  append: list.append($l, d), show(list.append((), a)), show(list.append((a, b), c)), show(list.append(a, b, comma)), show(list.append(a, b, space)), show(list.append((), a, $separator: comma)), show(list.append([a], b)), show(list.append((a, b), c, slash));
+  join: list.join($l, d e), show(list.join((a, b), c d)), show(list.join(a, (b, c))), show(list.join([a], b)), show(list.join(a, b, comma)), show(list.join(a, b, $bracketed: true)), show(list.join([a], [b], $bracketed: false)), show(list.join((), ())), show(list.join((a: 1), (b: 2))), show(list.join((), (a, b))), show(list.join(a b, c, slash));
+  zip: show(list.zip(1 2 3, a b c)), show(list.zip(1 2, a b c)), show(list.zip()), show(list.zip(1, a)), show(list.zip((), a));
+  about: list.separator(a b), list.separator((a, b)), list.separator(a), list.separator(()), list.separator((a: 1)), list.separator(list.slash(a, b)), list.is-bracketed([a]), list.is-bracketed(a), list.length(()), list.length(a), list.length((a: 1, b: 2));
+  slash: list.slash(1, 2, 3), show(list.slash(a, b)), show((list.slash(1, 2), 3));
+  index: list.index($l, b), show(list.index($l, x));
+  old: length($l), nth($l, 2), append($l, d), join($l, d), zip(a b, c d), index($l, c), list-separator($l), is-bracketed([]), set-nth($l, 1, z);
+}
+<===> lists/output.css
+a {
+  nth: a, c, b 2, b, x;
+  set-nth: a x c, a b x, (x,), y;
+  append: a b c d, a, a, b, c, a, b, a b, (a,), [a b], a / b / c;
+  join: a b c d e, a, b, c, d, a, b, c, [a b], a, b, [a b], a b, (), a 1, b 2, a, b, a / b / c;
+  zip: 1 a, 2 b, 3 c, 1 a, 2 b, (), (1 a,), ();
+  about: space, comma, space, space, comma, slash, true, false, 0, 1, 2;
+  slash: 1 / 2 / 3, a / b, 1 / 2, 3;
+  index: 2, null;
+  old: 3, b, a b c d, a b c d, a c, b d, 3, space, true, z b c;
+}
+<===> lists/warning
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use list.length instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+   ,
+14 |   old: length($l), nth($l, 2), append($l, d), join($l, d), zip(a b, c d), index($l, c), list-separator($l), is-bracketed([]), set-nth($l, 1, z);
+   |        ^^^^^^^^^^
+   '
+    input.scss 14:8  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use list.nth instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+   ,
+14 |   old: length($l), nth($l, 2), append($l, d), join($l, d), zip(a b, c d), index($l, c), list-separator($l), is-bracketed([]), set-nth($l, 1, z);
+   |                    ^^^^^^^^^^
+   '
+    input.scss 14:20  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use list.append instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+   ,
+14 |   old: length($l), nth($l, 2), append($l, d), join($l, d), zip(a b, c d), index($l, c), list-separator($l), is-bracketed([]), set-nth($l, 1, z);
+   |                                ^^^^^^^^^^^^^
+   '
+    input.scss 14:32  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use list.join instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+   ,
+14 |   old: length($l), nth($l, 2), append($l, d), join($l, d), zip(a b, c d), index($l, c), list-separator($l), is-bracketed([]), set-nth($l, 1, z);
+   |                                               ^^^^^^^^^^^
+   '
+    input.scss 14:47  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use list.zip instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+   ,
+14 |   old: length($l), nth($l, 2), append($l, d), join($l, d), zip(a b, c d), index($l, c), list-separator($l), is-bracketed([]), set-nth($l, 1, z);
+   |                                                            ^^^^^^^^^^^^^
+   '
+    input.scss 14:60  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use list.index instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+   ,
+14 |   old: length($l), nth($l, 2), append($l, d), join($l, d), zip(a b, c d), index($l, c), list-separator($l), is-bracketed([]), set-nth($l, 1, z);
+   |                                                                           ^^^^^^^^^^^^
+   '
+    input.scss 14:75  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use list.separator instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+   ,
+14 |   old: length($l), nth($l, 2), append($l, d), join($l, d), zip(a b, c d), index($l, c), list-separator($l), is-bracketed([]), set-nth($l, 1, z);
+   |                                                                                         ^^^^^^^^^^^^^^^^^^
+   '
+    input.scss 14:89  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use list.is-bracketed instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+   ,
+14 |   old: length($l), nth($l, 2), append($l, d), join($l, d), zip(a b, c d), index($l, c), list-separator($l), is-bracketed([]), set-nth($l, 1, z);
+   |                                                                                                             ^^^^^^^^^^^^^^^^
+   '
+    input.scss 14:109  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use list.set-nth instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+   ,
+14 |   old: length($l), nth($l, 2), append($l, d), join($l, d), zip(a b, c d), index($l, c), list-separator($l), is-bracketed([]), set-nth($l, 1, z);
+   |                                                                                                                               ^^^^^^^^^^^^^^^^^
+   '
+    input.scss 14:127  root stylesheet
+
+<===> inspected/input.scss
+@use "sass:meta";
+@use "sass:list";
+@function show($v...) { @return meta.inspect($v...) }
+a {
+  empty: show(()), show([]), show(null), show(""), show((a: ()));
+  one: show((1,)), show([1]), show([1,]), show((a,) b), show([(a,)]);
+  nested: show((1 2, 3 4)), show((1, 2) (3, 4)), show(((1, 2), 3)), show((1 2) 3), show([1 2] 3), show(((a, b),)), show([a, [b c]]);
+  mixed: show(list.slash(1 2, 3)), show(list.slash((1, 2), 3)), show((list.slash(1, 2), 3)), show(list.slash(1, 2) 3);
+  maps: show((a: 1, b: 2)), show((a: (1, 2))), show((a: 1 2)), show(((a, b): c)), show((a: (b: c))), show((a: (1,))), show((a: 1) 2), show(((a: 1), 2));
+  strings: show("a"), show(a), show("a\"b"), show('a"b'), show("a'b"), show("a\"b'c"), show("\a"), show("a\\b"), show("é"), show("\e000"), show("a\9 b");
+  signs: show(-1), show(- a), show(+ a), show(-a);
+  others: show(true), show(calc(1px + 1%)), show(red), show(#ff0000), show(rgba(1, 2, 3, 0.5)), show(transparent), show(rgba(0, 0, 0, 0)), show(meta.get-function("rgb")), show(&);
+}
+b { c: (1, 2) (3, 4), [a, b], (1 2) 3; d: [(1, 2), 3]; e: null; f: null 1; g: 1, null, 2; i: "" ""; }
+<===> inspected/output.css
+@charset "UTF-8";
+a {
+  empty: (), [], null, "", (a: ());
+  one: (1,), [1], [1,], (a,) b, [(a,)];
+  nested: 1 2, 3 4, (1, 2) (3, 4), (1, 2), 3, (1 2) 3, [1 2] 3, ((a, b),), [a, [b c]];
+  mixed: 1 2 / 3, (1, 2) / 3, 1 / 2, 3, (1 / 2) 3;
+  maps: (a: 1, b: 2), (a: (1, 2)), (a: 1 2), ((a, b): c), (a: (b: c)), (a: ((1,))), (a: 1) 2, (a: 1), 2;
+  strings: "a", a, 'a"b', 'a"b', "a'b", "a\"b'c", "\a", "a\\b", "é", "\e000", "a	b";
+  signs: -1, -a, +a, -a;
+  others: true, calc(1px + 1%), red, #ff0000, rgba(1, 2, 3, 0.5), transparent, rgba(0, 0, 0, 0), get-function("rgb"), (a,);
+}
+
+b {
+  c: 1, 2 3, 4, [a, b], 1 2 3;
+  d: [1, 2, 3];
+  f: 1;
+  g: 1, 2;
+  i: "" "";
+}

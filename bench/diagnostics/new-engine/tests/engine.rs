@@ -51,6 +51,48 @@ fn says_in_full(source: &str, messages: Messages) -> Vec<String> {
     }
 }
 
+/// Every stylesheet in `cases/`, whose answers gates/answer.mjs got from Dart
+/// Sass 1.109.0.
+#[test]
+fn answers_as_dart_sass() {
+    let mut wrong = String::new();
+    for archive in std::fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/cases")).unwrap() {
+        let text = std::fs::read_to_string(archive.unwrap().path()).unwrap();
+        let files: Vec<(&str, &str)> = text.split("<===> ").skip(1).map(|file| file.split_once('\n').unwrap()).collect();
+        for (path, _) in &files {
+            let (folder, name) = path.rsplit_once('/').unwrap();
+            if !name.starts_with("input.") {
+                continue;
+            }
+            let mut tree = FileTree::default();
+            let inside = files.iter().filter_map(|(path, text)| Some((path.strip_prefix(folder)?.strip_prefix('/')?, *text)));
+            inside.clone().for_each(|(path, text)| tree.insert(format!("/{path}"), text.as_bytes().to_vec()));
+            let expected = |name| inside.clone().find(|f| f.0 == name).map_or("", |f| f.1);
+            let options = Options {
+                load_paths: &["/".to_owned()],
+                messages: Messages::All,
+                style: Style { ascii: true, directory: "/".to_owned() },
+                compressed: folder.ends_with("compressed"),
+                ..Options::default()
+            };
+            let (css, error, messages) = match compile(&tree, &format!("/{name}"), &options) {
+                Ok(output) => (output.css, String::new(), output.messages),
+                Err(e) => (String::new(), e.text + "\n", e.messages),
+            };
+            let said: String = messages.iter().flat_map(|m| [m, "\n"]).collect();
+            for (what, got) in [("output.css", css), ("error", error), ("warning", said)] {
+                let expected = expected(what);
+                if expected != got {
+                    let line = expected.lines().zip(got.lines()).take_while(|(a, b)| a == b).count();
+                    let at = |text: &str| text.lines().skip(line).take(4).collect::<Vec<_>>().join("\n    ");
+                    wrong += &format!("{path}, {what}:\n  wanted\n    {}\n  got\n    {}\n", at(expected), at(&got));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "\n{wrong}");
+}
+
 /// A result that is remembered and a shortcut may not swallow a message.
 #[test]
 fn says_all_that_dart_sass_says() {

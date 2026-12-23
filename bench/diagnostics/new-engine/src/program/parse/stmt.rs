@@ -117,10 +117,10 @@ impl<'a> Parser<'_, 'a> {
     /// here, without its `;`.
     pub(super) fn add(&mut self, stmt: Stmt, start: usize) {
         let mut span = self.span(start, self.end_from(self.at));
-        if let (true, Stmt::Include(call)) = (self.indent.on, &stmt) {
-            let call = &self.ast.calls[*call as usize];
+        if let Stmt::Include(call) = stmt {
+            let call = &self.ast.calls[call as usize];
             if call.content == NONE {
-                // Without the semicolon.
+                // Without a comment after it.
                 span = call.span;
             }
         }
@@ -1131,6 +1131,7 @@ impl<'a> Parser<'_, 'a> {
                 }
                 self.has_content = true;
                 let args = if self.peek() == b'(' { self.arguments(Taker::Mixin)? } else { NO_ARGS };
+                self.ws()?;
                 let end = self.at;
                 self.end_of("@content rule")?;
                 let call = Call { span: self.span(rule, end), ..self.call_to(0, 0, 0, args) };

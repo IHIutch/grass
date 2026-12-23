@@ -1,0 +1,543 @@
+<===> operators/input.scss
+@use "sass:math";
+a {
+  by-zero: 10px % 0;
+  zero-by-zero: 0 % 0;
+  negative: -7 % 3, 7 % -3, -7px % 3px, 7.5 % 2;
+  units: 1in + 1cm, 1in - 6pt, 10px + 1, 1 + 10px, 1cm % 3mm, 1s + 500ms, 1turn - 90deg;
+  times: 2px * 3, 2 * 3px, 1.5em * 2, -0.5 * 3px;
+  minus: -(5px), +5px, - 5px, 5 -3, 5 - 3, 5-3, 5px-3px, 5px -3px;
+  $x: 3px;
+  variables: $x -1, $x - 1, $x*2, -$x, +$x, 1-$x, 1 -$x;
+  compare: 1px < 1in, 96px == 1in, 2.54cm == 1in, 1 == 1px, 1px <= 1.0000000000001px, 1px >= 1.0000000000001px;
+  near: 1 < 1.00000000000001, 1 > 0.99999999999999, 1.00000000000001 <= 1, 0.1 + 0.2 == 0.3;
+  strict: 1.0000001 > 1, 1 < 1.0000001, 1.0000001 <= 1, 1 >= 1.0000001;
+  different: 1px != 1em, 1px == 1em, 1 != 1px, "a" == a, null == false;
+  logic: not true, not null, true and 1, false or 2, null or false, not 0;
+  division: math.div(10px, 4px), math.div(10px, 4), math.div(1in, 1cm), math.div(6px * 4em, 3em);
+  products: math.div(6px * 4em, 3em) + 1px;
+}
+<===> operators/output.css
+a {
+  by-zero: calc(NaN * 1px);
+  zero-by-zero: calc(NaN);
+  negative: 2, -2, 2px, 1.5;
+  units: 1.3937007874in, 0.9166666667in, 11px, 11px, 0.1cm, 1.5s, 0.75turn;
+  times: 6px, 6px, 3em, -1.5px;
+  minus: -5px, 5px, -5px, 5 -3, 2, 2, 2px, 5px -3px;
+  variables: 3px -1, 2px, 6px, -3px, 3px, -2px, -2px;
+  compare: true, true, true, false, true, true;
+  near: false, false, true, true;
+  strict: true, true, false, false;
+  different: true, false, true, true, false;
+  logic: false, true, 1, 2, false, false;
+  division: 2.5, 2.5px, 2.54, 8px;
+  products: 9px;
+}
+<===> operators/warning
+DEPRECATION WARNING [strict-unary]: This operation is parsed as:
+
+    1 - $x
+
+but you may have intended it to mean:
+
+    1 (-$x)
+
+Add a space after - to clarify that it's meant to be a binary operation, or wrap
+it in parentheses to make it a unary operation. This will be an error in future
+versions of Sass.
+
+More info and automated migrator: https://sass-lang.com/d/strict-unary
+
+   ,
+10 |   variables: $x -1, $x - 1, $x*2, -$x, +$x, 1-$x, 1 -$x;
+   |                                                   ^^^^^
+   '
+    input.scss 10:51  root stylesheet
+
+<===> printing/input.scss
+@use "sass:math";
+a {
+  small: 0.00000000001, 0.0000001, 1e-7, 1e-3, -0.0000000000001;
+  large: 1e10, 1e20, 1e21, 123456789012345678901234567890, 1.5e300;
+  rounded: 1.23456789012345, 0.99999999999, 0.999999999999, 2.00000000000001, math.div(2, 3), math.div(1, 3) * 3;
+  carried: 9.99999999999, 99.99999999999, -9.99999999999, 1.99999999995, 0.12345678905;
+  zero: 0.0, -0, -0.0, 0 * -1, +0, 00.50, .5, -.5, +.5, 5.0px, 1.10em;
+  exponents: 1e2px, 1E2, 1e+2, 1.5e-2em, -1e2;
+  not-numbers: math.div(0, 0), math.div(1, 0), math.div(-1, 0), math.div(1px, 0), math.sqrt(-1);
+  percent: 50%, 12.5%, math.percentage(0.333), 10% + 5%, 100% - 1;
+  escaped: 1e, 1x\41, 1--a, 1\65 m;
+}
+<===> printing/output.css
+a {
+  small: 0, 0.0000001, 0.0000001, 0.001, 0;
+  large: 10000000000, 100000000000000000000, 1000000000000000000000, 123456789012345680000000000000, 1500000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000;
+  rounded: 1.2345678901, 1, 1, 2, 0.6666666667, 1;
+  carried: 10, 100, -10, 2, 0.1234567891;
+  zero: 0, -0, -0, -0, 0, 0.5, 0.5, -0.5, 0.5, 5px, 1.1em;
+  exponents: 100px, 100, 100, 0.015em, -100;
+  not-numbers: calc(NaN), calc(infinity), calc(-infinity), calc(infinity * 1px), calc(NaN);
+  percent: 50%, 12.5%, 33.3%, 15%, 99%;
+  escaped: 1e, 1xA, 1 --a, 1em;
+}
+<===> inspecting/input.scss
+@use "sass:math";
+@use "sass:meta";
+a {
+  inspected: meta.inspect(0.5), meta.inspect(-0.5px), meta.inspect(math.div(1px, 1em)), meta.inspect(1px * 1em), meta.inspect(math.div(1, 1px * 1em));
+  compound: meta.inspect(math.div(1px * 1em, 1s * 1x));
+}
+<===> inspecting/output.css
+a {
+  inspected: 0.5, -0.5px, calc(1px / 1em), calc(1px * 1em), calc(1 / 1px / 1em);
+  compound: calc(1px * 1em / 1s / 1x);
+}
+<===> rounding/input.scss
+@use "sass:math";
+a {
+  round: math.round(1.5), math.round(-1.5), math.round(2.5), math.round(-2.5), math.round(0.4999999999999), math.round(-0.4), math.round(1.49px);
+  ceil: math.ceil(1.1), math.ceil(-1.1), math.ceil(1px), math.ceil(-0.5);
+  floor: math.floor(1.9), math.floor(-1.1), math.floor(-0.5px);
+  abs: math.abs(-1.5px), math.abs(2), math.abs(-0);
+  old: round(-1.5), round(2.5px), ceil(1.2), floor(-1.2), abs(-3em), percentage(0.12);
+  near: math.round(1.4999999999999), math.floor(1.9999999999999), math.ceil(1.0000000000001);
+}
+<===> rounding/output.css
+a {
+  round: 2, -2, 3, -3, 0, 0, 1px;
+  ceil: 2, -1, 1px, 0;
+  floor: 1, -2, -1px;
+  abs: 1.5px, 2, 0;
+  old: -2, 3px, 2, -2, 3em, 12%;
+  near: 1, 1, 2;
+}
+<===> rounding/warning
+DEPRECATION WARNING [global-builtin]: In future versions of Sass, round() will be interpreted as a CSS round() calculation. This requires an explicit modulus when rounding numbers with units. If you want to use the Sass function, call math.round() instead.
+
+See https://sass-lang.com/d/import
+
+  ,
+7 |   old: round(-1.5), round(2.5px), ceil(1.2), floor(-1.2), abs(-3em), percentage(0.12);
+  |                     ^^^^^^^^^^^^
+  '
+    input.scss 7:21  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use math.ceil instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+7 |   old: round(-1.5), round(2.5px), ceil(1.2), floor(-1.2), abs(-3em), percentage(0.12);
+  |                                   ^^^^^^^^^
+  '
+    input.scss 7:35  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use math.floor instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+7 |   old: round(-1.5), round(2.5px), ceil(1.2), floor(-1.2), abs(-3em), percentage(0.12);
+  |                                              ^^^^^^^^^^^
+  '
+    input.scss 7:46  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use math.percentage instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+7 |   old: round(-1.5), round(2.5px), ceil(1.2), floor(-1.2), abs(-3em), percentage(0.12);
+  |                                                                      ^^^^^^^^^^^^^^^^
+  '
+    input.scss 7:70  root stylesheet
+
+<===> math/input.scss
+@use "sass:math";
+a {
+  sizes: math.min(1px, 2px), math.max(1px, 1in), math.min(3, 1, 2), math.max(1cm, 1in, 5px);
+  equal: math.max(1in, 96px), math.min(1in, 96px);
+  clamp: math.clamp(1px, 5px, 3px), math.clamp(1px, 0px, 3px), math.clamp(1in, 1px, 5in), math.clamp(3, 2, 1);
+  power: math.pow(2, 10), math.pow(2, -1), math.pow(4, 0.5), math.sqrt(16), math.sqrt(2);
+  hypot: math.hypot(3px, 4px), math.hypot(3in, 4in), math.hypot(1, 2, 2), math.hypot(3cm, 40mm);
+  log: math.log(math.$e), math.log(8, 2), math.log(100, 10), math.log(0), math.log(1);
+  angles: math.sin(90deg), math.cos(180deg), math.tan(45deg), math.sin(1), math.cos(1turn), math.sin(100grad);
+  inverse: math.asin(1), math.acos(0), math.atan(1), math.atan2(1, 1), math.atan2(-1px, 1px), math.atan2(0, -1), math.asin(2);
+  units: math.unit(1px), math.unit(1), math.unit(1px * 1em), math.is-unitless(1), math.is-unitless(1px), math.compatible(1px, 1in), math.compatible(1px, 1em), math.compatible(1, 1px);
+  constants: math.$pi, math.$epsilon, math.$max-safe-integer, math.$min-number == 0;
+  old: unit(3em), unitless(3), comparable(1px, 1cm), max(1px, 2px), min(1in, 1px), comparable(1s, 1px);
+}
+<===> math/output.css
+a {
+  sizes: 1px, 1in, 1, 1in;
+  equal: 1in, 1in;
+  clamp: 3px, 1px, 1in, 3;
+  power: 1024, 0.5, 2, 4, 1.4142135624;
+  hypot: 5px, 5in, 3, 5cm;
+  log: 1, 3, 2, calc(-infinity), 0;
+  angles: 1, -1, 1, 0.8414709848, 1, 1;
+  inverse: 90deg, 90deg, 45deg, 45deg, -45deg, 180deg, calc(NaN * 1deg);
+  units: "px", "", "px*em", true, false, true, false, true;
+  constants: 3.1415926536, 0, 9007199254740991, true;
+  old: "em", true, true, 2px, 1px, false;
+}
+<===> math/warning
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use math.unit instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+   ,
+13 |   old: unit(3em), unitless(3), comparable(1px, 1cm), max(1px, 2px), min(1in, 1px), comparable(1s, 1px);
+   |        ^^^^^^^^^
+   '
+    input.scss 13:8  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use math.is-unitless instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+   ,
+13 |   old: unit(3em), unitless(3), comparable(1px, 1cm), max(1px, 2px), min(1in, 1px), comparable(1s, 1px);
+   |                   ^^^^^^^^^^^
+   '
+    input.scss 13:19  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use math.compatible instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+   ,
+13 |   old: unit(3em), unitless(3), comparable(1px, 1cm), max(1px, 2px), min(1in, 1px), comparable(1s, 1px);
+   |                                ^^^^^^^^^^^^^^^^^^^^
+   '
+    input.scss 13:32  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use math.compatible instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+   ,
+13 |   old: unit(3em), unitless(3), comparable(1px, 1cm), max(1px, 2px), min(1in, 1px), comparable(1s, 1px);
+   |                                                                                    ^^^^^^^^^^^^^^^^^^^
+   '
+    input.scss 13:84  root stylesheet
+
+<===> bounds/input.scss
+@use "sass:math";
+a { b: math.random() < 1, math.random(1), math.random(5) <= 5, random(1) }
+<===> bounds/output.css
+a {
+  b: true, 1, true, 1;
+}
+<===> bounds/warning
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use math.random instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+2 | a { b: math.random() < 1, math.random(1), math.random(5) <= 5, random(1) }
+  |                                                                ^^^^^^^^^
+  '
+    input.scss 2:64  root stylesheet
+
+<===> equality/input.scss
+@use "sass:map";
+@use "sass:list";
+$m: (1px: a, 1in: b, 2: c, true: d, null: e, "s": f, (1 2): g, red: h, (a: 1): i, 0.5em: j);
+a {
+  units: map.get($m, 96px), map.get($m, 1.00000000000001px), map.get($m, 2.0), map.get($m, 72pt), map.get($m, 1);
+  others: map.get($m, true), map.get($m, null), map.get($m, s), map.get($m, 1 2), map.get($m, #f00), map.get($m, (a: 1)), map.get($m, 1 3);
+  missing: map.has-key($m, false), map.has-key($m, 2px), map.has-key($m, (1, 2)), map.has-key($m, (a: 2)), map.has-key($m, 0.5);
+  lists: (1 2) == (1 2), (1, 2) == (1 2), (1 2) == (1 3), [1] == [1], [1] == (1,), () == [], () == (), (1 2 3) == (1 2);
+  maps: (a: 1, b: 2) == (b: 2, a: 1), (a: 1) == (a: 2), (a: 1) == (b: 1), (a: 1, b: 2) == (a: 1), map.remove((a: 1), a) == ();
+  nested: ((a: 1px) 2) == ((a: 1px) 2), (a: (b: 1in)) == (a: (b: 96px)), (a: (b: 1)) == (a: (b: 2));
+  calculations: calc(1px + 1%) == calc(1px + 1%), calc(1px + 1%) == calc(1px + 2%), calc(1px + 1%) == calc(1px - 1%), min(1px, 1%) == min(1px, 1%), min(1px, 1%) == max(1px, 1%), calc(1% + 1px) == calc(1% + 1px);
+  index: list.index(1px 1in 2, 96px), list.index(a b c, c), list.index(a b, "b"), list.index((a: 1, b: 2), b 2), list.index(1 2, 3);
+}
+<===> equality/output.css
+a {
+  units: b, a, c, b;
+  others: d, e, f, g, h, i;
+  missing: false, false, false, false, false;
+  lists: true, false, false, true, false, false, true, false;
+  maps: true, false, false, false, true;
+  nested: true, true, false;
+  calculations: true, false, false, true, false, true;
+  index: 2, 3, 2, 2;
+}
+<===> large-maps/input.scss
+@use "sass:map";
+$m: ();
+@for $i from 1 through 40 { $m: map.merge($m, ($i: $i * 2, "k#{$i}": $i, #{$i}px: a, $i * 1em: b)); }
+$n: map.merge($m, (true: yes, false: no, null: none, 12px: twelve, 0.1 + 0.2: three));
+$n: map.set($n, 7, seven);
+a {
+  length: length($m), length($n);
+  found: map.get($n, 20), map.get($n, "k33"), map.get($n, k33), map.get($n, 5em), map.get($n, true), map.get($n, false), map.get($n, null), map.get($n, 12px), map.get($n, 0.3), map.get($n, 7);
+  missing: map.has-key($n, 41), map.has-key($n, k41), map.has-key($n, 20pt), map.has-key($n, a b);
+  same: $m == map.merge($m, $m), $m == $n, $m == map.remove($m, 1);
+  removed: map.get(map.remove($n, 7, "k33"), 7), map.has-key(map.remove($n, 7, "k33"), k33), map.get(map.remove($n, 7), 8);
+}
+@each $k, $v in map.remove($n, map.keys($m)...) { b { c: $k $v } }
+<===> large-maps/output.css
+a {
+  length: 160, 165;
+  found: 40, 33, 33, b, yes, no, none, twelve, three, seven;
+  missing: false, false, false, false;
+  same: true, false, false;
+  removed: false, 16;
+}
+
+b {
+  c: true yes;
+}
+
+b {
+  c: false no;
+}
+
+b {
+  c: none;
+}
+
+b {
+  c: 12px twelve;
+}
+
+b {
+  c: 0.3 three;
+}
+<===> large-maps/warning
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use list.length instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+7 |   length: length($m), length($n);
+  |           ^^^^^^^^^^
+  '
+    input.scss 7:11  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use list.length instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+7 |   length: length($m), length($n);
+  |                       ^^^^^^^^^^
+  '
+    input.scss 7:23  root stylesheet
+
+<===> many-colors/input.scss
+$all: ();
+@for $i from 0 to 700 { $all: append($all, rgb($i % 256, ($i * 7) % 256, ($i * 13) % 256)); }
+a { length: length($all); some: nth($all, 1) nth($all, 300) nth($all, 700); index: index($all, nth($all, 650)); }
+@each $c in nth($all, 1) nth($all, 512) nth($all, 513) { b { c: $c, red($c) green($c) blue($c); } }
+<===> many-colors/output.css
+a {
+  length: 700;
+  some: rgb(0, 0, 0) rgb(43, 45, 47) rgb(187, 29, 127);
+  index: 138;
+}
+
+b {
+  c: rgb(0, 0, 0), 0 0 0;
+}
+
+b {
+  c: rgb(255, 249, 243), 255 249 243;
+}
+
+b {
+  c: rgb(0, 0, 0), 0 0 0;
+}
+<===> many-colors/warning
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use list.append instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+2 | @for $i from 0 to 700 { $all: append($all, rgb($i % 256, ($i * 7) % 256, ($i * 13) % 256)); }
+  |                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 2:31  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use list.length instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+3 | a { length: length($all); some: nth($all, 1) nth($all, 300) nth($all, 700); index: index($all, nth($all, 650)); }
+  |             ^^^^^^^^^^^^
+  '
+    input.scss 3:13  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use list.nth instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+3 | a { length: length($all); some: nth($all, 1) nth($all, 300) nth($all, 700); index: index($all, nth($all, 650)); }
+  |                                 ^^^^^^^^^^^^
+  '
+    input.scss 3:33  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use list.nth instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+3 | a { length: length($all); some: nth($all, 1) nth($all, 300) nth($all, 700); index: index($all, nth($all, 650)); }
+  |                                              ^^^^^^^^^^^^^^
+  '
+    input.scss 3:46  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use list.nth instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+3 | a { length: length($all); some: nth($all, 1) nth($all, 300) nth($all, 700); index: index($all, nth($all, 650)); }
+  |                                                             ^^^^^^^^^^^^^^
+  '
+    input.scss 3:61  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use list.nth instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+3 | a { length: length($all); some: nth($all, 1) nth($all, 300) nth($all, 700); index: index($all, nth($all, 650)); }
+  |                                                                                                ^^^^^^^^^^^^^^
+  '
+    input.scss 3:96  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use list.index instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+3 | a { length: length($all); some: nth($all, 1) nth($all, 300) nth($all, 700); index: index($all, nth($all, 650)); }
+  |                                                                                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 3:84  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use list.nth instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+4 | @each $c in nth($all, 1) nth($all, 512) nth($all, 513) { b { c: $c, red($c) green($c) blue($c); } }
+  |             ^^^^^^^^^^^^
+  '
+    input.scss 4:13  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use list.nth instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+4 | @each $c in nth($all, 1) nth($all, 512) nth($all, 513) { b { c: $c, red($c) green($c) blue($c); } }
+  |                          ^^^^^^^^^^^^^^
+  '
+    input.scss 4:26  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use list.nth instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+4 | @each $c in nth($all, 1) nth($all, 512) nth($all, 513) { b { c: $c, red($c) green($c) blue($c); } }
+  |                                         ^^^^^^^^^^^^^^
+  '
+    input.scss 4:41  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use color.red instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+4 | @each $c in nth($all, 1) nth($all, 512) nth($all, 513) { b { c: $c, red($c) green($c) blue($c); } }
+  |                                                                     ^^^^^^^
+  '
+    input.scss 4:69  root stylesheet
+
+DEPRECATION WARNING [color-functions]: red() is deprecated. Suggestion:
+
+color.channel($color, "red", $space: rgb)
+
+More info: https://sass-lang.com/d/color-functions
+
+  ,
+4 | @each $c in nth($all, 1) nth($all, 512) nth($all, 513) { b { c: $c, red($c) green($c) blue($c); } }
+  |                                                                     ^^^^^^^
+  '
+    input.scss 4:69  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use color.green instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+4 | @each $c in nth($all, 1) nth($all, 512) nth($all, 513) { b { c: $c, red($c) green($c) blue($c); } }
+  |                                                                             ^^^^^^^^^
+  '
+    input.scss 4:77  root stylesheet
+
+DEPRECATION WARNING [color-functions]: green() is deprecated. Suggestion:
+
+color.channel($color, "green", $space: rgb)
+
+More info: https://sass-lang.com/d/color-functions
+
+  ,
+4 | @each $c in nth($all, 1) nth($all, 512) nth($all, 513) { b { c: $c, red($c) green($c) blue($c); } }
+  |                                                                             ^^^^^^^^^
+  '
+    input.scss 4:77  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use color.blue instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+4 | @each $c in nth($all, 1) nth($all, 512) nth($all, 513) { b { c: $c, red($c) green($c) blue($c); } }
+  |                                                                                       ^^^^^^^^
+  '
+    input.scss 4:87  root stylesheet
+
+DEPRECATION WARNING [color-functions]: blue() is deprecated. Suggestion:
+
+color.channel($color, "blue", $space: rgb)
+
+More info: https://sass-lang.com/d/color-functions
+
+  ,
+4 | @each $c in nth($all, 1) nth($all, 512) nth($all, 513) { b { c: $c, red($c) green($c) blue($c); } }
+  |                                                                                       ^^^^^^^^
+  '
+    input.scss 4:87  root stylesheet
+

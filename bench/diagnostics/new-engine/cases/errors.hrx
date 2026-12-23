@@ -1,0 +1,2942 @@
+<===> undefined-variable/input.scss
+a { b: $x }
+<===> undefined-variable/error
+Error: Undefined variable.
+  ,
+1 | a { b: $x }
+  |        ^^
+  '
+  input.scss 1:8  root stylesheet
+<===> undefined-function-is-css/input.scss
+a { b: f(1) } @function f($a, $b) { @return $a } a { c: f(1) }
+<===> undefined-function-is-css/error
+Error: Missing argument $b.
+  ,
+1 | a { b: f(1) } @function f($a, $b) { @return $a } a { c: f(1) }
+  |                                                         ^^^^ invocation
+  |                         ========= declaration
+  '
+  input.scss 1:57  f()
+  input.scss 1:57  root stylesheet
+<===> undefined-mixin/input.scss
+a { @include x; }
+<===> undefined-mixin/error
+Error: Undefined mixin.
+  ,
+1 | a { @include x; }
+  |     ^^^^^^^^^^
+  '
+  input.scss 1:5  root stylesheet
+<===> undefined-namespace/input.scss
+a { b: math.div(1, 2) }
+<===> undefined-namespace/error
+Error: There is no module with namespace "math".
+  ,
+1 | a { b: math.div(1, 2) }
+  |        ^^^^^^^^^^^^^^
+  '
+  input.scss 1:8  root stylesheet
+<===> undefined-in-module/input.scss
+@use "sass:math"; a { b: math.foo(1) }
+<===> undefined-in-module/error
+Error: Undefined function.
+  ,
+1 | @use "sass:math"; a { b: math.foo(1) }
+  |                          ^^^^^^^^^^^
+  '
+  input.scss 1:26  root stylesheet
+<===> undefined-variable-in-module/input.scss
+@use "sass:math"; a { b: math.$foo }
+<===> undefined-variable-in-module/error
+Error: Undefined variable.
+  ,
+1 | @use "sass:math"; a { b: math.$foo }
+  |                          ^^^^^^^^^
+  '
+  input.scss 1:26  root stylesheet
+<===> undefined-assignment/input.scss
+@use "sass:math"; math.$pi: 3;
+<===> undefined-assignment/error
+Error: Cannot modify built-in variable.
+  ,
+1 | @use "sass:math"; math.$pi: 3;
+  |                   ^^^^^^^^^^^
+  '
+  input.scss 1:19  root stylesheet
+<===> private-member/input.scss
+@use "sass:math"; a { b: math.-foo() }
+<===> private-member/error
+Error: Private members can't be accessed from outside their modules.
+  ,
+1 | @use "sass:math"; a { b: math.-foo() }
+  |                               ^^^^
+  '
+  input.scss 1:31  root stylesheet
+<===> missing-file/input.scss
+@use "nope";
+<===> missing-file/error
+Error: Can't find stylesheet to import.
+  ,
+1 | @use "nope";
+  | ^^^^^^^^^^^
+  '
+  input.scss 1:1  root stylesheet
+<===> missing-import/input.scss
+a { @import "nope"; }
+<===> missing-import/error
+Error: Can't find stylesheet to import.
+  ,
+1 | a { @import "nope"; }
+  |             ^^^^^^
+  '
+  input.scss 1:13  root stylesheet
+<===> missing-import/warning
+DEPRECATION WARNING [import]: Sass @import rules are deprecated and will be removed in Dart Sass 3.0.0.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+1 | a { @import "nope"; }
+  |             ^^^^^^
+  '
+    input.scss 1:13  root stylesheet
+
+<===> missing-argument/input.scss
+@function f($a, $b) { @return $a } a { c: f(1) }
+<===> missing-argument/error
+Error: Missing argument $b.
+  ,
+1 | @function f($a, $b) { @return $a } a { c: f(1) }
+  |                                           ^^^^ invocation
+  |           ========= declaration
+  '
+  input.scss 1:43  f()
+  input.scss 1:43  root stylesheet
+<===> extra-argument/input.scss
+@function f($a) { @return $a } a { c: f(1, 2) }
+<===> extra-argument/error
+Error: Only 1 argument allowed, but 2 were passed.
+  ,
+1 | @function f($a) { @return $a } a { c: f(1, 2) }
+  |                                       ^^^^^^^ invocation
+  |           ===== declaration
+  '
+  input.scss 1:39  f()
+  input.scss 1:39  root stylesheet
+<===> extra-arguments/input.scss
+@mixin m { } a { @include m(1, 2, 3) }
+<===> extra-arguments/error
+Error: Only 0 arguments allowed, but 3 were passed.
+  ,
+1 | @mixin m { } a { @include m(1, 2, 3) }
+  |                  ^^^^^^^^^^^^^^^^^^^ invocation
+  |        = declaration
+  '
+  input.scss 1:18  m()
+  input.scss 1:18  root stylesheet
+<===> unknown-argument/input.scss
+@function f($a) { @return $a } a { c: f(1, $b: 2) }
+<===> unknown-argument/error
+Error: No parameter named $b.
+  ,
+1 | @function f($a) { @return $a } a { c: f(1, $b: 2) }
+  |                                       ^^^^^^^^^^^ invocation
+  |           ===== declaration
+  '
+  input.scss 1:39  f()
+  input.scss 1:39  root stylesheet
+<===> unknown-arguments/input.scss
+@function f($a) { @return $a } a { c: f(1, $b: 2, $c: 3) }
+<===> unknown-arguments/error
+Error: No parameters named $b or $c.
+  ,
+1 | @function f($a) { @return $a } a { c: f(1, $b: 2, $c: 3) }
+  |                                       ^^^^^^^^^^^^^^^^^^ invocation
+  |           ===== declaration
+  '
+  input.scss 1:39  f()
+  input.scss 1:39  root stylesheet
+<===> twice-given/input.scss
+@function f($a) { @return $a } a { c: f(1, $a: 2) }
+<===> twice-given/error
+Error: Argument $a was passed both by position and by name.
+  ,
+1 | @function f($a) { @return $a } a { c: f(1, $a: 2) }
+  |                                       ^^^^^^^^^^^
+  '
+  input.scss 1:39  f()
+  input.scss 1:39  root stylesheet
+<===> positional-after-named/input.scss
+a { b: f($a: 1, 2) }
+<===> positional-after-named/error
+Error: Positional arguments must come before keyword arguments.
+  ,
+1 | a { b: f($a: 1, 2) }
+  |                 ^
+  '
+  input.scss 1:17  root stylesheet
+<===> duplicate-parameter/input.scss
+@function f($a, $a) { @return $a }
+<===> duplicate-parameter/error
+Error: Duplicate parameter.
+  ,
+1 | @function f($a, $a) { @return $a }
+  |             ^^ first
+  |                 == second
+  '
+  input.scss 1:13  root stylesheet
+<===> duplicate-argument/input.scss
+a { b: f($a: 1, $a: 2) }
+<===> duplicate-argument/error
+Error: Duplicate argument.
+  ,
+1 | a { b: f($a: 1, $a: 2) }
+  |                 ^^
+  '
+  input.scss 1:17  root stylesheet
+<===> optional-before-rest/input.scss
+@mixin m($a..., $b) { }
+<===> optional-before-rest/error
+Error: expected ")".
+  ,
+1 | @mixin m($a..., $b) { }
+  |                 ^
+  '
+  input.scss 1:17  root stylesheet
+<===> rest-not-a-map/input.scss
+@function f($a...) { @return $a } a { b: f(1, 2..., 3...) }
+<===> rest-not-a-map/error
+Error: Variable keyword arguments must be a map (was 3).
+  ,
+1 | @function f($a...) { @return $a } a { b: f(1, 2..., 3...) }
+  |                                                     ^
+  '
+  input.scss 1:53  root stylesheet
+<===> builtin-missing/input.scss
+a { b: nth(1 2) }
+<===> builtin-missing/error
+Error: Missing argument $n.
+  ,--> input.scss
+1 | a { b: nth(1 2) }
+  |        ^^^^^^^^ invocation
+  '
+  ,--> sass:list
+1 | @function nth($list, $n) {
+  |           ============== declaration
+  '
+  input.scss 1:8  root stylesheet
+<===> builtin-extra/input.scss
+a { b: nth(1 2, 1, 3) }
+<===> builtin-extra/error
+Error: Only 2 arguments allowed, but 3 were passed.
+  ,--> input.scss
+1 | a { b: nth(1 2, 1, 3) }
+  |        ^^^^^^^^^^^^^^ invocation
+  '
+  ,--> sass:list
+1 | @function nth($list, $n) {
+  |           ============== declaration
+  '
+  input.scss 1:8  root stylesheet
+<===> builtin-unknown/input.scss
+a { b: nth($list: 1 2, $m: 1) }
+<===> builtin-unknown/error
+Error: Missing argument $n.
+  ,--> input.scss
+1 | a { b: nth($list: 1 2, $m: 1) }
+  |        ^^^^^^^^^^^^^^^^^^^^^^ invocation
+  '
+  ,--> sass:list
+1 | @function nth($list, $n) {
+  |           ============== declaration
+  '
+  input.scss 1:8  root stylesheet
+<===> builtin-type/input.scss
+@use "sass:string"; a { b: string.length(1) }
+<===> builtin-type/error
+Error: $string: 1 is not a string.
+  ,
+1 | @use "sass:string"; a { b: string.length(1) }
+  |                            ^^^^^^^^^^^^^^^^
+  '
+  input.scss 1:28  root stylesheet
+<===> builtin-range/input.scss
+a { b: nth(1 2, 3) }
+<===> builtin-range/error
+Error: $n: Invalid index 3 for a list with 2 elements.
+  ,
+1 | a { b: nth(1 2, 3) }
+  |        ^^^^^^^^^^^
+  '
+  input.scss 1:8  root stylesheet
+<===> builtin-range/warning
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use list.nth instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+1 | a { b: nth(1 2, 3) }
+  |        ^^^^^^^^^^^
+  '
+    input.scss 1:8  root stylesheet
+
+<===> builtin-zero/input.scss
+a { b: nth(1 2, 0) }
+<===> builtin-zero/error
+Error: $n: List index may not be 0.
+  ,
+1 | a { b: nth(1 2, 0) }
+  |        ^^^^^^^^^^^
+  '
+  input.scss 1:8  root stylesheet
+<===> builtin-zero/warning
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use list.nth instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+1 | a { b: nth(1 2, 0) }
+  |        ^^^^^^^^^^^
+  '
+    input.scss 1:8  root stylesheet
+
+<===> builtin-not-integer/input.scss
+a { b: nth(1 2, 1.5) }
+<===> builtin-not-integer/error
+Error: $n: 1.5 is not an int.
+  ,
+1 | a { b: nth(1 2, 1.5) }
+  |        ^^^^^^^^^^^^^
+  '
+  input.scss 1:8  root stylesheet
+<===> builtin-not-integer/warning
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use list.nth instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+1 | a { b: nth(1 2, 1.5) }
+  |        ^^^^^^^^^^^^^
+  '
+    input.scss 1:8  root stylesheet
+
+<===> builtin-unit/input.scss
+@use "sass:string"; a { b: string.slice("abc", 1px) }
+<===> builtin-unit/error
+Error: $start-at: Expected 1px to have no units.
+  ,
+1 | @use "sass:string"; a { b: string.slice("abc", 1px) }
+  |                            ^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+  input.scss 1:28  root stylesheet
+<===> builtin-map/input.scss
+a { b: map-get(1 2, 1) }
+<===> builtin-map/error
+Error: $map: (1 2) is not a map.
+  ,
+1 | a { b: map-get(1 2, 1) }
+  |        ^^^^^^^^^^^^^^^
+  '
+  input.scss 1:8  root stylesheet
+<===> builtin-map/warning
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use map.get instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+1 | a { b: map-get(1 2, 1) }
+  |        ^^^^^^^^^^^^^^^
+  '
+    input.scss 1:8  root stylesheet
+
+<===> builtin-color/input.scss
+a { b: lighten(1, 2%) }
+<===> builtin-color/error
+Error: $color: 1 is not a color.
+  ,
+1 | a { b: lighten(1, 2%) }
+  |        ^^^^^^^^^^^^^^
+  '
+  input.scss 1:8  root stylesheet
+<===> builtin-color/warning
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use color.adjust instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+1 | a { b: lighten(1, 2%) }
+  |        ^^^^^^^^^^^^^^
+  '
+    input.scss 1:8  root stylesheet
+
+<===> builtin-amount/input.scss
+a { b: lighten(red, 200%) }
+<===> builtin-amount/error
+Error: $amount: Expected 200% to be within 0% and 100%.
+  ,
+1 | a { b: lighten(red, 200%) }
+  |        ^^^^^^^^^^^^^^^^^^
+  '
+  input.scss 1:8  root stylesheet
+<===> builtin-amount/warning
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use color.adjust instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+1 | a { b: lighten(red, 200%) }
+  |        ^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 1:8  root stylesheet
+
+<===> color-channel/input.scss
+a { b: rgb(1, 2, a) }
+<===> color-channel/error
+Error: $blue: a is not a number.
+  ,
+1 | a { b: rgb(1, 2, a) }
+  |        ^^^^^^^^^^^^
+  '
+  input.scss 1:8  root stylesheet
+<===> color-few/input.scss
+a { b: rgb(1, 2) }
+<===> color-few/error
+Error: $color: 1 is not a color.
+  ,
+1 | a { b: rgb(1, 2) }
+  |        ^^^^^^^^^
+  '
+  input.scss 1:8  root stylesheet
+<===> color-list/input.scss
+a { b: rgb(1 2) }
+<===> color-list/error
+Error: $channels: The rgb color space has 3 channels but (1 2) has 2.
+  ,
+1 | a { b: rgb(1 2) }
+  |        ^^^^^^^^
+  '
+  input.scss 1:8  root stylesheet
+<===> color-many/input.scss
+a { b: rgb(1 2 3 4) }
+<===> color-many/error
+Error: $channels: The rgb color space has 3 channels but (1 2 3 4) has 4.
+  ,
+1 | a { b: rgb(1 2 3 4) }
+  |        ^^^^^^^^^^^^
+  '
+  input.scss 1:8  root stylesheet
+<===> color-unit/input.scss
+a { b: rgb(1px, 2, 3) }
+<===> color-unit/error
+Error: $red: Expected 1px to have unit "%" or no units.
+  ,
+1 | a { b: rgb(1px, 2, 3) }
+  |        ^^^^^^^^^^^^^^
+  '
+  input.scss 1:8  root stylesheet
+<===> color-hue-unit/input.scss
+a { b: hsl(1px, 2%, 3%) }
+<===> color-hue-unit/output.css
+a {
+  b: hsl(1, 2%, 3%);
+}
+<===> color-hue-unit/warning
+DEPRECATION WARNING [function-units]: $hue: Passing a unit other than deg (1px) is deprecated.
+
+To preserve current behavior: calc($hue / 1px)
+
+See https://sass-lang.com/d/function-units
+
+  ,
+1 | a { b: hsl(1px, 2%, 3%) }
+  |        ^^^^^^^^^^^^^^^^
+  '
+    input.scss 1:8  root stylesheet
+
+<===> color-percent/input.scss
+a { b: hwb(1 2 3) }
+<===> color-percent/error
+Error: $whiteness: Expected 2 to have unit "%".
+  ,
+1 | a { b: hwb(1 2 3) }
+  |        ^^^^^^^^^^
+  '
+  input.scss 1:8  root stylesheet
+<===> color-space/input.scss
+a { b: color(foo 1 2 3) }
+<===> color-space/error
+Error: $description: Unknown color space "foo".
+  ,
+1 | a { b: color(foo 1 2 3) }
+  |        ^^^^^^^^^^^^^^^^
+  '
+  input.scss 1:8  root stylesheet
+<===> color-space-of-function/input.scss
+a { b: color(lab 1 2 3) }
+<===> color-space-of-function/error
+Error: $description: The color() function doesn't support the color space lab. Use the lab() function instead.
+  ,
+1 | a { b: color(lab 1 2 3) }
+  |        ^^^^^^^^^^^^^^^^
+  '
+  input.scss 1:8  root stylesheet
+<===> color-lab/input.scss
+a { b: lab(1px 2 3) }
+<===> color-lab/error
+Error: $lightness: Expected 1px to have unit "%" or no units.
+  ,
+1 | a { b: lab(1px 2 3) }
+  |        ^^^^^^^^^^^^
+  '
+  input.scss 1:8  root stylesheet
+<===> color-comma-lab/input.scss
+a { b: lab(1, 2, 3) }
+<===> color-comma-lab/error
+Error: Only 1 argument allowed, but 3 were passed.
+  ,--> input.scss
+1 | a { b: lab(1, 2, 3) }
+  |        ^^^^^^^^^^^^ invocation
+  '
+  ,--> sass:color
+1 | @function lab($channels) {
+  |           ============== declaration
+  '
+  input.scss 1:8  root stylesheet
+<===> color-adjust/input.scss
+@use "sass:color"; a { b: color.adjust(red, $foo: 1) }
+<===> color-adjust/error
+Error: $foo: Color space rgb doesn't have a channel with this name.
+  ,
+1 | @use "sass:color"; a { b: color.adjust(red, $foo: 1) }
+  |                           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+  input.scss 1:27  root stylesheet
+<===> color-adjust-mixed/input.scss
+@use "sass:color"; a { b: color.adjust(red, $red: 1, $hue: 1) }
+<===> color-adjust-mixed/error
+Error: $hue: Color space rgb doesn't have a channel with this name.
+  ,
+1 | @use "sass:color"; a { b: color.adjust(red, $red: 1, $hue: 1) }
+  |                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+  input.scss 1:27  root stylesheet
+<===> color-scale-unit/input.scss
+@use "sass:color"; a { b: color.scale(red, $red: 1) }
+<===> color-scale-unit/error
+Error: $red: Expected 1 to have unit "%".
+  ,
+1 | @use "sass:color"; a { b: color.scale(red, $red: 1) }
+  |                           ^^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+  input.scss 1:27  root stylesheet
+<===> color-scale-range/input.scss
+@use "sass:color"; a { b: color.scale(red, $red: 101%) }
+<===> color-scale-range/error
+Error: $red: Expected 101% to be within -100% and 100%.
+  ,
+1 | @use "sass:color"; a { b: color.scale(red, $red: 101%) }
+  |                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+  input.scss 1:27  root stylesheet
+<===> color-change-positional/input.scss
+@use "sass:color"; a { b: color.change(red, 1) }
+<===> color-change-positional/error
+Error: Only one positional argument is allowed. All other arguments must be passed by name.
+  ,
+1 | @use "sass:color"; a { b: color.change(red, 1) }
+  |                           ^^^^^^^^^^^^^^^^^^^^
+  '
+  input.scss 1:27  root stylesheet
+<===> color-channel-name/input.scss
+@use "sass:color"; a { b: color.channel(red, "x") }
+<===> color-channel-name/error
+Error: $channel: Color red has no channel named x.
+  ,
+1 | @use "sass:color"; a { b: color.channel(red, "x") }
+  |                           ^^^^^^^^^^^^^^^^^^^^^^^
+  '
+  input.scss 1:27  root stylesheet
+<===> color-channel-old/input.scss
+@use "sass:color"; a { b: color.red(oklch(50% 0 0)) }
+<===> color-channel-old/error
+Error: color.red() is only supported for legacy colors. Please use color.channel() instead with an explicit $space argument.
+  ,
+1 | @use "sass:color"; a { b: color.red(oklch(50% 0 0)) }
+  |                           ^^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+  input.scss 1:27  root stylesheet
+<===> color-mix-method/input.scss
+@use "sass:color"; a { b: color.mix(red, blue, $method: foo) }
+<===> color-mix-method/error
+Error: $method: Unknown color space "foo".
+  ,
+1 | @use "sass:color"; a { b: color.mix(red, blue, $method: foo) }
+  |                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+  input.scss 1:27  root stylesheet
+<===> color-mix-hue/input.scss
+@use "sass:color"; a { b: color.mix(red, blue, $method: rgb longer hue) }
+<===> color-mix-hue/error
+Error: $method: Hue interpolation method "HueInterpolationMethod.longer hue" may not be set for rectangular color space rgb.
+  ,
+1 | @use "sass:color"; a { b: color.mix(red, blue, $method: rgb longer hue) }
+  |                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+  input.scss 1:27  root stylesheet
+<===> color-mix-no-hue/input.scss
+@use "sass:color"; a { b: color.mix(red, blue, $method: hsl longer) }
+<===> color-mix-no-hue/error
+Error: $method: Expected unquoted string "hue" after (hsl longer).
+  ,
+1 | @use "sass:color"; a { b: color.mix(red, blue, $method: hsl longer) }
+  |                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+  input.scss 1:27  root stylesheet
+<===> color-mix-words/input.scss
+@use "sass:color"; a { b: color.mix(red, blue, $method: hsl longer hue x) }
+<===> color-mix-words/error
+Error: $method: Expected nothing after "hue" in (hsl longer hue x).
+  ,
+1 | @use "sass:color"; a { b: color.mix(red, blue, $method: hsl longer hue x) }
+  |                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+  input.scss 1:27  root stylesheet
+<===> color-mix-legacy/input.scss
+@use "sass:color"; a { b: color.mix(red, lab(1% 2 3)) }
+<===> color-mix-legacy/error
+Error: $color2: To use color.mix() with non-legacy color lab(1% 2 3), you must provide a $method.
+  ,
+1 | @use "sass:color"; a { b: color.mix(red, lab(1% 2 3)) }
+  |                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+  input.scss 1:27  root stylesheet
+<===> color-mix-missing/input.scss
+@use "sass:color"; a { b: color.mix(red, blue, $method: hsl sideways hue) }
+<===> color-mix-missing/error
+Error: $method: Unknown hue interpolation method sideways.
+  ,
+1 | @use "sass:color"; a { b: color.mix(red, blue, $method: hsl sideways hue) }
+  |                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+  input.scss 1:27  root stylesheet
+<===> color-invert-space/input.scss
+@use "sass:color"; a { b: color.invert(lab(1% 2 3)) }
+<===> color-invert-space/error
+Error: $color: To use color.invert() with non-legacy color lab(1% 2 3), you must provide a $space.
+  ,
+1 | @use "sass:color"; a { b: color.invert(lab(1% 2 3)) }
+  |                           ^^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+  input.scss 1:27  root stylesheet
+<===> color-weight/input.scss
+@use "sass:color"; a { b: color.mix(red, blue, 120%) }
+<===> color-weight/error
+Error: $weight: Expected 120% to be within 0% and 100%.
+  ,
+1 | @use "sass:color"; a { b: color.mix(red, blue, 120%) }
+  |                           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+  input.scss 1:27  root stylesheet
+<===> gamut-method/input.scss
+@use "sass:color"; a { b: color.to-gamut(red) }
+<===> gamut-method/error
+Error: $method: color.to-gamut() requires a $method argument for forwards-compatibility with changes in the CSS spec. Suggestion:
+
+$method: local-minde
+  ,
+1 | @use "sass:color"; a { b: color.to-gamut(red) }
+  |                           ^^^^^^^^^^^^^^^^^^^
+  '
+  input.scss 1:27  root stylesheet
+<===> gamut-unknown/input.scss
+@use "sass:color"; a { b: color.to-gamut(red, $method: x) }
+<===> gamut-unknown/error
+Error: Unknown gamut map method "x".
+  ,
+1 | @use "sass:color"; a { b: color.to-gamut(red, $method: x) }
+  |                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+  input.scss 1:27  root stylesheet
+<===> math-units/input.scss
+@use "sass:math"; a { b: math.max(1px, 1s) }
+<===> math-units/error
+Error: 1px and 1s have incompatible units.
+  ,
+1 | @use "sass:math"; a { b: math.max(1px, 1s) }
+  |                          ^^^^^^^^^^^^^^^^^
+  '
+  input.scss 1:26  root stylesheet
+<===> math-hypot/input.scss
+@use "sass:math"; a { b: math.hypot(1px, 1) }
+<===> math-hypot/error
+Error: $numbers[2]: 1 and $numbers[1]: 1px have incompatible units (one has units and the other doesn't).
+  ,
+1 | @use "sass:math"; a { b: math.hypot(1px, 1) }
+  |                          ^^^^^^^^^^^^^^^^^^
+  '
+  input.scss 1:26  root stylesheet
+<===> math-angle/input.scss
+@use "sass:math"; a { b: math.sin(1px) }
+<===> math-angle/error
+Error: $number: Expected 1px to have an angle unit (deg, grad, rad, turn).
+  ,
+1 | @use "sass:math"; a { b: math.sin(1px) }
+  |                          ^^^^^^^^^^^^^
+  '
+  input.scss 1:26  root stylesheet
+<===> math-log/input.scss
+@use "sass:math"; a { b: math.log(1px) }
+<===> math-log/error
+Error: $number: Expected 1px to have no units.
+  ,
+1 | @use "sass:math"; a { b: math.log(1px) }
+  |                          ^^^^^^^^^^^^^
+  '
+  input.scss 1:26  root stylesheet
+<===> math-pow/input.scss
+@use "sass:math"; a { b: math.pow(1px, 2) }
+<===> math-pow/error
+Error: $base: Expected 1px to have no units.
+  ,
+1 | @use "sass:math"; a { b: math.pow(1px, 2) }
+  |                          ^^^^^^^^^^^^^^^^
+  '
+  input.scss 1:26  root stylesheet
+<===> math-clamp/input.scss
+@use "sass:math"; a { b: math.clamp(1px, 2, 3px) }
+<===> math-clamp/error
+Error: $number: 2 and $min: 1px have incompatible units (one has units and the other doesn't).
+  ,
+1 | @use "sass:math"; a { b: math.clamp(1px, 2, 3px) }
+  |                          ^^^^^^^^^^^^^^^^^^^^^^^
+  '
+  input.scss 1:26  root stylesheet
+<===> math-random/input.scss
+a { b: random(0) }
+<===> math-random/error
+Error: $limit: Must be greater than 0, was 0.
+  ,
+1 | a { b: random(0) }
+  |        ^^^^^^^^^
+  '
+  input.scss 1:8  root stylesheet
+<===> math-random/warning
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use math.random instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+1 | a { b: random(0) }
+  |        ^^^^^^^^^
+  '
+    input.scss 1:8  root stylesheet
+
+<===> math-round/input.scss
+@use "sass:math"; a { b: math.round(a) }
+<===> math-round/error
+Error: $number: a is not a number.
+  ,
+1 | @use "sass:math"; a { b: math.round(a) }
+  |                          ^^^^^^^^^^^^^
+  '
+  input.scss 1:26  root stylesheet
+<===> math-empty/input.scss
+@use "sass:math"; a { b: math.max() }
+<===> math-empty/error
+Error: At least one argument must be passed.
+  ,
+1 | @use "sass:math"; a { b: math.max() }
+  |                          ^^^^^^^^^^
+  '
+  input.scss 1:26  root stylesheet
+<===> math-infinite/input.scss
+@use "sass:math"; a { b: math.round(math.div(1, 0)) }
+<===> math-infinite/error
+Error: Unsupported operation: Infinity.round()
+  ,
+1 | @use "sass:math"; a { b: math.round(math.div(1, 0)) }
+  |                          ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+  input.scss 1:26  root stylesheet
+<===> units/input.scss
+a { b: 1px + 1s }
+<===> units/error
+Error: 1px and 1s have incompatible units.
+  ,
+1 | a { b: 1px + 1s }
+  |        ^^^^^^^^
+  '
+  input.scss 1:8  root stylesheet
+<===> units-compare/input.scss
+a { b: 1px < 1s }
+<===> units-compare/error
+Error: 1px and 1s have incompatible units.
+  ,
+1 | a { b: 1px < 1s }
+  |        ^^^^^^^^
+  '
+  input.scss 1:8  root stylesheet
+<===> units-modulo/input.scss
+a { b: 1px % 1s }
+<===> units-modulo/error
+Error: 1px and 1s have incompatible units.
+  ,
+1 | a { b: 1px % 1s }
+  |        ^^^^^^^^
+  '
+  input.scss 1:8  root stylesheet
+<===> units-compound/input.scss
+a { b: 1px * 1px }
+<===> units-compound/output.css
+a {
+  b: calc(1px * 1px);
+}
+<===> units-fraction/input.scss
+@use "sass:math"; a { b: math.div(1, 1px) }
+<===> units-fraction/output.css
+a {
+  b: calc(1 / 1px);
+}
+<===> operator-type/input.scss
+a { b: 1 - (a: 1) }
+<===> operator-type/error
+Error: (a: 1) isn't a valid CSS value.
+  ,
+1 | a { b: 1 - (a: 1) }
+  |        ^^^^^^^^^^
+  '
+  input.scss 1:8  root stylesheet
+<===> operator-color/input.scss
+a { b: red + red }
+<===> operator-color/error
+Error: Undefined operation "red + red".
+  ,
+1 | a { b: red + red }
+  |        ^^^^^^^^^
+  '
+  input.scss 1:8  root stylesheet
+<===> operator-list/input.scss
+a { b: a > b }
+<===> operator-list/error
+Error: Undefined operation "a > b".
+  ,
+1 | a { b: a > b }
+  |        ^^^^^
+  '
+  input.scss 1:8  root stylesheet
+<===> operator-times/input.scss
+a { b: a * 2 }
+<===> operator-times/error
+Error: Undefined operation "a * 2".
+  ,
+1 | a { b: a * 2 }
+  |        ^^^^^
+  '
+  input.scss 1:8  root stylesheet
+<===> operator-minus-color/input.scss
+a { b: red - 1 }
+<===> operator-minus-color/error
+Error: Undefined operation "red - 1".
+  ,
+1 | a { b: red - 1 }
+  |        ^^^^^^^
+  '
+  input.scss 1:8  root stylesheet
+<===> operator-function/input.scss
+a { b: get-function("rgb") + 1 }
+<===> operator-function/error
+Error: get-function("rgb") isn't a valid CSS value.
+  ,
+1 | a { b: get-function("rgb") + 1 }
+  |        ^^^^^^^^^^^^^^^^^^^^^^^
+  '
+  input.scss 1:8  root stylesheet
+<===> operator-function/warning
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use meta.get-function instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+1 | a { b: get-function("rgb") + 1 }
+  |        ^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 1:8  root stylesheet
+
+<===> not-css-map/input.scss
+a { b: (a: 1) }
+<===> not-css-map/error
+Error: (a: 1) isn't a valid CSS value.
+  ,
+1 | a { b: (a: 1) }
+  |        ^^^^^^
+  '
+  input.scss 1:8  root stylesheet
+<===> not-css-empty/input.scss
+a { b: () }
+<===> not-css-empty/error
+Error: () isn't a valid CSS value.
+  ,
+1 | a { b: () }
+  |        ^^
+  '
+  input.scss 1:8  root stylesheet
+<===> not-css-function/input.scss
+a { b: get-function("rgb") }
+<===> not-css-function/error
+Error: get-function("rgb") isn't a valid CSS value.
+  ,
+1 | a { b: get-function("rgb") }
+  |        ^^^^^^^^^^^^^^^^^^^
+  '
+  input.scss 1:8  root stylesheet
+<===> not-css-function/warning
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use meta.get-function instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+1 | a { b: get-function("rgb") }
+  |        ^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 1:8  root stylesheet
+
+<===> not-css-nested/input.scss
+a { b: a (b: c) }
+<===> not-css-nested/error
+Error: (b: c) isn't a valid CSS value.
+  ,
+1 | a { b: a (b: c) }
+  |        ^^^^^^^^
+  '
+  input.scss 1:8  root stylesheet
+<===> not-css-interpolated/input.scss
+a { b: #{(a: 1)} }
+<===> not-css-interpolated/error
+Error: (a: 1) isn't a valid CSS value.
+  ,
+1 | a { b: #{(a: 1)} }
+  |          ^^^^^^
+  '
+  input.scss 1:10  root stylesheet
+<===> not-css-in-function/input.scss
+a { b: foo((a: 1)) }
+<===> not-css-in-function/error
+Error: (a: 1) isn't a valid CSS value.
+  ,
+1 | a { b: foo((a: 1)) }
+  |            ^^^^^^ value
+  |        =========== unknown function treated as plain CSS
+  '
+  input.scss 1:12  root stylesheet
+<===> map-duplicate/input.scss
+$m: (a: 1, a: 2);
+<===> map-duplicate/error
+Error: Duplicate key.
+  ,
+1 | $m: (a: 1, a: 2);
+  |            ^ second key
+  |      = first key
+  '
+  input.scss 1:12  root stylesheet
+<===> map-duplicate-value/input.scss
+$x: 1px; $m: ($x: 1, 1px: 2);
+<===> map-duplicate-value/error
+Error: Duplicate key.
+  ,
+1 | $x: 1px; $m: ($x: 1, 1px: 2);
+  |                      ^^^ second key
+  |               == first key
+  '
+  input.scss 1:22  root stylesheet
+<===> map-syntax/input.scss
+$m: (a: 1, b);
+<===> map-syntax/error
+Error: expected ":".
+  ,
+1 | $m: (a: 1, b);
+  |             ^
+  '
+  input.scss 1:13  root stylesheet
+<===> map-nested/input.scss
+@use "sass:map"; a { b: map.set((a: 1)) }
+<===> map-nested/error
+Error: Expected $args to contain a key.
+  ,
+1 | @use "sass:map"; a { b: map.set((a: 1)) }
+  |                         ^^^^^^^^^^^^^^^
+  '
+  input.scss 1:25  root stylesheet
+<===> map-merge/input.scss
+@use "sass:map"; a { b: map.merge((a: 1), b) }
+<===> map-merge/error
+Error: $map2: b is not a map.
+  ,
+1 | @use "sass:map"; a { b: map.merge((a: 1), b) }
+  |                         ^^^^^^^^^^^^^^^^^^^^
+  '
+  input.scss 1:25  root stylesheet
+<===> list-separator/input.scss
+a { b: append(1, 2, foo) }
+<===> list-separator/error
+Error: $separator: Must be "space", "comma", "slash", or "auto".
+  ,
+1 | a { b: append(1, 2, foo) }
+  |        ^^^^^^^^^^^^^^^^^
+  '
+  input.scss 1:8  root stylesheet
+<===> list-separator/warning
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use list.append instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+1 | a { b: append(1, 2, foo) }
+  |        ^^^^^^^^^^^^^^^^^
+  '
+    input.scss 1:8  root stylesheet
+
+<===> list-index/input.scss
+@use "sass:list"; a { b: list.set-nth(1 2, 5, a) }
+<===> list-index/error
+Error: $n: Invalid index 5 for a list with 2 elements.
+  ,
+1 | @use "sass:list"; a { b: list.set-nth(1 2, 5, a) }
+  |                          ^^^^^^^^^^^^^^^^^^^^^^^
+  '
+  input.scss 1:26  root stylesheet
+<===> list-slash/input.scss
+@use "sass:list"; a { b: list.slash(1) }
+<===> list-slash/error
+Error: At least two elements are required.
+  ,
+1 | @use "sass:list"; a { b: list.slash(1) }
+  |                          ^^^^^^^^^^^^^
+  '
+  input.scss 1:26  root stylesheet
+<===> for-type/input.scss
+@for $i from a through 3 { }
+<===> for-type/error
+Error: a is not a number.
+  ,
+1 | @for $i from a through 3 { }
+  |              ^
+  '
+  input.scss 1:14  root stylesheet
+<===> for-units/input.scss
+@for $i from 1px through 3s { }
+<===> for-units/error
+Error: Expected 3s to have a length unit (in, cm, pc, mm, q, pt, px).
+  ,
+1 | @for $i from 1px through 3s { }
+  |                          ^^
+  '
+  input.scss 1:26  root stylesheet
+<===> for-syntax/input.scss
+@for $i from 1 { }
+<===> for-syntax/error
+Error: Expected "to" or "through".
+  ,
+1 | @for $i from 1 { }
+  |                ^
+  '
+  input.scss 1:16  root stylesheet
+<===> for-word/input.scss
+@for $i in 1 { }
+<===> for-word/error
+Error: Expected "from".
+  ,
+1 | @for $i in 1 { }
+  |         ^
+  '
+  input.scss 1:9  root stylesheet
+<===> each-syntax/input.scss
+@each $i from 1 { }
+<===> each-syntax/error
+Error: Expected "in".
+  ,
+1 | @each $i from 1 { }
+  |          ^
+  '
+  input.scss 1:10  root stylesheet
+<===> each-variable/input.scss
+@each i in 1 { }
+<===> each-variable/error
+Error: expected "$".
+  ,
+1 | @each i in 1 { }
+  |       ^
+  '
+  input.scss 1:7  root stylesheet
+<===> while-syntax/input.scss
+@while { }
+<===> while-syntax/error
+Error: Expected expression.
+  ,
+1 | @while { }
+  |        ^
+  '
+  input.scss 1:8  root stylesheet
+<===> if-syntax/input.scss
+@if { }
+<===> if-syntax/error
+Error: Expected expression.
+  ,
+1 | @if { }
+  |     ^
+  '
+  input.scss 1:5  root stylesheet
+<===> else-alone/input.scss
+@else { }
+<===> else-alone/error
+Error: This at-rule is not allowed here.
+  ,
+1 | @else { }
+  | ^^^^^^
+  '
+  input.scss 1:1  root stylesheet
+<===> else-after/input.scss
+a { b: c } @else { d: e }
+<===> else-after/error
+Error: This at-rule is not allowed here.
+  ,
+1 | a { b: c } @else { d: e }
+  |            ^^^^^^
+  '
+  input.scss 1:12  root stylesheet
+<===> return-outside/input.scss
+@return 1;
+<===> return-outside/error
+Error: This at-rule is not allowed here.
+  ,
+1 | @return 1;
+  | ^^^^^^^^^
+  '
+  input.scss 1:1  root stylesheet
+<===> return-in-mixin/input.scss
+@mixin m { @return 1 }
+<===> return-in-mixin/error
+Error: This at-rule is not allowed here.
+  ,
+1 | @mixin m { @return 1 }
+  |            ^^^^^^^^^^
+  '
+  input.scss 1:12  root stylesheet
+<===> return-missing/input.scss
+@function f() { } a { b: f() }
+<===> return-missing/error
+Error: Function finished without @return.
+  ,
+1 | @function f() { } a { b: f() }
+  | ^^^^^^^^^^^^^^^^^
+  '
+  input.scss 1:1   f()
+  input.scss 1:26  root stylesheet
+<===> return-missing-later/input.scss
+@function f($x) { @if $x { @return 1 } } a { b: f(false) }
+<===> return-missing-later/error
+Error: Function finished without @return.
+  ,
+1 | @function f($x) { @if $x { @return 1 } } a { b: f(false) }
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+  input.scss 1:1   f()
+  input.scss 1:49  root stylesheet
+<===> function-with-rule/input.scss
+@function f() { a { b: c } }
+<===> function-with-rule/error
+Error: @function rules may not contain style rules.
+  ,
+1 | @function f() { a { b: c } }
+  |                 ^^^^^^^^^^
+  '
+  input.scss 1:17  root stylesheet
+<===> function-with-property/input.scss
+@function f() { b: c }
+<===> function-with-property/error
+Error: @function rules may not contain declarations.
+  ,
+1 | @function f() { b: c }
+  |                 ^^^^^
+  '
+  input.scss 1:17  root stylesheet
+<===> function-name/input.scss
+@function and() { @return 1 }
+<===> function-name/error
+Error: Invalid function name.
+  ,
+1 | @function and() { @return 1 }
+  |           ^^^
+  '
+  input.scss 1:11  root stylesheet
+<===> function-name-calc/input.scss
+@function calc() { @return 1 }
+<===> function-name-calc/output.css
+<===> function-name-url/input.scss
+@function url() { @return 1 }
+<===> function-name-url/error
+Error: Invalid function name.
+  ,
+1 | @function url() { @return 1 }
+  |           ^^^
+  '
+  input.scss 1:11  root stylesheet
+<===> function-nested/input.scss
+a { @function f() { @return 1 } } @if true { @function g() { @return 1 } }
+<===> function-nested/error
+Error: Functions may not be declared in control directives.
+  ,
+1 | a { @function f() { @return 1 } } @if true { @function g() { @return 1 } }
+  |                                              ^^^^^^^^^^^^^
+  '
+  input.scss 1:46  root stylesheet
+<===> function-dashes/input.scss
+@function --f() { @return 1 }
+<===> function-dashes/error
+Error: This at-rule is not allowed here.
+  ,
+1 | @function --f() { @return 1 }
+  |                   ^^^^^^^^^^
+  '
+  input.scss 1:19  root stylesheet
+<===> mixin-nested/input.scss
+@mixin a { @mixin b { } }
+<===> mixin-nested/error
+Error: Mixins may not contain mixin declarations.
+  ,
+1 | @mixin a { @mixin b { } }
+  |            ^^^^^^^^^
+  '
+  input.scss 1:12  root stylesheet
+<===> mixin-no-name/input.scss
+@mixin { }
+<===> mixin-no-name/error
+Error: Expected identifier.
+  ,
+1 | @mixin { }
+  |        ^
+  '
+  input.scss 1:8  root stylesheet
+<===> content-outside/input.scss
+a { @content }
+<===> content-outside/error
+Error: @content is only allowed within mixin declarations.
+  ,
+1 | a { @content }
+  |     ^^^^^^^^
+  '
+  input.scss 1:5  root stylesheet
+<===> content-arguments/input.scss
+@mixin m { @content(1) } a { @include m { b: c } }
+<===> content-arguments/error
+Error: Only 0 arguments allowed, but 1 was passed.
+  ,
+1 | @mixin m { @content(1) } a { @include m { b: c } }
+  |            ^^^^^^^^^^^^ invocation
+  |                                       = declaration
+  '
+  input.scss 1:12  @content
+  input.scss 1:12  m()
+  input.scss 1:30  root stylesheet
+<===> content-parameters/input.scss
+@mixin m { @content } a { @include m using ($x) { b: $x } }
+<===> content-parameters/error
+Error: Missing argument $x.
+  ,
+1 | @mixin m { @content } a { @include m using ($x) { b: $x } }
+  |            ^^^^^^^^^ invocation
+  |                                      ========== declaration
+  '
+  input.scss 1:12  @content
+  input.scss 1:12  m()
+  input.scss 1:27  root stylesheet
+<===> content-not-accepted/input.scss
+@mixin m { a: b } a { @include m { c: d } }
+<===> content-not-accepted/error
+Error: Mixin doesn't accept a content block.
+  ,
+1 | @mixin m { a: b } a { @include m { c: d } }
+  |                       ^^^^^^^^^^ invocation
+  |        = declaration
+  '
+  input.scss 1:23  root stylesheet
+<===> content-extra/input.scss
+@mixin m { @content(1, 2) } a { @include m using ($x) { b: $x } }
+<===> content-extra/error
+Error: Only 1 argument allowed, but 2 were passed.
+  ,
+1 | @mixin m { @content(1, 2) } a { @include m using ($x) { b: $x } }
+  |            ^^^^^^^^^^^^^^^ invocation
+  |                                            ========== declaration
+  '
+  input.scss 1:12  @content
+  input.scss 1:12  m()
+  input.scss 1:33  root stylesheet
+<===> include-syntax/input.scss
+a { @include 1; }
+<===> include-syntax/error
+Error: Expected identifier.
+  ,
+1 | a { @include 1; }
+  |              ^
+  '
+  input.scss 1:14  root stylesheet
+<===> include-arguments/input.scss
+@mixin m($a) { } a { @include m; }
+<===> include-arguments/error
+Error: Missing argument $a.
+  ,
+1 | @mixin m($a) { } a { @include m; }
+  |                      ^^^^^^^^^^ invocation
+  |        ===== declaration
+  '
+  input.scss 1:22  m()
+  input.scss 1:22  root stylesheet
+<===> top-level-declaration/input.scss
+b: c;
+<===> top-level-declaration/error
+Error: expected "{".
+  ,
+1 | b: c;
+  |     ^
+  '
+  input.scss 1:5  root stylesheet
+<===> top-level-property/input.scss
+$x: 1; b: $x;
+<===> top-level-property/error
+Error: expected "{".
+  ,
+1 | $x: 1; b: $x;
+  |             ^
+  '
+  input.scss 1:13  root stylesheet
+<===> top-level-parent/input.scss
+& { a: b } &-x { c: d }
+<===> top-level-parent/error
+Error: A top-level selector may not contain a parent selector with a suffix.
+  ,
+1 | & { a: b } &-x { c: d }
+  |            ^^^
+  '
+  input.scss 1:12  root stylesheet
+<===> parent-suffix/input.scss
+a, * { &-x { b: c } }
+<===> parent-suffix/error
+Error: Selector "*" can't have a suffix
+  ,
+1 | a, * { &-x { b: c } }
+  |    ^ outer selector
+  |        === parent selector
+  '
+  input.scss 1:4  root stylesheet
+<===> parent-suffix-pseudo/input.scss
+a:not(b) { &-x { b: c } }
+<===> parent-suffix-pseudo/error
+Error: Selector ":not(b)" can't have a suffix
+  ,
+1 | a:not(b) { &-x { b: c } }
+  |  ^^^^^^^ outer selector
+  |            === parent selector
+  '
+  input.scss 1:2  root stylesheet
+<===> parent-in-middle/input.scss
+a { b& { c: d } }
+<===> parent-in-middle/error
+Error: "&" may only used at the beginning of a compound selector.
+  ,
+1 | a { b& { c: d } }
+  |      ^
+  '
+  input.scss 1:6  root stylesheet
+<===> selector-empty/input.scss
+{ a: b }
+<===> selector-empty/error
+Error: expected end of rule.
+  ,
+1 | { a: b }
+  | ^
+  '
+  input.scss 1:1  root stylesheet
+<===> selector-syntax/input.scss
+a[=b] { b: c }
+<===> selector-syntax/error
+Error: Expected identifier.
+  ,
+1 | a[=b] { b: c }
+  |   ^
+  '
+  input.scss 1:3  root stylesheet
+<===> selector-pseudo/input.scss
+a: { b }
+<===> selector-pseudo/error
+Error: expected "{".
+  ,
+1 | a: { b }
+  |        ^
+  '
+  input.scss 1:8  root stylesheet
+<===> selector-class/input.scss
+. { a: b }
+<===> selector-class/error
+Error: Expected identifier.
+  ,
+1 | . { a: b }
+  |  ^
+  '
+  input.scss 1:2  root stylesheet
+<===> selector-id/input.scss
+# { a: b }
+<===> selector-id/error
+Error: Expected identifier.
+  ,
+1 | # { a: b }
+  |  ^
+  '
+  input.scss 1:2  root stylesheet
+<===> selector-placeholder/input.scss
+% { a: b }
+<===> selector-placeholder/error
+Error: Expected identifier.
+  ,
+1 | % { a: b }
+  |  ^
+  '
+  input.scss 1:2  root stylesheet
+<===> selector-number/input.scss
+1a { b: c }
+<===> selector-number/error
+Error: expected selector.
+  ,
+1 | 1a { b: c }
+  | ^
+  '
+  input.scss 1:1  root stylesheet
+<===> selector-comma/input.scss
+a,, b { c: d }
+<===> selector-comma/output.css
+a, b {
+  c: d;
+}
+<===> selector-comma-first/input.scss
+, a { c: d }
+<===> selector-comma-first/error
+Error: expected selector.
+  ,
+1 | , a { c: d }
+  | ^
+  '
+  input.scss 1:1  root stylesheet
+<===> selector-interpolated/input.scss
+#{"a[=b]"} { b: c }
+<===> selector-interpolated/error
+Error: Expected identifier.
+  ,--> input.scss
+1 | #{"a[=b]"} { b: c }
+  |   ^^^^^^^ 
+  '
+  ,
+1 | a[=b] 
+  |   = error in interpolated output
+  '
+  input.scss 1:3  root stylesheet
+<===> selector-interpolated-later/input.scss
+a { #{"..b"} { b: c } }
+<===> selector-interpolated-later/error
+Error: Expected identifier.
+  ,--> input.scss
+1 | a { #{"..b"} { b: c } }
+  |       ^^^^^ 
+  '
+  ,
+1 | ..b 
+  |  = error in interpolated output
+  '
+  input.scss 1:7  root stylesheet
+<===> selector-unclosed/input.scss
+a:not(b { c: d }
+<===> selector-unclosed/error
+Error: expected ")".
+  ,
+1 | a:not(b { c: d }
+  |         ^
+  '
+  input.scss 1:9  root stylesheet
+<===> selector-nth/input.scss
+a:nth-child(foo) { c: d }
+<===> selector-nth/error
+Error: Expected "n".
+  ,
+1 | a:nth-child(foo) { c: d }
+  |             ^
+  '
+  input.scss 1:13  root stylesheet
+<===> selector-type-late/input.scss
+.a#{"b c"}.d { c: d } .a:hover#{"*"} { e: f }
+<===> selector-type-late/output.css
+.ab c.d {
+  c: d;
+}
+
+.a:hover* {
+  e: f;
+}
+<===> selector-function/input.scss
+@use "sass:selector"; a { b: selector.parse("a[") }
+<===> selector-function/error
+Error: $selector: Expected identifier.
+  ,
+1 | a[
+  |   ^
+  '
+  - 1:3  root stylesheet
+  ,
+1 | @use "sass:selector"; a { b: selector.parse("a[") }
+  |                              ^^^^^^^^^^^^^^^^^^^^
+  '
+  input.scss 1:30  root stylesheet
+<===> selector-function-type/input.scss
+@use "sass:selector"; a { b: selector.parse(1) }
+<===> selector-function-type/error
+Error: $selector: 1 is not a valid selector: it must be a string,
+a list of strings, or a list of lists of strings.
+  ,
+1 | @use "sass:selector"; a { b: selector.parse(1) }
+  |                              ^^^^^^^^^^^^^^^^^
+  '
+  input.scss 1:30  root stylesheet
+<===> selector-append/input.scss
+@use "sass:selector"; a { b: selector.append("a", "> b") }
+<===> selector-append/error
+Error: Can't append > b to a.
+  ,
+1 | @use "sass:selector"; a { b: selector.append("a", "> b") }
+  |                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+  input.scss 1:30  root stylesheet
+<===> selector-append-parent/input.scss
+@use "sass:selector"; a { b: selector.append("a", "&b") }
+<===> selector-append-parent/error
+Error: Parent selectors aren't allowed here.
+  ,
+1 | &b
+  | ^^
+  '
+  - 1:1  root stylesheet
+  ,
+1 | @use "sass:selector"; a { b: selector.append("a", "&b") }
+  |                              ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+  input.scss 1:30  root stylesheet
+<===> selector-nest-parent/input.scss
+@use "sass:selector"; a { b: selector.nest("&", "b") }
+<===> selector-nest-parent/output.css
+a {
+  b: & b;
+}
+<===> selector-extend/input.scss
+@use "sass:selector"; a { b: selector.extend("a", "b c", "d") }
+<===> selector-extend/error
+Error: Can't extend complex selector b c.
+  ,
+1 | @use "sass:selector"; a { b: selector.extend("a", "b c", "d") }
+  |                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+  input.scss 1:30  root stylesheet
+<===> extend-missing/input.scss
+a { @extend .b; }
+<===> extend-missing/error
+Error: The target selector was not found.
+Use "@extend .b !optional" to avoid this error.
+  ,
+1 | a { @extend .b; }
+  |     ^^^^^^^^^^
+  '
+  input.scss 1:5  root stylesheet
+<===> extend-complex/input.scss
+a b { c: d } e { @extend a b; }
+<===> extend-complex/error
+Error: complex selectors may not be extended.
+  ,
+1 | a b { c: d } e { @extend a b; }
+  |                          ^^^
+  '
+  input.scss 1:26  root stylesheet
+<===> extend-compound/input.scss
+a.b { c: d } e { @extend a.b; }
+<===> extend-compound/error
+Error: compound selectors may no longer be extended.
+Consider `@extend a, .b` instead.
+See https://sass-lang.com/d/extend-compound for details.
+
+  ,
+1 | a.b { c: d } e { @extend a.b; }
+  |                          ^^^
+  '
+  input.scss 1:26  root stylesheet
+<===> extend-outside/input.scss
+@extend .a;
+<===> extend-outside/error
+Error: @extend may only be used within style rules.
+  ,
+1 | @extend .a;
+  | ^^^^^^^^
+  '
+  input.scss 1:1  root stylesheet
+<===> extend-media/input.scss
+.a { b: c } @media print { .d { @extend .a } }
+<===> extend-media/error
+Error: You may not @extend selectors across media queries.
+  ,
+1 | .a { b: c } @media print { .d { @extend .a } }
+  |                                 ^^^^^^^^^^^ extension
+  | == extended selector
+  |                    ===== extension @media
+  '
+  input.scss 1:33  root stylesheet
+<===> extend-parent/input.scss
+a { @extend &; }
+<===> extend-parent/error
+Error: Parent selectors aren't allowed here.
+  ,
+1 | a { @extend &; }
+  |             ^
+  '
+  input.scss 1:13  root stylesheet
+<===> extend-syntax/input.scss
+a { @extend ; }
+<===> extend-syntax/error
+Error: expected selector.
+  ,
+1 | a { @extend ; }
+  |             ^
+  '
+  input.scss 1:13  root stylesheet
+<===> extend-element/input.scss
+a { @extend b > ; } b { c: d }
+<===> extend-element/error
+Error: complex selectors may not be extended.
+  ,
+1 | a { @extend b > ; } b { c: d }
+  |             ^^^
+  '
+  input.scss 1:13  root stylesheet
+<===> extend-interpolated/input.scss
+$x: ".b"; a { @extend #{$x}; }
+<===> extend-interpolated/error
+Error: The target selector was not found.
+Use "@extend .b !optional" to avoid this error.
+  ,
+1 | $x: ".b"; a { @extend #{$x}; }
+  |               ^^^^^^^^^^^^^
+  '
+  input.scss 1:15  root stylesheet
+<===> unclosed-block/input.scss
+a { b: c
+<===> unclosed-block/error
+Error: expected end of rule.
+  ,
+1 | a { b: c
+  |         ^
+  '
+  input.scss 1:9  root stylesheet
+<===> unclosed-nested/input.scss
+a { b { c: d }
+<===> unclosed-nested/error
+Error: expected end of rule.
+  ,
+1 | a { b { c: d }
+  |               ^
+  '
+  input.scss 1:15  root stylesheet
+<===> unclosed-string/input.scss
+a { b: "c }
+<===> unclosed-string/error
+Error: Expected ".
+  ,
+1 | a { b: "c }
+  |            ^
+  '
+  input.scss 1:12  root stylesheet
+<===> unclosed-string-line/input.scss
+a { b: "c
+}
+<===> unclosed-string-line/error
+Error: Expected ".
+  ,
+1 | a { b: "c
+  |          ^
+  '
+  input.scss 1:10  root stylesheet
+<===> unclosed-comment/input.scss
+a { /* b }
+<===> unclosed-comment/error
+Error: expected more input.
+  ,
+1 | a { /* b }
+  |           ^
+  '
+  input.scss 1:11  root stylesheet
+<===> unclosed-paren/input.scss
+a { b: (1 + 2 }
+<===> unclosed-paren/error
+Error: expected ")".
+  ,
+1 | a { b: (1 + 2 }
+  |               ^
+  '
+  input.scss 1:15  root stylesheet
+<===> unclosed-bracket/input.scss
+a { b: [1 }
+<===> unclosed-bracket/error
+Error: expected "]".
+  ,
+1 | a { b: [1 }
+  |           ^
+  '
+  input.scss 1:11  root stylesheet
+<===> unclosed-interpolation/input.scss
+a { b: #{1 }
+<===> unclosed-interpolation/error
+Error: expected end of rule.
+  ,
+1 | a { b: #{1 }
+  |             ^
+  '
+  input.scss 1:13  root stylesheet
+<===> unclosed-url/input.scss
+a { b: url(a b) }
+<===> unclosed-url/output.css
+a {
+  b: url(a b);
+}
+<===> unclosed-custom/input.scss
+a { --b: (c }
+<===> unclosed-custom/error
+Error: expected ")".
+  ,
+1 | a { --b: (c }
+  |             ^
+  '
+  input.scss 1:13  root stylesheet
+<===> extra-brace/input.scss
+a { b: c } }
+<===> extra-brace/error
+Error: unmatched "}".
+  ,
+1 | a { b: c } }
+  |            ^
+  '
+  input.scss 1:12  root stylesheet
+<===> extra-paren/input.scss
+a { b: c) }
+<===> extra-paren/error
+Error: expected ";".
+  ,
+1 | a { b: c) }
+  |         ^
+  '
+  input.scss 1:9  root stylesheet
+<===> missing-semicolon/input.scss
+a { b: c d: e }
+<===> missing-semicolon/error
+Error: expected ";".
+  ,
+1 | a { b: c d: e }
+  |           ^
+  '
+  input.scss 1:11  root stylesheet
+<===> missing-semicolon-line/input.scss
+a {
+  b: c
+  d: e
+}
+<===> missing-semicolon-line/error
+Error: expected ";".
+  ,
+3 |   d: e
+  |    ^
+  '
+  input.scss 3:4  root stylesheet
+<===> missing-value/input.scss
+a { b: ; }
+<===> missing-value/error
+Error: Expected expression.
+  ,
+1 | a { b: ; }
+  |        ^
+  '
+  input.scss 1:8  root stylesheet
+<===> missing-colon/input.scss
+a { b c; }
+<===> missing-colon/error
+Error: expected "{".
+  ,
+1 | a { b c; }
+  |        ^
+  '
+  input.scss 1:8  root stylesheet
+<===> missing-colon-variable/input.scss
+$x 1;
+<===> missing-colon-variable/error
+Error: expected ":".
+  ,
+1 | $x 1;
+  |    ^
+  '
+  input.scss 1:4  root stylesheet
+<===> missing-value-variable/input.scss
+$x: ;
+<===> missing-value-variable/error
+Error: Expected expression.
+  ,
+1 | $x: ;
+  |     ^
+  '
+  input.scss 1:5  root stylesheet
+<===> missing-operand/input.scss
+a { b: 1 + ; }
+<===> missing-operand/error
+Error: Expected expression.
+  ,
+1 | a { b: 1 + ; }
+  |            ^
+  '
+  input.scss 1:12  root stylesheet
+<===> missing-operand-times/input.scss
+a { b: * 2 }
+<===> missing-operand-times/error
+Error: Expected expression.
+  ,
+1 | a { b: * 2 }
+  |        ^
+  '
+  input.scss 1:8  root stylesheet
+<===> missing-space/input.scss
+a { b: 1 +; }
+<===> missing-space/error
+Error: Expected expression.
+  ,
+1 | a { b: 1 +; }
+  |           ^
+  '
+  input.scss 1:11  root stylesheet
+<===> single-equals/input.scss
+a { b: 1 = 2 }
+<===> single-equals/error
+Error: expected "=".
+  ,
+1 | a { b: 1 = 2 }
+  |           ^
+  '
+  input.scss 1:11  root stylesheet
+<===> bad-operator/input.scss
+a { b: 1 =! 2 }
+<===> bad-operator/error
+Error: expected "=".
+  ,
+1 | a { b: 1 =! 2 }
+  |           ^
+  '
+  input.scss 1:11  root stylesheet
+<===> bad-number/input.scss
+a { b: 1. }
+<===> bad-number/error
+Error: Expected digit.
+  ,
+1 | a { b: 1. }
+  |          ^
+  '
+  input.scss 1:10  root stylesheet
+<===> bad-number-sign/input.scss
+a { b: +.a }
+<===> bad-number-sign/error
+Error: Expected digit.
+  ,
+1 | a { b: +.a }
+  |          ^
+  '
+  input.scss 1:10  root stylesheet
+<===> bad-hex/input.scss
+a { b: #12 }
+<===> bad-hex/error
+Error: Expected hex digit.
+  ,
+1 | a { b: #12 }
+  |           ^
+  '
+  input.scss 1:11  root stylesheet
+<===> bad-hex-five/input.scss
+a { b: #12345 }
+<===> bad-hex-five/error
+Error: Expected hex digit.
+  ,
+1 | a { b: #12345 }
+  |              ^
+  '
+  input.scss 1:14  root stylesheet
+<===> bad-flag/input.scss
+$x: 1 !foo;
+<===> bad-flag/error
+Error: Invalid flag name.
+  ,
+1 | $x: 1 !foo;
+  |       ^^^^
+  '
+  input.scss 1:7  root stylesheet
+<===> bad-important/input.scss
+a { b: 1 !foo }
+<===> bad-important/error
+Error: expected ";".
+  ,
+1 | a { b: 1 !foo }
+  |          ^
+  '
+  input.scss 1:10  root stylesheet
+<===> bad-variable/input.scss
+$1: 2;
+<===> bad-variable/error
+Error: Expected identifier.
+  ,
+1 | $1: 2;
+  |  ^
+  '
+  input.scss 1:2  root stylesheet
+<===> bad-variable-value/input.scss
+a { b: $ }
+<===> bad-variable-value/error
+Error: Expected identifier.
+  ,
+1 | a { b: $ }
+  |         ^
+  '
+  input.scss 1:9  root stylesheet
+<===> bad-escape/input.scss
+a { b: \
+}
+<===> bad-escape/error
+Error: Expected escape sequence.
+  ,
+1 | a { b: \
+  |         ^
+  '
+  input.scss 1:9  root stylesheet
+<===> bad-character/input.scss
+a { b: ^ }
+<===> bad-character/error
+Error: Expected expression.
+  ,
+1 | a { b: ^ }
+  |        ^
+  '
+  input.scss 1:8  root stylesheet
+<===> bad-at/input.scss
+a { @ }
+<===> bad-at/error
+Error: Expected identifier.
+  ,
+1 | a { @ }
+  |      ^
+  '
+  input.scss 1:6  root stylesheet
+<===> bad-interpolated-variable/input.scss
+a { b: "#{$undefined}" }
+<===> bad-interpolated-variable/error
+Error: Undefined variable.
+  ,
+1 | a { b: "#{$undefined}" }
+  |           ^^^^^^^^^^
+  '
+  input.scss 1:11  root stylesheet
+<===> interpolation-empty/input.scss
+a { b: #{} }
+<===> interpolation-empty/error
+Error: Expected expression.
+  ,
+1 | a { b: #{} }
+  |        ^^
+  '
+  input.scss 1:8  root stylesheet
+<===> interpolation-in-namespace/input.scss
+a { b: #{x}.y }
+<===> interpolation-in-namespace/error
+Error: Interpolation isn't allowed in namespaces.
+  ,
+1 | a { b: #{x}.y }
+  |        ^^^^
+  '
+  input.scss 1:8  root stylesheet
+<===> custom-empty/input.scss
+a { --b: }
+<===> custom-empty/output.css
+a {
+  --b: ;
+}
+<===> custom-nested/input.scss
+a { b: { --c: d } }
+<===> custom-nested/error
+Error: Declarations whose names begin with "--" may not be nested.
+  ,
+1 | a { b: { --c: d } }
+  |          ^^^
+  '
+  input.scss 1:10  root stylesheet
+<===> declaration-in-declaration/input.scss
+a { b: { c { d: e } } }
+<===> declaration-in-declaration/error
+Error: expected ":".
+  ,
+1 | a { b: { c { d: e } } }
+  |            ^
+  '
+  input.scss 1:12  root stylesheet
+<===> declaration-with-at-rule/input.scss
+a { b: { @foo; } }
+<===> declaration-with-at-rule/error
+Error: This at-rule is not allowed here.
+  ,
+1 | a { b: { @foo; } }
+  |          ^^^^
+  '
+  input.scss 1:10  root stylesheet
+<===> keyframes-selector/input.scss
+@keyframes a { b { c: d } }
+<===> keyframes-selector/error
+Error: Expected "to" or "from".
+  ,
+1 | @keyframes a { b { c: d } }
+  |                ^
+  '
+  input.scss 1:16  root stylesheet
+<===> keyframes-percent/input.scss
+@keyframes a { 10 { c: d } }
+<===> keyframes-percent/error
+Error: expected "%".
+  ,
+1 | @keyframes a { 10 { c: d } }
+  |                  ^
+  '
+  input.scss 1:18  root stylesheet
+<===> keyframes-nested/input.scss
+@keyframes a { from { b { c: d } } }
+<===> keyframes-nested/error
+Error: Style rules may not be used within keyframe blocks.
+  ,
+1 | @keyframes a { from { b { c: d } } }
+  |                       ^^^^^^^^^^
+  '
+  input.scss 1:23  root stylesheet
+<===> media-syntax/input.scss
+@media { a { b: c } }
+<===> media-syntax/error
+Error: Expected identifier.
+  ,
+1 | @media { a { b: c } }
+  |        ^
+  '
+  input.scss 1:8  root stylesheet
+<===> media-operator/input.scss
+@media (a) and (b) or (c) { a { b: c } }
+<===> media-operator/error
+Error: expected "{".
+  ,
+1 | @media (a) and (b) or (c) { a { b: c } }
+  |                    ^
+  '
+  input.scss 1:20  root stylesheet
+<===> media-query/input.scss
+@media screen and { a { b: c } }
+<===> media-query/error
+Error: expected media condition in parentheses.
+  ,
+1 | @media screen and { a { b: c } }
+  |                   ^
+  '
+  input.scss 1:19  root stylesheet
+<===> media-interpolated/input.scss
+$q: "screen and"; @media #{$q} { a { b: c } }
+<===> media-interpolated/error
+Error: Expected whitespace.
+  ,--> input.scss
+1 | $q: "screen and"; @media #{$q} { a { b: c } }
+  |                            ^^ 
+  '
+  ,
+1 | screen and
+  |           = error in interpolated output
+  '
+  input.scss 1:28  root stylesheet
+<===> media-comparison/input.scss
+@media (1px < width > 2px) { a { b: c } }
+<===> media-comparison/error
+Error: expected ")".
+  ,
+1 | @media (1px < width > 2px) { a { b: c } }
+  |                     ^
+  '
+  input.scss 1:21  root stylesheet
+<===> media-not/input.scss
+@media not { a { b: c } }
+<===> media-not/error
+Error: expected media condition in parentheses.
+  ,
+1 | @media not { a { b: c } }
+  |            ^
+  '
+  input.scss 1:12  root stylesheet
+<===> media-value/input.scss
+@media (a: $x) { a { b: c } }
+<===> media-value/error
+Error: Undefined variable.
+  ,
+1 | @media (a: $x) { a { b: c } }
+  |            ^^
+  '
+  input.scss 1:12  root stylesheet
+<===> supports-syntax/input.scss
+@supports { a { b: c } }
+<===> supports-syntax/error
+Error: expected "(".
+  ,
+1 | @supports { a { b: c } }
+  |           ^
+  '
+  input.scss 1:11  root stylesheet
+<===> supports-operator/input.scss
+@supports (a: b) and (c: d) or (e: f) { a { b: c } }
+<===> supports-operator/error
+Error: Expected "and".
+  ,
+1 | @supports (a: b) and (c: d) or (e: f) { a { b: c } }
+  |                             ^
+  '
+  input.scss 1:29  root stylesheet
+<===> supports-word/input.scss
+@supports a { a { b: c } }
+<===> supports-word/error
+Error: Expected @supports condition.
+  ,
+1 | @supports a { a { b: c } }
+  |           ^
+  '
+  input.scss 1:11  root stylesheet
+<===> at-root-query/input.scss
+a { @at-root (foo: media) { b: c } }
+<===> at-root-query/error
+Error: Expected "with" or "without".
+  ,
+1 | (foo: media)
+  |  ^
+  '
+  - 1:2  root stylesheet
+<===> at-root-declaration/input.scss
+a { @at-root (without: rule) { b: c } }
+<===> at-root-declaration/error
+Error: Declarations may only be used within style rules.
+  ,
+1 | a { @at-root (without: rule) { b: c } }
+  |                                ^^^^^
+  '
+  input.scss 1:32  root stylesheet
+<===> charset/input.scss
+@charset 1;
+<===> charset/error
+Error: Expected string.
+  ,
+1 | @charset 1;
+  |          ^
+  '
+  input.scss 1:10  root stylesheet
+<===> error-rule/input.scss
+@error "stop";
+<===> error-rule/error
+Error: "stop"
+  ,
+1 | @error "stop";
+  | ^^^^^^^^^^^^^
+  '
+  input.scss 1:1  root stylesheet
+<===> error-in-function/input.scss
+@function f($x) { @error "bad #{$x}"; } a { b: f(1) }
+<===> error-in-function/error
+Error: "bad 1"
+  ,
+1 | @function f($x) { @error "bad #{$x}"; } a { b: f(1) }
+  |                                                ^^^^
+  '
+  input.scss 1:48  root stylesheet
+<===> error-in-mixin/input.scss
+@mixin m($x) { @error $x + 1; } @mixin n { .x { @include m(1px) } } a { @include n; }
+<===> error-in-mixin/error
+Error: 2px
+  ,
+1 | @mixin m($x) { @error $x + 1; } @mixin n { .x { @include m(1px) } } a { @include n; }
+  |                                                 ^^^^^^^^^^^^^^^
+  '
+  input.scss 1:49  n()
+  input.scss 1:73  root stylesheet
+<===> error-value/input.scss
+@error (a: 1);
+<===> error-value/error
+Error: (a: 1)
+  ,
+1 | @error (a: 1);
+  | ^^^^^^^^^^^^^
+  '
+  input.scss 1:1  root stylesheet
+<===> use-after-rule/input.scss
+a { b: c } @use "sass:math";
+<===> use-after-rule/error
+Error: @use rules must be written before any other rules.
+  ,
+1 | a { b: c } @use "sass:math";
+  |            ^^^^^^^^^^^^^^^^
+  '
+  input.scss 1:12  root stylesheet
+<===> use-nested/input.scss
+a { @use "sass:math"; }
+<===> use-nested/error
+Error: This at-rule is not allowed here.
+  ,
+1 | a { @use "sass:math"; }
+  |     ^^^^^^^^^^^^^^^^
+  '
+  input.scss 1:5  root stylesheet
+<===> use-interpolated/input.scss
+@use "a#{1}";
+<===> use-interpolated/error
+Error: Can't find stylesheet to import.
+  ,
+1 | @use "a#{1}";
+  | ^^^^^^^^^^^^
+  '
+  input.scss 1:1  root stylesheet
+<===> use-string/input.scss
+@use foo;
+<===> use-string/error
+Error: Expected string.
+  ,
+1 | @use foo;
+  |      ^
+  '
+  input.scss 1:6  root stylesheet
+<===> use-as/input.scss
+@use "sass:math" as 1;
+<===> use-as/error
+Error: Expected identifier.
+  ,
+1 | @use "sass:math" as 1;
+  |                     ^
+  '
+  input.scss 1:21  root stylesheet
+<===> use-same-name/input.scss
+@use "sass:math"; @use "sass:string" as math;
+<===> use-same-name/error
+Error: There's already a module with namespace "math".
+  ,
+1 | @use "sass:math"; @use "sass:string" as math;
+  |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^ new @use
+  | ================ original @use
+  '
+  input.scss 1:19  root stylesheet
+<===> use-bad-name/input.scss
+@use "sass:math" as --a;
+<===> use-bad-name/output.css
+<===> use-built-in-with/input.scss
+@use "sass:math" with ($a: 1);
+<===> use-built-in-with/error
+Error: Built-in modules can't be configured.
+  ,
+1 | @use "sass:math" with ($a: 1);
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+  input.scss 1:1  root stylesheet
+<===> use-unknown-built-in/input.scss
+@use "sass:nope";
+<===> use-unknown-built-in/error
+Error: Can't find stylesheet to import.
+  ,
+1 | @use "sass:nope";
+  | ^^^^^^^^^^^^^^^^
+  '
+  input.scss 1:1  root stylesheet
+<===> use-with-syntax/input.scss
+@use "a" with $a: 1;
+<===> use-with-syntax/error
+Error: expected "(".
+  ,
+1 | @use "a" with $a: 1;
+  |               ^
+  '
+  input.scss 1:15  root stylesheet
+<===> use-with-twice/input.scss
+@use "a" with ($a: 1, $a: 2);
+<===> use-with-twice/error
+Error: The same variable may only be configured once.
+  ,
+1 | @use "a" with ($a: 1, $a: 2);
+  |                       ^^^^^
+  '
+  input.scss 1:23  root stylesheet
+<===> use-with-empty/input.scss
+@use "a" with ();
+<===> use-with-empty/error
+Error: expected "$".
+  ,
+1 | @use "a" with ();
+  |                ^
+  '
+  input.scss 1:16  root stylesheet
+<===> use-url/input.scss
+@use "http://a.b";
+<===> use-url/error
+Error: The default namespace "" is not a valid Sass identifier.
+
+Recommendation: add an "as" clause to define an explicit namespace.
+  ,
+1 | @use "http://a.b";
+  | ^^^^^^^^^^^^^^^^^
+  '
+  input.scss 1:1  root stylesheet
+<===> use-dotted/input.scss
+@use "a.b.c";
+<===> use-dotted/error
+Error: Can't find stylesheet to import.
+  ,
+1 | @use "a.b.c";
+  | ^^^^^^^^^^^^
+  '
+  input.scss 1:1  root stylesheet
+<===> forward-both/input.scss
+@forward "a" show x hide y;
+<===> forward-both/error
+Error: expected ";".
+  ,
+1 | @forward "a" show x hide y;
+  |                     ^
+  '
+  input.scss 1:21  root stylesheet
+<===> forward-as/input.scss
+@forward "a" as b;
+<===> forward-as/error
+Error: expected "*".
+  ,
+1 | @forward "a" as b;
+  |                  ^
+  '
+  input.scss 1:18  root stylesheet
+<===> forward-show/input.scss
+@forward "a" show;
+<===> forward-show/error
+Error: Expected variable, mixin, or function name
+  ,
+1 | @forward "a" show;
+  |                  ^
+  '
+  input.scss 1:18  root stylesheet
+<===> import-syntax/input.scss
+@import;
+<===> import-syntax/error
+Error: Expected string.
+  ,
+1 | @import;
+  |        ^
+  '
+  input.scss 1:8  root stylesheet
+<===> import-word/input.scss
+@import foo;
+<===> import-word/error
+Error: Expected string.
+  ,
+1 | @import foo;
+  |         ^
+  '
+  input.scss 1:9  root stylesheet
+<===> import-bad-media/input.scss
+@import "a.css" screen and;
+<===> import-bad-media/output.css
+@import "a.css" screen and;
+<===> import-in-control/input.scss
+@if true { @import "a"; }
+<===> import-in-control/error
+Error: This at-rule is not allowed here.
+  ,
+1 | @if true { @import "a"; }
+  |            ^^^^^^^^^^^
+  '
+  input.scss 1:12  root stylesheet
+<===> import-in-mixin/input.scss
+@mixin m { @import "a"; }
+<===> import-in-mixin/error
+Error: This at-rule is not allowed here.
+  ,
+1 | @mixin m { @import "a"; }
+  |            ^^^^^^^^^^^
+  '
+  input.scss 1:12  root stylesheet
+<===> if-function/input.scss
+a { b: if(true) }
+<===> if-function/error
+Error: Missing argument $if-true.
+  ,--> input.scss
+1 | a { b: if(true) }
+  |        ^^^^^^^^ invocation
+  '
+  ,
+1 | @function if($condition, $if-true, $if-false) {
+  |           =================================== declaration
+  '
+  input.scss 1:8  root stylesheet
+<===> if-function/warning
+DEPRECATION WARNING [if-function]: The Sass if() syntax is deprecated in favor of the modern CSS syntax.
+
+More info: https://sass-lang.com/d/if-function
+
+  ,
+1 | a { b: if(true) }
+  |        ^^^^^^^^
+  '
+    input.scss 1:8  root stylesheet
+
+<===> if-function-extra/input.scss
+a { b: if(true, 1, 2, 3) }
+<===> if-function-extra/error
+Error: Only 3 arguments allowed, but 4 were passed.
+  ,--> input.scss
+1 | a { b: if(true, 1, 2, 3) }
+  |        ^^^^^^^^^^^^^^^^^ invocation
+  '
+  ,
+1 | @function if($condition, $if-true, $if-false) {
+  |           =================================== declaration
+  '
+  input.scss 1:8  root stylesheet
+<===> if-function-extra/warning
+DEPRECATION WARNING [if-function]: The Sass if() syntax is deprecated in favor of the modern CSS syntax.
+
+More info: https://sass-lang.com/d/if-function
+
+  ,
+1 | a { b: if(true, 1, 2, 3) }
+  |        ^^^^^^^^^^^^^^^^^
+  '
+    input.scss 1:8  root stylesheet
+
+<===> if-function-named/input.scss
+a { b: if(true, 1, $x: 3) }
+<===> if-function-named/error
+Error: Missing argument $if-false.
+  ,--> input.scss
+1 | a { b: if(true, 1, $x: 3) }
+  |        ^^^^^^^^^^^^^^^^^^ invocation
+  '
+  ,
+1 | @function if($condition, $if-true, $if-false) {
+  |           =================================== declaration
+  '
+  input.scss 1:8  root stylesheet
+<===> if-function-named/warning
+DEPRECATION WARNING [if-function]: The Sass if() syntax is deprecated in favor of the modern CSS syntax.
+
+More info: https://sass-lang.com/d/if-function
+
+  ,
+1 | a { b: if(true, 1, $x: 3) }
+  |        ^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 1:8  root stylesheet
+
+<===> if-function-new/input.scss
+a { b: if(sass(true) 1) }
+<===> if-function-new/error
+Error: Missing argument $if-true.
+  ,--> input.scss
+1 | a { b: if(sass(true) 1) }
+  |        ^^^^^^^^^^^^^^^^ invocation
+  '
+  ,
+1 | @function if($condition, $if-true, $if-false) {
+  |           =================================== declaration
+  '
+  input.scss 1:8  root stylesheet
+<===> if-function-new/warning
+DEPRECATION WARNING [if-function]: The Sass if() syntax is deprecated in favor of the modern CSS syntax.
+
+More info: https://sass-lang.com/d/if-function
+
+  ,
+1 | a { b: if(sass(true) 1) }
+  |        ^^^^^^^^^^^^^^^^
+  '
+    input.scss 1:8  root stylesheet
+
+<===> if-function-else/input.scss
+a { b: if(else: 1; else: 2) }
+<===> if-function-else/output.css
+a {
+  b: 1;
+}
+<===> if-function-mixed/input.scss
+a { b: if(css(a) and sass(true) or css(b): 1) }
+<===> if-function-mixed/error
+Error: expected ":".
+  ,
+1 | a { b: if(css(a) and sass(true) or css(b): 1) }
+  |                                 ^
+  '
+  input.scss 1:33  root stylesheet
+<===> calculation-units/input.scss
+a { b: calc(1px + 1s) }
+<===> calculation-units/error
+Error: 1px and 1s are incompatible.
+  ,
+1 | a { b: calc(1px + 1s) }
+  |             ^^^^^^^^
+  '
+  input.scss 1:13  root stylesheet
+<===> calculation-number/input.scss
+a { b: calc(1px + 1) }
+<===> calculation-number/error
+Error: 1px and 1 are incompatible.
+  ,
+1 | a { b: calc(1px + 1) }
+  |             ^^^^^^^
+  '
+  input.scss 1:13  root stylesheet
+<===> calculation-value/input.scss
+a { b: calc("a") }
+<===> calculation-value/error
+Error: This expression can't be used in a calculation.
+  ,
+1 | a { b: calc("a") }
+  |             ^^^
+  '
+  input.scss 1:13  root stylesheet
+<===> calculation-operator/input.scss
+a { b: calc(1px % 2) }
+<===> calculation-operator/error
+Error: This operation can't be used in a calculation.
+  ,
+1 | a { b: calc(1px % 2) }
+  |                 ^
+  '
+  input.scss 1:17  root stylesheet
+<===> calculation-space/input.scss
+a { b: calc(1px+2px) }
+<===> calculation-space/error
+Error: "+" and "-" must be surrounded by whitespace in calculations.
+  ,
+1 | a { b: calc(1px+2px) }
+  |                ^
+  '
+  input.scss 1:16  root stylesheet
+<===> calculation-minus/input.scss
+a { b: calc(1px -2px) }
+<===> calculation-minus/error
+Error: "+" and "-" must be surrounded by whitespace in calculations.
+  ,
+1 | a { b: calc(1px -2px) }
+  |                 ^
+  '
+  input.scss 1:17  root stylesheet
+<===> calculation-empty/input.scss
+a { b: calc() }
+<===> calculation-empty/error
+Error: Missing argument.
+  ,
+1 | a { b: calc() }
+  |        ^^^^^^
+  '
+  input.scss 1:8  root stylesheet
+<===> calculation-many/input.scss
+a { b: calc(1, 2) }
+<===> calculation-many/error
+Error: Only 1 argument allowed, but 2 were passed.
+  ,
+1 | a { b: calc(1, 2) }
+  |        ^^^^^^^^^^
+  '
+  input.scss 1:8  root stylesheet
+<===> calculation-clamp/input.scss
+a { b: clamp(1px) }
+<===> calculation-clamp/error
+Error: 3 arguments required, but only 1 was passed.
+  ,
+1 | a { b: clamp(1px) }
+  |        ^^^^^^^^^^
+  '
+  input.scss 1:8  root stylesheet
+<===> calculation-clamp-two/input.scss
+a { b: clamp(1px, 2px) }
+<===> calculation-clamp-two/error
+Error: 3 arguments required, but only 2 were passed.
+  ,
+1 | a { b: clamp(1px, 2px) }
+  |        ^^^^^^^^^^^^^^^
+  '
+  input.scss 1:8  root stylesheet
+<===> calculation-variable/input.scss
+$x: "a"; a { b: calc($x + 1px) }
+<===> calculation-variable/error
+Error: Value "a" can't be used in a calculation.
+  ,
+1 | $x: "a"; a { b: calc($x + 1px) }
+  |                      ^^
+  '
+  input.scss 1:22  root stylesheet
+<===> calculation-list/input.scss
+a { b: calc(1px 2px) }
+<===> calculation-list/error
+Error: Missing math operator.
+  ,
+1 | a { b: calc(1px 2px) }
+  |             ^^^^^^^
+  '
+  input.scss 1:13  root stylesheet
+<===> calculation-rest/input.scss
+a { b: min(1, 2...) hypot(1px 2px...) sqrt(1...) }
+<===> calculation-rest/error
+Error: Rest arguments can't be used with calculations.
+  ,
+1 | a { b: min(1, 2...) hypot(1px 2px...) sqrt(1...) }
+  |                     ^^^^^^^^^^^^^^^^^
+  '
+  input.scss 1:21  root stylesheet
+<===> calculation-rest/warning
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use math.min instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+1 | a { b: min(1, 2...) hypot(1px 2px...) sqrt(1...) }
+  |        ^^^^^^^^^^^^
+  '
+    input.scss 1:8  root stylesheet
+
+<===> calculation-named/input.scss
+a { b: sqrt($x: 1) }
+<===> calculation-named/error
+Error: Keyword arguments can't be used with calculations.
+  ,
+1 | a { b: sqrt($x: 1) }
+  |        ^^^^^^^^^^^
+  '
+  input.scss 1:8  root stylesheet
+<===> calculation-round/input.scss
+a { b: round(foo, 1, 2) }
+<===> calculation-round/error
+Error: foo must be either nearest, up, down or to-zero.
+  ,
+1 | a { b: round(foo, 1, 2) }
+  |        ^^^^^^^^^^^^^^^^
+  '
+  input.scss 1:8  root stylesheet
+<===> calculation-round-units/input.scss
+a { b: round(1px, 2s) }
+<===> calculation-round-units/error
+Error: 1px and 2s are incompatible.
+  ,
+1 | a { b: round(1px, 2s) }
+  |              ^^^ 1px
+  |                   == 2s
+  '
+  input.scss 1:14  root stylesheet
+<===> calculation-round-one/input.scss
+a { b: round(1.5px) round(up, 1px) }
+<===> calculation-round-one/error
+Error: If strategy is not null, step is required.
+  ,
+1 | a { b: round(1.5px) round(up, 1px) }
+  |                     ^^^^^^^^^^^^^^
+  '
+  input.scss 1:21  root stylesheet
+<===> calculation-round-one/warning
+DEPRECATION WARNING [global-builtin]: In future versions of Sass, round() will be interpreted as a CSS round() calculation. This requires an explicit modulus when rounding numbers with units. If you want to use the Sass function, call math.round() instead.
+
+See https://sass-lang.com/d/import
+
+  ,
+1 | a { b: round(1.5px) round(up, 1px) }
+  |        ^^^^^^^^^^^^
+  '
+    input.scss 1:8  root stylesheet
+
+<===> calculation-pow/input.scss
+a { b: pow(1px, 2) }
+<===> calculation-pow/error
+Error: Expected 1px to have no units.
+  ,
+1 | a { b: pow(1px, 2) }
+  |        ^^^^^^^^^^^
+  '
+  input.scss 1:8  root stylesheet
+<===> calculation-unary/input.scss
+a { b: -calc(1px + 1%) }
+<===> calculation-unary/error
+Error: 1px and 1% have incompatible units.
+  ,
+1 | a { b: -calc(1px + 1%) }
+  |              ^^^^^^^^
+  '
+  input.scss 1:14  root stylesheet
+<===> calculation-plus/input.scss
+a { b: calc(1px + 1%) + 1 }
+<===> calculation-plus/error
+Error: Undefined operation "calc(1px + 1%) + 1".
+  ,
+1 | a { b: calc(1px + 1%) + 1 }
+  |        ^^^^^^^^^^^^^^^^^^
+  '
+  input.scss 1:8  root stylesheet
+<===> calculation-times/input.scss
+a { b: calc(1px + 1%) * 2 }
+<===> calculation-times/error
+Error: Undefined operation "calc(1px + 1%) * 2".
+  ,
+1 | a { b: calc(1px + 1%) * 2 }
+  |        ^^^^^^^^^^^^^^^^^^
+  '
+  input.scss 1:8  root stylesheet
+<===> calculation-equals/input.scss
+a { b: calc(1px + 1%) < 2 }
+<===> calculation-equals/error
+Error: Undefined operation "calc(1px + 1%) < 2".
+  ,
+1 | a { b: calc(1px + 1%) < 2 }
+  |        ^^^^^^^^^^^^^^^^^^
+  '
+  input.scss 1:8  root stylesheet
+<===> call-type/input.scss
+a { b: call(1) }
+<===> call-type/error
+Error: $function: 1 is not a function reference.
+  ,
+1 | a { b: call(1) }
+  |        ^^^^^^^
+  '
+  input.scss 1:8  root stylesheet
+<===> call-type/warning
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use meta.call instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+1 | a { b: call(1) }
+  |        ^^^^^^^
+  '
+    input.scss 1:8  root stylesheet
+
+<===> call-unknown/input.scss
+@use "sass:meta"; a { b: meta.get-function("nope") }
+<===> call-unknown/error
+Error: Function not found: "nope"
+  ,
+1 | @use "sass:meta"; a { b: meta.get-function("nope") }
+  |                          ^^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+  input.scss 1:26  root stylesheet
+<===> call-both/input.scss
+@use "sass:meta"; a { b: meta.get-function("rgb", $css: true, $module: "x") }
+<===> call-both/error
+Error: There is no module with namespace "x".
+  ,
+1 | @use "sass:meta"; a { b: meta.get-function("rgb", $css: true, $module: "x") }
+  |                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+  input.scss 1:26  root stylesheet
+<===> call-mixin/input.scss
+@use "sass:meta"; a { b: meta.get-mixin("nope") }
+<===> call-mixin/error
+Error: Mixin not found: "nope"
+  ,
+1 | @use "sass:meta"; a { b: meta.get-mixin("nope") }
+  |                          ^^^^^^^^^^^^^^^^^^^^^^
+  '
+  input.scss 1:26  root stylesheet
+<===> apply-type/input.scss
+@use "sass:meta"; a { @include meta.apply(1) }
+<===> apply-type/error
+Error: $mixin: 1 is not a mixin reference.
+  ,
+1 | @use "sass:meta"; a { @include meta.apply(1) }
+  |                       ^^^^^^^^^^^^^^^^^^^^^^
+  '
+  input.scss 1:23  root stylesheet
+<===> apply-arguments/input.scss
+@use "sass:meta"; @mixin m { } a { @include meta.apply(meta.get-mixin("m"), 1) }
+<===> apply-arguments/error
+Error: Only 0 arguments allowed, but 1 was passed.
+  ,
+1 | @use "sass:meta"; @mixin m { } a { @include meta.apply(meta.get-mixin("m"), 1) }
+  |                                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ invocation
+  |                          = declaration
+  '
+  input.scss 1:36  m()
+  input.scss 1:36  root stylesheet
+<===> apply-content/input.scss
+@use "sass:meta"; @mixin m { } a { @include meta.apply(meta.get-mixin("m")) { b: c } }
+<===> apply-content/error
+Error: Mixin doesn't accept a content block.
+  ,
+1 | @use "sass:meta"; @mixin m { } a { @include meta.apply(meta.get-mixin("m")) { b: c } }
+  |                                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ invocation
+  |                          = declaration
+  '
+  input.scss 1:36  root stylesheet
+<===> module-functions/input.scss
+@use "sass:meta"; a { b: meta.module-functions("x") }
+<===> module-functions/error
+Error: There is no module with namespace "x".
+  ,
+1 | @use "sass:meta"; a { b: meta.module-functions("x") }
+  |                          ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+  input.scss 1:26  root stylesheet
+<===> load-css-type/input.scss
+@use "sass:meta"; @include meta.load-css(1);
+<===> load-css-type/error
+Error: $url: 1 is not a string.
+  ,
+1 | @use "sass:meta"; @include meta.load-css(1);
+  |                   ^^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+  input.scss 1:19  root stylesheet
+<===> load-css-missing/input.scss
+@use "sass:meta"; @include meta.load-css("nope");
+<===> load-css-missing/error
+Error: Can't find stylesheet to import.
+  ,
+1 | @use "sass:meta"; @include meta.load-css("nope");
+  |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+  input.scss 1:19  root stylesheet
+<===> load-css-with/input.scss
+@use "sass:meta"; @include meta.load-css("nope", $with: 1);
+<===> load-css-with/error
+Error: $with: 1 is not a map.
+  ,
+1 | @use "sass:meta"; @include meta.load-css("nope", $with: 1);
+  |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+  input.scss 1:19  root stylesheet
+<===> content-exists/input.scss
+a { b: content-exists() }
+<===> content-exists/error
+Error: content-exists() may only be called within a mixin.
+  ,
+1 | a { b: content-exists() }
+  |        ^^^^^^^^^^^^^^^^
+  '
+  input.scss 1:8  root stylesheet
+<===> content-exists/warning
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use meta.content-exists instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+1 | a { b: content-exists() }
+  |        ^^^^^^^^^^^^^^^^
+  '
+    input.scss 1:8  root stylesheet
+
+<===> keywords/input.scss
+@use "sass:meta"; a { b: meta.keywords(1) }
+<===> keywords/error
+Error: $args: 1 is not an argument list.
+  ,
+1 | @use "sass:meta"; a { b: meta.keywords(1) }
+  |                          ^^^^^^^^^^^^^^^^
+  '
+  input.scss 1:26  root stylesheet
+<===> unquote-type/input.scss
+a { b: unquote(1) }
+<===> unquote-type/error
+Error: $string: 1 is not a string.
+  ,
+1 | a { b: unquote(1) }
+  |        ^^^^^^^^^^
+  '
+  input.scss 1:8  root stylesheet
+<===> unquote-type/warning
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use string.unquote instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+1 | a { b: unquote(1) }
+  |        ^^^^^^^^^^
+  '
+    input.scss 1:8  root stylesheet
+
+<===> global-in-function/input.scss
+@function f($a: $b, $b: 1) { @return $a } a { b: f() }
+<===> global-in-function/error
+Error: Undefined variable.
+  ,
+1 | @function f($a: $b, $b: 1) { @return $a } a { b: f() }
+  |                 ^^
+  '
+  input.scss 1:17  f()
+  input.scss 1:50  root stylesheet
+<===> recursion-in-default/input.scss
+@mixin m($a: $a) { } @include m;
+<===> recursion-in-default/error
+Error: Undefined variable.
+  ,
+1 | @mixin m($a: $a) { } @include m;
+  |              ^^
+  '
+  input.scss 1:14  m()
+  input.scss 1:22  root stylesheet
+<===> namespace-variable-syntax/input.scss
+a { b: a.$ }
+<===> namespace-variable-syntax/error
+Error: Expected identifier.
+  ,
+1 | a { b: a.$ }
+  |           ^
+  '
+  input.scss 1:11  root stylesheet
+<===> namespace-function-syntax/input.scss
+@use "sass:math"; a { b: math.div }
+<===> namespace-function-syntax/error
+Error: expected "(".
+  ,
+1 | @use "sass:math"; a { b: math.div }
+  |                                  ^
+  '
+  input.scss 1:34  root stylesheet
+<===> variable-in-selector/input.scss
+$a: b; $a { c: d }
+<===> variable-in-selector/error
+Error: expected ":".
+  ,
+1 | $a: b; $a { c: d }
+  |           ^
+  '
+  input.scss 1:11  root stylesheet
+<===> warn-before-error/input.scss
+@warn "first"; a { b: 1/2; c: $x; }
+<===> warn-before-error/error
+Error: Undefined variable.
+  ,
+1 | @warn "first"; a { b: 1/2; c: $x; }
+  |                               ^^
+  '
+  input.scss 1:31  root stylesheet
+<===> warn-before-error/warning
+WARNING: first
+    input.scss 1:1  root stylesheet
+

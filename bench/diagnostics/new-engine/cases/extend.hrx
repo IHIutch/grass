@@ -1,0 +1,252 @@
+<===> basic/input.scss
+.a { b: c } .d { @extend .a; e: f } .g .a { h: i } .j.a:hover { k: l }
+%p { m: n } .q { @extend %p } .r { @extend %p; } %unused { a: b } .s %p { o: p }
+.t { @extend .missing !optional; @extend .a, %p; }
+.chain1 { a: b } .chain2 { @extend .chain1 } .chain3 { @extend .chain2 }
+a.link { b: c } .u { @extend a; } .v { @extend .link } b { @extend .link }
+.w .x { a: b } .y .z { @extend .x } .y > .aa { @extend .x } .bb + .cc { @extend .x }
+.not:not(.a) { a: b } .is:is(.a, .q) { c: d } .has:has(> .a) { e: f } .where:where(.a) { g: h } .nth:nth-child(2n of .a) { i: j }
+.self { &:hover { a: b } .self & { c: d } } .self2 { @extend .self }
+.loop1 { @extend .loop2; a: b } .loop2 { @extend .loop1; c: d }
+<===> basic/output.css
+.a, .t, .d {
+  b: c;
+}
+
+.d {
+  e: f;
+}
+
+.g .a, .g .t, .g .d {
+  h: i;
+}
+
+.j.a:hover, .j.t:hover, .j.d:hover {
+  k: l;
+}
+
+.t, .r, .q {
+  m: n;
+}
+
+.s .t, .s .q, .s .r {
+  o: p;
+}
+
+.chain1, .chain2, .chain3 {
+  a: b;
+}
+
+a.link, a.v, .link.u, b.u, .u.v {
+  b: c;
+}
+
+.w .x, .w .bb + .cc, .w .y > .aa, .w .y .z, .y .w .z {
+  a: b;
+}
+
+.not:not(.a):not(.d):not(.t) {
+  a: b;
+}
+
+.is:is(.a, .d, .t, .q) {
+  c: d;
+}
+
+.has:has(> .a, > .d, > .t) {
+  e: f;
+}
+
+.where:where(.a, .d, .t) {
+  g: h;
+}
+
+.nth:nth-child(2n of .a, .d, .t) {
+  i: j;
+}
+
+.self:hover, .self2:hover {
+  a: b;
+}
+.self .self, .self2 .self, .self .self2, .self2 .self2 {
+  c: d;
+}
+
+.loop1, .loop2 {
+  a: b;
+}
+
+.loop2, .loop1 {
+  c: d;
+}
+<===> blocks/input.scss
+@media print { .a { b: c } .d { @extend .a } .e { f: g; @extend %in; } %in { h: i } }
+.x { .y & { a: b } &-z { @extend .x; c: d } @at-root .w { @extend .x } }
+@mixin m { @extend %shared; } .one { @include m } .two { @include m; a: b } %shared { c: d; .n & { e: f } &:hover { g: h } }
+@each $i in a b { .btn-#{$i} { @extend %btn; @extend .base-#{$i} !optional; } } %btn { i: j } .base-a { k: l }
+<===> blocks/output.css
+@media print {
+  .a, .d {
+    b: c;
+  }
+  .e {
+    f: g;
+  }
+  .e {
+    h: i;
+  }
+}
+.y .x, .y .w, .y .x-z {
+  a: b;
+}
+.x-z {
+  c: d;
+}
+.two {
+  a: b;
+}
+
+.one, .two {
+  c: d;
+}
+.n .one, .n .two {
+  e: f;
+}
+.one:hover, .two:hover {
+  g: h;
+}
+
+.btn-a, .btn-b {
+  i: j;
+}
+
+.base-a, .btn-a {
+  k: l;
+}
+<===> trims/input.scss
+.a, .b { c: d } .b { @extend .a } .a .a { e: f } .g.a, .g .a { h: i } .j .b { @extend .a }
+.k > .l { a: b } .m .n { @extend .l } .m > .o { @extend .l } .k .p { @extend .l } .k > .q { @extend .l }
+.r ~ .s { a: b } .t + .u { @extend .s } .t ~ .v { @extend .s } .r + .w { @extend .s }
+#id .x { a: b } #id .y { @extend .x } #other .z { @extend .x }
+li.a1 { a: b } li.a1 a { c: d } .a2 { @extend li } .a3 .a4 { @extend .a1 }
+.long1 .long2 .long3 { a: b } .p1 .p2 .p3 { @extend .long3 } .p4 .long2 .p5 { @extend .long3 }
+.combined.with { a: b } .c1 { @extend .combined } .c2 { @extend .with } .c1.c2 { c: d }
+.ps::before { a: b } .pt { @extend .ps } .pu:hover { @extend .ps } .pv::before { @extend .ps; }
+:root .rt { a: b } :root .ru { @extend .rt } .theme:root .rv { @extend .rt }
+<===> trims/output.css
+.a, .j .b, .b {
+  c: d;
+}
+
+.a .a, .b .a, .a .b, .b .b {
+  e: f;
+}
+
+.g.a, .g.b, .g .a, .g .b {
+  h: i;
+}
+
+.k > .l, .k > .q, .k > .p, .k.m > .o, .m .k > .n {
+  a: b;
+}
+
+.r ~ .s, .r + .w, .r ~ .t ~ .v, .t ~ .r ~ .v, .r.t ~ .v, .r ~ .t + .u, .r.t + .u {
+  a: b;
+}
+
+#id .x, #id #other .z, #other #id .z, #id .y {
+  a: b;
+}
+
+li.a1, .a3 li.a4, .a1.a2, .a3 .a2.a4 {
+  a: b;
+}
+
+li.a1 a, .a3 li.a4 a, .a1.a2 a, .a3 .a2.a4 a {
+  c: d;
+}
+
+.long1 .long2 .long3, .long1 .p4 .long2 .p5, .p4 .long1 .long2 .p5, .long1 .long2 .p1 .p2 .p3, .p1 .p2 .long1 .long2 .p3 {
+  a: b;
+}
+
+.combined.with, .combined.c2, .with.c1, .c1.c2 {
+  a: b;
+}
+
+.c1.c2 {
+  c: d;
+}
+
+.ps::before, .pv::before, .pu:hover::before, .pt::before {
+  a: b;
+}
+
+:root .rt, .theme:root .rv, :root .ru {
+  a: b;
+}
+<===> comments-and-line-breaks/input.scss
+.a,
+.b { c: d } .e { @extend .a } .f { @extend .b }
+.g,
+.h .a { i: j }
+.k { @extend .a;
+}
+<===> comments-and-line-breaks/output.css
+.a, .k, .e,
+.b,
+.f {
+  c: d;
+}
+
+.g,
+.h .a,
+.h .k,
+.h .e {
+  i: j;
+}
+<===> across-modules/input.scss
+@use "library";
+@use "other";
+.mine { @extend .library; @extend %placeholder; }
+.library { own: 1 }
+<===> across-modules/output.css
+.deep, .uses {
+  x: y;
+}
+
+.library, .mine {
+  deeper: yes;
+}
+
+.library, .mine {
+  a: b;
+}
+
+.mine {
+  c: d;
+}
+
+.inside {
+  e: f;
+}
+
+.library, .mine {
+  not: extended;
+}
+
+.library, .mine {
+  own: 1;
+}
+<===> across-modules/_library.scss
+@forward "deep";
+.library { a: b } %placeholder { c: d } .uses { @extend .deep; } %-private { e: f } .inside { @extend %-private }
+<===> across-modules/_deep.scss
+.deep { x: y } .library { deeper: yes }
+<===> across-modules/_other.scss
+.library { not: extended }
+<===> compressed/input.scss
+.a,
+.b { c: d } .e { @extend .a } .f > .g { @extend .b } %x { a: b } .y { @extend %x }
+<===> compressed/output.css
+.a,.e,.b,.f>.g{c:d}.y{a:b}

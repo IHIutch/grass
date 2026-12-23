@@ -1,0 +1,625 @@
+<===> media/input.scss
+$w: 600px; $q: "screen and (color)"; $type: print;
+@media screen and (min-width: $w) { a { b: c } @media (max-width: $w * 2) { a { d: e } } @media print { a { f: g } } }
+@media #{$q} { a { b: c } }
+@media #{$type}, not screen and (color) { a { b: c } }
+a { @media screen { b: c; @media (color) { d: e } } @media not print { f: g; @media screen { h: i } } }
+@media screen, print { a { b: c } @media (color), (monochrome) { a { d: e } } }
+@media only screen { a { b: c } @media screen { a { d: e } } @media only screen { a { f: g } } }
+@media not screen { a { b: c } @media screen { a { d: e } } @media not screen { a { f: g } } @media not print { a { h: i } } @media print { a { j: k } } @media all { a {l: m} } }
+@media not screen and (color) { a { b: c } @media not screen { a { d: e } } @media screen { a { f: g } } @media (color) { a {h: i} } }
+@media all { a { b: c } @media all and (color) { a { d: e } } @media screen { a { f: g } } }
+@media ((min-width: 1px) and (max-width: 2px)) or (color) { a { b: c } }
+@media (color) or (grid) { a { b: c } @media (a) { a { d: e } } }
+@media not (color) { a { b: c } @media (a) { a { d: e } } }
+@media (100px <= width <= $w) { a { b: c } }
+@media (width >= 100px) and (100px < width) { a { b: c } }
+@media (min-width: calc(1px + 1em)) and (aspect-ratio: 16/9) { a { b: c } }
+@media SCREEN AND (COLOR) { a { b: c } @media Screen { a { d: e } } }
+@media (min-resolution: 1.5dppx), (-webkit-min-device-pixel-ratio: 1.5) { a { b: c } }
+@media (-ms-high-contrast: none), (prefers-reduced-motion) { a { b: c } }
+@media print { @page { margin: 1cm } @font-face { a: b } }
+@media (color) { } @media (color) { a { } }
+@media screen /* c */ and (color) { a { b: c } }
+<===> media/output.css
+@media screen and (min-width: 600px) {
+  a {
+    b: c;
+  }
+}
+@media screen and (min-width: 600px) and (max-width: 1200px) {
+  a {
+    d: e;
+  }
+}
+@media screen and (color) {
+  a {
+    b: c;
+  }
+}
+@media print, not screen and (color) {
+  a {
+    b: c;
+  }
+}
+@media screen {
+  a {
+    b: c;
+  }
+}
+@media screen and (color) {
+  a {
+    d: e;
+  }
+}
+@media not print {
+  a {
+    f: g;
+  }
+}
+@media screen {
+  a {
+    h: i;
+  }
+}
+
+@media screen, print {
+  a {
+    b: c;
+  }
+}
+@media screen and (color), screen and (monochrome), print and (color), print and (monochrome) {
+  a {
+    d: e;
+  }
+}
+@media only screen {
+  a {
+    b: c;
+  }
+}
+@media only screen {
+  a {
+    d: e;
+  }
+}
+@media only screen {
+  a {
+    f: g;
+  }
+}
+@media not screen {
+  a {
+    b: c;
+  }
+}
+@media not screen {
+  a {
+    f: g;
+  }
+  @media not print {
+    a {
+      h: i;
+    }
+  }
+}
+@media print {
+  a {
+    j: k;
+  }
+}
+@media not screen {
+  @media all {
+    a {
+      l: m;
+    }
+  }
+}
+@media not screen and (color) {
+  a {
+    b: c;
+  }
+}
+@media not screen and (color) {
+  a {
+    d: e;
+  }
+  @media screen {
+    a {
+      f: g;
+    }
+  }
+  @media (color) {
+    a {
+      h: i;
+    }
+  }
+}
+@media all {
+  a {
+    b: c;
+  }
+}
+@media all and (color) {
+  a {
+    d: e;
+  }
+}
+@media screen {
+  a {
+    f: g;
+  }
+}
+@media ((min-width: 1px) and (max-width: 2px)) or (color) {
+  a {
+    b: c;
+  }
+}
+@media (color) or (grid) {
+  a {
+    b: c;
+  }
+  @media (a) {
+    a {
+      d: e;
+    }
+  }
+}
+@media not (color) {
+  a {
+    b: c;
+  }
+}
+@media (not (color)) and (a) {
+  a {
+    d: e;
+  }
+}
+@media (100px <= width <= 600px) {
+  a {
+    b: c;
+  }
+}
+@media (width >= 100px) and (100px < width) {
+  a {
+    b: c;
+  }
+}
+@media (min-width: calc(1px + 1em)) and (aspect-ratio: 16/9) {
+  a {
+    b: c;
+  }
+}
+@media SCREEN and (COLOR) {
+  a {
+    b: c;
+  }
+}
+@media SCREEN and (COLOR) {
+  a {
+    d: e;
+  }
+}
+@media (min-resolution: 1.5dppx), (-webkit-min-device-pixel-ratio: 1.5) {
+  a {
+    b: c;
+  }
+}
+@media (-ms-high-contrast: none), (prefers-reduced-motion) {
+  a {
+    b: c;
+  }
+}
+@media print {
+  @page {
+    margin: 1cm;
+  }
+  @font-face {
+    a: b;
+  }
+}
+@media screen and (color) {
+  a {
+    b: c;
+  }
+}
+<===> media-compressed/input.scss
+@media screen and (min-width: 1px), print and (color) { a { b: c } @media (max-width: 2px) { a { d: e } } }
+@media not screen, (width > 1px) { a { b: c; > d { e: f } } } @media (a) or (b) { a { b: c } } @media not (a) { a { b: c } } @media only screen { a { b: c } }
+@supports (a: b) and (not (c: d)) { a { b: c; } } /* gone */ /*! stays */ @import "a.css"; @font-face { a: b; c: d }
+a, b > c + d ~ e f { g: 1, 2 3; h: 0.5 -0.25px; } a:not(.b, .c) { --x: { a: b }; --y: a  b; } @keyframes k { from, 50% { a: b } to { c: d } }
+a { b: "c'd", 'e"f'; } a { } a{b:c;/* d */} [a="b c"], [a=b] , a::before { content: "\201c"; } é { b: c }
+<===> media-compressed/output.css
+﻿@import"a.css";@media screen and (min-width: 1px),print and (color){a{b:c}}@media screen and (min-width: 1px)and (max-width: 2px),print and (color)and (max-width: 2px){a{d:e}}@media not screen,(width > 1px){a{b:c}a>d{e:f}}@media(a)or (b){a{b:c}}@media not (a){a{b:c}}@media only screen{a{b:c}}@supports(a: b) and (not (c: d)){a{b:c}}/*! stays */@font-face{a:b;c:d}a,b>c+d~e f{g:1,2 3;h:.5 -0.25px}a:not(.b,.c){--x: { a: b };--y: a b}@keyframes k{from,50%{a:b}to{c:d}}a{b:"c'd",'e"f'}a{b:c}[a="b c"],[a=b],a::before{content:"“"}é{b:c}
+<===> supports/input.scss
+$p: display; $v: grid;
+@supports (#{$p}: $v) { a { b: c } }
+@supports ($p: $v) and (not (a: 1 + 2)) { a { b: c } }
+@supports (a: b) or (c: d) or (e: f) { a { b: c } }
+@supports not (a: b) { a { b: c } }
+@supports #{"(a: b)"} { a { b: c } }
+@supports #{"(a: b)"} and (c: d) { a { b: c } }
+@supports selector(a > b) { a { b: c } }
+@supports ((a: b) and (c: d)) or (e: f) { a { b: c } }
+@supports (--a: b) { a { b: c } }
+@supports (a b) { a { b: c } }
+@supports font-tech(color-COLRv1) and (a: b) { a { b: c } }
+a { @supports (a: b) { c: d; @media print { e: f } } }
+<===> supports/output.css
+@supports (display: grid) {
+  a {
+    b: c;
+  }
+}
+@supports (display: grid) and (not (a: 3)) {
+  a {
+    b: c;
+  }
+}
+@supports (a: b) or (c: d) or (e: f) {
+  a {
+    b: c;
+  }
+}
+@supports not (a: b) {
+  a {
+    b: c;
+  }
+}
+@supports (a: b) {
+  a {
+    b: c;
+  }
+}
+@supports (a: b) and (c: d) {
+  a {
+    b: c;
+  }
+}
+@supports selector(a > b) {
+  a {
+    b: c;
+  }
+}
+@supports ((a: b) and (c: d)) or (e: f) {
+  a {
+    b: c;
+  }
+}
+@supports (--a: b) {
+  a {
+    b: c;
+  }
+}
+@supports (a b) {
+  a {
+    b: c;
+  }
+}
+@supports font-tech(color-COLRv1) and (a: b) {
+  a {
+    b: c;
+  }
+}
+@supports (a: b) {
+  a {
+    c: d;
+  }
+  @media print {
+    a {
+      e: f;
+    }
+  }
+}
+<===> at-root/input.scss
+.a { @at-root { .b { c: d } } @at-root .c { d: e } &-x { @at-root #{&}-y { f: g } } @at-root .d & { h: i } }
+@media print { .a { b: c; @at-root (without: media) { d: e } @at-root (with: rule) { f: g } @at-root (without: all) { .x { h: i } } @at-root (without: rule) { .y { j: k } } @at-root (with: media) { .z { l: m } } } }
+@supports (a: b) { @media print { .a { @at-root (without: supports) { c: d } @at-root (without: media supports) { e: f } @at-root (without: "media") { g: h } } } }
+.a { @at-root (without: #{"rule"}) { .b { c: d } } }
+@layer x { .a { @at-root (without: layer) { b: c } } }
+.p { .q { @at-root { .r & { a: b } } @at-root & { c: d } } }
+@font-face { @at-root (without: font-face) { a { b: c } } }
+<===> at-root/output.css
+.b {
+  c: d;
+}
+
+.c {
+  d: e;
+}
+
+.a-x-y {
+  f: g;
+}
+
+.d .a {
+  h: i;
+}
+
+@media print {
+  .a {
+    b: c;
+  }
+}
+.a {
+  d: e;
+}
+.a {
+  f: g;
+}
+.x {
+  h: i;
+}
+
+@media print {
+  .y {
+    j: k;
+  }
+  .z {
+    l: m;
+  }
+}
+@supports (a: b) {
+  .a {
+    g: h;
+  }
+}
+@media print {
+  .a {
+    c: d;
+  }
+}
+.a {
+  e: f;
+}
+.b {
+  c: d;
+}
+
+@layer x {}
+.a {
+  b: c;
+}
+.r .p .q {
+  a: b;
+}
+
+.p .q {
+  c: d;
+}
+
+@font-face {}
+a {
+  b: c;
+}
+<===> keyframes/input.scss
+$n: spin; $p: 50%;
+@keyframes #{$n} { from { a: b } #{$p} { c: d } 33.3% , 66.6% { e: f } to { g: h } }
+@-webkit-keyframes x { 0% { a: b } 100% { c: d } }
+.a { @keyframes inner { FROM { a: b } 1e2% { c: d } } b: c; }
+@keyframes y { @each $i in 10 20 { #{$i * 1%} { a: $i } } @media print { a: b } }
+<===> keyframes/output.css
+@keyframes spin {
+  from {
+    a: b;
+  }
+  50% {
+    c: d;
+  }
+  33.3%, 66.6% {
+    e: f;
+  }
+  to {
+    g: h;
+  }
+}
+@-webkit-keyframes x {
+  0% {
+    a: b;
+  }
+  100% {
+    c: d;
+  }
+}
+@keyframes inner {
+  from {
+    a: b;
+  }
+  1e2% {
+    c: d;
+  }
+}
+.a {
+  b: c;
+}
+
+@keyframes y {
+  10% {
+    a: 10;
+  }
+  20% {
+    a: 20;
+  }
+  @media print {
+    a: b;
+  }
+}
+<===> others/input.scss
+@charset "utf-8";
+$x: 1;
+@page :first { margin: $x * 1cm; @top-left { content: "a" } }
+@layer base, theme;
+@layer base { a { b: c } }
+@container name (min-width: 1px) { a { b: c } }
+@container (min-width: #{$x}px) { a { b: c } }
+a { @container (width > 1px) { b: c } @layer x { d: e } }
+@property --x { syntax: "<length>"; inherits: false; initial-value: 1px }
+@counter-style x { system: cyclic; symbols: "\1F44D"; suffix: " " }
+@font-feature-values Font One { @styleset { nice-style: 12 } }
+@namespace svg url(http://www.w3.org/2000/svg);
+@unknown foo $x "bar" #{$x + 1} { a: b; c { d: e } }
+@unknown; @unknown foo;
+@-moz-document url-prefix() { a { b: c } }
+@-moz-document url(http://a.b), domain(c.d) { a { b: c } }
+@tailwind base; @apply --mixin;
+a { @apply foo bar; @unknown; @unknown { b: c } @unknown { d { e: f } } }
+@font-face { font-family: "A"; src: url(a.woff2) format("woff2"), url("a.woff") format("woff"); unicode-range: U+0000-00FF, U+0131; }
+@starting-style { a { b: c } } a { @starting-style { b: c } }
+@scope (.a) to (.b) { c { d: e } }
+@view-transition { navigation: auto }
+@viewport { width: device-width }
+@#{"media"} print { a { b: c } }
+@function --f(--a) { result: var(--a); }
+<===> others/output.css
+@charset "UTF-8";
+@page :first {
+  margin: 1cm;
+  @top-left {
+    content: "a";
+  }
+}
+@layer base, theme;
+@layer base {
+  a {
+    b: c;
+  }
+}
+@container name (min-width: 1px) {
+  a {
+    b: c;
+  }
+}
+@container (min-width: 1px) {
+  a {
+    b: c;
+  }
+}
+@container (width > 1px) {
+  a {
+    b: c;
+  }
+}
+@layer x {
+  a {
+    d: e;
+  }
+}
+
+@property --x {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 1px;
+}
+@counter-style x {
+  system: cyclic;
+  symbols: "👍";
+  suffix: " ";
+}
+@font-feature-values Font One {
+  @styleset {
+    nice-style: 12;
+  }
+}
+@namespace svg url(http://www.w3.org/2000/svg);
+@unknown foo $x "bar" 2 {
+  a: b;
+  c {
+    d: e;
+  }
+}
+@unknown;
+@unknown foo;
+@-moz-document url-prefix() {
+  a {
+    b: c;
+  }
+}
+@-moz-document url(http://a.b), domain(c.d) {
+  a {
+    b: c;
+  }
+}
+@tailwind base;
+@apply --mixin;
+a {
+  @apply foo bar;
+  @unknown;
+}
+@unknown {
+  a {
+    b: c;
+  }
+}
+@unknown {
+  a d {
+    e: f;
+  }
+}
+
+@font-face {
+  font-family: "A";
+  src: url(a.woff2) format("woff2"), url("a.woff") format("woff");
+  unicode-range: U+0000-00FF, U+0131;
+}
+@starting-style {
+  a {
+    b: c;
+  }
+}
+@starting-style {
+  a {
+    b: c;
+  }
+}
+
+@scope (.a) to (.b) {
+  c {
+    d: e;
+  }
+}
+@view-transition {
+  navigation: auto;
+}
+@viewport {
+  width: device-width;
+}
+@media print {
+  a {
+    b: c;
+  }
+}
+@function --f(--a) {
+  result: var(--a);
+}
+<===> others/warning
+DEPRECATION WARNING [moz-document]: @-moz-document is deprecated and support will be removed in Dart Sass 2.0.0.
+
+For details, see https://sass-lang.com/d/moz-document.
+
+   ,
+16 | @-moz-document url(http://a.b), domain(c.d) { a { b: c } }
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   '
+    input.scss 16:1  root stylesheet
+
+<===> css-imports/input.scss
+a { b: c } @import url(late.css);
+a { @import url(nested.css); }
+@import "//a.b/c", "g.css", "http://d.e/f" print;
+@media print { @import "h.css"; }
+<===> css-imports/output.css
+@import url(late.css);
+@import "//a.b/c";
+@import "g.css";
+@import "http://d.e/f" print;
+a {
+  b: c;
+}
+
+a {
+  @import url(nested.css);
+}
+
+@media print {
+  @import "h.css";
+}

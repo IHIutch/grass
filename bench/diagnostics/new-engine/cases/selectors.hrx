@@ -1,0 +1,486 @@
+<===> nesting/input.scss
+.a { &.b { c: d } & .e { c: d } &-f { c: d } &:hover, &::before { c: d } > g { c: d } + h { c: d } ~ i, j { c: d } .k & { c: d } .l &.m { c: d } :not(&) { c: d } & + & { c: d } & > & { c: d } &__n { &--o { c: d } } * { c: d } &[p] { c: d } &#{"-q"} { c: d } #{&}-r { c: d } }
+.a, .b { .c, .d & { e: f } &-g, > h { i: j } }
+a { &:is(b, c > d) { e: f } &:nth-child(2n + 1 of .x) { e: f } &:where(&) { g: h } }
+.a { b: c; .d { e: f } g: h; .i { j: k } @media print { l: m } n: o; }
+.outer { .x { } .y { a: b } /* only a comment */ .z { /* inside */ } }
+a { b { c { d: e } } } a b { c: d; e { f: g } }
+@mixin m { &:focus { a: b } } .n { @include m; } .o { .p & { @include m } }
+$s: ".q > .r"; #{$s} { a: b; #{"&"} { c: d } } #{".s, .t"} { u { a: b } }
+.a:not(.b):hover > .c ~ .d + .e, .f *, *|*, a|b, |c, *|d { a: b }
+.with-comment /* x */ .y, // z
+.w { a: b }
+<===> nesting/output.css
+.a.b {
+  c: d;
+}
+.a .e {
+  c: d;
+}
+.a-f {
+  c: d;
+}
+.a:hover, .a::before {
+  c: d;
+}
+.a > g {
+  c: d;
+}
+.a + h {
+  c: d;
+}
+.a ~ i, .a j {
+  c: d;
+}
+.k .a {
+  c: d;
+}
+.l .a.m {
+  c: d;
+}
+:not(.a) {
+  c: d;
+}
+.a + .a {
+  c: d;
+}
+.a > .a {
+  c: d;
+}
+.a__n--o {
+  c: d;
+}
+.a * {
+  c: d;
+}
+.a[p] {
+  c: d;
+}
+.a-q {
+  c: d;
+}
+.a .a-r {
+  c: d;
+}
+
+.a .c, .d .a, .b .c, .d .b {
+  e: f;
+}
+.a-g, .a > h, .b-g, .b > h {
+  i: j;
+}
+
+a:is(b, c > d) {
+  e: f;
+}
+a:nth-child(2n+1 of .x) {
+  e: f;
+}
+a:where(a) {
+  g: h;
+}
+
+.a {
+  b: c;
+}
+.a .d {
+  e: f;
+}
+.a {
+  g: h;
+}
+.a .i {
+  j: k;
+}
+@media print {
+  .a {
+    l: m;
+  }
+}
+.a {
+  n: o;
+}
+
+.outer .y {
+  a: b;
+}
+.outer { /* only a comment */ }
+.outer .z { /* inside */ }
+
+a b c {
+  d: e;
+}
+
+a b {
+  c: d;
+}
+a b e {
+  f: g;
+}
+
+.n:focus {
+  a: b;
+}
+
+.p .o:focus {
+  a: b;
+}
+
+.q > .r {
+  a: b;
+}
+.q > .r {
+  c: d;
+}
+
+.s u, .t u {
+  a: b;
+}
+
+.a:not(.b):hover > .c ~ .d + .e, .f *, *|*, a|b, |c, *|d {
+  a: b;
+}
+
+.with-comment .y,
+.w {
+  a: b;
+}
+<===> spelling/input.scss
+A.B#C[D="e"]:HOVER::BEFORE { a: b } a:Not(.x) { a: b } a:NTH-CHILD(ODD) { a: b }
+a:nth-child(2n+1), a:nth-child( 2n - 1 ), a:nth-child(-n+3), a:nth-last-child(even), a:nth-of-type(3), a:nth-child(+n), a:nth-child(n of a, b) { a: b }
+[a], [a=b], [a="b"], [a='b'], [a="b c"], [a~=b], [a|=b], [a^=b], [a$=b], [a*=b], [a="b" i], [a=b I], [ a = "1b" ], [a|b=c], [*|a], [|a] { c: d }
+a>b, a >b, a> b, a  b, a+b, a~b { c: d }
+a::part(foo bar), a:lang(en, fr), ::slotted(.a), :host(.a), :host-context(.b) c, a::after:hover, ::-webkit-scrollbar, a:not(:hover, :focus), a:has(> b), :has(+ c, ~ d) { e: f }
+a:unknown(foo, bar baz), a:unknown(  x  ), .\31 a, .é, #é-ü { c: d }
+.a.b.a, .a, .a, .b { c: d }
+.sm\:a\/b, .\[a\=b\], .\@x, .a\,b { c: d }
+<===> spelling/output.css
+@charset "UTF-8";
+A.B#C[D=e]:HOVER::BEFORE {
+  a: b;
+}
+
+a:Not(.x) {
+  a: b;
+}
+
+a:NTH-CHILD(ODD) {
+  a: b;
+}
+
+a:nth-child(2n+1), a:nth-child(2n-1), a:nth-child(-n+3), a:nth-last-child(even), a:nth-of-type(3), a:nth-child(+n), a:nth-child(n of a, b) {
+  a: b;
+}
+
+[a], [a=b], [a=b], [a=b], [a="b c"], [a~=b], [a|=b], [a^=b], [a$=b], [a*=b], [a=b i], [a=b I], [a="1b"], [a|b=c], [*|a], [|a] {
+  c: d;
+}
+
+a > b, a > b, a > b, a b, a + b, a ~ b {
+  c: d;
+}
+
+a::part(foo bar), a:lang(en, fr), ::slotted(.a), :host(.a), :host-context(.b) c, a::after:hover, ::-webkit-scrollbar, a:not(:hover, :focus), a:has(> b), :has(+ c, ~ d) {
+  e: f;
+}
+
+a:unknown(foo, bar baz), a:unknown(x), .\31 a, .é, #é-ü {
+  c: d;
+}
+
+.a.b.a, .a, .a, .b {
+  c: d;
+}
+
+.sm\:a\/b, .\[a\=b\], .\@x, .a\,b {
+  c: d;
+}
+<===> functions/input.scss
+@use "sass:selector";
+a {
+  append: selector.append(".a", ".b"), selector.append(".a", "-b"), selector.append("a, b", ".c, .d"), selector.append(".a .b", ":hover"), selector.append(".a", ".b", "__c"), selector.append(".a", ".b .c");
+  nest: selector.nest(".a", ".b"), selector.nest(".a, .b", "&:hover, .c"), selector.nest(".a", "> .b"), selector.nest(".a", ".b &"), selector.nest(a b, c), selector.nest((a b, c d), "e"), selector.nest(".a", "&-b", "&.c");
+  extend: selector.extend(".a .b", ".b", ".c"), selector.extend(".a.b", ".a", ".c"), selector.extend(".a .b", ".a", ".x .y"), selector.extend(".a", ".z", ".c"), selector.extend("a.b", ".b", "c"), selector.extend(".a.b", ".a.b", ".c"), selector.extend(".a, .b", ".a, .b", ".c"), selector.extend(".a > .b", ".b", ".c > .d"), selector.extend(".a + .b", ".b", ".c ~ .d"), selector.extend(":not(.a)", ".a", ".b"), selector.extend(":is(.a)", ".a", ".b .c"), selector.extend("a:not(.a)", ".a", ".b.c");
+  replace: selector.replace(".a .b", ".b", ".c"), selector.replace(".a.b", ".a", ".c"), selector.replace(".a, .b", ".a", ".c"), selector.replace(".a", ".z", ".c"), selector.replace(".a.b", ".a.b", ".c .d"), selector.replace(":not(.a)", ".a", ".b");
+  unify: selector.unify(".a", ".b"), selector.unify("a", "b") == null, selector.unify("a.b", ".c"), selector.unify(".a .b", ".c .d"), selector.unify("*", "a"), selector.unify("a|b", "*|b"), selector.unify("*|b", "c"), selector.unify("|a", "a"), selector.unify("*|*", "a|*"), selector.unify("*", ".a"), selector.unify("a", "a.b"), selector.unify("#a", "#b") == null, selector.unify("#a", "#a.b"), selector.unify(".a::before", ".b::before"), selector.unify(".a::before", ".b::after") == null, selector.unify(".a:hover", ".b:focus"), selector.unify(".a > .b", ".c > .d"), selector.unify(".a > .b", ".c .d"), selector.unify(".a + .b", ".c ~ .d"), selector.unify(".a ~ .b", ".c ~ .d"), selector.unify(".a + .b", ".c + .d"), selector.unify(".a > .b", ".c + .d"), selector.unify(":host", ".a") == null, selector.unify(":host(.a)", ":host(.b)"), selector.unify(":root .a", ":root .b"), selector.unify(".x:root .a", ".y:root .b"), selector.unify("#x .a", "#y .b"), selector.unify("#x .a", "#x .b"), selector.unify(".a .b .c", ".a .d .c");
+  super: selector.is-superselector(".a", ".a.b"), selector.is-superselector(".a.b", ".a"), selector.is-superselector("a", "b a"), selector.is-superselector("b a", "a"), selector.is-superselector("a b", "a > b"), selector.is-superselector("a > b", "a b"), selector.is-superselector("a ~ b", "a + b"), selector.is-superselector("a + b", "a ~ b"), selector.is-superselector("a, b", "a"), selector.is-superselector("a", "a, b"), selector.is-superselector("*", ".a"), selector.is-superselector("*", "a"), selector.is-superselector(":is(.a, .b)", ".a"), selector.is-superselector(":is(.a, .b)", ".c"), selector.is-superselector(".a", ":is(.a.b, .a.c)"), selector.is-superselector(":not(.a)", ":not(.a.b)"), selector.is-superselector(":not(.a.b)", ":not(.a)"), selector.is-superselector(":not(a)", "b"), selector.is-superselector(":not(#a)", "#b"), selector.is-superselector(".a", ".a::before"), selector.is-superselector("::before", ".a::before"), selector.is-superselector(".a::before", "::before"), selector.is-superselector(":has(.a)", ":has(.a.b)"), selector.is-superselector(":nth-child(2 of .a)", ":nth-child(2 of .a.b)"), selector.is-superselector(":nth-child(2 of .a)", ":nth-child(3 of .a.b)"), selector.is-superselector("a b c", "a x b c"), selector.is-superselector("a > b c", "a > b > c"), selector.is-superselector("a b", "a c > b"), selector.is-superselector("a > b", "a > c b"), selector.is-superselector("a + b c", "a + b x c"), selector.is-superselector(":slotted(.a)", ":slotted(.a.b)"), selector.is-superselector(":where(.a)", ".a.b"), selector.is-superselector("a|b", "b"), selector.is-superselector("*|b", "b"), selector.is-superselector(":hover", ":HOVER"), selector.is-superselector("a b", "a b, a c b");
+  simple: selector.simple-selectors("a.b#c:hover"), selector.simple-selectors(".a:not(.b.c)"), selector.simple-selectors("*");
+  parse: selector.parse(".a .b, .c"), selector.parse((".a" ".b", ".c")), selector.parse(".a > .b"), selector.parse(a b);
+  old: selector-append(".a", ".b"), selector-nest("a", "b"), selector-unify(".a", ".b"), is-superselector("a", "a.b"), simple-selectors("a.b"), selector-parse("a b"), selector-replace(".a", ".a", ".b"), selector-extend(".a", ".a", ".b");
+}
+.x, .y > .z { a: &; b: nth(&, 1); c: length(&); @if & { d: e } }
+@if not & { top { no: parent } }
+<===> functions/output.css
+a {
+  append: .a.b, .a-b, a.c, a.d, b.c, b.d, .a .b:hover, .a.b__c, .a.b .c;
+  nest: .a .b, .a:hover, .a .c, .b:hover, .b .c, .a > .b, .b .a, a b c, a b e, c d e, .a-b.c;
+  extend: .a .b, .a .c, .a.b, .b.c, .a .b, .x .y .b, .a, a.b, .a.b, .c, .a, .c, .b, .a > .b, .a.c > .d, .a + .b, .c ~ .a + .d, .c.a + .d, :not(.a):not(.b), :is(.a, .b .c), a:not(.a):not(.b.c);
+  replace: .a .c, .b.c, .c, .b, .a, .c .d, :not(.b);
+  unify: .a.b, true, a.b.c, .a .c .b.d, .c .a .b.d, a, a|b, a|*, .a, a.b, true, #a.b, .a.b::before, true, .a.b:hover:focus, .a.c > .b.d, .c .a > .b.d, .c ~ .a + .b.d, .c.a + .b.d, .a ~ .c ~ .b.d, .c ~ .a ~ .b.d, .a.c ~ .b.d, .a.c + .b.d, .a > .c + .b.d, true, :host(.a):host(.b), :root .a.b, .x.y:root .a.b, #x #y .a.b, #y #x .a.b, #x .a.b, .a .b .d .c, .a .d .b .c;
+  super: true, false, true, false, true, false, true, false, true, false, true, true, true, false, true, false, true, true, true, false, true, false, true, true, false, true, true, true, false, true, false, true, false, true, false, true;
+  simple: a, .b, #c, :hover, .a, :not(.b.c), *;
+  parse: .a .b, .c, .a .b, .c, .a > .b, a b;
+  old: .a.b, a b, .a.b, true, a, .b, a b, .b, .a, .b;
+}
+
+.x, .y > .z {
+  a: .x, .y > .z;
+  b: .x;
+  c: 2;
+  d: e;
+}
+
+top {
+  no: parent;
+}
+<===> functions/warning
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use selector.append instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+   ,
+11 |   old: selector-append(".a", ".b"), selector-nest("a", "b"), selector-unify(".a", ".b"), is-superselector("a", "a.b"), simple-selectors("a.b"), selector-parse("a b"), selector-replace(".a", ".a", ".b"), selector-extend(".a", ".a", ".b");
+   |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   '
+    input.scss 11:8  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use selector.nest instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+   ,
+11 |   old: selector-append(".a", ".b"), selector-nest("a", "b"), selector-unify(".a", ".b"), is-superselector("a", "a.b"), simple-selectors("a.b"), selector-parse("a b"), selector-replace(".a", ".a", ".b"), selector-extend(".a", ".a", ".b");
+   |                                     ^^^^^^^^^^^^^^^^^^^^^^^
+   '
+    input.scss 11:37  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use selector.unify instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+   ,
+11 |   old: selector-append(".a", ".b"), selector-nest("a", "b"), selector-unify(".a", ".b"), is-superselector("a", "a.b"), simple-selectors("a.b"), selector-parse("a b"), selector-replace(".a", ".a", ".b"), selector-extend(".a", ".a", ".b");
+   |                                                              ^^^^^^^^^^^^^^^^^^^^^^^^^^
+   '
+    input.scss 11:62  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use selector.is-superselector instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+   ,
+11 |   old: selector-append(".a", ".b"), selector-nest("a", "b"), selector-unify(".a", ".b"), is-superselector("a", "a.b"), simple-selectors("a.b"), selector-parse("a b"), selector-replace(".a", ".a", ".b"), selector-extend(".a", ".a", ".b");
+   |                                                                                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   '
+    input.scss 11:90  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use selector.simple-selectors instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+   ,
+11 |   old: selector-append(".a", ".b"), selector-nest("a", "b"), selector-unify(".a", ".b"), is-superselector("a", "a.b"), simple-selectors("a.b"), selector-parse("a b"), selector-replace(".a", ".a", ".b"), selector-extend(".a", ".a", ".b");
+   |                                                                                                                        ^^^^^^^^^^^^^^^^^^^^^^^
+   '
+    input.scss 11:120  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use selector.parse instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+   ,
+11 |   old: selector-append(".a", ".b"), selector-nest("a", "b"), selector-unify(".a", ".b"), is-superselector("a", "a.b"), simple-selectors("a.b"), selector-parse("a b"), selector-replace(".a", ".a", ".b"), selector-extend(".a", ".a", ".b");
+   |                                                                                                                                                 ^^^^^^^^^^^^^^^^^^^^^
+   '
+    input.scss 11:145  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use selector.replace instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+   ,
+11 |   old: selector-append(".a", ".b"), selector-nest("a", "b"), selector-unify(".a", ".b"), is-superselector("a", "a.b"), simple-selectors("a.b"), selector-parse("a b"), selector-replace(".a", ".a", ".b"), selector-extend(".a", ".a", ".b");
+   |                                                                                                                                                                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   '
+    input.scss 11:168  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use selector.extend instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+   ,
+11 |   old: selector-append(".a", ".b"), selector-nest("a", "b"), selector-unify(".a", ".b"), is-superselector("a", "a.b"), simple-selectors("a.b"), selector-parse("a b"), selector-replace(".a", ".a", ".b"), selector-extend(".a", ".a", ".b");
+   |                                                                                                                                                                                                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   '
+    input.scss 11:204  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use list.nth instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+   ,
+13 | .x, .y > .z { a: &; b: nth(&, 1); c: length(&); @if & { d: e } }
+   |                        ^^^^^^^^^
+   '
+    input.scss 13:24  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use list.length instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+   ,
+13 | .x, .y > .z { a: &; b: nth(&, 1); c: length(&); @if & { d: e } }
+   |                                      ^^^^^^^^^
+   '
+    input.scss 13:38  root stylesheet
+
+<===> plain/input.scss
+@use "plain";
+@use "sass:meta";
+.o { @include meta.load-css("plain"); }
+<===> plain/output.css
+@import "x.css";
+a {
+  b: c;
+  &:hover {
+    d: e;
+  }
+  & f {
+    g: h;
+  }
+  > i {
+    j: k;
+  }
+  & {
+    l: m;
+  }
+  l {
+    m: n;
+    .o & {
+      p: q;
+    }
+  }
+}
+@media print {
+  a {
+    r: s;
+  }
+}
+
+/* kept */
+a > b, c + d {
+  e: min(1px, 2%) 2px 3px 1/2 f(g) #AbCdEf "h";
+}
+
+@media screen and (a) {
+  b {
+    c: d;
+  }
+}
+@font-face {
+  a: b;
+}
+@unknown x {
+  y {
+    z: a;
+  }
+}
+@supports (a: b) {
+  c {
+    d: e;
+  }
+}
+@keyframes f {
+  from {
+    a: b;
+  }
+}
+.a {
+  --b: { c: d };
+  e: var(--f, g);
+  h: url(i.png) red RED;
+  width: calc(100% - (1px + 2em));
+  color: rgb(1 2 3/50%);
+}
+
+.o {
+  @import "x.css";
+}
+.o a {
+  b: c;
+  &:hover {
+    d: e;
+  }
+  & f {
+    g: h;
+  }
+  > i {
+    j: k;
+  }
+  & {
+    l: m;
+  }
+  l {
+    m: n;
+    .o & {
+      p: q;
+    }
+  }
+}
+@media print {
+  .o a {
+    r: s;
+  }
+}
+.o {
+  /* kept */
+}
+.o a > b, .o c + d {
+  e: min(1px, 2%) 2px 3px 1/2 f(g) #AbCdEf "h";
+}
+@media screen and (a) {
+  .o b {
+    c: d;
+  }
+}
+@font-face {
+  a: b;
+}
+@unknown x {
+  .o y {
+    z: a;
+  }
+}
+@supports (a: b) {
+  .o c {
+    d: e;
+  }
+}
+@keyframes f {
+  from {
+    a: b;
+  }
+}
+.o .a {
+  --b: { c: d };
+  e: var(--f, g);
+  h: url(i.png) red RED;
+  width: calc(100% - (1px + 2em));
+  color: rgb(1 2 3/50%);
+}
+<===> plain/plain.css
+a { b: c; &:hover { d: e } & f { g: h } > i { j: k } & { l: m } l { m: n; .o & { p: q } } @media print { r: s } }
+@import "x.css"; /* kept */ a > b, c + d { e: min(1px, 2%) max(1px, 2px) calc(1px + 2px) 1/2 f(g) #AbCdEf "h"  }
+@media screen and (a) { b { c: d } @media print { e { f: g } } }
+@font-face { a: b } @unknown x { y { z: a } } @supports (a: b) { c { d: e } } @keyframes f { from { a: b } }
+.a { --b: { c: d }; e: var(--f, g); h: url(i.png) red RED; width: calc(100% - (1px + 2em)); color: rgb(1 2 3 / 50%); }

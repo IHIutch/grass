@@ -197,7 +197,7 @@ impl<'a> Parser<'_, 'a> {
                         }
                     }
                 }
-                b'\\' => i = (i + 2).min(self.s.len()),
+                b'\\' => i = escaped(self.src, i).map_or(i + 1, |e| e.1),
                 c if is_name(c) => i += 1,
                 _ => return i,
             }
@@ -1219,7 +1219,9 @@ impl<'a> Parser<'_, 'a> {
             self.public(name, start)?;
             let sym = self.v.symbol(name);
             if let Some(n) = builtin.and_then(|m| builtin_variable(m, self.v.text(sym))) {
-                return Ok(self.lit(V::Num(0, n)));
+                // `/` next to it divides, unlike with a number.
+                let e = self.lit(V::Num(0, n));
+                return Ok(self.push(Expr::Paren(e)));
             }
             let r = self.ns_ref(ns, sym);
             return Ok(self.push(Expr::NsVar(r)));

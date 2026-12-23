@@ -1,0 +1,877 @@
+<===> comments/input.scss
+// gone
+/* kept */
+/*! loud */
+$x: 1 /* in value */ + 2; // after
+/* #{$x} interpolated */
+a { // silent
+  /* first */
+  b: c; /* after b */
+  /* before d */ d /* in name */: /* before value */ e /* after value */; /* same line */
+  f: g // silent; with ; and }
+  ;
+  /* multi
+   * line
+       indented */
+  h: foo(1 /* a */, /* b */ 2);
+  i: "/* not */ // not";
+  j: url(http://a.b/c); // yes
+  /**/
+}
+/* a */ /* b */
+b /* x */ { c: d /* y */ } /* right after */
+c { /* only */ }
+d { e: f } // x
+/* last */
+@media print /* z */ { a { b: c } }
+<===> comments/output.css
+/* kept */
+/*! loud */
+/* 3 interpolated */
+a {
+  /* first */
+  b: c; /* after b */
+  /* before d */
+  d: e; /* same line */
+  f: g;
+  /* multi
+   * line
+       indented */
+  h: foo(1, 2);
+  i: "/* not */ // not";
+  j: url(http://a.b/c);
+  /**/
+}
+
+/* a */ /* b */
+b {
+  c: d;
+} /* right after */
+c { /* only */ }
+
+d {
+  e: f;
+}
+
+/* last */
+@media print {
+  a {
+    b: c;
+  }
+}
+<===> undefined-mixin/input.scss
+@include /* 1 */ m(/* 2 */ 1 /* 3 */) /* 4 */;
+<===> undefined-mixin/error
+Error: Undefined mixin.
+  ,
+1 | @include /* 1 */ m(/* 2 */ 1 /* 3 */) /* 4 */;
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+  input.scss 1:1  root stylesheet
+<===> comments-in-rules/input.scss
+@mixin m($a /* 5 */, $b: /* 6 */ 2) { /* in mixin */ m { a: $a $b } /* end */ }
+@include /* 1 */ m(/* 2 */ 1 /* 3 */) /* 4 */;
+@function /* a */ f(/* b */ $x) /* c */ { /* d */ @return /* e */ $x /* f */; }
+@if /* a */ true /* b */ { a { b: f(1) } } /* c */ @else /* d */ { a { b: c } }
+@each /* a */ $i /* b */ in /* c */ 1 /* d */ { a { b: $i } }
+@for $i from /* a */ 1 /* b */ through /* c */ 2 /* d */ { a { b: $i } }
+<===> comments-in-rules/output.css
+/* in mixin */
+m {
+  a: 1 2;
+} /* end */
+a {
+  b: 1;
+}
+
+a {
+  b: 1;
+}
+
+a {
+  b: 1;
+}
+
+a {
+  b: 2;
+}
+<===> custom-properties/input.scss
+$x: 1px;
+a {
+  --a: $x; --b: #{$x}; --c:  spaced  ; --d: { a: b; c: [d] }; --e: "s#{$x}t" ; --f:; --g: a/**/b; --h: 1 + 2; --i: url(a;b); --j: a !important; --l: #{$x + 1} + 1;
+  --multi: {
+    a: b;
+      c: d;
+  };
+  --json: [
+    1,
+    2
+  ];
+  --#{"name"}: x; --UPPER: Y; --_-é: 1; --m: // not a comment
+  ;
+  b { --multi: a
+      b
+    c; }
+}
+<===> custom-properties/output.css
+@charset "UTF-8";
+a {
+  --a: $x;
+  --b: 1px;
+  --c: spaced ;
+  --d: { a: b; c: [d] };
+  --e: "s1pxt" ;
+  --f:;
+  --g: a/**/b;
+  --h: 1 + 2;
+  --i: url(a;b);
+  --j: a !important;
+  --l: 2px + 1;
+  --multi: {
+    a: b;
+      c: d;
+  };
+  --json: [
+    1,
+    2
+  ];
+  --name: x;
+  --UPPER: Y;
+  --_-é: 1;
+  --m: // not a comment ;
+}
+a b {
+  --multi: a
+    b
+  c;
+}
+<===> nested-properties/input.scss
+a { font: { family: x; size: 1px; weight: { a: b } } margin: 1px { left: 2px; #{"right"}: 3px } border: { left: 1px { style: solid } } #{"p"}: { q: r } background: a { }  }
+a { font: 1px + 2 { b: c } b:hover { c: d } e:f; b:c d { e: f } a:b{c:d} }
+<===> nested-properties/output.css
+a {
+  font-family: x;
+  font-size: 1px;
+  font-weight-a: b;
+  margin: 1px;
+  margin-left: 2px;
+  margin-right: 3px;
+  border-left: 1px;
+  border-left-style: solid;
+  p-q: r;
+  background: a;
+}
+
+a {
+  font: 3px;
+  font-b: c;
+}
+a b:hover {
+  c: d;
+}
+a {
+  e: f;
+}
+a b:c d {
+  e: f;
+}
+a a:b {
+  c: d;
+}
+<===> declarations/input.scss
+$n: "prop"; $i: 2;
+a {
+  #{$n}: 1; #{$n}-x: 2; x-#{$n}-y: 3; a#{$i}b: 4; #{"a"}#{"b"}: 5; -#{$n}: 6; -x-#{$i}: 7;
+  *zoom: 1; _height: 2px;
+  a:b;c:d;;; e : f; g :h;
+  i: 1 2,3 4 , 5; j: a,b,c; k: (a, b); l: 1,; m: $n; n: #{$n}; o: "#{$n}"; p: $n + "x"; q: a#{1 + 1}b #{c}d; r: #{a}-#{b}; s: -#{a}; t: +#{a}; u: 1#{px}; v: #{1}px; w: #{1}#{2}; x: a #{b} c;
+  long: a b
+    c,
+    d;
+  no-end: 1
+}
+a{b:c}a{b:c;}
+a { filter: alpha(opacity=50); color: RED; COLOR: red; }
+a { b: (1 + 2) * 3; c: 1 + 2 * 3; d: 10 - 2 - 3; e: (10 - 2) * -1; f: 7 % 4 + 1; g: 1 + 1 == 2; h: 1 < 2 and 2 < 3; i: not (1 == 2); j: 1 == 1 == true; k: 5 > 3 or false; l: (1 2) + 3; m: 1 , 2; n: 2 * (1px + 3px); o: -(1 + 2); p: +(1); q: 1-1; r: a-1; s: 1 - -1; t: (((1))); u: (1, 2, 3)[a]; }
+<===> declarations/output.css
+a {
+  prop: 1;
+  prop-x: 2;
+  x-prop-y: 3;
+  a2b: 4;
+  ab: 5;
+  -prop: 6;
+  -x-2: 7;
+  *zoom: 1;
+  _height: 2px;
+  a: b;
+  c: d;
+  e: f;
+  g: h;
+  i: 1 2, 3 4, 5;
+  j: a, b, c;
+  k: a, b;
+  l: 1;
+  m: "prop";
+  n: prop;
+  o: "prop";
+  p: "propx";
+  q: a2b cd;
+  r: a-b;
+  s: -a;
+  t: +a;
+  u: 1 px;
+  v: 1px;
+  w: 12;
+  x: a b c;
+  long: a b c, d;
+  no-end: 1;
+}
+
+a {
+  b: c;
+}
+
+a {
+  b: c;
+}
+
+a {
+  filter: alpha(opacity=50);
+  color: RED;
+  COLOR: red;
+}
+
+a {
+  b: 9;
+  c: 7;
+  d: 5;
+  e: -8;
+  f: 4;
+  g: true;
+  h: true;
+  i: true;
+  j: true;
+  k: true;
+  l: 1 23;
+  m: 1, 2;
+  n: 8px;
+  o: -3;
+  p: 1;
+  q: 0;
+  r: a-1;
+  s: 2;
+  t: 1;
+  u: 1, 2, 3 [a];
+}
+<===> plus-minus/input.scss
+$a: 5px; $b: 2px;
+a { b: $a+$b; c: $a + $b; d: $a - $b; e: $a -$b; f: $a+ $b; g: $a - -$b; h: $a*$b == 10px*1px; i: -$a - $b; j: -$a -$b; k: a -$b; l: (-$a); m: 1 -#{$b}; n: 1-#{$b}; o: a+#{$b}; }
+$a-b: 1;
+<===> plus-minus/output.css
+a {
+  b: 7px;
+  c: 7px;
+  d: 3px;
+  e: 3px;
+  f: 7px;
+  g: 7px;
+  h: true;
+  i: -7px;
+  j: -7px;
+  k: a-2px;
+  l: -5px;
+  m: 1 -2px;
+  n: 1 -2px;
+  o: a2px;
+}
+<===> plus-minus/warning
+DEPRECATION WARNING [strict-unary]: This operation is parsed as:
+
+    $a - $b
+
+but you may have intended it to mean:
+
+    $a (-$b)
+
+Add a space after - to clarify that it's meant to be a binary operation, or wrap
+it in parentheses to make it a unary operation. This will be an error in future
+versions of Sass.
+
+More info and automated migrator: https://sass-lang.com/d/strict-unary
+
+  ,
+2 | a { b: $a+$b; c: $a + $b; d: $a - $b; e: $a -$b; f: $a+ $b; g: $a - -$b; h: $a*$b == 10px*1px; i: -$a - $b; j: -$a -$b; k: a -$b; l: (-$a); m: 1 -#{$b}; n: 1-#{$b}; o: a+#{$b}; }
+  |                                          ^^^^^^
+  '
+    input.scss 2:42  root stylesheet
+
+DEPRECATION WARNING [strict-unary]: This operation is parsed as:
+
+    -$a - $b
+
+but you may have intended it to mean:
+
+    -$a (-$b)
+
+Add a space after - to clarify that it's meant to be a binary operation, or wrap
+it in parentheses to make it a unary operation. This will be an error in future
+versions of Sass.
+
+More info and automated migrator: https://sass-lang.com/d/strict-unary
+
+  ,
+2 | a { b: $a+$b; c: $a + $b; d: $a - $b; e: $a -$b; f: $a+ $b; g: $a - -$b; h: $a*$b == 10px*1px; i: -$a - $b; j: -$a -$b; k: a -$b; l: (-$a); m: 1 -#{$b}; n: 1-#{$b}; o: a+#{$b}; }
+  |                                                                                                                ^^^^^^^
+  '
+    input.scss 2:112  root stylesheet
+
+DEPRECATION WARNING [strict-unary]: This operation is parsed as:
+
+    a - $b
+
+but you may have intended it to mean:
+
+    a (-$b)
+
+Add a space after - to clarify that it's meant to be a binary operation, or wrap
+it in parentheses to make it a unary operation. This will be an error in future
+versions of Sass.
+
+More info and automated migrator: https://sass-lang.com/d/strict-unary
+
+  ,
+2 | a { b: $a+$b; c: $a + $b; d: $a - $b; e: $a -$b; f: $a+ $b; g: $a - -$b; h: $a*$b == 10px*1px; i: -$a - $b; j: -$a -$b; k: a -$b; l: (-$a); m: 1 -#{$b}; n: 1-#{$b}; o: a+#{$b}; }
+  |                                                                                                                            ^^^^^
+  '
+    input.scss 2:124  root stylesheet
+
+<===> whitespace/input.scss
+$a : 1 ; $b:2; $c
+:
+3;
+a{b:$a;c:$b;d:$c}
+a
+{
+  b
+  :
+  c
+  ;
+}
+@mixin   m  (  $x  ,  $y : 2 , )  {  a : $x $y  ; b : $y }
+a { @include   m  (  1  ,  ) ; @include m( $y : 3 , $x : 4 ) ; @include m(1,2); }
+@function f( $x... ) { @return $x } a { b: f( 1 , 2 , ); c: length(f(  )); }
+$map : ( a : 1 , b : 2 , ); $list: ( 1 , 2 , ); $bracket: [ 1 , 2 ]; $empty: ( );
+a { b: map-get( $map , a ) nth( $list , 2 ) $bracket length( $empty ); }
+@if  $a==1  {  a { b: c }  }  @else   if $a==2 { a { b: d } } @else{ a { b: e } }
+<===> whitespace/output.css
+a {
+  b: 1;
+  c: 2;
+  d: 3;
+}
+
+a {
+  b: c;
+}
+
+a {
+  a: 1 2;
+  b: 2;
+  a: 4 3;
+  b: 3;
+  a: 1 2;
+  b: 2;
+}
+
+a {
+  b: 1, 2;
+  c: 0;
+}
+
+a {
+  b: 1 2 [1, 2] 0;
+}
+
+a {
+  b: c;
+}
+<===> whitespace/warning
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use list.length instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+   ,
+14 | @function f( $x... ) { @return $x } a { b: f( 1 , 2 , ); c: length(f(  )); }
+   |                                                             ^^^^^^^^^^^^^
+   '
+    input.scss 14:61  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use map.get instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+   ,
+16 | a { b: map-get( $map , a ) nth( $list , 2 ) $bracket length( $empty ); }
+   |        ^^^^^^^^^^^^^^^^^^^
+   '
+    input.scss 16:8  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use list.nth instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+   ,
+16 | a { b: map-get( $map , a ) nth( $list , 2 ) $bracket length( $empty ); }
+   |                            ^^^^^^^^^^^^^^^^
+   '
+    input.scss 16:28  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use list.length instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+   ,
+16 | a { b: map-get( $map , a ) nth( $list , 2 ) $bracket length( $empty ); }
+   |                                                      ^^^^^^^^^^^^^^^^
+   '
+    input.scss 16:54  root stylesheet
+
+<===> byte-order-mark/input.scss
+﻿a { b: "é" }
+<===> byte-order-mark/output.css
+@charset "UTF-8";
+a {
+  b: "é";
+}
+<===> crlf/input.scss
+a {
+  b: c; // x
+  /* y
+     z */
+}
+@warn "é" + 1;
+<===> crlf/output.css
+a {
+  b: c;
+  /* y
+     z */
+}
+<===> crlf/warning
+WARNING: é1
+    input.scss 6:1  root stylesheet
+
+<===> if-function/input.scss
+$x: 1; $m: (a: 1);
+a { a: if($x == 1, a, b); b: if($x == 2, a, b); c: if(true, 1, $undefined); d: if($condition: false, $if-true: 1, $if-false: 2); e: if(null, 1, null) or 3; f: if((true, 1, 2)...); g: if(true, if(false, 1, 2), 3); h: if(not map-get($m, b), x, y); }
+a { a: if(sass($x == 1): a; else: b); b: if(sass(false): a; else: b); c: if(css(a): b; else: c); d: if(media(print): 1px; else: 2px); e: if(sass(true) and supports(a: b): c); f: if(not sass(true): a; sass(true): b); g: if(style(--a: b): c; sass(true): d); h: if(sass(false): a) or none; i: if(var(--a): b; else: c); }
+<===> if-function/output.css
+a {
+  a: a;
+  b: b;
+  c: 1;
+  d: 2;
+  e: 3;
+  f: 1;
+  g: 2;
+  h: x;
+}
+
+a {
+  a: a;
+  b: b;
+  c: if(css(a): b; else: c);
+  d: if(media(print): 1px; else: 2px);
+  e: if(supports(a: b): c);
+  f: b;
+  g: if(style(--a: b): c; else: d);
+  h: none;
+  i: if(var(--a): b; else: c);
+}
+<===> if-function/warning
+DEPRECATION WARNING [if-function]: The Sass if() syntax is deprecated in favor of the modern CSS syntax.
+
+Suggestion: if(sass($x == 1): a; else: b)
+
+More info: https://sass-lang.com/d/if-function
+
+  ,
+2 | a { a: if($x == 1, a, b); b: if($x == 2, a, b); c: if(true, 1, $undefined); d: if($condition: false, $if-true: 1, $if-false: 2); e: if(null, 1, null) or 3; f: if((true, 1, 2)...); g: if(true, if(false, 1, 2), 3); h: if(not map-get($m, b), x, y); }
+  |        ^^^^^^^^^^^^^^^^^
+  '
+    input.scss 2:8  root stylesheet
+
+DEPRECATION WARNING [if-function]: The Sass if() syntax is deprecated in favor of the modern CSS syntax.
+
+Suggestion: if(sass($x == 2): a; else: b)
+
+More info: https://sass-lang.com/d/if-function
+
+  ,
+2 | a { a: if($x == 1, a, b); b: if($x == 2, a, b); c: if(true, 1, $undefined); d: if($condition: false, $if-true: 1, $if-false: 2); e: if(null, 1, null) or 3; f: if((true, 1, 2)...); g: if(true, if(false, 1, 2), 3); h: if(not map-get($m, b), x, y); }
+  |                              ^^^^^^^^^^^^^^^^^
+  '
+    input.scss 2:30  root stylesheet
+
+DEPRECATION WARNING [if-function]: The Sass if() syntax is deprecated in favor of the modern CSS syntax.
+
+Suggestion: if(sass(true): 1; else: $undefined)
+
+More info: https://sass-lang.com/d/if-function
+
+  ,
+2 | a { a: if($x == 1, a, b); b: if($x == 2, a, b); c: if(true, 1, $undefined); d: if($condition: false, $if-true: 1, $if-false: 2); e: if(null, 1, null) or 3; f: if((true, 1, 2)...); g: if(true, if(false, 1, 2), 3); h: if(not map-get($m, b), x, y); }
+  |                                                    ^^^^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 2:52  root stylesheet
+
+DEPRECATION WARNING [if-function]: The Sass if() syntax is deprecated in favor of the modern CSS syntax.
+
+More info: https://sass-lang.com/d/if-function
+
+  ,
+2 | a { a: if($x == 1, a, b); b: if($x == 2, a, b); c: if(true, 1, $undefined); d: if($condition: false, $if-true: 1, $if-false: 2); e: if(null, 1, null) or 3; f: if((true, 1, 2)...); g: if(true, if(false, 1, 2), 3); h: if(not map-get($m, b), x, y); }
+  |                                                                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 2:80  root stylesheet
+
+DEPRECATION WARNING [if-function]: The Sass if() syntax is deprecated in favor of the modern CSS syntax.
+
+Suggestion: if(sass(null): 1)
+
+More info: https://sass-lang.com/d/if-function
+
+  ,
+2 | a { a: if($x == 1, a, b); b: if($x == 2, a, b); c: if(true, 1, $undefined); d: if($condition: false, $if-true: 1, $if-false: 2); e: if(null, 1, null) or 3; f: if((true, 1, 2)...); g: if(true, if(false, 1, 2), 3); h: if(not map-get($m, b), x, y); }
+  |                                                                                                                                     ^^^^^^^^^^^^^^^^^
+  '
+    input.scss 2:133  root stylesheet
+
+DEPRECATION WARNING [if-function]: The Sass if() syntax is deprecated in favor of the modern CSS syntax.
+
+More info: https://sass-lang.com/d/if-function
+
+  ,
+2 | a { a: if($x == 1, a, b); b: if($x == 2, a, b); c: if(true, 1, $undefined); d: if($condition: false, $if-true: 1, $if-false: 2); e: if(null, 1, null) or 3; f: if((true, 1, 2)...); g: if(true, if(false, 1, 2), 3); h: if(not map-get($m, b), x, y); }
+  |                                                                                                                                                                ^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 2:160  root stylesheet
+
+DEPRECATION WARNING [if-function]: The Sass if() syntax is deprecated in favor of the modern CSS syntax.
+
+Suggestion: if(sass(false): 1; else: 2)
+
+More info: https://sass-lang.com/d/if-function
+
+  ,
+2 | a { a: if($x == 1, a, b); b: if($x == 2, a, b); c: if(true, 1, $undefined); d: if($condition: false, $if-true: 1, $if-false: 2); e: if(null, 1, null) or 3; f: if((true, 1, 2)...); g: if(true, if(false, 1, 2), 3); h: if(not map-get($m, b), x, y); }
+  |                                                                                                                                                                                                 ^^^^^^^^^^^^^^^
+  '
+    input.scss 2:193  root stylesheet
+
+DEPRECATION WARNING [if-function]: The Sass if() syntax is deprecated in favor of the modern CSS syntax.
+
+Suggestion: if(sass(true): if(false, 1, 2); else: 3)
+
+More info: https://sass-lang.com/d/if-function
+
+  ,
+2 | a { a: if($x == 1, a, b); b: if($x == 2, a, b); c: if(true, 1, $undefined); d: if($condition: false, $if-true: 1, $if-false: 2); e: if(null, 1, null) or 3; f: if((true, 1, 2)...); g: if(true, if(false, 1, 2), 3); h: if(not map-get($m, b), x, y); }
+  |                                                                                                                                                                                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 2:184  root stylesheet
+
+DEPRECATION WARNING [if-function]: The Sass if() syntax is deprecated in favor of the modern CSS syntax.
+
+Suggestion: if(sass(not map-get($m, b)): x; else: y)
+
+More info: https://sass-lang.com/d/if-function
+
+  ,
+2 | a { a: if($x == 1, a, b); b: if($x == 2, a, b); c: if(true, 1, $undefined); d: if($condition: false, $if-true: 1, $if-false: 2); e: if(null, 1, null) or 3; f: if((true, 1, 2)...); g: if(true, if(false, 1, 2), 3); h: if(not map-get($m, b), x, y); }
+  |                                                                                                                                                                                                                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 2:217  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use map.get instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+2 | a { a: if($x == 1, a, b); b: if($x == 2, a, b); c: if(true, 1, $undefined); d: if($condition: false, $if-true: 1, $if-false: 2); e: if(null, 1, null) or 3; f: if((true, 1, 2)...); g: if(true, if(false, 1, 2), 3); h: if(not map-get($m, b), x, y); }
+  |                                                                                                                                                                                                                                ^^^^^^^^^^^^^^
+  '
+    input.scss 2:224  root stylesheet
+
+<===> indented/input.sass
+// silent
+  still silent
+/* loud
+  still loud
+$a: 1
+$list: (1, 2,
+  3)
+=mix($x, $y: 2)
+  mix: $x $y
+@mixin other
+  @content
+a
+  b: c
+  d: $a + 1
+  +mix(1)
+  @include mix(3, 4)
+  @include other
+    e: f
+  &:hover
+    g: h
+  .i &, .j
+    k: l
+  .m,
+  .n
+    o: p
+  font:
+    family: x
+    size: 1px
+  --custom: a b
+  // silent
+  /* loud */
+  q: r
+@function f($x)
+  @if $x > 1
+    @return big
+  @else if $x == 1
+    @return one
+  @else
+    @return small
+@each $k, $v in (a: 1, b: 2)
+  .#{$k}
+    w: f($v) f(0)
+@for $i from 1 through 2
+  .s#{$i}
+    x: $i
+$n: 2
+@while $n > 0
+  .w#{$n}
+    y: $n
+  $n: $n - 1
+%p
+  a: b
+.e
+  @extend %p
+@media screen and (min-width: 1px)
+  a
+    b: c
+@import url(a.css), "b.css"
+@supports (a: b)
+  a
+    b: (1 + 2) nth($list, 3)
+.multi
+  a: foo(1,
+    2)
+  b: (1 +
+    2)
+.empty
+.last
+  not: tabs
+  .deeper
+    c: d
+.semi
+  a: b;
+  c: d;
+<===> indented/output.css
+/* loud
+ * still loud */
+@import url(a.css);
+@import "b.css";
+a {
+  b: c;
+  d: 2;
+  mix: 1 2;
+  mix: 3 4;
+  e: f;
+}
+a:hover {
+  g: h;
+}
+.i a, a .j {
+  k: l;
+}
+a .m,
+a .n {
+  o: p;
+}
+a {
+  font-family: x;
+  font-size: 1px;
+  --custom: a b;
+  /* loud */
+  q: r;
+}
+
+.a {
+  w: one small;
+}
+
+.b {
+  w: big small;
+}
+
+.s1 {
+  x: 1;
+}
+
+.s2 {
+  x: 2;
+}
+
+.w2 {
+  y: 2;
+}
+
+.w1 {
+  y: 1;
+}
+
+.e {
+  a: b;
+}
+
+@media screen and (min-width: 1px) {
+  a {
+    b: c;
+  }
+}
+@supports (a: b) {
+  a {
+    b: 3 3;
+  }
+}
+.multi {
+  a: foo(1, 2);
+  b: 3;
+}
+
+.last {
+  not: tabs;
+}
+.last .deeper {
+  c: d;
+}
+
+.semi {
+  a: b;
+  c: d;
+}
+<===> indented/warning
+WARNING: This selector doesn't have any properties and won't be rendered.
+
+   ,
+67 | .empty
+   | ^^^^^^
+   '
+    input.sass 67:1  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use list.nth instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+   ,
+61 |     b: (1 + 2) nth($list, 3)
+   |                ^^^^^^^^^^^^^
+   '
+    input.sass 61:16  root stylesheet
+
+<===> indented-comments/input.sass
+/* one line */
+/* two
+ * lines */
+/*
+  starts below
+    deeper
+a
+  /* in rule
+    more
+  b: c // after
+  // silent
+     deeper
+  d: e /* loud after */
+//
+/* #{1 + 1}
+/**
+ * doc
+ */
+b
+  c: d
+<===> indented-comments/output.css
+/* one line */
+/* two
+ * * lines */
+/* starts below
+ *  deeper */
+a {
+  /* in rule
+  * more */
+  b: c;
+  d: e;
+}
+
+/* 2 */
+/**
+ * * doc
+ * */
+b {
+  c: d;
+}
+<===> placeholders-and-names/input.scss
+%a-b { c: d } .a_b { @extend %a-b } $a_b: 1; @mixin m_n { e: $a-b } @function f_g($x_y) { @return $x-y }
+a { @include m-n; h: f-g($x-y: 2) f-g($x_y: 3); $é: 1; i: $é; j: $a-b; $-z: 4; k: $-z; $--w: 5; l: $--w }
+@mixin -é { m: n } a { @include -é }
+<===> placeholders-and-names/output.css
+.a_b {
+  c: d;
+}
+
+a {
+  e: 1;
+  h: 2 3;
+  i: 1;
+  j: 1;
+  k: 4;
+  l: 5;
+}
+
+a {
+  m: n;
+}
+<===> selector-like-properties/error-colon/input.scss
+a { .x: 4; }
+<===> selector-like-properties/error-colon/output.css
+a {
+  .x: 4;
+}
+<===> escape-before-digits/input.scss
+a {
+\e9   b: mod(1foo, 2foo);
+}
+<===> escape-before-digits/error
+Error: expected "{".
+  ,
+2 | \e9   b: mod(1foo, 2foo);
+  |                         ^
+  '
+  input.scss 2:25  root stylesheet
+<===> escape-at-the-end/input.scss
+a { b: c } \
+<===> escape-at-the-end/error
+Error: Expected escape sequence.
+  ,
+1 | a { b: c } \
+  |             ^
+  '
+  input.scss 1:13  root stylesheet

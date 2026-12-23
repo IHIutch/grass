@@ -1,0 +1,552 @@
+<===> loops/input.scss
+@for $i from 1 through 3 { .a#{$i} { b: $i * 10px } } @for $i from 1 to 3 { .b#{$i} { b: $i } } @for $i from 3 through 1 { .c#{$i} { b: $i } } @for $i from 3 to 1 { .d { b: $i } } @for $i from 1 to 1 { .never { b: $i } }
+@for $i from 1px through 2px { .e { b: $i } } @for $i from 1in through 192px { .f { b: $i } }
+@each $i in a, b c, (d: e), () { .g { b: inspect($i) } } @each $a, $b in (x: 1, y: 2) { .h#{$a} { b: $b } } @each $a in null, 1 { .i { b: inspect($a) } } @each $a, $b in 1 2, 3 { .j { b: inspect($a $b) } } @each $x in single { .k { b: $x } }
+$i: 3; @while $i > 0 { .w#{$i} { a: $i } $i: $i - 1 } $s: ""; @while str-length($s) < 3 { $s: $s + "x" } .l { m: $s $i }
+$total: 0; @for $i from 1 through 10 { @if $i % 2 == 0 { $total: $total + $i } @else if $i == 5 { $total: $total + 100 } @else { $total: $total - 1 } } .n { o: $total $i }
+@function first($l) { @each $x in $l { @if $x != null { @return $x } } @return none } .p { q: first(null a b) first(null) }
+@function pow($a, $b) { $r: 1; @while $b > 0 { @if $b % 2 == 1 { $r: $r * $a } $a: $a * $a; $b: floor($b / 2); } @return $r } .r { s: pow(2, 10) pow(3, 3) }
+@function gcd($a, $b) { @while $b != 0 { $t: $a % $b; $a: $b; $b: $t } @return $a } .t { u: gcd(48, 18) gcd(17, 5) }
+@function sqrt-of($x) { $r: 1; @for $i from 1 through 20 { $r: ($r + $x / $r) / 2 } @return $r } .v { w: sqrt-of(2) }
+@function collatz($n) { $c: 0; @while not ($n == 1) { @if ($n % 2) == 0 and $n > 0 { $n: $n * 0.5 } @else { $n: 3 * $n + 1 } $c: $c + 1 } @return $c } .x { y: collatz(27) collatz(1) }
+@function sum-to($n) { $i: 0; $s: 0; @while $i <= $n { $s: $s + $i; $i: $i + 1; } @return $s $i } .z { a: sum-to(100) sum-to(-1) sum-to(2.5) }
+@function countdown($n) { $s: 0px; @while $n >= -2 or $n == 5 { $s: $s + -$n * 1px; $n: $n - 1; } @return $s $n } .aa { a: countdown(3) }
+@function other($n) { $x: 10; @while $x < 20 and $n != 3 { $x: $x + $n; @if $x > 15 { $n: 3 } @else if $x < 12 { $n: $n + 1 } } @return $x $n } .bb { a: other(1) other(2) }
+<===> loops/output.css
+.a1 {
+  b: 10px;
+}
+
+.a2 {
+  b: 20px;
+}
+
+.a3 {
+  b: 30px;
+}
+
+.b1 {
+  b: 1;
+}
+
+.b2 {
+  b: 2;
+}
+
+.c3 {
+  b: 3;
+}
+
+.c2 {
+  b: 2;
+}
+
+.c1 {
+  b: 1;
+}
+
+.d {
+  b: 3;
+}
+
+.d {
+  b: 2;
+}
+
+.e {
+  b: 1px;
+}
+
+.e {
+  b: 2px;
+}
+
+.f {
+  b: 1in;
+}
+
+.f {
+  b: 2in;
+}
+
+.g {
+  b: a;
+}
+
+.g {
+  b: b c;
+}
+
+.g {
+  b: (d: e);
+}
+
+.g {
+  b: ();
+}
+
+.hx {
+  b: 1;
+}
+
+.hy {
+  b: 2;
+}
+
+.i {
+  b: null;
+}
+
+.i {
+  b: 1;
+}
+
+.j {
+  b: 1 2;
+}
+
+.j {
+  b: 3 null;
+}
+
+.k {
+  b: single;
+}
+
+.w3 {
+  a: 3;
+}
+
+.w2 {
+  a: 2;
+}
+
+.w1 {
+  a: 1;
+}
+
+.l {
+  m: "xxx" 0;
+}
+
+.n {
+  o: 126 0;
+}
+
+.p {
+  q: a none;
+}
+
+.r {
+  s: 1024 27;
+}
+
+.t {
+  u: 6 1;
+}
+
+.v {
+  w: 1.4142135624;
+}
+
+.x {
+  y: 111 0;
+}
+
+.z {
+  a: 5050 101 0 0 3 3;
+}
+
+.aa {
+  a: -3px -3;
+}
+
+.bb {
+  a: 17 3 16 3;
+}
+<===> loops/warning
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use meta.inspect instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+3 | @each $i in a, b c, (d: e), () { .g { b: inspect($i) } } @each $a, $b in (x: 1, y: 2) { .h#{$a} { b: $b } } @each $a in null, 1 { .i { b: inspect($a) } } @each $a, $b in 1 2, 3 { .j { b: inspect($a $b) } } @each $x in single { .k { b: $x } }
+  |                                          ^^^^^^^^^^^
+  '
+    input.scss 3:42  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use meta.inspect instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+3 | @each $i in a, b c, (d: e), () { .g { b: inspect($i) } } @each $a, $b in (x: 1, y: 2) { .h#{$a} { b: $b } } @each $a in null, 1 { .i { b: inspect($a) } } @each $a, $b in 1 2, 3 { .j { b: inspect($a $b) } } @each $x in single { .k { b: $x } }
+  |                                                                                                                                           ^^^^^^^^^^^
+  '
+    input.scss 3:139  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use meta.inspect instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+3 | @each $i in a, b c, (d: e), () { .g { b: inspect($i) } } @each $a, $b in (x: 1, y: 2) { .h#{$a} { b: $b } } @each $a in null, 1 { .i { b: inspect($a) } } @each $a, $b in 1 2, 3 { .j { b: inspect($a $b) } } @each $x in single { .k { b: $x } }
+  |                                                                                                                                                                                            ^^^^^^^^^^^^^^
+  '
+    input.scss 3:188  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use string.length instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+4 | $i: 3; @while $i > 0 { .w#{$i} { a: $i } $i: $i - 1 } $s: ""; @while str-length($s) < 3 { $s: $s + "x" } .l { m: $s $i }
+  |                                                                      ^^^^^^^^^^^^^^
+  '
+    input.scss 4:70  root stylesheet
+
+DEPRECATION WARNING [slash-div]: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.
+
+Recommendation: math.div($b, 2) or calc($b / 2)
+
+More info and automated migrator: https://sass-lang.com/d/slash-div
+
+  ,
+7 | @function pow($a, $b) { $r: 1; @while $b > 0 { @if $b % 2 == 1 { $r: $r * $a } $a: $a * $a; $b: floor($b / 2); } @return $r } .r { s: pow(2, 10) pow(3, 3) }
+  |                                                                                                       ^^^^^^
+  '
+    input.scss 7:103  pow()
+    input.scss 7:135  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use math.floor instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+7 | @function pow($a, $b) { $r: 1; @while $b > 0 { @if $b % 2 == 1 { $r: $r * $a } $a: $a * $a; $b: floor($b / 2); } @return $r } .r { s: pow(2, 10) pow(3, 3) }
+  |                                                                                                 ^^^^^^^^^^^^^
+  '
+    input.scss 7:97   pow()
+    input.scss 7:135  root stylesheet
+
+DEPRECATION WARNING [slash-div]: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.
+
+Recommendation: math.div($x, $r) or calc($x / $r)
+
+More info and automated migrator: https://sass-lang.com/d/slash-div
+
+  ,
+9 | @function sqrt-of($x) { $r: 1; @for $i from 1 through 20 { $r: ($r + $x / $r) / 2 } @return $r } .v { w: sqrt-of(2) }
+  |                                                                      ^^^^^^^
+  '
+    input.scss 9:70   sqrt-of()
+    input.scss 9:106  root stylesheet
+
+DEPRECATION WARNING [slash-div]: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.
+
+Recommendation: math.div($r + $x / $r, 2) or calc(($r + $x / $r) / 2)
+
+More info and automated migrator: https://sass-lang.com/d/slash-div
+
+  ,
+9 | @function sqrt-of($x) { $r: 1; @for $i from 1 through 20 { $r: ($r + $x / $r) / 2 } @return $r } .v { w: sqrt-of(2) }
+  |                                                                ^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 9:64   sqrt-of()
+    input.scss 9:106  root stylesheet
+
+<===> scope/input.scss
+$g: global; $h: 1;
+.a { $g: local; b: $g; .c { $g: inner; d: $g } e: $g; $new: 1; @if true { $new: 2; $only: 3; f: $only } g: $new }
+.b { g: $g; $h: 2 !global; h: $h } .c { h: $h }
+@if true { $g: changed } .d { g: $g }
+@each $x in 1 2 { $h: $h + $x } .e { h: $h }
+@mixin m { $g: in-mixin; i: $g; $h: 10 !global } .f { @include m; g: $g $h }
+@function f($g) { $h: $g + 1; @return $h } .h { j: f(1) $h }
+$d: 1 !default; $d: 2 !default; $n: null; $n: 3 !default; .i { k: $d $n; $d: 4 !default; $local: 5 !default; l: $d $local }
+@mixin content { $g: mixin; @content } .j { $g: rule; @include content { m: $g; $g: block } n: $g }
+.k { @for $i from 1 through 2 { $g: $g + $i; } o: $g; $p: 1; .l { $p: 2 !global } q: $p } .m { q: $p }
+@mixin args($a, $b: $a, $c...) { r: $a $b inspect($c) } .n { @include args(1); @include args(1, 2, 3, 4); @include args($b: 1, $a: 2); @include args(1 2...); @include args(1, 2, (3 4)...); @include args((a: 1, b: 2)...) }
+@function rest($a, $r...) { @return $a length($r) inspect(keywords($r)) } .o { s: rest(1, 2, 3) rest(1, $x: 2, $y-z: 3) rest(1, (b: 1)...) rest(1, 2 3..., (k: v)...) rest(1) }
+@mixin pass($r...) { @include args($r...) } .p { @include pass(1, $b: 3); @include pass(7 8 9...) }
+@mixin defaults($a: 1px, $b: $a * 2, $c: $b + $a) { t: $a $b $c } .q { @include defaults; @include defaults(2px); @include defaults($c: 0) }
+@mixin nested-definition { u: v } .r { @include nested-definition }
+@mixin twice { @content; @content } .s { $i: 0; @include twice { $i: $i + 1; w: $i } x: $i }
+@mixin using { @content(1, $b: 2) } .t { @include using using ($a, $b, $c: 3) { y: $a $b $c } } @mixin outer { @include twice { @content } } .u { @include outer { z: a } }
+@mixin maybe { @if content-exists() { with: content; @content } @else { without: content } } .v { @include maybe; @include maybe { a: b } @include maybe { } }
+.w { @if false { } @else if null { } @else if 0 { a: zero } @if "" { b: empty-string } @if () { c: empty-list } }
+@function early($x) { @if $x { @return 1 } $y: 2; @return $y } .x { a: early(true) early(false) }
+<===> scope/output.css
+.a {
+  b: local;
+}
+.a .c {
+  d: inner;
+}
+.a {
+  e: inner;
+  f: 3;
+  g: 2;
+}
+
+.b {
+  g: global;
+  h: 2;
+}
+
+.c {
+  h: 2;
+}
+
+.d {
+  g: changed;
+}
+
+.e {
+  h: 5;
+}
+
+.f {
+  i: in-mixin;
+  g: changed 10;
+}
+
+.h {
+  j: 2 10;
+}
+
+.i {
+  k: 1 3;
+  l: 1 5;
+}
+
+.j {
+  m: rule;
+  n: block;
+}
+
+.k {
+  o: changed;
+}
+.k {
+  q: 1;
+}
+
+.m {
+  q: 2;
+}
+
+.n {
+  r: 1 1 ();
+  r: 1 2 3, 4;
+  r: 2 1 ();
+  r: 1 2 ();
+  r: 1 2 3 4;
+  r: 1 2 ();
+}
+
+.o {
+  s: 1 2 () 1 0 (x: 2, y-z: 3) 1 0 (b: 1) 1 2 (k: v) 1 0 ();
+}
+
+.p {
+  r: 1 3 ();
+  r: 7 8 9;
+}
+
+.q {
+  t: 1px 2px 3px;
+  t: 2px 4px 6px;
+  t: 1px 2px 0;
+}
+
+.r {
+  u: v;
+}
+
+.s {
+  w: 1;
+  w: 2;
+  x: 2;
+}
+
+.t {
+  y: 1 2 3;
+}
+
+.u {
+  z: a;
+  z: a;
+}
+
+.v {
+  without: content;
+  with: content;
+  a: b;
+  with: content;
+}
+
+.w {
+  a: zero;
+  b: empty-string;
+  c: empty-list;
+}
+
+.x {
+  a: 1 2;
+}
+<===> scope/warning
+DEPRECATION WARNING [new-global]: As of Dart Sass 2.0.0, !global assignments won't be able to declare new variables.
+
+Recommendation: add `$p: null` at the stylesheet root.
+
+   ,
+10 | .k { @for $i from 1 through 2 { $g: $g + $i; } o: $g; $p: 1; .l { $p: 2 !global } q: $p } .m { q: $p }
+   |                                                                   ^^^^^^^^^^^^^^
+   '
+    input.scss 10:67  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use meta.inspect instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+   ,
+11 | @mixin args($a, $b: $a, $c...) { r: $a $b inspect($c) } .n { @include args(1); @include args(1, 2, 3, 4); @include args($b: 1, $a: 2); @include args(1 2...); @include args(1, 2, (3 4)...); @include args((a: 1, b: 2)...) }
+   |                                           ^^^^^^^^^^^
+   '
+    input.scss 11:43  args()
+    input.scss 11:62  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use list.length instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+   ,
+12 | @function rest($a, $r...) { @return $a length($r) inspect(keywords($r)) } .o { s: rest(1, 2, 3) rest(1, $x: 2, $y-z: 3) rest(1, (b: 1)...) rest(1, 2 3..., (k: v)...) rest(1) }
+   |                                        ^^^^^^^^^^
+   '
+    input.scss 12:40  rest()
+    input.scss 12:83  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use meta.keywords instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+   ,
+12 | @function rest($a, $r...) { @return $a length($r) inspect(keywords($r)) } .o { s: rest(1, 2, 3) rest(1, $x: 2, $y-z: 3) rest(1, (b: 1)...) rest(1, 2 3..., (k: v)...) rest(1) }
+   |                                                           ^^^^^^^^^^^^
+   '
+    input.scss 12:59  rest()
+    input.scss 12:83  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use meta.inspect instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+   ,
+12 | @function rest($a, $r...) { @return $a length($r) inspect(keywords($r)) } .o { s: rest(1, 2, 3) rest(1, $x: 2, $y-z: 3) rest(1, (b: 1)...) rest(1, 2 3..., (k: v)...) rest(1) }
+   |                                                   ^^^^^^^^^^^^^^^^^^^^^
+   '
+    input.scss 12:51  rest()
+    input.scss 12:83  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use meta.content-exists instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+   ,
+18 | @mixin maybe { @if content-exists() { with: content; @content } @else { without: content } } .v { @include maybe; @include maybe { a: b } @include maybe { } }
+   |                    ^^^^^^^^^^^^^^^^
+   '
+    input.scss 18:20  maybe()
+    input.scss 18:99  root stylesheet
+
+<===> globals-in-blocks/input.scss
+@mixin set { $made: 1 !global; } $made: 0; .a { @include set; b: $made }
+@function counter() { $made: $made + 1 !global; @return $made } .b { c: counter() counter() counter(); d: $made }
+.c { $made: 5; e: counter() $made } @if $made > 3 { $made: 100 !global; } .d { f: $made }
+@function uses() { @return $later } $later: 1; .e { g: uses() } $later: 2; .e { g: uses() } .f { $later: 3; h: uses() }
+.g { @if true { $late: 1 } @if variable-exists(late) { i: yes } @else { i: no } $late: 2; @if variable-exists("late") { j: yes } }
+.h { @each $i in 1 2 { @if variable-exists(seen) { k: $seen } $seen: $i; } }
+<===> globals-in-blocks/output.css
+.a {
+  b: 1;
+}
+
+.b {
+  c: 2 3 4;
+  d: 4;
+}
+
+.c {
+  e: 5 5;
+}
+
+.d {
+  f: 100;
+}
+
+.e {
+  g: 1;
+}
+
+.e {
+  g: 2;
+}
+
+.f {
+  h: 2;
+}
+
+.g {
+  i: no;
+  j: yes;
+}
+
+.h {
+  k: 1;
+}
+<===> globals-in-blocks/warning
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use meta.variable-exists instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+5 | .g { @if true { $late: 1 } @if variable-exists(late) { i: yes } @else { i: no } $late: 2; @if variable-exists("late") { j: yes } }
+  |                                ^^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 5:32  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use meta.variable-exists instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+5 | .g { @if true { $late: 1 } @if variable-exists(late) { i: yes } @else { i: no } $late: 2; @if variable-exists("late") { j: yes } }
+  |                                                                                               ^^^^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 5:95  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use meta.variable-exists instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+6 | .h { @each $i in 1 2 { @if variable-exists(seen) { k: $seen } $seen: $i; } }
+  |                            ^^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 6:28  root stylesheet
+
