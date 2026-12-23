@@ -57,7 +57,7 @@ function dart(files) {
   const print = process.stderr.write, messages = [];
   process.stderr.write = text => messages.push(text.slice(0, -1));
   try {
-    const {css, sourceMap: {sources, mappings}} = sass.compile(path.join(dir, 'a.scss'),
+    const {css, sourceMap: {sources, mappings}} = sass.compile(path.join(dir, Object.keys(files)[0]),
       {alertAscii: true, alertColor: false, verbose: true, sourceMap: true,
         style: 'style:compressed' in files ? 'compressed' : 'expanded', ...host(sass, workerData.sass, files, dir)});
     return {status: 'css', text: css && css + '\n', messages, map: [sources.map(url => url.startsWith('file:') ? fileURLToPath(url) : url), mappings]};
@@ -72,7 +72,7 @@ function dart(files) {
 // Sass draws a snippet inside a message with Unicode even in ASCII. The last
 // digits of sines and the like depend on the JavaScript engine.
 const glyphs = {'╷': ',', '│': '|', '╵': "'", '┌': '+', '└': '+', '─': '-'};
-const plain = text => text.replace(/[^\s"(]*\/([^\/\s]+\.s?css)/g, '$1').replace(/[╷│╵┌└─]/g, c => glyphs[c])
+const plain = text => text.replace(/[^\s"(]*\/([^\/\s]+\.(?:s[ac]ss|css))/g, '$1').replace(/[╷│╵┌└─]/g, c => glyphs[c])
   .replace(/\d+\.\d{11,}/g, n => (+n).toPrecision(13)).replace(/^( *\d* *\| )[,'/\\](?=[ -])/gm, '$1+').replace(/^((?:  )?  \S+ \d+:\d+) +/gm, '$1  ').trim();
 
 // Written in JavaScript, Dart Sass rounds the digits of large integers.
@@ -129,8 +129,12 @@ const problemOf = async files => {
 };
 
 // Everything that can be taken out of a stylesheet: blocks, their braces, and
-// a few tokens in a row.
-function* smaller(text) {
+// a few tokens in a row. In the indented syntax, whole lines first.
+function* smaller(text, indented) {
+  if (indented) {
+    const lines = text.split('\n');
+    for (let n = 6; n >= 1; n--) for (let i = 0; i + n <= lines.length; i++) yield lines.toSpliced(i, n).join('\n');
+  }
   const tokens = text.split(/(\/\*[^]*?\*\/|\/\/.*\n|[{}();,]|\s+)/).filter(t => t);
   const without = (from, to) => tokens.slice(0, from).concat(tokens.slice(to)).join('');
   for (let i = 0; i < tokens.length; i++) {
@@ -152,7 +156,7 @@ async function shrink(files) {
   for (let again = true; again;) {
     again = false;
     for (const name of Object.keys(files)) {
-      for (const text of smaller(files[name])) {
+      for (const text of smaller(files[name], name.endsWith('.sass'))) {
         if (Date.now() > until) return;
         const candidate = {...files, [name]: text};
         parentPort.postMessage({busy: true});

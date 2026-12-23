@@ -225,7 +225,10 @@ impl MediaTable {
                         break;
                     }
                 }
-            } else if is_name(b[i]) || b[i] == b'\\' {
+            } else if is_name_start(b[i]) || matches!(b[i], b'\\' | b'-') {
+                if b[i] == b'-' && !b.get(i + 1).is_some_and(|&c| is_name_start(c) || matches!(c, b'\\' | b'-')) {
+                    return unsupported("a media query that interpolation makes invalid");
+                }
                 let mut word = String::new();
                 while i < b.len() && (is_name(b[i]) || b[i] == b'\\') {
                     if b[i] == b'\\' {
@@ -237,6 +240,10 @@ impl MediaTable {
                     let from = i;
                     i += b[i..].iter().take_while(|&&c| is_name(c)).count();
                     word.push_str(&s[from..i]);
+                }
+                // It would be a function.
+                if b.get(i) == Some(&b'(') {
+                    return unsupported("a media query that interpolation makes invalid");
                 }
                 words.push(word.into());
                 continue;

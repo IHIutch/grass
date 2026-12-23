@@ -53,6 +53,36 @@ export function extendModules(r) {
   return files;
 }
 
+// Selectors within `:nth-child()`, and the functions of `sass:selector`.
+export function selectorFunctions(r) {
+  const {rarely, pick, times} = r;
+  const nth = () => pick(['2', 'odd', 'n', '2n+1', '2n + 1', '-n+ 3', 'EVEN', '+3 n']);
+  const child = depth => `:${pick(['nth-child', 'nth-child', 'nth-last-child', '-x-nth-child'])}(${pick(['2', '2', nth()])}${
+    pick([' of ', ' of ', '  of/**/ ', '/**/ of '])}${list(depth - 1)})`;
+  const pseudo = depth => pick([child, child, child, d => `${pick([':is', ':not', ':where', ':has'])}(${list(d - 1)})`])(depth);
+  const compound = depth => pick([pick(simple), pick(simple), pick(simple) + pick(more), '']) + (depth && rarely(2) ? pseudo(depth) : '') || pick(simple);
+  const complex = depth => times(pick([1, 1, 1, 2, 3]), () => compound(depth)).join(pick([' ', ' ', ' > ', '+']));
+  const list = depth => times(pick([1, 1, 2]), () => complex(depth)).join(', ');
+  const quoted = text => `"${text}"`;
+  const nested = () => quoted(rarely(3) ? pick(['&.z', '& .z', '.y &', '&-x', '&:hover, .z', ':is(&) b', '& + &', '&']) : list(1));
+  const value = () => pick([
+    () => `selector.parse(${quoted(list(2))})`,
+    () => `selector.parse((${complex(0).replace(/[>+]/g, ' ')}, .z))`,
+    () => `selector.simple-selectors(${quoted(compound(2))})`,
+    () => `selector.nest(${times(1 + pick([1, 2, 0]), nested).join(', ')})`,
+    () => `selector.append(${quoted(list(1))}, ${times(1 + pick([0, 0, 1]), () => quoted(pick(['.z', '-x', ':hover', ':nth-child(2 of .a)', '.y .z', '.y, .z']))).join(', ')})`,
+    () => `list.nth(selector.parse(${quoted(list(1))}), 1)`,
+    () => `selector-${pick(['parse', 'nest', 'append'])}(${quoted(list(1))})`,
+  ])();
+  const rule = i => {
+    const inside = [`p: ${rarely(2) ? value() : `r${i}`};`];
+    if (rarely(2)) inside.push(extend(r));
+    if (rarely(3)) inside.push(`${pick(['&:nth-child(2 of .a &)', '.k &', '& > :nth-child(n of &)', '&:is(&, .b)'])} { q: ${i};${rarely(2) ? extend(r) : ''} }`);
+    return `${list(pick([0, 1, 1, 2]))} { ${inside.join(' ')} }`;
+  };
+  return {'a.scss': `@use 'sass:selector';\n@use 'sass:list';\n${times(1 + pick([1, 2, 3]), rule).join('\n')}\n`};
+}
+
 // Where a selector was written matters: rules nested in others share parts of
 // their selectors, and extend each other in circles.
 export function extendPlaces(r) {

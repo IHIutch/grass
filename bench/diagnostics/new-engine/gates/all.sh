@@ -6,8 +6,8 @@ cd "$(dirname "$0")/.." && ./check.sh || exit 1
 B=$1/bootstrap/scss
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 fail=0
-# The projects of projects.txt that the engine compiles.
-done="Bootstrap Bulma Grafana Tabler Font-Awesome GOV.UK Mastodon USWDS"
+# All projects of projects.txt.
+done="Bootstrap Bulma Grafana Tabler Font-Awesome GOV.UK Mastodon USWDS Vuetify Quasar"
 # Prints the last lines of a check, and all that matters if it fails.
 report() {
   if wait "$2"; then echo "ok    $1: $(tail -1 "$tmp/$1")"; else echo "FAILS $1"; tail -20 "$tmp/$1"; fail=1; fi
@@ -32,7 +32,7 @@ gates/changes.sh "$B" > "$tmp/settings" 2>&1 & settings=$!
 gates/changes.sh "$1/bulma" gates/bulma-changes.txt > "$tmp/Bulma-settings" 2>&1 & bulma_settings=$!
 gates/messages.sh "$1" $done > "$tmp/messages" 2>&1 & messages=$!
 maps=()
-for group in "Bootstrap Font-Awesome Mastodon" "Bulma Tabler USWDS" "Grafana GOV.UK"; do
+for group in "Bootstrap Font-Awesome Mastodon" "Bulma Tabler USWDS" "Grafana GOV.UK" "Vuetify Quasar"; do
   node gates/maps.mjs "$1" $group > "$tmp/source-maps-${#maps[@]}" 2>&1 & maps+=($!)
 done
 gates/spec.sh "$2" > "$tmp/sass-spec" 2>&1 & spec=$!

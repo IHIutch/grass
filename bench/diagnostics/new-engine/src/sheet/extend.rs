@@ -429,6 +429,11 @@ impl<'a> Extender<'_, 'a> {
         text.split('(').next().unwrap()
     }
 
+    /// The name and the argument, except for the selectors in it.
+    fn before_selectors(&self, simple: u32) -> &'a str {
+        before_selectors(self.sels.simple_text(self.v, self.printed(simple)))
+    }
+
     fn is_host(&self, simple: u32) -> bool {
         self.kind(simple) == SimpleKind::PseudoClass && matches!(self.name(simple), "host" | "host-context")
     }
@@ -444,6 +449,9 @@ impl<'a> Extender<'_, 'a> {
                     "where" => 0,
                     "is" | "not" | "has" | "matches" => {
                         list.iter().map(|c| self.specificity[c.id as usize]).max().unwrap_or(0)
+                    }
+                    "nth-child" | "nth-last-child" => {
+                        1000 + list.iter().map(|c| self.specificity[c.id as usize]).max().unwrap_or(0)
                     }
                     _ => 1000,
                 }
@@ -1121,7 +1129,7 @@ impl<'a> Extender<'_, 'a> {
                 }
                 let Some(list) = self.inner.get(&other) else { return false };
                 // `.a` matches everything that `:is(.a.b, .a.c)` matches.
-                matches!(unvendor(self.name(other)), "is" | "matches" | "where" | "any")
+                matches!(unvendor(self.name(other)), "is" | "matches" | "where" | "any" | "nth-child" | "nth-last-child")
                     && list.iter().all(|c| match *self.complexes.get(c.id) {
                         [.., last] => !is_comb(last) && self.simple_super(s, self.compounds.get(last)),
                         _ => false,
@@ -1166,6 +1174,12 @@ impl<'a> Extender<'_, 'a> {
             }),
             "current" => same_name(self.kind(s)).any(|other| {
                 other.len() == list.len() && other.iter().zip(list).all(|(a, b)| self.same_complex(a.id, b.id))
+            }),
+            "nth-child" | "nth-last-child" => compound.iter().any(|&o| {
+                self.is_pseudo(o)
+                    && self.inner.get(&o).is_some_and(|other| {
+                        self.before_selectors(o) == self.before_selectors(s) && self.list_super(list, other)
+                    })
             }),
             _ => false,
         }
@@ -1502,7 +1516,7 @@ impl<'a> Extender<'_, 'a> {
         }
         let name = self.name(s);
         let plain = unvendor(name);
-        let len = |e: &Self, id: u32| e.complexes.get(id).len();
+        let len = |e: &Self, id: u32| e.complexes.get(id).iter().filter(|&&t| !is_comb(t)).count();
         // `:not(.a .b)` is not valid everywhere, so drop such results if the
         // source did not use the form and something simpler remains.
         let simpler = plain == "not"
@@ -1530,7 +1544,7 @@ impl<'a> Extender<'_, 'a> {
                     complexes.push(c);
                     continue;
                 }
-                _ => self.name(nested) == name,
+                _ => self.before_selectors(nested) == self.before_selectors(s),
             };
             if flatten {
                 complexes.extend_from_slice(&self.inner[&nested]);
@@ -1545,6 +1559,9 @@ impl<'a> Extender<'_, 'a> {
                 all.push(self.place_with(self.printed(s), vec![c]));
             }
             return Ok(Some(all));
+        }
+        if complexes.is_empty() {
+            return unsupported("a selector that makes Dart Sass crash");
         }
         Ok(Some(vec![self.place_with(self.printed(s), complexes)]))
     }
@@ -2028,6 +2045,8 @@ fn with_clash(mut e: Box<Error>, clash: Clash) -> Box<Error> {
 pub struct Extends {
     all: Vec<Extend>,
     nested: Vec<Nested>,
+    /// Whether some rule with an `@extend` has combinators in wrong places.
+    pub bogus: bool,
 }
 
 impl Extends {
@@ -2078,6 +2097,7 @@ impl Extends {
         let Site { node, media, module, span } = site;
         let n = &out.nodes[node as usize];
         let rule = if n.b == NONE { node } else { n.b };
+        self.bogus |= sels.bogus(out.nodes[rule as usize].a).1 != Bogus::No;
         let list = sels.parse_selector(v, text)?;
         for (n, &c) in sels.complexes_of(list).iter().enumerate() {
             let parent = sels.tokens_of(c).iter().find(|&&t| !is_comb(t) && sels.simple_at(t).kind == SimpleKind::Parent);

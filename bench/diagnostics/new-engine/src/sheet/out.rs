@@ -42,7 +42,7 @@ impl Kind {
 #[derive(Clone, Copy)]
 pub struct Node {
     pub kind: Kind,
-    pub depth: u8,
+    pub depth: u16,
     pub group_end: bool,
     pub parent: u32,
     pub next: u32,
@@ -134,7 +134,7 @@ impl Out {
         self.push(kind, parent, depth, a, b, span)
     }
 
-    fn depth_in(&self, parent: u32) -> u8 {
+    fn depth_in(&self, parent: u32) -> u16 {
         let p = &self.nodes[parent as usize];
         if p.kind == Kind::Root || self.short {
             0
@@ -144,7 +144,7 @@ impl Out {
     }
 
     #[inline(always)]
-    fn push(&mut self, kind: Kind, parent: u32, depth: u8, a: u32, b: u32, span: Span) -> u32 {
+    fn push(&mut self, kind: Kind, parent: u32, depth: u16, a: u32, b: u32, span: Span) -> u32 {
         let id = self.nodes.len() as u32;
         self.nodes.push(Node {
             kind,
@@ -261,7 +261,7 @@ impl Out {
         (n.next, n.parent) = (NONE, root);
     }
 
-    fn set_depth(&mut self, id: u32, depth: u8) {
+    fn set_depth(&mut self, id: u32, depth: u16) {
         let n = self.nodes[id as usize];
         if n.depth == depth {
             return;
@@ -286,7 +286,7 @@ impl Out {
     }
 
     /// Writes the text of a node again as it is at another depth.
-    fn indent_again(&mut self, id: u32, depth: u8) {
+    fn indent_again(&mut self, id: u32, depth: u16) {
         let n = self.nodes[id as usize];
         let old = self.text[n.a as usize..n.b as usize].to_vec();
         let start = self.text.len();
@@ -297,7 +297,8 @@ impl Out {
             if i > 0 {
                 self.text.push(b'\n');
             }
-            let own = line.strip_prefix(&[b' '; 512][..n.depth as usize * 2]);
+            let (spaces, own) = line.split_at_checked(n.depth as usize * 2).unzip();
+            let own = own.filter(|_| spaces.unwrap().iter().all(|&b| b == b' '));
             if own.is_some() {
                 indent(&mut self.text, depth as usize);
             }

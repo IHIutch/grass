@@ -4,11 +4,13 @@
 //! `sel` and `media` are the selectors and queries, `at_root` says which blocks
 //! `@at-root` leaves, `out` is the tree of what was printed, `modules` who
 //! printed it and `again` prints a part of it somewhere else. `extend` changes the tree at the end, `print` turns it into CSS
-//! and `map` says where that comes from. This file puts the pieces together.
+//! and `map` says where that comes from. `functions` are those of
+//! `sass:selector`. This file puts the pieces together.
 
 mod again;
 mod at_root;
 mod extend;
+mod functions;
 mod map;
 mod media;
 mod modules;
@@ -20,6 +22,7 @@ use std::borrow::Cow;
 use std::collections::HashSet;
 
 use crate::files::Sources;
+use crate::values::builtins::OfSelectors;
 use crate::values::*;
 use extend::{Extends, Site};
 pub use map::Map;
@@ -158,6 +161,14 @@ impl Sheet {
     pub fn bogus_rule(&self) -> Option<u32> {
         let rule = self.at.rule;
         (rule != NONE && self.sels.bogus(rule).1 != Bogus::No).then_some(self.at.rule_node)
+    }
+
+    /// Fails if `@extend` may have put such combinators into a rule.
+    pub fn no_bogus_extender(&self, rule: u32) -> R<()> {
+        if self.extends.bogus && self.extends.change(&self.sels, self.out.nodes[rule as usize].a, self.modules.now()) {
+            return unsupported("a warning about a selector that an @extend changes");
+        }
+        Ok(())
     }
 
     /// The parts of its selector that have combinators in wrong places, each
@@ -478,6 +489,12 @@ impl Sheet {
             Some(Step::Extend(i)) if (before..self.extends.len()).contains(&i) => error(""),
             _ => Ok(()),
         }
+    }
+
+    /// Calls a function of `sass:selector`.
+    #[cold]
+    pub fn selector_function(&mut self, v: &mut Values, function: OfSelectors, a: &[V]) -> R<V> {
+        self.sels.call(v, function, a)
     }
 
     /// The value of `&`.

@@ -128,7 +128,7 @@ fn refuses_what_it_does_not_support() {
         "@use 'sass:list'; a { b: rgb(list.slash(1 2 3, none)) }",
         "a { b: round($number: 1.5) }",
         "a { b: mix(red, blue, $method: oklch) }",
-        "a { b: selector-append('a', 'b') }",
+        "a { b: selector-extend('a', 'a', 'b') }",
         "a { b: is-superselector('a', 'b') }",
         "a { b: call('x') }",
         "@use 'sass:meta'; a { b: call(get-function(calc-name, $module: meta), calc(1px + 1%)) }",
@@ -148,14 +148,20 @@ fn refuses_what_it_does_not_support() {
 
 #[test]
 fn refuses_other_syntaxes() {
-    for name in ["a.sass", "a.css"] {
-        let error = run(&[(name, "a\n  b: c\n")]).unwrap_err();
-        assert!(error.starts_with("unsupported"), "{error}");
-        let error = run(&[("b.scss", "@import 'a';"), (name, "a\n  b: c\n")]).unwrap_err();
-        assert!(error.starts_with("unsupported"), "{error}");
-    }
+    let error = run(&[("a.css", "a { b: c }")]).unwrap_err();
+    assert!(error.starts_with("unsupported"), "{error}");
+    let error = run(&[("b.scss", "@import 'a';"), ("a.css", "a { b: c }")]).unwrap_err();
+    assert!(error.starts_with("unsupported"), "{error}");
     let error = run(&[("b.scss", "@import 'a';"), ("a.import.scss", "a { b: c }")]).unwrap_err();
     assert!(error.starts_with("unsupported"), "{error}");
+}
+
+#[test]
+fn mixes_the_two_syntaxes() {
+    let css = "a b {\n  c: 1;\n}\n";
+    assert_eq!(run(&[("a.sass", "$x: 1\na\n  b\n    c: $x\n")]).unwrap(), css);
+    assert_eq!(run(&[("b.scss", "@import 'a';"), ("a.sass", "=m\n  a b\n    c: 1\n+m\n")]).unwrap(), css);
+    assert_eq!(run(&[("b.sass", "@import a\n+m"), ("a.scss", "@mixin m { a b { c: 1 } }")]).unwrap(), css);
 }
 
 /// The fast path for numeric loops gives what the interpreter gives. The

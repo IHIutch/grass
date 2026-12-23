@@ -64,8 +64,14 @@ export function calculations({below, rarely, pick, times}) {
   const last = () => rarely(3) ? ` / ${pick(['.5', '50%', 'var(--a)', '$n', 'b / c'])}` : '';
   const color = () => `${pick(['rgb', 'rgba', 'hsl', 'rgb'])}(${rarely(3) ? pick(['from red', 'from var(--c)', 'FROM $v']) + ' ' : ''}${
     [channel(), channel(), channel()].slice(0, rarely(9) ? 2 : 3).join(' ')}${last()})`;
+  // Functions of the stylesheet may have such names, and a slash next to a
+  // call of one divides.
+  const own = rarely(3) ? times(1 + below(2), () =>
+    `@function ${pick(['sin', 'pow', 'mod', 'round', 'hypot', 'max', 'log'])}($a: 1, $b...) { @return ${pick(['$a', '3', '2px', 'x', '$a / 2'])} }\n`).join('') : '';
+  const part = () => pick(['1', '$n', '6px', 'sin(2)', 'pow(3, 2)', 'mod(7, 4)', 'max(1, 2)', 'log(4)', 'round(2.5)', 'hypot(3, 4)', 'calc(1 + 1)']);
+  if (own && rarely(2)) return {'a.scss': `$n: ${number()};\n${own}a { p: ${part()}/${part()}${pick(['', '', ' x', ' + 1', `/${part()}`])}; }\n`};
   // One at a time, because most mistakes end the compile.
-  return {'a.scss': `$n: ${number()}; $v: var(--v);\na { p: ${rarely(4) ? color() : expression(0)}; q: ${
+  return {'a.scss': `$n: ${number()}; $v: var(--v);\n${own}a { p: ${rarely(4) ? color() : expression(0)}; q: ${
     pick(['$n * 2', 'sin($n)', 'pow(2, 3px / 1px)', 'mod(7px, 4px)', 'calc(1px + 2%)'])} }\n`};
 }
 

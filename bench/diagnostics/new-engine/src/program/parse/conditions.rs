@@ -112,6 +112,11 @@ impl<'a> Parser<'_, 'a> {
 
     /// Conditions joined with `word`, after the first `word`.
     fn media_logic(&mut self, parts: &mut Vec<u32>, word: &'static str) -> R<()> {
+        // Dart Sass lets newlines end this even in parentheses.
+        self.with_line(true, |p| p.media_operands(parts, word))
+    }
+
+    fn media_operands(&mut self, parts: &mut Vec<u32>, word: &'static str) -> R<()> {
         loop {
             self.media_feature(parts)?;
             self.ws()?;
@@ -141,6 +146,12 @@ impl<'a> Parser<'_, 'a> {
         }
         self.at += 1;
         self.word(parts, "(");
+        self.with_line(false, |p| p.media_inside(parts))?;
+        self.word(parts, ")");
+        Ok(())
+    }
+
+    fn media_inside(&mut self, parts: &mut Vec<u32>) -> R<()> {
         self.ws()?;
         if self.peek() == b'(' {
             self.media_in_parens(parts)?;
@@ -154,9 +165,7 @@ impl<'a> Parser<'_, 'a> {
             self.media_comparison(parts)?;
         }
         self.ws()?;
-        self.expect(b')')?;
-        self.word(parts, ")");
-        Ok(())
+        self.expect(b')')
     }
 
     /// `name`, `name: value`, `name < value` or `value < name < value`.
@@ -284,6 +293,11 @@ impl<'a> Parser<'_, 'a> {
             return Ok((Supports::Other, parts));
         }
         self.expect(b'(')?;
+        self.with_line(false, |p| p.supports_inside(parts))
+    }
+
+    /// The rest of a condition in parentheses.
+    fn supports_inside(&mut self, parts: Vec<u32>) -> R<(Supports, Vec<u32>)> {
         self.ws()?;
         let condition = if self.scan_word("not") {
             let condition = self.supports_not()?;
@@ -326,7 +340,7 @@ impl<'a> Parser<'_, 'a> {
             self.word(&mut parts, ":");
             let from = self.at;
             let mut value = self.vec();
-            self.any_value(&mut value)?;
+            self.with_line(true, |p| p.any_value(&mut value))?;
             if self.at == from {
                 return self.err("Expected token.");
             }
@@ -384,6 +398,10 @@ impl<'a> Parser<'_, 'a> {
 
     /// `(name: value)`. Which names there are is checked when it runs.
     pub(super) fn at_root_query(&mut self) -> R<Tpl> {
+        self.with_line(false, |p| p.at_root_in_parens())
+    }
+
+    fn at_root_in_parens(&mut self) -> R<Tpl> {
         let mut parts = self.vec();
         self.expect(b'(')?;
         self.word(&mut parts, "(");
@@ -442,6 +460,10 @@ impl<'a> Parser<'_, 'a> {
 
     /// The argument of `supports()` with its parentheses.
     fn import_supports(&mut self, parts: &mut Vec<u32>) -> R<()> {
+        self.with_line(false, |p| p.supports_in_import(parts))
+    }
+
+    fn supports_in_import(&mut self, parts: &mut Vec<u32>) -> R<()> {
         self.expect(b'(')?;
         self.ws()?;
         let (kind, text) = if self.scan_word("not") {
@@ -501,7 +523,7 @@ impl<'a> Parser<'_, 'a> {
     fn any_arguments(&mut self, parts: &mut Vec<u32>) -> R<()> {
         self.expect(b'(')?;
         self.word(parts, "(");
-        self.any_value(parts)?;
+        self.with_line(false, |p| p.any_value(parts))?;
         self.expect(b')')?;
         self.word(parts, ")");
         Ok(())

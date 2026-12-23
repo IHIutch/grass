@@ -23,6 +23,17 @@ pub enum Ask {
     GetMixin,
     /// Whether a mixin has `@content`.
     AcceptsContent,
+    /// Something about selectors.
+    Selectors(OfSelectors),
+}
+
+/// A function of `sass:selector`.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum OfSelectors {
+    Parse,
+    Simple,
+    Nest,
+    Append,
 }
 
 /// How a built-in function gets its result.
@@ -60,6 +71,9 @@ const fn calc(name: &'static str, kind: CalcKind, f: Option<F>) -> Builtin {
 }
 const fn ask(name: &'static str, params: &'static [&'static str], ask: Ask) -> Builtin {
     Builtin { name, params, min: 1, rest: false, calc: None, does: Does::Ask(ask) }
+}
+const fn selectors(name: &'static str, of: OfSelectors) -> Builtin {
+    Builtin { name, params: &[], min: 0, rest: true, calc: None, does: Does::Ask(Ask::Selectors(of)) }
 }
 const fn no(name: &'static str) -> Builtin {
     Builtin { name, params: &[], min: 0, rest: true, calc: None, does: Does::Nothing }
@@ -323,10 +337,10 @@ pub static BUILTINS: &[Builtin] = &[
     no("if"),
     // Selectors.
     no("is-superselector"),
-    no("simple-selectors"),
-    no("selector-parse"),
-    no("selector-nest"),
-    no("selector-append"),
+    ask("simple-selectors", &["selector"], Ask::Selectors(OfSelectors::Simple)),
+    ask("selector-parse", &["selector"], Ask::Selectors(OfSelectors::Parse)),
+    selectors("selector-nest", OfSelectors::Nest),
+    selectors("selector-append", OfSelectors::Append),
     no("selector-extend"),
     no("selector-replace"),
     no("selector-unify"),
@@ -691,7 +705,7 @@ fn angle(e: &mut Values, v: V, name: &str) -> R<f64> {
 /// Warns if the unit of an angle is not one of angles.
 fn check_angle(e: &mut Values, v: V, name: &str) {
     let deg = e.intern("deg");
-    if matches!(v.k(), K::Num(u @ 1.., _) if e.unit_factor(u, deg).is_none()) {
+    if matches!(e.unslash(v).k(), K::Num(u @ 1.., _) if e.unit_factor(u, deg).is_none()) {
         e.say_unit(v, name, "deg");
     }
 }

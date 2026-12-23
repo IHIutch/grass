@@ -120,8 +120,7 @@ impl FileTree {
         }
         let found = found.pop();
         match &found {
-            Some(f) if f.ends_with(".sass") => unsupported(format!("the indented syntax ({f})")),
-            Some(f) if !f.ends_with(".scss") => unsupported(format!("importing {f}")),
+            Some(f) if f.ends_with(".css") => unsupported(format!("importing {f}")),
             _ => Ok(found),
         }
     }
@@ -153,6 +152,8 @@ pub struct File<'a> {
     pub text: &'a str,
     /// Where it starts in the program.
     pub base: u32,
+    /// Whether it is written in the indented syntax.
+    pub indented: bool,
 }
 
 impl<'a> Files<'a> {
@@ -264,7 +265,10 @@ impl<'a> Files<'a> {
     pub fn open(&mut self, v: &mut Values<'a>, path: u32) -> R<File<'a>> {
         let bytes = self.bytes(v, path);
         match std::str::from_utf8(bytes) {
-            Ok(text) => Ok(File { path, text, base: self.sources.add(path, text) }),
+            Ok(text) => {
+                let indented = v.text(path).ends_with(".sass") && self.importer_of(path).is_none();
+                Ok(File { path, text, base: self.sources.add(path, text), indented })
+            }
             Err(_) if bytes.starts_with(&[0xfe, 0xff]) || bytes.starts_with(&[0xff, 0xfe]) => unsupported("UTF-16"),
             Err(e) => {
                 let shown = v.intern(&String::from_utf8_lossy(bytes));
@@ -425,6 +429,13 @@ impl<'a> Lines<'a> {
         while let Some(at) = newlines.next() {
             starts.push(at as u32 + 1);
         }
+        // Seldom does a carriage return stand alone and end a line too.
+        let bytes = text.as_bytes();
+        if bytes.contains(&b'\r') {
+            let alone = |i: &usize| bytes[*i] == b'\r' && bytes.get(i + 1) != Some(&b'\n');
+            starts.extend((0..bytes.len()).filter(alone).map(|i| i as u32 + 1));
+            starts.sort_unstable();
+        }
         Lines { text, starts: starts.into() }
     }
 
@@ -433,8 +444,10 @@ impl<'a> Lines<'a> {
     }
 
     pub fn line(&self, n: usize) -> &'a str {
-        let end = self.starts.get(n + 1).map_or(self.text.len(), |&next| next as usize - 1);
-        &self.text[self.starts[n] as usize..end]
+        let end = self.starts.get(n + 1).map_or(self.text.len(), |&next| next as usize);
+        let line = &self.text[self.starts[n] as usize..end];
+        // A carriage return that ends it stays.
+        line.strip_suffix('\n').unwrap_or(line)
     }
 
     pub fn at(&self, offset: usize) -> At {

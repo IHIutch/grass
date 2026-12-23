@@ -306,6 +306,70 @@ impl P<'_> {
         }
         self.name(true)
     }
+    /// Reads `letter` in either case.
+    fn letter(&mut self, letter: u8) -> R<bool> {
+        if self.peek() == b'\\' {
+            return unsupported("an escape in the argument of :nth-child()");
+        }
+        let found = self.peek().eq_ignore_ascii_case(&letter);
+        self.at += usize::from(found);
+        Ok(found)
+    }
+    fn word(&mut self, word: &str) -> R<()> {
+        let start = self.at;
+        for &letter in word.as_bytes() {
+            if !self.letter(letter)? {
+                return error_in(self.text, start, start, format!("Expected \"{word}\"."));
+            }
+        }
+        if is_name(self.peek()) || self.peek() == b'\\' {
+            return error_in(self.text, start, start, format!("Expected \"{word}\""));
+        }
+        Ok(())
+    }
+    fn digits(&mut self, out: &mut String) -> bool {
+        let from = self.at;
+        while self.peek().is_ascii_digit() {
+            self.at += 1;
+        }
+        out.push_str(&self.text[from..self.at]);
+        self.at > from
+    }
+    /// `even`, `3`, `-2n + 1` and so on, written without spaces to `out`.
+    fn an_plus_b(&mut self, out: &mut String) -> R<()> {
+        for word in ["even", "odd"] {
+            if self.peek().eq_ignore_ascii_case(&word.as_bytes()[0]) {
+                out.push_str(word);
+                return self.word(word);
+            }
+        }
+        self.sign(out);
+        if self.digits(out) {
+            self.space();
+            if !self.letter(b'n')? {
+                return Ok(());
+            }
+        } else if !self.letter(b'n')? {
+            return self.err("Expected \"n\".");
+        }
+        out.push('n');
+        self.space();
+        if self.sign(out) {
+            self.space();
+            if !self.digits(out) {
+                return self.err("Expected a number.");
+            }
+        }
+        Ok(())
+    }
+    fn sign(&mut self, out: &mut String) -> bool {
+        let found = matches!(self.peek(), b'+' | b'-');
+        if found {
+            out.push(self.peek() as char);
+            self.at += 1;
+        }
+        found
+    }
     /// The contents of a quoted string.
     fn string(&mut self) -> R<String> {
         let quote = self.peek();
@@ -337,18 +401,15 @@ fn takes_selector(name: &str) -> bool {
     )
 }
 
-/// `even`, `odd`, `3`, `n`, `-2n+1` and so on, without spaces.
-fn is_an_plus_b(s: &str) -> bool {
-    let digits = |s: &str| s.bytes().all(|b| b.is_ascii_digit());
-    let s = s.strip_prefix(['+', '-']).unwrap_or(s);
-    if matches!(s, "even" | "odd") {
-        return true;
-    }
-    match s.split_once('n') {
-        Some((a, "")) => digits(a),
-        Some((a, b)) => digits(a) && b.strip_prefix(['+', '-']).is_some_and(|b| !b.is_empty() && digits(b)),
-        None => !s.is_empty() && digits(s),
-    }
+const OF: &str = " of ";
+
+/// What a pseudo selector says before the selectors in its argument: `:is(`,
+/// or `:nth-child(2n+1 of `.
+pub fn before_selectors(text: &str) -> &str {
+    let open = text.find('(').unwrap();
+    let nth = matches!(unvendor(text[..open].trim_start_matches(':')), "nth-child" | "nth-last-child");
+    let end = if nth { text.find(OF).unwrap() + OF.len() } else { open + 1 };
+    &text[..end]
 }
 
 impl Sels {
@@ -428,7 +489,7 @@ impl Sels {
     pub fn simple_with(&mut self, v: &mut Values, s: u32, inner: u32) -> u32 {
         let simple = self.simples[s as usize];
         let old = v.text(simple.text);
-        let mut text = old.as_bytes()[..=old.find('(').unwrap()].to_vec();
+        let mut text = before_selectors(old).as_bytes().to_vec();
         self.write_selector(v, &mut text, inner, Layout::Whole);
         text.push(b')');
         self.simple(v, std::str::from_utf8(&text).unwrap(), simple.kind, inner)
@@ -717,25 +778,16 @@ impl Sels {
             self.write_selector(v, &mut buf, inner, Layout::Whole);
             text.push_str(std::str::from_utf8(&buf).unwrap());
         } else if matches!(unvendor(name), "nth-child" | "nth-last-child") {
-            // an+b, printed without spaces, then maybe `of <selector>`.
-            let from = text.len();
-            while p.at < p.s.len() && p.peek() != b')' {
-                let c = p.peek();
-                if is_space(c) {
-                    p.space();
-                    if p.s[p.at..].starts_with(b"of ") {
-                        return unsupported("nth-child(... of ...)");
-                    }
-                    continue;
-                }
-                if !c.is_ascii_alphanumeric() && c != b'+' && c != b'-' {
-                    return p.err("Expected \"n\".");
-                }
-                text.push(c as char);
-                p.at += 1;
-            }
-            if !is_an_plus_b(&text[from..]) {
-                return unsupported("this nth-child argument");
+            p.an_plus_b(&mut text)?;
+            p.space();
+            if is_space(p.s[p.at - 1]) && p.peek() != b')' {
+                p.word("of")?;
+                p.space();
+                text.push_str(OF);
+                inner = self.selector_list(v, p)?;
+                let mut buf = Vec::new();
+                self.write_selector(v, &mut buf, inner, Layout::Whole);
+                text.push_str(std::str::from_utf8(&buf).unwrap());
             }
         } else {
             let mut depth = 0;
@@ -952,6 +1004,12 @@ impl Sels {
         Ok((0..most).flat_map(|round| all.iter().filter_map(move |a| a.get(round))).copied().collect())
     }
 
+    /// The simple selector `&`.
+    pub fn bare(&mut self, v: &mut Values) -> u32 {
+        self.bare = v.intern_static("&");
+        self.simple_id(self.bare, SimpleKind::Parent, NONE)
+    }
+
     /// `&` without a suffix.
     fn is_bare(&self, simple: u32) -> bool {
         let s = &self.simples[simple as usize];
@@ -994,7 +1052,7 @@ impl Sels {
         let suffix = &self.simple_text(v, parent)[1..];
         let simple = self.simples[last as usize];
         let text = v.text(simple.text);
-        if matches!(simple.kind, SimpleKind::Universal | SimpleKind::Attr) || text.ends_with(')') {
+        if matches!(simple.kind, SimpleKind::Universal | SimpleKind::Attr | SimpleKind::Parent) || text.ends_with(')') {
             return unsupported("a suffix for a parent selector that cannot take it");
         }
         Ok(self.simple(v, &format!("{text}{suffix}"), simple.kind, NONE))
@@ -1017,7 +1075,7 @@ impl Sels {
                 if again && layout != Layout::Whole {
                     // `:not(%a)` matches everything.
                     if !(text.starts_with(":not(") && self.lists[s.inner as usize].hidden) {
-                        put(out, &text.as_bytes()[..=text.find('(').unwrap()]);
+                        put(out, before_selectors(text).as_bytes());
                         self.write_selector(v, out, s.inner, layout);
                         out.push(b')');
                     } else if out.len() == start && self.tokens_of(c).get(i + 1).is_none_or(|&t| t >= COMB) {

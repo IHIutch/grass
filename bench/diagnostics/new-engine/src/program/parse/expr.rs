@@ -1,6 +1,7 @@
 //! Expressions, and text with expressions in it.
 
 use super::cursor::*;
+use super::indented::is_newline;
 use super::{Local, LocalCallable, Name, Parser, Waiting, ANY};
 use crate::program::ast::*;
 use crate::values::sass_modules::{behaves_as, builtin_function, builtin_variable};
@@ -19,6 +20,17 @@ pub(super) enum Raw {
     Parens,
     /// The same up to a colon.
     BeforeColon,
+}
+
+/// What `raw_text` reads.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Text {
+    /// Up to a block or the end of the statement.
+    Any,
+    /// The selector of a rule. It also ends at `!`.
+    Selector,
+    /// What `@extend` extends. So does this.
+    Target,
 }
 
 impl<'a> Parser<'_, 'a> {
@@ -55,11 +67,13 @@ impl<'a> Parser<'_, 'a> {
         self.at += 2;
         self.matched = (self.at - 2, self.at);
         let calc = std::mem::replace(&mut self.in_calc, false);
+        let line = std::mem::replace(&mut self.indent.line, false);
         self.ws()?;
         let e = self.expression()?;
         self.in_calc = calc;
         self.ws()?;
         self.expect(b'}')?;
+        self.indent.line = line;
         Ok(e | EXPR)
     }
 
@@ -87,11 +101,6 @@ impl<'a> Parser<'_, 'a> {
         Ok(self.tpl_of(parts))
     }
 
-    /// Text up to `{`, `;` or `}`, with interpolation. Trims the end.
-    pub(super) fn raw_until_block(&mut self) -> R<Tpl> {
-        self.raw_text(false)
-    }
-
     /// The value of an unknown at-rule.
     pub(super) fn raw_at_rule(&mut self) -> R<Tpl> {
         let parts = self.raw_value(Raw::AtRule)?;
@@ -100,7 +109,7 @@ impl<'a> Parser<'_, 'a> {
 
     /// The same, but it also ends at `!`.
     pub(super) fn raw_selector(&mut self) -> R<Tpl> {
-        self.raw_text(true)
+        self.raw_text(Text::Selector)
     }
 
     /// The selector of a rule that could also have been a declaration. Dart
@@ -112,16 +121,16 @@ impl<'a> Parser<'_, 'a> {
         if whole[end..].starts_with(b"/*") {
             end += self.src[end + 2..].find("*/").map_or(0, |i| i + 4);
         }
-        let next = end + space(&self.src[end..]);
+        let next = end + if self.indent.on { line_space(&self.src[end..]) } else { space(&self.src[end..]) };
         if next - end < 2 && !whole[end..next].contains(&b'\n') {
             return self.raw_selector();
         }
         self.s = &whole[..end];
-        let parts = self.raw_parts(true);
+        let parts = self.raw_parts(Text::Selector);
         self.s = whole;
         let mut parts = parts?;
         self.at = next;
-        let mut rest = self.raw_parts(true)?;
+        let mut rest = self.raw_parts(Text::Selector)?;
         if !rest.is_empty() {
             self.word(&mut parts, " ");
             parts.append(&mut rest);
@@ -134,7 +143,12 @@ impl<'a> Parser<'_, 'a> {
     /// Where the name ends that a selector starts with, after one sign.
     fn first_name_end(&self) -> usize {
         let at = |i: usize| self.s.get(i).copied().unwrap_or(0);
-        let mut i = self.at + usize::from(matches!(at(self.at), b':' | b'*' | b'.' | b'#') && at(self.at + 1) != b'{');
+        self.name_end(self.at + usize::from(matches!(at(self.at), b':' | b'*' | b'.' | b'#') && at(self.at + 1) != b'{'))
+    }
+
+    /// Where a name with interpolation ends that starts at `i`.
+    pub(super) fn name_end(&self, mut i: usize) -> usize {
+        let at = |i: usize| self.s.get(i).copied().unwrap_or(0);
         loop {
             match at(i) {
                 b'#' if at(i + 1) == b'{' => {
@@ -154,21 +168,33 @@ impl<'a> Parser<'_, 'a> {
         }
     }
 
-    fn raw_text(&mut self, selector: bool) -> R<Tpl> {
-        let parts = self.raw_parts(selector)?;
+    pub(super) fn raw_text(&mut self, of: Text) -> R<Tpl> {
+        let parts = self.raw_parts(of)?;
         Ok(self.tpl_of(parts))
     }
 
-    fn raw_parts(&mut self, selector: bool) -> R<Vec<u32>> {
+    fn raw_parts(&mut self, of: Text) -> R<Vec<u32>> {
+        let selector = of != Text::Any;
+        let line = self.indent.line;
         let mut parts = self.vec();
         let mut from = self.at;
         let mut brackets = 0;
         // One bit per open bracket: 1 for `[`.
         let mut kinds = 0u64;
+        self.indent.skipped = 0;
         loop {
             match self.peek() {
                 0 if self.at >= self.s.len() => break,
                 b'{' | b'}' | b';' if brackets == 0 || selector => break,
+                c if line && brackets == 0 && is_newline(c) => {
+                    if self.escape_at_line_end() {
+                        return self.todo("an escape at the end of a line");
+                    }
+                    if of != Text::Selector || !self.selector_goes_on(&parts, from) {
+                        break;
+                    }
+                    self.at += 1;
+                }
                 b'!' if selector => break,
                 c @ (b'(' | b'[') => {
                     brackets += 1;
@@ -188,13 +214,16 @@ impl<'a> Parser<'_, 'a> {
                     let e = self.interpolation()?;
                     parts.push(e);
                     from = self.at;
+                    self.indent.skipped = 0;
                 }
-                b'/' if self.peek_at(1) == b'/' => {
-                    if brackets > 0 {
+                b'/' if self.peek_at(1) == b'/' || self.peek_at(1) == b'*' && line && of == Text::Selector => {
+                    if brackets > 0 && self.peek_at(1) == b'/' {
                         return self.todo("// inside brackets");
                     }
                     self.part(&mut parts, from, self.at);
+                    let start = self.at;
                     self.comment()?;
+                    self.indent.skipped += self.at - start;
                     from = self.at;
                 }
                 b'/' if self.peek_at(1) == b'*' => self.comment()?,
@@ -203,11 +232,12 @@ impl<'a> Parser<'_, 'a> {
                     self.raw_string(&mut parts)?;
                     from = self.at;
                 }
+                b'\\' if line && is_newline(self.peek_at(1)) => return self.todo("an escape at the end of a line"),
                 b'\\' => self.at += 2,
                 _ => {
                     self.at += 1;
                     let mut at = self.at;
-                    while at < self.s.len() && !stops_raw(self.s[at]) {
+                    while at < self.s.len() && !stops_raw(self.s[at]) && !(line && is_newline(self.s[at])) {
                         at += 1;
                     }
                     self.at = at;
@@ -489,7 +519,7 @@ impl<'a> Parser<'_, 'a> {
             self.at += len;
             let comment = self.peek() == b'/' && matches!(self.peek_at(1), b'/' | b'*');
             let tight = level == 5 && self.in_calc && !(spaced && (is_space(self.peek()) || comment));
-            self.ws()?;
+            self.ws_all()?;
             if op == b'%' && !self.starts_expression() {
                 return self.todo("% as a value");
             }
@@ -523,7 +553,7 @@ impl<'a> Parser<'_, 'a> {
                         (b'%', _) => Op::Mod,
                         _ => Op::Div,
                     };
-                    let divides = self.in_parens || self.only_divides(left)? || self.only_divides(right)?;
+                    let divides = self.in_parens || self.only_divides(left) || self.only_divides(right);
                     if op == Op::Div && !divides && left_slash && right_slash {
                         self.push(Expr::Slash(left, right))
                     } else {
@@ -578,15 +608,11 @@ impl<'a> Parser<'_, 'a> {
     }
 
     /// Whether `/` next to `e` divides, though the result may still be a side
-    /// of another `/`: the calls of all functions but the calculations.
-    fn only_divides(&mut self, e: u32) -> R<bool> {
-        let Expr::Call(c) = self.ast.exprs[e as usize] else { return Ok(false) };
-        let calculation = is_calc_name(self.v.text(self.ast.calls[c as usize].sym));
-        if calculation && self.ast.own_calculation {
-            return self.todo("`/` next to a function named like a calculation");
-        }
-        self.ast.slash_calculation |= calculation;
-        Ok(!calculation)
+    /// of another `/`: the calls of all functions but the calculations. If the
+    /// stylesheet has a function named like one, that shows when it runs.
+    fn only_divides(&self, e: u32) -> bool {
+        let Expr::Call(c) = self.ast.exprs[e as usize] else { return false };
+        !is_calc_name(self.v.text(self.ast.calls[c as usize].sym))
     }
 
     /// Any other operator turns `/` next to it into plain division. After the
@@ -638,7 +664,7 @@ impl<'a> Parser<'_, 'a> {
             b'-' if self.starts_interp_ident() => self.identifier_like(),
             c @ (b'-' | b'+' | b'/') => {
                 self.at += 1;
-                self.ws()?;
+                self.ws_all()?;
                 let e = self.unary()?;
                 Ok(self.push(match c {
                     b'-' => Expr::Neg(e),
@@ -658,43 +684,46 @@ impl<'a> Parser<'_, 'a> {
             b'.' => self.err_at("Expected digit.", self.at + 1, self.at + 1),
             b'!' => {
                 self.at += 1;
-                self.ws()?;
+                self.ws_all()?;
                 self.expect_word("important")?;
                 let v = self.v.str(false, "!important");
                 Ok(self.lit(v))
             }
-            b'[' => {
-                self.at += 1;
-                self.ws()?;
-                if self.peek() == b']' {
-                    self.at += 1;
-                    return Ok(self.list(&[], Sep::Undecided, true));
-                }
-                let mark = self.ast.lists.len();
-                let inner = self.expression()?;
-                self.ws()?;
-                self.expect(b']')?;
-                // An unparenthesised list becomes the bracketed list itself.
-                match self.ast.exprs[inner as usize] {
-                    Expr::List(l) if l as usize >= mark && !self.ast.lists[l as usize].brackets => {
-                        self.ast.lists[l as usize].brackets = true;
-                        Ok(inner)
-                    }
-                    Expr::Lit(l) => match self.ast.lits[l as usize].k() {
-                        K::List(v) if self.s[..self.at - 1].last() != Some(&b')') && !self.v.list_at(v).brackets => {
-                            let list = self.v.list_at(v);
-                            let v = self.v.list(list.items(), list.sep, true);
-                            Ok(self.lit(v))
-                        }
-                        K::List(_) => self.todo("a list nested in a bracketed list"),
-                        _ => Ok(self.list(&[inner], Sep::Undecided, true)),
-                    },
-                    _ => Ok(self.list(&[inner], Sep::Undecided, true)),
-                }
-            }
+            b'[' => self.with_line(false, |p| p.bracketed()),
             b'%' => self.todo("% as a value"),
             _ if self.starts_ident() => self.identifier_like(),
             _ => self.err("Expected expression."),
+        }
+    }
+
+    /// A list in brackets.
+    fn bracketed(&mut self) -> R<u32> {
+        self.at += 1;
+        self.ws()?;
+        if self.peek() == b']' {
+            self.at += 1;
+            return Ok(self.list(&[], Sep::Undecided, true));
+        }
+        let mark = self.ast.lists.len();
+        let inner = self.expression()?;
+        self.ws()?;
+        self.expect(b']')?;
+        // An unparenthesised list becomes the bracketed list itself.
+        match self.ast.exprs[inner as usize] {
+            Expr::List(l) if l as usize >= mark && !self.ast.lists[l as usize].brackets => {
+                self.ast.lists[l as usize].brackets = true;
+                Ok(inner)
+            }
+            Expr::Lit(l) => match self.ast.lits[l as usize].k() {
+                K::List(v) if self.s[..self.at - 1].last() != Some(&b')') && !self.v.list_at(v).brackets => {
+                    let list = self.v.list_at(v);
+                    let v = self.v.list(list.items(), list.sep, true);
+                    Ok(self.lit(v))
+                }
+                K::List(_) => self.todo("a list nested in a bracketed list"),
+                _ => Ok(self.list(&[inner], Sep::Undecided, true)),
+            },
+            _ => Ok(self.list(&[inner], Sep::Undecided, true)),
         }
     }
 
@@ -843,10 +872,19 @@ impl<'a> Parser<'_, 'a> {
         if is_name(self.peek()) || self.peek() == b'\\' || self.peek() == b'#' && self.peek_at(1) == b'{' {
             // Letters after the digits make it a name, as in `#fade-in`.
             self.at = start + 1;
-            if self.peek().is_ascii_digit() {
+            let digit = self.peek().is_ascii_digit();
+            let t = self.interp_ident()?;
+            let color = match self.ast.parts(t) {
+                &[part] if part & EXPR == 0 => {
+                    let name = self.v.text(part);
+                    matches!(name.len(), 3 | 4 | 6 | 8) && name.bytes().all(|c| c.is_ascii_hexdigit())
+                }
+                _ => false,
+            };
+            // With an escape it may look like a color and be none.
+            if digit || color {
                 return self.todo("this name after #");
             }
-            let t = self.interp_ident()?;
             let hash = self.v.intern_static("#");
             let mut parts = self.vec();
             parts.push(hash);
@@ -926,6 +964,13 @@ impl<'a> Parser<'_, 'a> {
     }
 
     fn parenthesized(&mut self) -> R<u32> {
+        let line = std::mem::replace(&mut self.indent.line, false);
+        let e = self.in_parentheses();
+        self.indent.line = line;
+        e
+    }
+
+    fn in_parentheses(&mut self) -> R<u32> {
         let (start, slashes) = (self.at, self.paren_slashes);
         self.expect(b'(')?;
         let was = std::mem::replace(&mut self.in_parens, true);
@@ -1036,7 +1081,7 @@ impl<'a> Parser<'_, 'a> {
                 match text {
                     "u" | "U" if c == b'+' && escaped == NONE => return self.todo("unicode ranges"),
                     "not" => {
-                        self.ws()?;
+                        self.ws_all()?;
                         let e = self.unary()?;
                         return Ok(self.push(Expr::Not(e)));
                     }
@@ -1233,7 +1278,7 @@ impl<'a> Parser<'_, 'a> {
             _ => {}
         }
         if text == "if" {
-            return self.if_function();
+            return self.with_line(false, |p| p.if_function());
         }
         if matches!(lower, "progid" | "type") {
             return self.todo("this special function");
@@ -1459,6 +1504,13 @@ impl<'a> Parser<'_, 'a> {
     }
 
     pub(super) fn arguments(&mut self) -> R<Args> {
+        let line = std::mem::replace(&mut self.indent.line, false);
+        let args = self.arguments_in_parens();
+        self.indent.line = line;
+        args
+    }
+
+    fn arguments_in_parens(&mut self) -> R<Args> {
         self.expect(b'(')?;
         let (mut positional, mut named) = (self.vec(), self.vec());
         let (mut rest, mut keyword_rest, mut warned) = (NONE, NONE, false);
@@ -1579,6 +1631,20 @@ impl<'a> Parser<'_, 'a> {
     pub(super) fn push_call(&mut self, call: Call) -> u32 {
         self.ast.calls.push(call);
         self.ast.calls.len() as u32 - 1
+    }
+}
+
+/// How much white space and comments `s` starts with, up to a newline.
+fn line_space(s: &str) -> usize {
+    let mut at = 0;
+    loop {
+        let rest = &s[at..];
+        at += match rest.as_bytes() {
+            [b'/', b'/', ..] => rest.find(['\n', '\r', '\x0c']).unwrap_or(rest.len()),
+            [b'/', b'*', ..] => rest[2..].find("*/").map_or(rest.len(), |i| i + 4),
+            [b' ' | b'\t', ..] => 1,
+            _ => return at,
+        }
     }
 }
 

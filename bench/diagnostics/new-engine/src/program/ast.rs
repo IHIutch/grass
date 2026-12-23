@@ -433,8 +433,6 @@ pub struct Ast {
     pub collapsed: Vec<(u32, u32)>,
     /// `+` and `-` in calculations without whitespace on both sides.
     pub tight: Vec<u32>,
-    /// Whether a calculation may be a side of `1/2`.
-    pub slash_calculation: bool,
     /// Whether a stylesheet defines a function with the name of one.
     pub own_calculation: bool,
     pub lits: Vec<V>,
@@ -474,7 +472,6 @@ impl Ast {
             in_parens: Vec::with_capacity(1 << 10),
             collapsed: Vec::new(),
             tight: Vec::new(),
-            slash_calculation: false,
             own_calculation: false,
             lits: Vec::with_capacity(1 << 15),
             extra: Vec::with_capacity(1 << 16),

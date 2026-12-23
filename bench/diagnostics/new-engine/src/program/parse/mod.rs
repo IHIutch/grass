@@ -4,11 +4,13 @@
 //! `cursor` walks over characters, `expr` uses it to parse text with
 //! expressions, `conditions` uses both to parse what stands before the block of
 //! `@media`, `@supports` and `@at-root` or after the URL of `@import`, and
-//! `stmt` uses all of them to parse statements.
+//! `stmt` uses all of them to parse statements. `indented` has what is
+//! different in `.sass` files.
 
 mod conditions;
 mod cursor;
 mod expr;
+mod indented;
 mod stmt;
 
 use super::ast::*;
@@ -16,6 +18,7 @@ use crate::files::{File, Files};
 use crate::values::deprecated::Deprecation;
 use crate::values::*;
 use crate::vars::{Member, Vars};
+use indented::Indent;
 
 struct Local {
     sym: u32,
@@ -127,6 +130,7 @@ pub struct Parser<'e, 'a> {
     s: &'a [u8],
     src: &'a str,
     pub at: usize,
+    indent: Indent,
     module: u32,
     env: u32,
     /// Whether this file is imported.
@@ -204,6 +208,7 @@ struct Part<'a> {
     s: &'a [u8],
     src: &'a str,
     at: usize,
+    indent: Indent,
     base: u32,
     kind: In,
     top: u32,
@@ -250,6 +255,7 @@ impl<'e, 'a> Parser<'e, 'a> {
             s: file.text.as_bytes(),
             src: file.text,
             at: 0,
+            indent: Indent::new(file.indented),
             module,
             env,
             imported,
@@ -373,7 +379,8 @@ impl<'e, 'a> Parser<'e, 'a> {
 
     fn start_file(&mut self) {
         self.at = usize::from(self.src.starts_with('\u{feff}')) * 3;
-        if self.s[self.at..].starts_with(b"@charset \"") {
+        self.indent = Indent::new(self.indent.on);
+        if !self.indent.on && self.s[self.at..].starts_with(b"@charset \"") {
             while self.at < self.s.len() && self.peek() != b';' {
                 self.at += 1;
             }
@@ -397,6 +404,7 @@ impl<'e, 'a> Parser<'e, 'a> {
             s: std::mem::replace(&mut self.s, file.text.as_bytes()),
             src: std::mem::replace(&mut self.src, file.text),
             at: self.at,
+            indent: std::mem::replace(&mut self.indent, Indent::new(file.indented)),
             base: std::mem::replace(&mut self.base, file.base),
             kind: std::mem::replace(&mut self.kind, In::File),
             top: std::mem::replace(&mut self.top, self.depth),
@@ -448,8 +456,8 @@ impl<'e, 'a> Parser<'e, 'a> {
         let block = self.statements(true);
         self.tmp_start = start;
         self.open.pop();
-        (self.s, self.src, self.at, self.base, self.kind, self.top) =
-            (part.s, part.src, part.at, part.base, part.kind, part.top);
+        (self.s, self.src, self.at, self.indent) = (part.s, part.src, part.at, part.indent);
+        (self.base, self.kind, self.top) = (part.base, part.kind, part.top);
         [
             self.declares,
             self.extends,

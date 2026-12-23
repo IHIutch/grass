@@ -57,7 +57,7 @@ impl<'a> Engine<'a> {
     #[cold]
     #[inline(never)]
     pub(super) fn in_template(&mut self, mut e: Box<Error>, t: Tpl, i: u32) -> Box<Error> {
-        let (start, end) = match &e.marks {
+        let (mut start, mut end) = match &e.marks {
             Some(Marks { place: Place::Text { name: None, start, end, .. }, .. }) => (*start, *end),
             _ => return e,
         };
@@ -72,11 +72,15 @@ impl<'a> Engine<'a> {
         }
         let whole = self.ast.stmt_spans[i as usize];
         let text = self.files.sources.text(whole);
+        // In the indented syntax comments are not part of a selector, and places
+        // after them are off.
+        let indented = self.v.text(self.files.sources.find(whole.0).0).ends_with(".sass");
         let mut at = 0;
         if let Some(rest) = text.strip_prefix('@') {
             at = 1 + rest.bytes().take_while(|&c| is_name(c)).count();
         }
         at += space(&text[at..]);
+        let mut without_comments = at;
         let mut pieces: Vec<Piece> = Vec::new();
         let mut done = 0;
         for k in t.start..t.start + t.len {
@@ -90,9 +94,10 @@ impl<'a> Engine<'a> {
                     at += (at..=text.len()).position(|i| text.is_char_boundary(i)).unwrap_or(0);
                 }
                 done += piece.len();
-                let from = whole.0 + at as u32;
+                let from = whole.0 + if indented { without_comments } else { at } as u32;
                 at += piece.len();
-                pieces.push(Piece { end: done, source: Span(from, whole.0 + at as u32), expr: None });
+                without_comments += piece.len();
+                pieces.push(Piece { end: done, source: Span(from, from + piece.len() as u32), expr: None });
             } else {
                 let span = self.ast.outer_span(part & !EXPR);
                 let mark = self.v.draft();
@@ -102,9 +107,28 @@ impl<'a> Engine<'a> {
                 let open = text[..(span.0 - whole.0) as usize].rfind("#{").unwrap_or(0);
                 at = (span.1 - whole.0) as usize;
                 at += space(&text[at..]) + 1;
+                without_comments = at;
                 let source = Span(whole.0 + open as u32, whole.0 + at as u32);
                 pieces.push(Piece { end: done, source, expr: Some(span) });
             }
+        }
+        // What follows up to the block belongs to a selector.
+        let rest = &text[at..];
+        let mut after = &rest[..space(rest)];
+        if text.starts_with("@extend") {
+            after = "";
+        } else if indented {
+            after = &rest[..rest.len() - rest.trim_start_matches([' ', '\t']).len()];
+        }
+        let newline = indented && !text.starts_with("@extend");
+        if done == 0 {
+            // Nothing but this was read before the end.
+            (start, end) = (after.len(), after.len());
+        }
+        if !after.is_empty() || newline {
+            let source = whole.0 + if indented { without_comments } else { at } as u32;
+            let len = after.len() + usize::from(newline);
+            pieces.push(Piece { end: done + len, source: Span(source, source + len as u32), expr: None });
         }
         if pieces.is_empty() {
             let here = whole.0 + at as u32;
@@ -127,14 +151,18 @@ impl<'a> Engine<'a> {
         // Dart Sass shows the text too where its parser stopped.
         let show = start == end && a.expr.is_some();
         let text = e.marks.take().map(|marks| marks.place).filter(|_| show);
-        let after = space(&self.files.sources.text(whole)[at..]);
         e.marks = Some(match text {
             Some(mut text) => {
                 if let Place::Text { text, .. } = &mut text {
                     // The space before the block belongs to it.
-                    text.push_str(&self.files.sources.text(whole)[at..at + after]);
+                    text.push_str(after);
                 }
                 Marks::with(span, "", vec![(text, "error in interpolated output".to_owned())])
+            }
+            None if span.0 == span.1 && expects(&e.message) => {
+                let source = self.files.sources.before(span).as_bytes();
+                let at = span.0 - (source.len() - before_newlines(source, source.len())) as u32;
+                Marks::at(Span(at, at))
             }
             None => Marks::at(span),
         });

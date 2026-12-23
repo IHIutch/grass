@@ -1,5 +1,6 @@
 //! Characters, words, white space and comments.
 
+use super::indented::is_newline;
 use super::Parser;
 use crate::values::*;
 
@@ -65,6 +66,9 @@ impl<'a> Parser<'_, 'a> {
         loop {
             let c = self.peek();
             if is_space(c) {
+                if self.indent.line && is_newline(c) {
+                    return Ok(());
+                }
                 self.at += 1 + spaces(&self.s[self.at + 1..]);
             } else if c == b'/' && matches!(self.peek_at(1), b'/' | b'*') {
                 self.comment()?;
@@ -78,13 +82,17 @@ impl<'a> Parser<'_, 'a> {
     pub(super) fn some_ws(&mut self) -> R<()> {
         let from = self.at;
         self.ws()?;
-        if self.at == from { self.err("Expected whitespace.") } else { Ok(()) }
+        if self.at == from && !is_space(self.peek()) { self.err("Expected whitespace.") } else { Ok(()) }
     }
 
     pub(super) fn comment(&mut self) -> R<()> {
         if self.peek_at(1) == b'/' {
             self.matched = (self.at, self.at + 2);
             self.at += memchr(b'\n', &self.s[self.at..]);
+            if self.indent.on {
+                let comment = &self.s[self.matched.0..self.at];
+                self.at = self.matched.0 + comment.iter().position(|&c| is_newline(c)).unwrap_or(comment.len());
+            }
             return Ok(());
         }
         self.at += 2;
@@ -104,7 +112,7 @@ impl<'a> Parser<'_, 'a> {
     pub(super) fn starts_ident(&self) -> bool {
         self.starts_ident_at(0)
     }
-    fn starts_ident_at(&self, n: usize) -> bool {
+    pub(super) fn starts_ident_at(&self, n: usize) -> bool {
         let c = self.peek_at(n);
         is_name_start(c)
             || c == b'\\'
@@ -112,8 +120,11 @@ impl<'a> Parser<'_, 'a> {
     }
     /// Whether an identifier starts here, counting `#{`.
     pub(super) fn starts_interp_ident(&self) -> bool {
-        let n = usize::from(self.peek() == b'-');
-        self.starts_ident() || self.peek_at(n) == b'#' && self.peek_at(n + 1) == b'{'
+        self.interp_ident_at(0)
+    }
+    pub(super) fn interp_ident_at(&self, at: usize) -> bool {
+        let n = at + usize::from(self.peek_at(at) == b'-');
+        self.starts_ident_at(at) || self.peek_at(n) == b'#' && self.peek_at(n + 1) == b'{'
     }
 
     /// Fails because there is no identifier here. A dash could start one.
@@ -192,6 +203,13 @@ impl<'a> Parser<'_, 'a> {
             b'(' | b'/' | b'[' | b'\'' | b'"' | b'#' | b'+' | b'-' | b'\\' | b'$' | b'&' | b'%' => true,
             c => is_name_start(c) || c.is_ascii_digit(),
         }
+    }
+
+    /// Scans a word as it is.
+    pub(super) fn scan_exact(&mut self, word: &str) -> bool {
+        let found = self.at_word(word);
+        self.at += if found { word.len() } else { 0 };
+        found
     }
 
     /// Scans a word in any case.

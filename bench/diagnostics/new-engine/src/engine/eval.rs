@@ -254,7 +254,7 @@ impl<'a> Engine<'a> {
         if !self.files.has(entry) {
             return error(format!("no such file: {entry}"));
         }
-        if !entry.ends_with(".scss") {
+        if !entry.ends_with(".scss") && !entry.ends_with(".sass") {
             return unsupported(format!("compiling {entry}"));
         }
         let path = self.v.intern(entry);
@@ -1341,6 +1341,8 @@ impl<'a> Engine<'a> {
         self.exec(body)?;
         if let Some((rule, places)) = places {
             self.say_bogus(rule, &places)?;
+        } else {
+            self.sheet.no_bogus_extender(node)?;
         }
         self.run.rules.pop();
         self.sheet.close_rule();
@@ -1892,6 +1894,14 @@ impl<'a> Engine<'a> {
         Ok(Some(id))
     }
 
+    /// Whether an expression calls a function of the stylesheet.
+    #[cold]
+    fn is_own_call(&mut self, e: u32) -> R<bool> {
+        let Expr::Call(call) = self.ast.exprs[e as usize] else { return Ok(false) };
+        let call = self.ast.calls[call as usize];
+        Ok(self.callee(Kind::Function, &call)? != NONE)
+    }
+
     /// The slot of `ns.name`.
     fn named(&self, r: u32, member: Kind) -> R<u32> {
         self.vars.named(&self.v, self.ast.ns_refs[r as usize], member)
@@ -1911,6 +1921,9 @@ impl<'a> Engine<'a> {
     #[cold]
     #[inline(never)]
     fn answer(&mut self, ask: Ask, a: &[V]) -> R<V> {
+        if let Ask::Selectors(function) = ask {
+            return self.sheet.selector_function(&mut self.v, function, a);
+        }
         if ask == Ask::AcceptsContent {
             let K::Mixin(f) = a[0].k() else {
                 return error(format!("$mixin: {} is not a mixin reference.", self.v.show(a[0])));
@@ -2560,6 +2573,13 @@ impl<'a> Engine<'a> {
                 let left = self.operand(a)?;
                 let right = self.operand(b)?;
                 let v = self.v.binary(Op::Div, left, right)?;
+                if self.ast.own_calculation && (self.is_own_call(a)? || self.is_own_call(b)?) {
+                    if self.v.tell && matches!((self.v.unslash(left).k(), self.v.unslash(right).k()), (K::Num(..), K::Num(..))) {
+                        self.ast.exprs[e as usize] = Expr::Div(a, b);
+                        self.say_division(e);
+                    }
+                    return Ok(v);
+                }
                 match (v.k(), self.v.unslash(left).k(), self.v.unslash(right).k()) {
                     (K::Num(unit, n), K::Num(..), K::Num(..)) => {
                         Ok(self.v.slash(SlashNum { unit, n, left, right }))
