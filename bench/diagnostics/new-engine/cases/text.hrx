@@ -449,3 +449,381 @@ More info and automated migrator: https://sass-lang.com/d/import
     input.scss 3:33  args()
     input.scss 4:8   root stylesheet
 
+<===> values-as-written/input.scss
+$x: 1; a { a: "a#{$x}b" 'c"d' "e'f" "g\"h" 'i\'j' "\61 b" "\a" "a\
+b" "\\" "#{"n"}" "#{'q"r'}" "é" "\e9" "\0"; b: a#{$x}b #{$x}px #{$x}-#{$x} -#{$x} a-#{$x} #{$x}+1 +#{$x} "a"b #{"a"}b; c: url(a) url("a") url( a.png ) url(a#{$x}) url("a#{$x}") url($x) url(a\)b) url(data:image/png;base64,iVBO+/=) url() url( "a b" ) URL(x) url(a?b=c&d#e) url(a,b) url(//x) url(a + b) url("a" format) src("x"); d: foo(1, 2) foo(1 + 1, a b) foo($x...) foo() foo(a=1) FOO(x) foo-#{$x}(1) #{foo}(1 + 1) -foo(1) --foo(1) foo((1, 2)) foo("a") foo(1,) translate(1px, 2px) progid:DXImageTransform.Microsoft.gradient(startColorstr='#1', end=1) foo(null) foo([1]) env(a, 1px) env(a) var(--a, ) var(--a) var(--a, 1 + 1) attr(a) element(#a) expression(1 + 2); e: !important a !important ! important 1 ! IMPORTANT; f: U+26 U+0-7F U+4?? u+a, U+0025-00FF; g: a / b 1 / 2 a/b 1/2 1/a a/1 #{1}/2 (1)/2 1/2/3 1 /2 "a"/b; h: a, b c, (d e) (f, g); i: - a -a -1 - 1 +a + a +1 not a not 1 not null; }
+<===> values-as-written/output.css
+@charset "UTF-8";
+a {
+  a: "a1b" 'c"d' "e'f" 'g"h' "i'j" "ab" "\a" "ab" "\\" "n" 'q"r' "é" "é" "�";
+  b: a1b 1px 1-1 -1 a-1 111 "a" b ab;
+  c: url(a) url("a") url(a.png) url(a1) url("a1") url(1) url(a\)b) url(data:image/png;base64,iVBO+/=) url() url("a b") url(x) url(a?b=c&d#e) url(a,b) url(//x) url(ab) url("a" format) src("x");
+  d: foo(1, 2) foo(2, a b) foo(1) foo() foo(a=1) FOO(x) foo-1(1) foo(2) -foo(1) --foo(1) foo(1, 2) foo("a") foo(1) translate(1px, 2px) progid:DXImageTransform.Microsoft.gradient(startColorstr='#1', end=1) foo() foo([1]) env(a, 1px) env(a) var(--a, ) var(--a) var(--a, 2) attr(a) element(#a) expression(1 + 2);
+  e: !important a !important !important 1 !important;
+  f: U+26 U+0-7F U+4?? u+a, U+0025-00FF;
+  g: a/b 1/2 a/b 1/2 1/a a/1 1/2 0.5 1/2/3 1/2 "a"/b;
+  h: a, b c, d e f, g;
+  i: -a -a -2aa1 false false true;
+}
+<===> values-as-written/warning
+DEPRECATION WARNING [strict-unary]: This operation is parsed as:
+
+    #{$x} + 1 + #{$x}
+
+but you may have intended it to mean:
+
+    #{$x} + 1 (+#{$x})
+
+Add a space after + to clarify that it's meant to be a binary operation, or wrap
+it in parentheses to make it a unary operation. This will be an error in future
+versions of Sass.
+
+More info and automated migrator: https://sass-lang.com/d/strict-unary
+
+  ,
+2 | b" "\\" "#{"n"}" "#{'q"r'}" "é" "\e9" "\0"; b: a#{$x}b #{$x}px #{$x}-#{$x} -#{$x} a-#{$x} #{$x}+1 +#{$x} "a"b #{"a"}b; c: url(a) url("a") url( a.png ) url(a#{$x}) url("a#{$x}") url($x) url(a\)b) url(data:image/png;base64,iVBO+/=) url() url( "a b" ) URL(x) url(a?b=c&d#e) url(a,b) url(//x) url(a + b) url("a" format) src("x"); d: foo(1, 2) foo(1 + 1, a b) foo($x...) foo() foo(a=1) FOO(x) foo-#{$x}(1) #{foo}(1 + 1) -foo(1) --foo(1) foo((1, 2)) foo("a") foo(1,) translate(1px, 2px) progid:DXImageTransform.Microsoft.gradient(startColorstr='#1', end=1) foo(null) foo([1]) env(a, 1px) env(a) var(--a, ) var(--a) var(--a, 1 + 1) attr(a) element(#a) expression(1 + 2); e: !important a !important ! important 1 ! IMPORTANT; f: U+26 U+0-7F U+4?? u+a, U+0025-00FF; g: a / b 1 / 2 a/b 1/2 1/a a/1 #{1}/2 (1)/2 1/2/3 1 /2 "a"/b; h: a, b c, (d e) (f, g); i: - a -a -1 - 1 +a + a +1 not a not 1 not null; }
+  |                                                                                           ^^^^^^^^^^^^^^
+  '
+    input.scss 2:91  root stylesheet
+
+DEPRECATION WARNING [strict-unary]: This operation is parsed as:
+
+    -1 - 1 + a
+
+but you may have intended it to mean:
+
+    -1 - 1 (+a)
+
+Add a space after + to clarify that it's meant to be a binary operation, or wrap
+it in parentheses to make it a unary operation. This will be an error in future
+versions of Sass.
+
+More info and automated migrator: https://sass-lang.com/d/strict-unary
+
+  ,
+2 | b" "\\" "#{"n"}" "#{'q"r'}" "é" "\e9" "\0"; b: a#{$x}b #{$x}px #{$x}-#{$x} -#{$x} a-#{$x} #{$x}+1 +#{$x} "a"b #{"a"}b; c: url(a) url("a") url( a.png ) url(a#{$x}) url("a#{$x}") url($x) url(a\)b) url(data:image/png;base64,iVBO+/=) url() url( "a b" ) URL(x) url(a?b=c&d#e) url(a,b) url(//x) url(a + b) url("a" format) src("x"); d: foo(1, 2) foo(1 + 1, a b) foo($x...) foo() foo(a=1) FOO(x) foo-#{$x}(1) #{foo}(1 + 1) -foo(1) --foo(1) foo((1, 2)) foo("a") foo(1,) translate(1px, 2px) progid:DXImageTransform.Microsoft.gradient(startColorstr='#1', end=1) foo(null) foo([1]) env(a, 1px) env(a) var(--a, ) var(--a) var(--a, 1 + 1) attr(a) element(#a) expression(1 + 2); e: !important a !important ! important 1 ! IMPORTANT; f: U+26 U+0-7F U+4?? u+a, U+0025-00FF; g: a / b 1 / 2 a/b 1/2 1/a a/1 #{1}/2 (1)/2 1/2/3 1 /2 "a"/b; h: a, b c, (d e) (f, g); i: - a -a -1 - 1 +a + a +1 not a not 1 not null; }
+  |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       ^^^^^^^^^
+  '
+    input.scss 2:855  root stylesheet
+
+DEPRECATION WARNING [strict-unary]: This operation is parsed as:
+
+    -1 - 1 + a + a + 1
+
+but you may have intended it to mean:
+
+    -1 - 1 + a + a (+1)
+
+Add a space after + to clarify that it's meant to be a binary operation, or wrap
+it in parentheses to make it a unary operation. This will be an error in future
+versions of Sass.
+
+More info and automated migrator: https://sass-lang.com/d/strict-unary
+
+  ,
+2 | b" "\\" "#{"n"}" "#{'q"r'}" "é" "\e9" "\0"; b: a#{$x}b #{$x}px #{$x}-#{$x} -#{$x} a-#{$x} #{$x}+1 +#{$x} "a"b #{"a"}b; c: url(a) url("a") url( a.png ) url(a#{$x}) url("a#{$x}") url($x) url(a\)b) url(data:image/png;base64,iVBO+/=) url() url( "a b" ) URL(x) url(a?b=c&d#e) url(a,b) url(//x) url(a + b) url("a" format) src("x"); d: foo(1, 2) foo(1 + 1, a b) foo($x...) foo() foo(a=1) FOO(x) foo-#{$x}(1) #{foo}(1 + 1) -foo(1) --foo(1) foo((1, 2)) foo("a") foo(1,) translate(1px, 2px) progid:DXImageTransform.Microsoft.gradient(startColorstr='#1', end=1) foo(null) foo([1]) env(a, 1px) env(a) var(--a, ) var(--a) var(--a, 1 + 1) attr(a) element(#a) expression(1 + 2); e: !important a !important ! important 1 ! IMPORTANT; f: U+26 U+0-7F U+4?? u+a, U+0025-00FF; g: a / b 1 / 2 a/b 1/2 1/a a/1 #{1}/2 (1)/2 1/2/3 1 /2 "a"/b; h: a, b c, (d e) (f, g); i: - a -a -1 - 1 +a + a +1 not a not 1 not null; }
+  |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       ^^^^^^^^^^^^^^^^
+  '
+    input.scss 2:855  root stylesheet
+
+DEPRECATION WARNING [slash-div]: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.
+
+Recommendation: math.div(1, 2) or calc((1) / 2)
+
+More info and automated migrator: https://sass-lang.com/d/slash-div
+
+  ,
+2 | b" "\\" "#{"n"}" "#{'q"r'}" "é" "\e9" "\0"; b: a#{$x}b #{$x}px #{$x}-#{$x} -#{$x} a-#{$x} #{$x}+1 +#{$x} "a"b #{"a"}b; c: url(a) url("a") url( a.png ) url(a#{$x}) url("a#{$x}") url($x) url(a\)b) url(data:image/png;base64,iVBO+/=) url() url( "a b" ) URL(x) url(a?b=c&d#e) url(a,b) url(//x) url(a + b) url("a" format) src("x"); d: foo(1, 2) foo(1 + 1, a b) foo($x...) foo() foo(a=1) FOO(x) foo-#{$x}(1) #{foo}(1 + 1) -foo(1) --foo(1) foo((1, 2)) foo("a") foo(1,) translate(1px, 2px) progid:DXImageTransform.Microsoft.gradient(startColorstr='#1', end=1) foo(null) foo([1]) env(a, 1px) env(a) var(--a, ) var(--a) var(--a, 1 + 1) attr(a) element(#a) expression(1 + 2); e: !important a !important ! important 1 ! IMPORTANT; f: U+26 U+0-7F U+4?? u+a, U+0025-00FF; g: a / b 1 / 2 a/b 1/2 1/a a/1 #{1}/2 (1)/2 1/2/3 1 /2 "a"/b; h: a, b c, (d e) (f, g); i: - a -a -1 - 1 +a + a +1 not a not 1 not null; }
+  |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            ^^^^^
+  '
+    input.scss 2:796  root stylesheet
+
+<===> operators-on-anything/input.scss
+@use "sass:meta"; $l: 1 2; a { a: 1 + a 1 + "a" a + 1 "a" + 1 "a" + b a + "b" 1px + a true + a null + a a + null "a" + null null + null red + a a + red (1 2) + a a + (1 2) 1 + (1 2) true + 1 true + true; b: a - b a - 1 "a" - b 1 - a null - a a - null - a -"a" -null -true -$l red - a true - 1 (1 2) - 3; c: a / b 1 / a null / 1 a / null (1 2) / 3 (a / b) / c "a" / "b" / 1 / a (true / 1) + a (+"a") (+null); d: 1 == 1px 1 == 1 "a" == a null == false () == null 1 == "1" red == #f00 (1 2) == (1 2) 1 != 2 a != a 1 < 2 1 >= 1 2 > 1 1px <= 2px 1 < 1px; e: 1 and 2 null and 1 false or 1 null or false not not 1 1 or 2 and 3 not 1 == 2 not (1 == 2) 1 + 2 == 3 and 4 > 3; f: 1 + 2 * 3 (1 + 2) * 3 10 - 2 - 3 2 * 3 % 4 -2 * -3 1 - -1 1 -1 1-1 1 - 1 1- 1 a-1 a -1 1 +1 1+1 1/2 + 1 6 / 2 * 3; g: 1+a 1-a 1*2 1%2 1==1 1!=2 1<2 1>=2 (1)-(2) (1)+(2) "a"+"b" "a"=="a"; h: 1 % -3 -1 % 3 5px % 3 5 % 3px 1.5 % 1 1px * 2 2 * 1px 1px*1; }
+<===> operators-on-anything/output.css
+a {
+  a: 1a "1a" a1 "a1" "ab" ab 1pxa truea a a "a" reda ared 1 2a a1 2 11 2 true1 truetrue;
+  b: a-b a-1 "a"-b 1-a -a a--a-"a" -null -true-1 2 red-a true-1 1 2-3;
+  c: a/b 1/a /1 a/ 1 2/3 a/b/c "a"/"b"/1/a true/1a +"a" +;
+  d: false true true false false false true true true false true true true true false;
+  e: 2 1 false true 1 false true true;
+  f: 7 9 5 2 6 2 1 -1 0 0 0 a-1 a -1 2 2 1.5 9;
+  g: 1a 1-a 2 1% 2 true true true false -1 3 "ab" true;
+  h: -2 2 2px 2px 0.5 2px 2px 1px;
+}
+<===> operators-on-anything/warning
+DEPRECATION WARNING [strict-unary]: This operation is parsed as:
+
+    a - null - a - "a"
+
+but you may have intended it to mean:
+
+    a - null - a (-"a")
+
+Add a space after - to clarify that it's meant to be a binary operation, or wrap
+it in parentheses to make it a unary operation. This will be an error in future
+versions of Sass.
+
+More info and automated migrator: https://sass-lang.com/d/strict-unary
+
+  ,
+1 | @use "sass:meta"; $l: 1 2; a { a: 1 + a 1 + "a" a + 1 "a" + 1 "a" + b a + "b" 1px + a true + a null + a a + null "a" + null null + null red + a a + red (1 2) + a a + (1 2) 1 + (1 2) true + 1 true + true; b: a - b a - 1 "a" - b 1 - a null - a a - null - a -"a" -null -true -$l red - a true - 1 (1 2) - 3; c: a / b 1 / a null / 1 a / null (1 2) / 3 (a / b) / c "a" / "b" / 1 / a (true / 1) + a (+"a") (+null); d: 1 == 1px 1 == 1 "a" == a null == false () == null 1 == "1" red == #f00 (1 2) == (1 2) 1 != 2 a != a 1 < 2 1 >= 1 2 > 1 1px <= 2px 1 < 1px; e: 1 and 2 null and 1 false or 1 null or false not not 1 1 or 2 and 3 not 1 == 2 not (1 == 2) 1 + 2 == 3 and 4 > 3; f: 1 + 2 * 3 (1 + 2) * 3 10 - 2 - 3 2 * 3 % 4 -2 * -3 1 - -1 1 -1 1-1 1 - 1 1- 1 a-1 a -1 1 +1 1+1 1/2 + 1 6 / 2 * 3; g: 1+a 1-a 1*2 1%2 1==1 1!=2 1<2 1>=2 (1)-(2) (1)+(2) "a"+"b" "a"=="a"; h: 1 % -3 -1 % 3 5px % 3 5 % 3px 1.5 % 1 1px * 2 2 * 1px 1px*1; }
+  |                                                                                                                                                                                                                                                   ^^^^^^^^^^^^^^^^^
+  '
+    input.scss 1:243  root stylesheet
+
+DEPRECATION WARNING [strict-unary]: This operation is parsed as:
+
+    -true - $l
+
+but you may have intended it to mean:
+
+    -true (-$l)
+
+Add a space after - to clarify that it's meant to be a binary operation, or wrap
+it in parentheses to make it a unary operation. This will be an error in future
+versions of Sass.
+
+More info and automated migrator: https://sass-lang.com/d/strict-unary
+
+  ,
+1 | @use "sass:meta"; $l: 1 2; a { a: 1 + a 1 + "a" a + 1 "a" + 1 "a" + b a + "b" 1px + a true + a null + a a + null "a" + null null + null red + a a + red (1 2) + a a + (1 2) 1 + (1 2) true + 1 true + true; b: a - b a - 1 "a" - b 1 - a null - a a - null - a -"a" -null -true -$l red - a true - 1 (1 2) - 3; c: a / b 1 / a null / 1 a / null (1 2) / 3 (a / b) / c "a" / "b" / 1 / a (true / 1) + a (+"a") (+null); d: 1 == 1px 1 == 1 "a" == a null == false () == null 1 == "1" red == #f00 (1 2) == (1 2) 1 != 2 a != a 1 < 2 1 >= 1 2 > 1 1px <= 2px 1 < 1px; e: 1 and 2 null and 1 false or 1 null or false not not 1 1 or 2 and 3 not 1 == 2 not (1 == 2) 1 + 2 == 3 and 4 > 3; f: 1 + 2 * 3 (1 + 2) * 3 10 - 2 - 3 2 * 3 % 4 -2 * -3 1 - -1 1 -1 1-1 1 - 1 1- 1 a-1 a -1 1 +1 1+1 1/2 + 1 6 / 2 * 3; g: 1+a 1-a 1*2 1%2 1==1 1!=2 1<2 1>=2 (1)-(2) (1)+(2) "a"+"b" "a"=="a"; h: 1 % -3 -1 % 3 5px % 3 5 % 3px 1.5 % 1 1px * 2 2 * 1px 1px*1; }
+  |                                                                                                                                                                                                                                                                           ^^^^^^^^^
+  '
+    input.scss 1:267  root stylesheet
+
+DEPRECATION WARNING [strict-unary]: This operation is parsed as:
+
+    1 + 1
+
+but you may have intended it to mean:
+
+    1 (+1)
+
+Add a space after + to clarify that it's meant to be a binary operation, or wrap
+it in parentheses to make it a unary operation. This will be an error in future
+versions of Sass.
+
+More info and automated migrator: https://sass-lang.com/d/strict-unary
+
+  ,
+1 | @use "sass:meta"; $l: 1 2; a { a: 1 + a 1 + "a" a + 1 "a" + 1 "a" + b a + "b" 1px + a true + a null + a a + null "a" + null null + null red + a a + red (1 2) + a a + (1 2) 1 + (1 2) true + 1 true + true; b: a - b a - 1 "a" - b 1 - a null - a a - null - a -"a" -null -true -$l red - a true - 1 (1 2) - 3; c: a / b 1 / a null / 1 a / null (1 2) / 3 (a / b) / c "a" / "b" / 1 / a (true / 1) + a (+"a") (+null); d: 1 == 1px 1 == 1 "a" == a null == false () == null 1 == "1" red == #f00 (1 2) == (1 2) 1 != 2 a != a 1 < 2 1 >= 1 2 > 1 1px <= 2px 1 < 1px; e: 1 and 2 null and 1 false or 1 null or false not not 1 1 or 2 and 3 not 1 == 2 not (1 == 2) 1 + 2 == 3 and 4 > 3; f: 1 + 2 * 3 (1 + 2) * 3 10 - 2 - 3 2 * 3 % 4 -2 * -3 1 - -1 1 -1 1-1 1 - 1 1- 1 a-1 a -1 1 +1 1+1 1/2 + 1 6 / 2 * 3; g: 1+a 1-a 1*2 1%2 1==1 1!=2 1<2 1>=2 (1)-(2) (1)+(2) "a"+"b" "a"=="a"; h: 1 % -3 -1 % 3 5px % 3 5 % 3px 1.5 % 1 1px * 2 2 * 1px 1px*1; }
+  |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     ^^^^
+  '
+    input.scss 1:757  root stylesheet
+
+DEPRECATION WARNING [slash-div]: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.
+
+Recommendation: math.div(1, 2) or calc(1 / 2)
+
+More info and automated migrator: https://sass-lang.com/d/slash-div
+
+  ,
+1 | @use "sass:meta"; $l: 1 2; a { a: 1 + a 1 + "a" a + 1 "a" + 1 "a" + b a + "b" 1px + a true + a null + a a + null "a" + null null + null red + a a + red (1 2) + a a + (1 2) 1 + (1 2) true + 1 true + true; b: a - b a - 1 "a" - b 1 - a null - a a - null - a -"a" -null -true -$l red - a true - 1 (1 2) - 3; c: a / b 1 / a null / 1 a / null (1 2) / 3 (a / b) / c "a" / "b" / 1 / a (true / 1) + a (+"a") (+null); d: 1 == 1px 1 == 1 "a" == a null == false () == null 1 == "1" red == #f00 (1 2) == (1 2) 1 != 2 a != a 1 < 2 1 >= 1 2 > 1 1px <= 2px 1 < 1px; e: 1 and 2 null and 1 false or 1 null or false not not 1 1 or 2 and 3 not 1 == 2 not (1 == 2) 1 + 2 == 3 and 4 > 3; f: 1 + 2 * 3 (1 + 2) * 3 10 - 2 - 3 2 * 3 % 4 -2 * -3 1 - -1 1 -1 1-1 1 - 1 1- 1 a-1 a -1 1 +1 1+1 1/2 + 1 6 / 2 * 3; g: 1+a 1-a 1*2 1%2 1==1 1!=2 1<2 1>=2 (1)-(2) (1)+(2) "a"+"b" "a"=="a"; h: 1 % -3 -1 % 3 5px % 3 5 % 3px 1.5 % 1 1px * 2 2 * 1px 1px*1; }
+  |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              ^^^
+  '
+    input.scss 1:766  root stylesheet
+
+DEPRECATION WARNING [slash-div]: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.
+
+Recommendation: math.div(6, 2) or calc(6 / 2)
+
+More info and automated migrator: https://sass-lang.com/d/slash-div
+
+  ,
+1 | @use "sass:meta"; $l: 1 2; a { a: 1 + a 1 + "a" a + 1 "a" + 1 "a" + b a + "b" 1px + a true + a null + a a + null "a" + null null + null red + a a + red (1 2) + a a + (1 2) 1 + (1 2) true + 1 true + true; b: a - b a - 1 "a" - b 1 - a null - a a - null - a -"a" -null -true -$l red - a true - 1 (1 2) - 3; c: a / b 1 / a null / 1 a / null (1 2) / 3 (a / b) / c "a" / "b" / 1 / a (true / 1) + a (+"a") (+null); d: 1 == 1px 1 == 1 "a" == a null == false () == null 1 == "1" red == #f00 (1 2) == (1 2) 1 != 2 a != a 1 < 2 1 >= 1 2 > 1 1px <= 2px 1 < 1px; e: 1 and 2 null and 1 false or 1 null or false not not 1 1 or 2 and 3 not 1 == 2 not (1 == 2) 1 + 2 == 3 and 4 > 3; f: 1 + 2 * 3 (1 + 2) * 3 10 - 2 - 3 2 * 3 % 4 -2 * -3 1 - -1 1 -1 1-1 1 - 1 1- 1 a-1 a -1 1 +1 1+1 1/2 + 1 6 / 2 * 3; g: 1+a 1-a 1*2 1%2 1==1 1!=2 1<2 1>=2 (1)-(2) (1)+(2) "a"+"b" "a"=="a"; h: 1 % -3 -1 % 3 5px % 3 5 % 3px 1.5 % 1 1px * 2 2 * 1px 1px*1; }
+  |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      ^^^^^
+  '
+    input.scss 1:774  root stylesheet
+
+<===> string-functions-many/input.scss
+@use "sass:string"; @use "sass:meta"; a { a: string.slice("abcdef", 2, 4) string.slice("abc", -2) string.slice("abc", 2, -1) string.slice("abc", 0) string.slice("abc", 4) string.slice("abc", 3, 2) string.slice("abc", 1, 100) string.slice("aé😀b", 2, 3) string.slice(abc, 1, 0) string.slice("abc", -100, 2) string.slice("", 1) string.slice("abc", 2, 0) string.slice("abc", 2, -4); b: string.index("abc", "c") meta.inspect(string.index("abc", "x")) string.index("aéb", "b") string.index("abc", "") string.index("😀a", "a") string.insert("abc", "X", 1) string.insert("abc", "X", 4) string.insert("abc", "X", 100) string.insert("abc", "X", -1) string.insert("abc", "X", -100) string.insert("abc", "X", 0) string.insert("a😀b", "X", 3) string.insert(abc, "X", -2) string.insert("", "X", 1); c: string.length("aé😀") string.length("") string.length(abc) string.to-upper-case("aéß") string.to-lower-case("AÉ") string.quote(a) string.quote("a") string.unquote("a b") string.unquote(a) string.unquote("\"") string.quote(unquote('a"b')); d: string.split("a b c", " ") string.split("a b c", " ", 1) meta.inspect(string.split("", " ")) string.split("abc", "") string.split("a,b", ",") string.split(a-b, "-") string.split("a", "x") string.split("aéb", "é", 5); e: meta.inspect("a") meta.inspect(a) meta.inspect("a\"b") meta.inspect('a"\'b') meta.inspect("-") meta.inspect("") meta.inspect(unquote("")) meta.inspect("\a") meta.inspect(unquote("a b")); f: str-index("abc", "b") str-insert("abc", "X", 2) str-length("abc") str-slice("abc", 2) to-upper-case(a) to-lower-case(A) quote(a) unquote("a"); }
+<===> string-functions-many/output.css
+@charset "UTF-8";
+a {
+  a: "bcd" "bc" "bc" "abc" "" "" "abc" "é😀" "ab" "" "" "";
+  b: 3 null 3 1 2 "Xabc" "abcX" "abcX" "abcX" "Xabc" "Xabc" "a😀Xb" abXc "X";
+  c: 3 0 3 "Aéß" "aÉ" "a" "a" a b a " 'a"b';
+  d: ["a", "b", "c"] ["a", "b c"] [] ["a", "b", "c"] ["a", "b"] [a, b] ["a"] ["a", "b"];
+  e: "a" a 'a"b' "a\"'b" "-" "" "\a" a b;
+  f: 2 "aXbc" 3 "bc" A a "a" a;
+}
+<===> string-functions-many/warning
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use string.unquote instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+1 | @use "sass:string"; @use "sass:meta"; a { a: string.slice("abcdef", 2, 4) string.slice("abc", -2) string.slice("abc", 2, -1) string.slice("abc", 0) string.slice("abc", 4) string.slice("abc", 3, 2) string.slice("abc", 1, 100) string.slice("aé😀b", 2, 3) string.slice(abc, 1, 0) string.slice("abc", -100, 2) string.slice("", 1) string.slice("abc", 2, 0) string.slice("abc", 2, -4); b: string.index("abc", "c") meta.inspect(string.index("abc", "x")) string.index("aéb", "b") string.index("abc", "") string.index("😀a", "a") string.insert("abc", "X", 1) string.insert("abc", "X", 4) string.insert("abc", "X", 100) string.insert("abc", "X", -1) string.insert("abc", "X", -100) string.insert("abc", "X", 0) string.insert("a😀b", "X", 3) string.insert(abc, "X", -2) string.insert("", "X", 1); c: string.length("aé😀") string.length("") string.length(abc) string.to-upper-case("aéß") string.to-lower-case("AÉ") string.quote(a) string.quote("a") string.unquote("a b") string.unquote(a) string.unquote("\"") string.quote(unquote('a"b')); d: string.split("a b c", " ") string.split("a b c", " ", 1) meta.inspect(string.split("", " ")) string.split("abc", "") string.split("a,b", ",") string.split(a-b, "-") string.split("a", "x") string.split("aéb", "é", 5); e: meta.inspect("a") meta.inspect(a) meta.inspect("a\"b") meta.inspect('a"\'b') meta.inspect("-") meta.inspect("") meta.inspect(unquote("")) meta.inspect("\a") meta.inspect(unquote("a b")); f: str-index("abc", "b") str-insert("abc", "X", 2) str-length("abc") str-slice("abc", 2) to-upper-case(a) to-lower-case(A) quote(a) unquote("a"); }
+  |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    ^^^^^^^^^^^^^^
+  '
+    input.scss 1:1012  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use string.unquote instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+1 | @use "sass:string"; @use "sass:meta"; a { a: string.slice("abcdef", 2, 4) string.slice("abc", -2) string.slice("abc", 2, -1) string.slice("abc", 0) string.slice("abc", 4) string.slice("abc", 3, 2) string.slice("abc", 1, 100) string.slice("aé😀b", 2, 3) string.slice(abc, 1, 0) string.slice("abc", -100, 2) string.slice("", 1) string.slice("abc", 2, 0) string.slice("abc", 2, -4); b: string.index("abc", "c") meta.inspect(string.index("abc", "x")) string.index("aéb", "b") string.index("abc", "") string.index("😀a", "a") string.insert("abc", "X", 1) string.insert("abc", "X", 4) string.insert("abc", "X", 100) string.insert("abc", "X", -1) string.insert("abc", "X", -100) string.insert("abc", "X", 0) string.insert("a😀b", "X", 3) string.insert(abc, "X", -2) string.insert("", "X", 1); c: string.length("aé😀") string.length("") string.length(abc) string.to-upper-case("aéß") string.to-lower-case("AÉ") string.quote(a) string.quote("a") string.unquote("a b") string.unquote(a) string.unquote("\"") string.quote(unquote('a"b')); d: string.split("a b c", " ") string.split("a b c", " ", 1) meta.inspect(string.split("", " ")) string.split("abc", "") string.split("a,b", ",") string.split(a-b, "-") string.split("a", "x") string.split("aéb", "é", 5); e: meta.inspect("a") meta.inspect(a) meta.inspect("a\"b") meta.inspect('a"\'b') meta.inspect("-") meta.inspect("") meta.inspect(unquote("")) meta.inspect("\a") meta.inspect(unquote("a b")); f: str-index("abc", "b") str-insert("abc", "X", 2) str-length("abc") str-slice("abc", 2) to-upper-case(a) to-lower-case(A) quote(a) unquote("a"); }
+  |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 ^^^^^^^^^^^
+  '
+    input.scss 1:1377  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use string.unquote instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+1 | @use "sass:string"; @use "sass:meta"; a { a: string.slice("abcdef", 2, 4) string.slice("abc", -2) string.slice("abc", 2, -1) string.slice("abc", 0) string.slice("abc", 4) string.slice("abc", 3, 2) string.slice("abc", 1, 100) string.slice("aé😀b", 2, 3) string.slice(abc, 1, 0) string.slice("abc", -100, 2) string.slice("", 1) string.slice("abc", 2, 0) string.slice("abc", 2, -4); b: string.index("abc", "c") meta.inspect(string.index("abc", "x")) string.index("aéb", "b") string.index("abc", "") string.index("😀a", "a") string.insert("abc", "X", 1) string.insert("abc", "X", 4) string.insert("abc", "X", 100) string.insert("abc", "X", -1) string.insert("abc", "X", -100) string.insert("abc", "X", 0) string.insert("a😀b", "X", 3) string.insert(abc, "X", -2) string.insert("", "X", 1); c: string.length("aé😀") string.length("") string.length(abc) string.to-upper-case("aéß") string.to-lower-case("AÉ") string.quote(a) string.quote("a") string.unquote("a b") string.unquote(a) string.unquote("\"") string.quote(unquote('a"b')); d: string.split("a b c", " ") string.split("a b c", " ", 1) meta.inspect(string.split("", " ")) string.split("abc", "") string.split("a,b", ",") string.split(a-b, "-") string.split("a", "x") string.split("aéb", "é", 5); e: meta.inspect("a") meta.inspect(a) meta.inspect("a\"b") meta.inspect('a"\'b') meta.inspect("-") meta.inspect("") meta.inspect(unquote("")) meta.inspect("\a") meta.inspect(unquote("a b")); f: str-index("abc", "b") str-insert("abc", "X", 2) str-length("abc") str-slice("abc", 2) to-upper-case(a) to-lower-case(A) quote(a) unquote("a"); }
+  |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              ^^^^^^^^^^^^^^
+  '
+    input.scss 1:1422  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use string.index instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+1 | @use "sass:string"; @use "sass:meta"; a { a: string.slice("abcdef", 2, 4) string.slice("abc", -2) string.slice("abc", 2, -1) string.slice("abc", 0) string.slice("abc", 4) string.slice("abc", 3, 2) string.slice("abc", 1, 100) string.slice("aé😀b", 2, 3) string.slice(abc, 1, 0) string.slice("abc", -100, 2) string.slice("", 1) string.slice("abc", 2, 0) string.slice("abc", 2, -4); b: string.index("abc", "c") meta.inspect(string.index("abc", "x")) string.index("aéb", "b") string.index("abc", "") string.index("😀a", "a") string.insert("abc", "X", 1) string.insert("abc", "X", 4) string.insert("abc", "X", 100) string.insert("abc", "X", -1) string.insert("abc", "X", -100) string.insert("abc", "X", 0) string.insert("a😀b", "X", 3) string.insert(abc, "X", -2) string.insert("", "X", 1); c: string.length("aé😀") string.length("") string.length(abc) string.to-upper-case("aéß") string.to-lower-case("AÉ") string.quote(a) string.quote("a") string.unquote("a b") string.unquote(a) string.unquote("\"") string.quote(unquote('a"b')); d: string.split("a b c", " ") string.split("a b c", " ", 1) meta.inspect(string.split("", " ")) string.split("abc", "") string.split("a,b", ",") string.split(a-b, "-") string.split("a", "x") string.split("aéb", "é", 5); e: meta.inspect("a") meta.inspect(a) meta.inspect("a\"b") meta.inspect('a"\'b') meta.inspect("-") meta.inspect("") meta.inspect(unquote("")) meta.inspect("\a") meta.inspect(unquote("a b")); f: str-index("abc", "b") str-insert("abc", "X", 2) str-length("abc") str-slice("abc", 2) to-upper-case(a) to-lower-case(A) quote(a) unquote("a"); }
+  |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  ^^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 1:1442  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use string.insert instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+1 | @use "sass:string"; @use "sass:meta"; a { a: string.slice("abcdef", 2, 4) string.slice("abc", -2) string.slice("abc", 2, -1) string.slice("abc", 0) string.slice("abc", 4) string.slice("abc", 3, 2) string.slice("abc", 1, 100) string.slice("aé😀b", 2, 3) string.slice(abc, 1, 0) string.slice("abc", -100, 2) string.slice("", 1) string.slice("abc", 2, 0) string.slice("abc", 2, -4); b: string.index("abc", "c") meta.inspect(string.index("abc", "x")) string.index("aéb", "b") string.index("abc", "") string.index("😀a", "a") string.insert("abc", "X", 1) string.insert("abc", "X", 4) string.insert("abc", "X", 100) string.insert("abc", "X", -1) string.insert("abc", "X", -100) string.insert("abc", "X", 0) string.insert("a😀b", "X", 3) string.insert(abc, "X", -2) string.insert("", "X", 1); c: string.length("aé😀") string.length("") string.length(abc) string.to-upper-case("aéß") string.to-lower-case("AÉ") string.quote(a) string.quote("a") string.unquote("a b") string.unquote(a) string.unquote("\"") string.quote(unquote('a"b')); d: string.split("a b c", " ") string.split("a b c", " ", 1) meta.inspect(string.split("", " ")) string.split("abc", "") string.split("a,b", ",") string.split(a-b, "-") string.split("a", "x") string.split("aéb", "é", 5); e: meta.inspect("a") meta.inspect(a) meta.inspect("a\"b") meta.inspect('a"\'b') meta.inspect("-") meta.inspect("") meta.inspect(unquote("")) meta.inspect("\a") meta.inspect(unquote("a b")); f: str-index("abc", "b") str-insert("abc", "X", 2) str-length("abc") str-slice("abc", 2) to-upper-case(a) to-lower-case(A) quote(a) unquote("a"); }
+  |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        ^^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 1:1464  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use string.length instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+1 | @use "sass:string"; @use "sass:meta"; a { a: string.slice("abcdef", 2, 4) string.slice("abc", -2) string.slice("abc", 2, -1) string.slice("abc", 0) string.slice("abc", 4) string.slice("abc", 3, 2) string.slice("abc", 1, 100) string.slice("aé😀b", 2, 3) string.slice(abc, 1, 0) string.slice("abc", -100, 2) string.slice("", 1) string.slice("abc", 2, 0) string.slice("abc", 2, -4); b: string.index("abc", "c") meta.inspect(string.index("abc", "x")) string.index("aéb", "b") string.index("abc", "") string.index("😀a", "a") string.insert("abc", "X", 1) string.insert("abc", "X", 4) string.insert("abc", "X", 100) string.insert("abc", "X", -1) string.insert("abc", "X", -100) string.insert("abc", "X", 0) string.insert("a😀b", "X", 3) string.insert(abc, "X", -2) string.insert("", "X", 1); c: string.length("aé😀") string.length("") string.length(abc) string.to-upper-case("aéß") string.to-lower-case("AÉ") string.quote(a) string.quote("a") string.unquote("a b") string.unquote(a) string.unquote("\"") string.quote(unquote('a"b')); d: string.split("a b c", " ") string.split("a b c", " ", 1) meta.inspect(string.split("", " ")) string.split("abc", "") string.split("a,b", ",") string.split(a-b, "-") string.split("a", "x") string.split("aéb", "é", 5); e: meta.inspect("a") meta.inspect(a) meta.inspect("a\"b") meta.inspect('a"\'b') meta.inspect("-") meta.inspect("") meta.inspect(unquote("")) meta.inspect("\a") meta.inspect(unquote("a b")); f: str-index("abc", "b") str-insert("abc", "X", 2) str-length("abc") str-slice("abc", 2) to-upper-case(a) to-lower-case(A) quote(a) unquote("a"); }
+  |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  ^^^^^^^^^^^^^^^^^
+  '
+    input.scss 1:1490  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use string.slice instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+1 | @use "sass:string"; @use "sass:meta"; a { a: string.slice("abcdef", 2, 4) string.slice("abc", -2) string.slice("abc", 2, -1) string.slice("abc", 0) string.slice("abc", 4) string.slice("abc", 3, 2) string.slice("abc", 1, 100) string.slice("aé😀b", 2, 3) string.slice(abc, 1, 0) string.slice("abc", -100, 2) string.slice("", 1) string.slice("abc", 2, 0) string.slice("abc", 2, -4); b: string.index("abc", "c") meta.inspect(string.index("abc", "x")) string.index("aéb", "b") string.index("abc", "") string.index("😀a", "a") string.insert("abc", "X", 1) string.insert("abc", "X", 4) string.insert("abc", "X", 100) string.insert("abc", "X", -1) string.insert("abc", "X", -100) string.insert("abc", "X", 0) string.insert("a😀b", "X", 3) string.insert(abc, "X", -2) string.insert("", "X", 1); c: string.length("aé😀") string.length("") string.length(abc) string.to-upper-case("aéß") string.to-lower-case("AÉ") string.quote(a) string.quote("a") string.unquote("a b") string.unquote(a) string.unquote("\"") string.quote(unquote('a"b')); d: string.split("a b c", " ") string.split("a b c", " ", 1) meta.inspect(string.split("", " ")) string.split("abc", "") string.split("a,b", ",") string.split(a-b, "-") string.split("a", "x") string.split("aéb", "é", 5); e: meta.inspect("a") meta.inspect(a) meta.inspect("a\"b") meta.inspect('a"\'b') meta.inspect("-") meta.inspect("") meta.inspect(unquote("")) meta.inspect("\a") meta.inspect(unquote("a b")); f: str-index("abc", "b") str-insert("abc", "X", 2) str-length("abc") str-slice("abc", 2) to-upper-case(a) to-lower-case(A) quote(a) unquote("a"); }
+  |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    ^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 1:1508  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use string.to-upper-case instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+1 | @use "sass:string"; @use "sass:meta"; a { a: string.slice("abcdef", 2, 4) string.slice("abc", -2) string.slice("abc", 2, -1) string.slice("abc", 0) string.slice("abc", 4) string.slice("abc", 3, 2) string.slice("abc", 1, 100) string.slice("aé😀b", 2, 3) string.slice(abc, 1, 0) string.slice("abc", -100, 2) string.slice("", 1) string.slice("abc", 2, 0) string.slice("abc", 2, -4); b: string.index("abc", "c") meta.inspect(string.index("abc", "x")) string.index("aéb", "b") string.index("abc", "") string.index("😀a", "a") string.insert("abc", "X", 1) string.insert("abc", "X", 4) string.insert("abc", "X", 100) string.insert("abc", "X", -1) string.insert("abc", "X", -100) string.insert("abc", "X", 0) string.insert("a😀b", "X", 3) string.insert(abc, "X", -2) string.insert("", "X", 1); c: string.length("aé😀") string.length("") string.length(abc) string.to-upper-case("aéß") string.to-lower-case("AÉ") string.quote(a) string.quote("a") string.unquote("a b") string.unquote(a) string.unquote("\"") string.quote(unquote('a"b')); d: string.split("a b c", " ") string.split("a b c", " ", 1) meta.inspect(string.split("", " ")) string.split("abc", "") string.split("a,b", ",") string.split(a-b, "-") string.split("a", "x") string.split("aéb", "é", 5); e: meta.inspect("a") meta.inspect(a) meta.inspect("a\"b") meta.inspect('a"\'b') meta.inspect("-") meta.inspect("") meta.inspect(unquote("")) meta.inspect("\a") meta.inspect(unquote("a b")); f: str-index("abc", "b") str-insert("abc", "X", 2) str-length("abc") str-slice("abc", 2) to-upper-case(a) to-lower-case(A) quote(a) unquote("a"); }
+  |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        ^^^^^^^^^^^^^^^^
+  '
+    input.scss 1:1528  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use string.to-lower-case instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+1 | @use "sass:string"; @use "sass:meta"; a { a: string.slice("abcdef", 2, 4) string.slice("abc", -2) string.slice("abc", 2, -1) string.slice("abc", 0) string.slice("abc", 4) string.slice("abc", 3, 2) string.slice("abc", 1, 100) string.slice("aé😀b", 2, 3) string.slice(abc, 1, 0) string.slice("abc", -100, 2) string.slice("", 1) string.slice("abc", 2, 0) string.slice("abc", 2, -4); b: string.index("abc", "c") meta.inspect(string.index("abc", "x")) string.index("aéb", "b") string.index("abc", "") string.index("😀a", "a") string.insert("abc", "X", 1) string.insert("abc", "X", 4) string.insert("abc", "X", 100) string.insert("abc", "X", -1) string.insert("abc", "X", -100) string.insert("abc", "X", 0) string.insert("a😀b", "X", 3) string.insert(abc, "X", -2) string.insert("", "X", 1); c: string.length("aé😀") string.length("") string.length(abc) string.to-upper-case("aéß") string.to-lower-case("AÉ") string.quote(a) string.quote("a") string.unquote("a b") string.unquote(a) string.unquote("\"") string.quote(unquote('a"b')); d: string.split("a b c", " ") string.split("a b c", " ", 1) meta.inspect(string.split("", " ")) string.split("abc", "") string.split("a,b", ",") string.split(a-b, "-") string.split("a", "x") string.split("aéb", "é", 5); e: meta.inspect("a") meta.inspect(a) meta.inspect("a\"b") meta.inspect('a"\'b') meta.inspect("-") meta.inspect("") meta.inspect(unquote("")) meta.inspect("\a") meta.inspect(unquote("a b")); f: str-index("abc", "b") str-insert("abc", "X", 2) str-length("abc") str-slice("abc", 2) to-upper-case(a) to-lower-case(A) quote(a) unquote("a"); }
+  |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         ^^^^^^^^^^^^^^^^
+  '
+    input.scss 1:1545  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use string.quote instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+1 | @use "sass:string"; @use "sass:meta"; a { a: string.slice("abcdef", 2, 4) string.slice("abc", -2) string.slice("abc", 2, -1) string.slice("abc", 0) string.slice("abc", 4) string.slice("abc", 3, 2) string.slice("abc", 1, 100) string.slice("aé😀b", 2, 3) string.slice(abc, 1, 0) string.slice("abc", -100, 2) string.slice("", 1) string.slice("abc", 2, 0) string.slice("abc", 2, -4); b: string.index("abc", "c") meta.inspect(string.index("abc", "x")) string.index("aéb", "b") string.index("abc", "") string.index("😀a", "a") string.insert("abc", "X", 1) string.insert("abc", "X", 4) string.insert("abc", "X", 100) string.insert("abc", "X", -1) string.insert("abc", "X", -100) string.insert("abc", "X", 0) string.insert("a😀b", "X", 3) string.insert(abc, "X", -2) string.insert("", "X", 1); c: string.length("aé😀") string.length("") string.length(abc) string.to-upper-case("aéß") string.to-lower-case("AÉ") string.quote(a) string.quote("a") string.unquote("a b") string.unquote(a) string.unquote("\"") string.quote(unquote('a"b')); d: string.split("a b c", " ") string.split("a b c", " ", 1) meta.inspect(string.split("", " ")) string.split("abc", "") string.split("a,b", ",") string.split(a-b, "-") string.split("a", "x") string.split("aéb", "é", 5); e: meta.inspect("a") meta.inspect(a) meta.inspect("a\"b") meta.inspect('a"\'b') meta.inspect("-") meta.inspect("") meta.inspect(unquote("")) meta.inspect("\a") meta.inspect(unquote("a b")); f: str-index("abc", "b") str-insert("abc", "X", 2) str-length("abc") str-slice("abc", 2) to-upper-case(a) to-lower-case(A) quote(a) unquote("a"); }
+  |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          ^^^^^^^^
+  '
+    input.scss 1:1562  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use string.unquote instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+1 | @use "sass:string"; @use "sass:meta"; a { a: string.slice("abcdef", 2, 4) string.slice("abc", -2) string.slice("abc", 2, -1) string.slice("abc", 0) string.slice("abc", 4) string.slice("abc", 3, 2) string.slice("abc", 1, 100) string.slice("aé😀b", 2, 3) string.slice(abc, 1, 0) string.slice("abc", -100, 2) string.slice("", 1) string.slice("abc", 2, 0) string.slice("abc", 2, -4); b: string.index("abc", "c") meta.inspect(string.index("abc", "x")) string.index("aéb", "b") string.index("abc", "") string.index("😀a", "a") string.insert("abc", "X", 1) string.insert("abc", "X", 4) string.insert("abc", "X", 100) string.insert("abc", "X", -1) string.insert("abc", "X", -100) string.insert("abc", "X", 0) string.insert("a😀b", "X", 3) string.insert(abc, "X", -2) string.insert("", "X", 1); c: string.length("aé😀") string.length("") string.length(abc) string.to-upper-case("aéß") string.to-lower-case("AÉ") string.quote(a) string.quote("a") string.unquote("a b") string.unquote(a) string.unquote("\"") string.quote(unquote('a"b')); d: string.split("a b c", " ") string.split("a b c", " ", 1) meta.inspect(string.split("", " ")) string.split("abc", "") string.split("a,b", ",") string.split(a-b, "-") string.split("a", "x") string.split("aéb", "é", 5); e: meta.inspect("a") meta.inspect(a) meta.inspect("a\"b") meta.inspect('a"\'b') meta.inspect("-") meta.inspect("") meta.inspect(unquote("")) meta.inspect("\a") meta.inspect(unquote("a b")); f: str-index("abc", "b") str-insert("abc", "X", 2) str-length("abc") str-slice("abc", 2) to-upper-case(a) to-lower-case(A) quote(a) unquote("a"); }
+  |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   ^^^^^^^^^^^^
+  '
+    input.scss 1:1571  root stylesheet
+
+<===> inspected-values/input.scss
+@use "sass:meta"; @use "sass:list"; @use "sass:math"; a { a: meta.inspect(null) meta.inspect(true) meta.inspect(1.50px) meta.inspect(-0) meta.inspect(math.div(1, 0)) meta.inspect(math.div(0px, 0)) meta.inspect(calc(1px + 1%)) meta.inspect(calc(1px + 1%) 1) meta.inspect(red) meta.inspect(rgba(1, 2, 3, 0.4)) meta.inspect(()) meta.inspect([]) meta.inspect((a: 1)) meta.inspect((a: (b: c), (1 2): (3, 4))) meta.inspect((1, 2) 3) meta.inspect((1, (2, 3))) meta.inspect((a: (1, 2))) meta.inspect(((a, b): c)) meta.inspect(-1 -2) meta.inspect(("a b", c)) meta.inspect(meta.get-function("rgb")) meta.inspect(meta.get-function("foo", true)) meta.inspect(1px*1px) meta.inspect(lab(1% none 2)) meta.inspect(color(srgb 1 2 3 / 0.5)) meta.inspect(1 null 2) meta.inspect((null,)) meta.inspect(not 1) meta.inspect(1/2) meta.inspect(a/b) meta.inspect((1/2, 3)); b: meta.type-of(1) meta.type-of(a) meta.type-of("a") meta.type-of(red) meta.type-of(1 2) meta.type-of(()) meta.type-of((a: 1)) meta.type-of(null) meta.type-of(true) meta.type-of(calc(1px + 1%)) meta.type-of(calc(1px)) meta.type-of(meta.get-function("rgb")) meta.type-of(1/2) meta.type-of(map-remove((a: 1), a)); c: calc(1px + 1%) == calc(1px + 1%) calc(1px + 1%) == calc(2px + 1%) calc(1px + 1%) == calc(1% + 1px) calc(1px * var(--a)) == calc(1px * var(--a)) min(1px, 1%) == min(1px, 1%, 2em) min(1px, 1%) == max(1px, 1%) min(1px, 1%) == min(1px, 1%); d: meta.calc-name(calc(1px + 1%)) meta.inspect(meta.calc-args(clamp(1px, 1%, 2em))) meta.calc-args(calc(1px + 1%)) meta.inspect(meta.calc-args(max(1px, var(--a), foo))); }
+<===> inspected-values/output.css
+a {
+  a: null true 1.5px -0 calc(infinity) calc(NaN * 1px) calc(1px + 1%) calc(1px + 1%) 1 red rgba(1, 2, 3, 0.4) () [] (a: 1) (a: (b: c), 1 2: (3, 4)) (1, 2) 3 1, (2, 3) (a: (1, 2)) ((a, b): c) -1 -2 "a b", c get-function("rgb") get-function("foo") calc(1px * 1px) lab(1% none 2) color(srgb 1 2 3 / 0.5) 1 null 2 (null,) false 0.5 a/b 0.5, 3;
+  b: number string string color list list map null bool calculation number function number map;
+  c: true false false true false false true;
+  d: "calc" 1px, 1%, 2em 1px + 1% 1px, var(--a), foo;
+}
+<===> inspected-values/warning
+DEPRECATION WARNING [slash-div]: Using / for division is deprecated and will be removed in Dart Sass 2.0.0.
+
+Recommendation: math.div(1, 2)
+
+More info and automated migrator: https://sass-lang.com/d/slash-div
+
+  ,
+1 | @use "sass:meta"; @use "sass:list"; @use "sass:math"; a { a: meta.inspect(null) meta.inspect(true) meta.inspect(1.50px) meta.inspect(-0) meta.inspect(math.div(1, 0)) meta.inspect(math.div(0px, 0)) meta.inspect(calc(1px + 1%)) meta.inspect(calc(1px + 1%) 1) meta.inspect(red) meta.inspect(rgba(1, 2, 3, 0.4)) meta.inspect(()) meta.inspect([]) meta.inspect((a: 1)) meta.inspect((a: (b: c), (1 2): (3, 4))) meta.inspect((1, 2) 3) meta.inspect((1, (2, 3))) meta.inspect((a: (1, 2))) meta.inspect(((a, b): c)) meta.inspect(-1 -2) meta.inspect(("a b", c)) meta.inspect(meta.get-function("rgb")) meta.inspect(meta.get-function("foo", true)) meta.inspect(1px*1px) meta.inspect(lab(1% none 2)) meta.inspect(color(srgb 1 2 3 / 0.5)) meta.inspect(1 null 2) meta.inspect((null,)) meta.inspect(not 1) meta.inspect(1/2) meta.inspect(a/b) meta.inspect((1/2, 3)); b: meta.type-of(1) meta.type-of(a) meta.type-of("a") meta.type-of(red) meta.type-of(1 2) meta.type-of(()) meta.type-of((a: 1)) meta.type-of(null) meta.type-of(true) meta.type-of(calc(1px + 1%)) meta.type-of(calc(1px)) meta.type-of(meta.get-function("rgb")) meta.type-of(1/2) meta.type-of(map-remove((a: 1), a)); c: calc(1px + 1%) == calc(1px + 1%) calc(1px + 1%) == calc(2px + 1%) calc(1px + 1%) == calc(1% + 1px) calc(1px * var(--a)) == calc(1px * var(--a)) min(1px, 1%) == min(1px, 1%, 2em) min(1px, 1%) == max(1px, 1%) min(1px, 1%) == min(1px, 1%); d: meta.calc-name(calc(1px + 1%)) meta.inspect(meta.calc-args(clamp(1px, 1%, 2em))) meta.calc-args(calc(1px + 1%)) meta.inspect(meta.calc-args(max(1px, var(--a), foo))); }
+  |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  ^^^
+  '
+    input.scss 1:802  root stylesheet
+
+DEPRECATION WARNING [slash-div]: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.
+
+Recommendation: math.div(1, 2) or calc(1 / 2)
+
+More info and automated migrator: https://sass-lang.com/d/slash-div
+
+  ,
+1 | @use "sass:meta"; @use "sass:list"; @use "sass:math"; a { a: meta.inspect(null) meta.inspect(true) meta.inspect(1.50px) meta.inspect(-0) meta.inspect(math.div(1, 0)) meta.inspect(math.div(0px, 0)) meta.inspect(calc(1px + 1%)) meta.inspect(calc(1px + 1%) 1) meta.inspect(red) meta.inspect(rgba(1, 2, 3, 0.4)) meta.inspect(()) meta.inspect([]) meta.inspect((a: 1)) meta.inspect((a: (b: c), (1 2): (3, 4))) meta.inspect((1, 2) 3) meta.inspect((1, (2, 3))) meta.inspect((a: (1, 2))) meta.inspect(((a, b): c)) meta.inspect(-1 -2) meta.inspect(("a b", c)) meta.inspect(meta.get-function("rgb")) meta.inspect(meta.get-function("foo", true)) meta.inspect(1px*1px) meta.inspect(lab(1% none 2)) meta.inspect(color(srgb 1 2 3 / 0.5)) meta.inspect(1 null 2) meta.inspect((null,)) meta.inspect(not 1) meta.inspect(1/2) meta.inspect(a/b) meta.inspect((1/2, 3)); b: meta.type-of(1) meta.type-of(a) meta.type-of("a") meta.type-of(red) meta.type-of(1 2) meta.type-of(()) meta.type-of((a: 1)) meta.type-of(null) meta.type-of(true) meta.type-of(calc(1px + 1%)) meta.type-of(calc(1px)) meta.type-of(meta.get-function("rgb")) meta.type-of(1/2) meta.type-of(map-remove((a: 1), a)); c: calc(1px + 1%) == calc(1px + 1%) calc(1px + 1%) == calc(2px + 1%) calc(1px + 1%) == calc(1% + 1px) calc(1px * var(--a)) == calc(1px * var(--a)) min(1px, 1%) == min(1px, 1%, 2em) min(1px, 1%) == max(1px, 1%) min(1px, 1%) == min(1px, 1%); d: meta.calc-name(calc(1px + 1%)) meta.inspect(meta.calc-args(clamp(1px, 1%, 2em))) meta.calc-args(calc(1px + 1%)) meta.inspect(meta.calc-args(max(1px, var(--a), foo))); }
+  |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       ^^^
+  '
+    input.scss 1:839  root stylesheet
+
+DEPRECATION WARNING [slash-div]: Using / for division is deprecated and will be removed in Dart Sass 2.0.0.
+
+Recommendation: math.div(1, 2)
+
+More info and automated migrator: https://sass-lang.com/d/slash-div
+
+  ,
+1 | @use "sass:meta"; @use "sass:list"; @use "sass:math"; a { a: meta.inspect(null) meta.inspect(true) meta.inspect(1.50px) meta.inspect(-0) meta.inspect(math.div(1, 0)) meta.inspect(math.div(0px, 0)) meta.inspect(calc(1px + 1%)) meta.inspect(calc(1px + 1%) 1) meta.inspect(red) meta.inspect(rgba(1, 2, 3, 0.4)) meta.inspect(()) meta.inspect([]) meta.inspect((a: 1)) meta.inspect((a: (b: c), (1 2): (3, 4))) meta.inspect((1, 2) 3) meta.inspect((1, (2, 3))) meta.inspect((a: (1, 2))) meta.inspect(((a, b): c)) meta.inspect(-1 -2) meta.inspect(("a b", c)) meta.inspect(meta.get-function("rgb")) meta.inspect(meta.get-function("foo", true)) meta.inspect(1px*1px) meta.inspect(lab(1% none 2)) meta.inspect(color(srgb 1 2 3 / 0.5)) meta.inspect(1 null 2) meta.inspect((null,)) meta.inspect(not 1) meta.inspect(1/2) meta.inspect(a/b) meta.inspect((1/2, 3)); b: meta.type-of(1) meta.type-of(a) meta.type-of("a") meta.type-of(red) meta.type-of(1 2) meta.type-of(()) meta.type-of((a: 1)) meta.type-of(null) meta.type-of(true) meta.type-of(calc(1px + 1%)) meta.type-of(calc(1px)) meta.type-of(meta.get-function("rgb")) meta.type-of(1/2) meta.type-of(map-remove((a: 1), a)); c: calc(1px + 1%) == calc(1px + 1%) calc(1px + 1%) == calc(2px + 1%) calc(1px + 1%) == calc(1% + 1px) calc(1px * var(--a)) == calc(1px * var(--a)) min(1px, 1%) == min(1px, 1%, 2em) min(1px, 1%) == max(1px, 1%) min(1px, 1%) == min(1px, 1%); d: meta.calc-name(calc(1px + 1%)) meta.inspect(meta.calc-args(clamp(1px, 1%, 2em))) meta.calc-args(calc(1px + 1%)) meta.inspect(meta.calc-args(max(1px, var(--a), foo))); }
+  |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               ^^^
+  '
+    input.scss 1:1119  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use map.remove instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+1 | @use "sass:meta"; @use "sass:list"; @use "sass:math"; a { a: meta.inspect(null) meta.inspect(true) meta.inspect(1.50px) meta.inspect(-0) meta.inspect(math.div(1, 0)) meta.inspect(math.div(0px, 0)) meta.inspect(calc(1px + 1%)) meta.inspect(calc(1px + 1%) 1) meta.inspect(red) meta.inspect(rgba(1, 2, 3, 0.4)) meta.inspect(()) meta.inspect([]) meta.inspect((a: 1)) meta.inspect((a: (b: c), (1 2): (3, 4))) meta.inspect((1, 2) 3) meta.inspect((1, (2, 3))) meta.inspect((a: (1, 2))) meta.inspect(((a, b): c)) meta.inspect(-1 -2) meta.inspect(("a b", c)) meta.inspect(meta.get-function("rgb")) meta.inspect(meta.get-function("foo", true)) meta.inspect(1px*1px) meta.inspect(lab(1% none 2)) meta.inspect(color(srgb 1 2 3 / 0.5)) meta.inspect(1 null 2) meta.inspect((null,)) meta.inspect(not 1) meta.inspect(1/2) meta.inspect(a/b) meta.inspect((1/2, 3)); b: meta.type-of(1) meta.type-of(a) meta.type-of("a") meta.type-of(red) meta.type-of(1 2) meta.type-of(()) meta.type-of((a: 1)) meta.type-of(null) meta.type-of(true) meta.type-of(calc(1px + 1%)) meta.type-of(calc(1px)) meta.type-of(meta.get-function("rgb")) meta.type-of(1/2) meta.type-of(map-remove((a: 1), a)); c: calc(1px + 1%) == calc(1px + 1%) calc(1px + 1%) == calc(2px + 1%) calc(1px + 1%) == calc(1% + 1px) calc(1px * var(--a)) == calc(1px * var(--a)) min(1px, 1%) == min(1px, 1%, 2em) min(1px, 1%) == max(1px, 1%) min(1px, 1%) == min(1px, 1%); d: meta.calc-name(calc(1px + 1%)) meta.inspect(meta.calc-args(clamp(1px, 1%, 2em))) meta.calc-args(calc(1px + 1%)) meta.inspect(meta.calc-args(max(1px, var(--a), foo))); }
+  |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 ^^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 1:1137  root stylesheet
+

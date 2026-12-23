@@ -661,3 +661,399 @@ Error: Expected digit.
   input.scss 1:1  root stylesheet
 <===> css-with-variable-call/a.css
 a { b: c(...); }
+<===> loaded-in-many-ways/input.scss
+@use "dir/a" as a1; @use "./dir/b"; @use "dir/../c"; @use "dir/index-dir"; @use "d.scss"; @use "with.dots"; @use "plain" as p; @use "dir/_e"; @use "in dented" as i; @use "%66"; @import "dir/a", "./dir/b.scss"; @import "g"; .x { a: a1.$v b.$v c.$v index-dir.$v d.$v; }
+<===> loaded-in-many-ways/output.css
+.c {
+  a: b;
+}
+
+.a {
+  a: b;
+}
+
+.b {
+  a: b;
+}
+
+.dots {
+  a: b;
+}
+
+.plain {
+  a: b;
+  > .c {
+    d: e;
+  }
+  & .f {
+    g: h;
+  }
+}
+
+@media screen {
+  .i {
+    j: k;
+  }
+} /* c */
+:root {
+  --a: { b: c } ;
+}
+
+.l {
+  m: 1;
+}
+
+.e {
+  a: b;
+}
+
+.indented {
+  a: b;
+}
+
+.f {
+  a: b;
+}
+
+.c {
+  a: b;
+}
+
+.a {
+  a: b;
+}
+
+.b {
+  a: b;
+}
+
+.g-import {
+  a: b;
+}
+
+.x {
+  a: a sibling c b c index sibling c d;
+}
+<===> loaded-in-many-ways/warning
+DEPRECATION WARNING [import]: Sass @import rules are deprecated and will be removed in Dart Sass 3.0.0.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+1 | @use "dir/a" as a1; @use "./dir/b"; @use "dir/../c"; @use "dir/index-dir"; @use "d.scss"; @use "with.dots"; @use "plain" as p; @use "dir/_e"; @use "in dented" as i; @use "%66"; @import "dir/a", "./dir/b.scss"; @import "g"; .x { a: a1.$v b.$v c.$v index-dir.$v d.$v; }
+  |                                                                                                                                                                                          ^^^^^^^
+  '
+    input.scss 1:186  root stylesheet
+
+DEPRECATION WARNING [import]: Sass @import rules are deprecated and will be removed in Dart Sass 3.0.0.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+1 | @use "dir/a" as a1; @use "./dir/b"; @use "dir/../c"; @use "dir/index-dir"; @use "d.scss"; @use "with.dots"; @use "plain" as p; @use "dir/_e"; @use "in dented" as i; @use "%66"; @import "dir/a", "./dir/b.scss"; @import "g"; .x { a: a1.$v b.$v c.$v index-dir.$v d.$v; }
+  |                                                                                                                                                                                                   ^^^^^^^^^^^^^^
+  '
+    input.scss 1:195  root stylesheet
+
+DEPRECATION WARNING [import]: Sass @import rules are deprecated and will be removed in Dart Sass 3.0.0.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+1 | @use "dir/a" as a1; @use "./dir/b"; @use "dir/../c"; @use "dir/index-dir"; @use "d.scss"; @use "with.dots"; @use "plain" as p; @use "dir/_e"; @use "in dented" as i; @use "%66"; @import "dir/a", "./dir/b.scss"; @import "g"; .x { a: a1.$v b.$v c.$v index-dir.$v d.$v; }
+  |                                                                                                                                                                                                                           ^^^
+  '
+    input.scss 1:219  root stylesheet
+
+<===> loaded-in-many-ways/dir/_a.scss
+@use "sibling"; $v: a sibling.$v !default; .a { a: b }
+<===> loaded-in-many-ways/dir/_sibling.scss
+@use "../c"; $v: sibling c.$v;
+<===> loaded-in-many-ways/dir/b.scss
+$v: b; .b { a: b }
+<===> loaded-in-many-ways/_c.scss
+$v: c; .c { a: b }
+<===> loaded-in-many-ways/dir/index-dir/_index.scss
+@use "../sibling"; $v: index sibling.$v;
+<===> loaded-in-many-ways/d.scss
+$v: d;
+<===> loaded-in-many-ways/_with.dots.scss
+$v: dots; .dots { a: b }
+<===> loaded-in-many-ways/plain.css
+.plain { a: b; > .c { d: e } & .f { g: h } } @media screen { .i { j: k } } /* c */ :root { --a: { b: c } } .l { m: 1; }
+<===> loaded-in-many-ways/dir/_e.scss
+.e { a: b }
+<===> loaded-in-many-ways/in dented.sass
+.indented
+  a: b
+<===> loaded-in-many-ways/f.scss
+.f { a: b }
+<===> loaded-in-many-ways/_g.import.scss
+.g-import { a: b }
+<===> loaded-in-many-ways/_g.scss
+.g { a: b }
+<===> error-with-windows-lines/input.scss
+@use "other";
+<===> error-with-windows-lines/error
+Error: Undefined variable.
+  ,
+4 |   /* é */ d: $x; }
+  |              ^^
+  '
+  _other.scss 4:14  @use
+  input.scss 1:1    root stylesheet
+<===> error-with-windows-lines/_other.scss
+// é
+a {
+	b: c;
+  /* é */ d: $x; }
+<===> error-in-nested/input.scss
+@use "a"; .x { @include a.m; }
+<===> error-in-nested/error
+Error: (a: 1) isn't a valid CSS value.
+  ,
+1 | @mixin n($a) { z: f($a); } @function f($b) { @return $b + (a: 1); }
+  |                                                      ^^^^^^^^^^^
+  '
+  b/_c.scss 1:54   f()
+  b/_c.scss 1:19   n()
+  _a.scss 1:28     m()
+  input.scss 1:16  root stylesheet
+<===> error-in-nested/_a.scss
+@use "b/c"; @mixin m { y { @include c.n(1); } }
+<===> error-in-nested/b/_c.scss
+@mixin n($a) { z: f($a); } @function f($b) { @return $b + (a: 1); }
+<===> error-missing-in-dir/input.scss
+@use "a/b";
+<===> error-missing-in-dir/error
+Error: Can't find stylesheet to import.
+  ,
+1 | @use "c";
+  | ^^^^^^^^
+  '
+  a/_b.scss 1:1   @use
+  input.scss 1:1  root stylesheet
+<===> error-missing-in-dir/a/_b.scss
+@use "c";
+<===> error-missing-url/input.scss
+@use "http://example.com/a";
+<===> error-missing-url/error
+Error: Can't find stylesheet to import.
+  ,
+1 | @use "http://example.com/a";
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+  input.scss 1:1  root stylesheet
+<===> error-missing-scheme/input.scss
+@use "pkg:foo";
+<===> error-missing-scheme/error
+Error: Can't find stylesheet to import.
+  ,
+1 | @use "pkg:foo";
+  | ^^^^^^^^^^^^^^
+  '
+  input.scss 1:1  root stylesheet
+<===> error-missing-absolute/input.scss
+@use "/no/such/file";
+<===> error-missing-absolute/error
+Error: Can't find stylesheet to import.
+  ,
+1 | @use "/no/such/file";
+  | ^^^^^^^^^^^^^^^^^^^^
+  '
+  input.scss 1:1  root stylesheet
+<===> error-missing-parent/input.scss
+@use "../nothing";
+<===> error-missing-parent/error
+Error: Can't find stylesheet to import.
+  ,
+1 | @use "../nothing";
+  | ^^^^^^^^^^^^^^^^^
+  '
+  input.scss 1:1  root stylesheet
+<===> error-missing-extension/input.scss
+@use "a.scss";
+<===> error-missing-extension/error
+Error: Can't find stylesheet to import.
+  ,
+1 | @use "a.scss";
+  | ^^^^^^^^^^^^^
+  '
+  input.scss 1:1  root stylesheet
+<===> error-missing-css-import/input.scss
+@import "a"; b { c: d }
+<===> error-missing-css-import/error
+Error: Can't find stylesheet to import.
+  ,
+1 | @import "a"; b { c: d }
+  |         ^^^
+  '
+  input.scss 1:9  root stylesheet
+<===> error-missing-css-import/warning
+DEPRECATION WARNING [import]: Sass @import rules are deprecated and will be removed in Dart Sass 3.0.0.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+1 | @import "a"; b { c: d }
+  |         ^^^
+  '
+    input.scss 1:9  root stylesheet
+
+<===> plain-css-functions/input.scss
+@use "a";
+<===> plain-css-functions/output.css
+@import "x.css";
+@import url(y) screen;
+a {
+  b: rgb(1, 2, 3) rgb(1 2 3/0.5) 3px 2px min(1px, 2em) foo(1 2) var(--a) #ABC red "x" 1.5 0.5 url(a) 1/2 a/b -a not a U+1-2 !important;
+  c: hsl(1deg 2% 3%);
+  --d: e ;
+  g: 50% -1px a, b;
+  h: translate(-50%, -50%);
+  i: progid:Foo(a=1);
+  j: [a b];
+}
+
+@foo bar {
+  a: b;
+}
+a:hover, b > c {
+  d: e;
+}
+
+@supports (a: b) {
+  c {
+    d: e;
+  }
+}
+@keyframes k {
+  from {
+    a: b;
+  }
+}
+@layer a, b;
+a {
+  b {
+    c: d;
+  }
+  & + & {
+    g: h;
+  }
+}
+@media x {
+  a {
+    e: f;
+  }
+}
+
+@font-face {
+  a: b;
+}
+@page :first {
+  a: b;
+} /* c */
+<===> plain-css-functions/a.css
+a { b: rgb(1, 2, 3) rgb(1 2 3 / 0.5) calc(1px + 2px) max(1px, 2px) min(1px, 2em) foo(1 2) var(--a) #ABC red "x" 1.50 .5 url(a) 1/2 a/b -a not a U+1-2 !important; c: hsl(1deg 2% 3%); --d:  e ; g: 50% -1px a, b; h: translate(-50%, -50%); i: progid:Foo(a=1); j: [a b]; } @import "x.css"; @import url(y) screen; @foo bar { a: b } a:hover, b > c { d: e } @supports (a: b) { c { d: e } } @keyframes k { from { a: b } } @layer a, b; a { b { c: d } @media x { e: f } & + & { g: h } } @font-face { a: b } @page :first { a: b } /* c */ @charset "utf-8";
+<===> plain-css-functions-compressed/input.scss
+@use "a";
+<===> plain-css-functions-compressed/output.css
+a{b:#abc .5}/*! d */a>b,c{d:e}
+<===> plain-css-functions-compressed/a.css
+a { b: #ABC  0.5; /* c */ } /*! d */ a  >  b , c { d: e }
+<===> css-with-namespace/input.scss
+@use "a";
+<===> css-with-namespace/error
+Error: Module namespaces aren't allowed in plain CSS.
+  ,
+1 | a { b: math.div(1, 2) }
+  |        ^^^^^^^^^^^^^^
+  '
+  a.css 1:8       @use
+  input.scss 1:1  root stylesheet
+<===> css-with-namespace/a.css
+a { b: math.div(1, 2) }
+<===> css-with-variable/input.scss
+@use "a";
+<===> css-with-variable/error
+Error: Sass variables aren't allowed in plain CSS.
+  ,
+1 | $a: b;
+  | ^^
+  '
+  a.css 1:1       @use
+  input.scss 1:1  root stylesheet
+<===> css-with-variable/a.css
+$a: b;
+<===> css-with-nested-parens/input.scss
+@use "a";
+<===> css-with-nested-parens/error
+Error: expected ")".
+  ,
+1 | a { b: (1, 2) }
+  |          ^
+  '
+  a.css 1:10      @use
+  input.scss 1:1  root stylesheet
+<===> css-with-nested-parens/a.css
+a { b: (1, 2) }
+<===> css-with-include/input.scss
+@use "a";
+<===> css-with-include/error
+Error: This at-rule isn't allowed in plain CSS.
+  ,
+1 | a { @include b; }
+  |     ^^^^^^^^^^
+  '
+  a.css 1:5       @use
+  input.scss 1:1  root stylesheet
+<===> css-with-include/a.css
+a { @include b; }
+<===> css-with-comparison/input.scss
+@use "a";
+<===> css-with-comparison/error
+Error: Operators aren't allowed in plain CSS.
+  ,
+1 | a { b: 1 == 2 }
+  |          ^^
+  '
+  a.css 1:10      @use
+  input.scss 1:1  root stylesheet
+<===> css-with-comparison/a.css
+a { b: 1 == 2 }
+<===> css-with-bad-import/input.scss
+@use "a";
+<===> css-with-bad-import/error
+Error: Expected string.
+  ,
+1 | @import foo;
+  |         ^
+  '
+  a.css 1:9       @use
+  input.scss 1:1  root stylesheet
+<===> css-with-bad-import/a.css
+@import foo;
+<===> css-with-suffix/input.scss
+@use "a";
+<===> css-with-suffix/error
+Error: Parent selectors can't have suffixes in plain CSS.
+  ,
+1 | a { &b { c: d } }
+  |     ^^
+  '
+  a.css 1:5       @use
+  input.scss 1:1  root stylesheet
+<===> css-with-suffix/a.css
+a { &b { c: d } }
+<===> css-with-empty-value/input.scss
+@use "a";
+<===> css-with-empty-value/error
+Error: Expected expression.
+  ,
+1 | a { b: foo(,); }
+  |            ^
+  '
+  a.css 1:12      @use
+  input.scss 1:1  root stylesheet
+<===> css-with-empty-value/a.css
+a { b: foo(,); }

@@ -807,3 +807,758 @@ More info: https://sass-lang.com/d/color-functions
   '
     input.scss 1:240  root stylesheet
 
+<===> written-with-slashes/input.scss
+@use "sass:meta"; $a: 0.5;
+a { a: rgb(1 2 3/50%) rgb(1 2 3/1e-1) rgb(1 2 3/.5) rgb(1 2 3/var(--a)) rgb(1 2 3 / $a) rgb(1 2 3/$a) rgb(var(--x) / 0.5) rgb(1 2 var(--b)/0.5); b: hsl(120deg 50% 50%/0.5) hsl(120 50% 50%/$a) hwb(120 10% 20%/0.5) lab(50% 1 2/0.5) lch(50% 1 2deg/$a) oklab(50% 0.1 0.2/50%) color(srgb 1 0.5 0/0.5) color(srgb 1 0.5 0/var(--a)); c: rgb(1 2 3/none) rgb(none 2 3) hsl(none 50% 50%) hsl(120deg none 50%/none) color(srgb none 0 1/none) lab(none 1 2); d: rgba(1, 2, 3, 0.5) rgba(1, 2, 3, 50%) rgb(1, 2, 3, $a) rgba(red, 0.5) rgba(#abc, 50%) hsla(120, 50%, 50%, 0.5) hsl(120, 50%, 50%) rgb(1, 2, 3, var(--a)) rgba(var(--a), 0.5) rgba(red, var(--a)) rgb(10%, 20%, 30%) rgb(10% 20% 30%); e: rgb($channels: 1 2 3) rgb($red: 1, $green: 2, $blue: 3) rgb($red: 1, $green: 2, $blue: 3, $alpha: 0.5) rgba($color: red, $alpha: 0.5) hsl($hue: 1, $saturation: 2%, $lightness: 3%); }
+<===> written-with-slashes/output.css
+a {
+  a: rgba(1, 2, 3, 0.5) rgba(1, 2, 3, 0.1) rgba(1, 2, 3, 0.5) rgb(1, 2, 3, var(--a)) rgb(1, 2, 6) rgb(1, 2, 6) rgb(var(--x)/0.5) rgb(1, 2, var(--b), 0.5);
+  b: hsla(120, 50%, 50%, 0.5) hsl(120, 50%, 100%) hsla(120, 77.7777777778%, 45%, 0.5) lab(50% 1 2 / 0.5) lch(50% 1 4deg) oklab(50% 0.1 0.2 / 0.5) color(srgb 1 0.5 0 / 0.5) color(srgb 1 0.5 0/var(--a));
+  c: rgb(1 2 3 / none) rgb(none 2 3) hsl(none 50% 50%) hsl(120deg none 50% / none) color(srgb none 0 1 / none) lab(none 1 2);
+  d: rgba(1, 2, 3, 0.5) rgba(1, 2, 3, 0.5) rgba(1, 2, 3, 0.5) rgba(255, 0, 0, 0.5) rgba(170, 187, 204, 0.5) hsla(120, 50%, 50%, 0.5) hsl(120, 50%, 50%) rgb(1, 2, 3, var(--a)) rgba(var(--a), 0.5) rgba(255, 0, 0, var(--a)) rgb(10%, 20%, 30%) rgb(10%, 20%, 30%);
+  e: rgb(1, 2, 3) rgb(1, 2, 3) rgba(1, 2, 3, 0.5) rgba(255, 0, 0, 0.5) hsl(1, 2%, 3%);
+}
+<===> written-with-slashes/warning
+DEPRECATION WARNING [slash-div]: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.
+
+Recommendation: math.div(3, $a) or calc(3 / $a)
+
+More info and automated migrator: https://sass-lang.com/d/slash-div
+
+  ,
+2 | a { a: rgb(1 2 3/50%) rgb(1 2 3/1e-1) rgb(1 2 3/.5) rgb(1 2 3/var(--a)) rgb(1 2 3 / $a) rgb(1 2 3/$a) rgb(var(--x) / 0.5) rgb(1 2 var(--b)/0.5); b: hsl(120deg 50% 50%/0.5) hsl(120 50% 50%/$a) hwb(120 10% 20%/0.5) lab(50% 1 2/0.5) lch(50% 1 2deg/$a) oklab(50% 0.1 0.2/50%) color(srgb 1 0.5 0/0.5) color(srgb 1 0.5 0/var(--a)); c: rgb(1 2 3/none) rgb(none 2 3) hsl(none 50% 50%) hsl(120deg none 50%/none) color(srgb none 0 1/none) lab(none 1 2); d: rgba(1, 2, 3, 0.5) rgba(1, 2, 3, 50%) rgb(1, 2, 3, $a) rgba(red, 0.5) rgba(#abc, 50%) hsla(120, 50%, 50%, 0.5) hsl(120, 50%, 50%) rgb(1, 2, 3, var(--a)) rgba(var(--a), 0.5) rgba(red, var(--a)) rgb(10%, 20%, 30%) rgb(10% 20% 30%); e: rgb($channels: 1 2 3) rgb($red: 1, $green: 2, $blue: 3) rgb($red: 1, $green: 2, $blue: 3, $alpha: 0.5) rgba($color: red, $alpha: 0.5) hsl($hue: 1, $saturation: 2%, $lightness: 3%); }
+  |                                                                                 ^^^^^^
+  '
+    input.scss 2:81  root stylesheet
+
+DEPRECATION WARNING [slash-div]: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.
+
+Recommendation: math.div(3, $a) or calc(3 / $a)
+
+More info and automated migrator: https://sass-lang.com/d/slash-div
+
+  ,
+2 | a { a: rgb(1 2 3/50%) rgb(1 2 3/1e-1) rgb(1 2 3/.5) rgb(1 2 3/var(--a)) rgb(1 2 3 / $a) rgb(1 2 3/$a) rgb(var(--x) / 0.5) rgb(1 2 var(--b)/0.5); b: hsl(120deg 50% 50%/0.5) hsl(120 50% 50%/$a) hwb(120 10% 20%/0.5) lab(50% 1 2/0.5) lch(50% 1 2deg/$a) oklab(50% 0.1 0.2/50%) color(srgb 1 0.5 0/0.5) color(srgb 1 0.5 0/var(--a)); c: rgb(1 2 3/none) rgb(none 2 3) hsl(none 50% 50%) hsl(120deg none 50%/none) color(srgb none 0 1/none) lab(none 1 2); d: rgba(1, 2, 3, 0.5) rgba(1, 2, 3, 50%) rgb(1, 2, 3, $a) rgba(red, 0.5) rgba(#abc, 50%) hsla(120, 50%, 50%, 0.5) hsl(120, 50%, 50%) rgb(1, 2, 3, var(--a)) rgba(var(--a), 0.5) rgba(red, var(--a)) rgb(10%, 20%, 30%) rgb(10% 20% 30%); e: rgb($channels: 1 2 3) rgb($red: 1, $green: 2, $blue: 3) rgb($red: 1, $green: 2, $blue: 3, $alpha: 0.5) rgba($color: red, $alpha: 0.5) hsl($hue: 1, $saturation: 2%, $lightness: 3%); }
+  |                                                                                                 ^^^^
+  '
+    input.scss 2:97  root stylesheet
+
+DEPRECATION WARNING [slash-div]: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.
+
+Recommendation: math.div(50%, $a) or calc(50% / $a)
+
+More info and automated migrator: https://sass-lang.com/d/slash-div
+
+  ,
+2 | a { a: rgb(1 2 3/50%) rgb(1 2 3/1e-1) rgb(1 2 3/.5) rgb(1 2 3/var(--a)) rgb(1 2 3 / $a) rgb(1 2 3/$a) rgb(var(--x) / 0.5) rgb(1 2 var(--b)/0.5); b: hsl(120deg 50% 50%/0.5) hsl(120 50% 50%/$a) hwb(120 10% 20%/0.5) lab(50% 1 2/0.5) lch(50% 1 2deg/$a) oklab(50% 0.1 0.2/50%) color(srgb 1 0.5 0/0.5) color(srgb 1 0.5 0/var(--a)); c: rgb(1 2 3/none) rgb(none 2 3) hsl(none 50% 50%) hsl(120deg none 50%/none) color(srgb none 0 1/none) lab(none 1 2); d: rgba(1, 2, 3, 0.5) rgba(1, 2, 3, 50%) rgb(1, 2, 3, $a) rgba(red, 0.5) rgba(#abc, 50%) hsla(120, 50%, 50%, 0.5) hsl(120, 50%, 50%) rgb(1, 2, 3, var(--a)) rgba(var(--a), 0.5) rgba(red, var(--a)) rgb(10%, 20%, 30%) rgb(10% 20% 30%); e: rgb($channels: 1 2 3) rgb($red: 1, $green: 2, $blue: 3) rgb($red: 1, $green: 2, $blue: 3, $alpha: 0.5) rgba($color: red, $alpha: 0.5) hsl($hue: 1, $saturation: 2%, $lightness: 3%); }
+  |                                                                                                                                                                                         ^^^^^^
+  '
+    input.scss 2:185  root stylesheet
+
+DEPRECATION WARNING [slash-div]: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.
+
+Recommendation: math.div(2deg, $a) or calc(2deg / $a)
+
+More info and automated migrator: https://sass-lang.com/d/slash-div
+
+  ,
+2 | a { a: rgb(1 2 3/50%) rgb(1 2 3/1e-1) rgb(1 2 3/.5) rgb(1 2 3/var(--a)) rgb(1 2 3 / $a) rgb(1 2 3/$a) rgb(var(--x) / 0.5) rgb(1 2 var(--b)/0.5); b: hsl(120deg 50% 50%/0.5) hsl(120 50% 50%/$a) hwb(120 10% 20%/0.5) lab(50% 1 2/0.5) lch(50% 1 2deg/$a) oklab(50% 0.1 0.2/50%) color(srgb 1 0.5 0/0.5) color(srgb 1 0.5 0/var(--a)); c: rgb(1 2 3/none) rgb(none 2 3) hsl(none 50% 50%) hsl(120deg none 50%/none) color(srgb none 0 1/none) lab(none 1 2); d: rgba(1, 2, 3, 0.5) rgba(1, 2, 3, 50%) rgb(1, 2, 3, $a) rgba(red, 0.5) rgba(#abc, 50%) hsla(120, 50%, 50%, 0.5) hsl(120, 50%, 50%) rgb(1, 2, 3, var(--a)) rgba(var(--a), 0.5) rgba(red, var(--a)) rgb(10%, 20%, 30%) rgb(10% 20% 30%); e: rgb($channels: 1 2 3) rgb($red: 1, $green: 2, $blue: 3) rgb($red: 1, $green: 2, $blue: 3, $alpha: 0.5) rgba($color: red, $alpha: 0.5) hsl($hue: 1, $saturation: 2%, $lightness: 3%); }
+  |                                                                                                                                                                                                                                                 ^^^^^^^
+  '
+    input.scss 2:241  root stylesheet
+
+<===> mixed/input.scss
+@use "sass:color"; @use "sass:meta";
+a { a: color.mix(red, blue) color.mix(red, blue, 25%) color.mix(red, blue, 0%) color.mix(red, blue, 100%) color.mix(rgba(red, 0.5), blue) color.mix(rgba(red, 0), rgba(blue, 0)) mix(#abc, #123, 33%); b: color.mix(red, blue, $method: hsl) color.mix(red, blue, $method: hsl longer hue) color.mix(red, blue, $method: hsl shorter hue) color.mix(red, blue, $method: hsl increasing hue) color.mix(red, blue, $method: hsl decreasing hue) color.mix(blue, red, $method: hsl longer hue) color.mix(blue, red, $method: hsl increasing hue) color.mix(blue, red, $method: hsl decreasing hue) color.mix(hsl(10 50% 50%), hsl(100 50% 50%), $method: hsl longer hue) color.mix(hsl(100 50% 50%), hsl(10 50% 50%), $method: hsl longer hue) color.mix(hsl(10 50% 50%), hsl(350 50% 50%), $method: hsl longer hue) color.mix(red, red, $method: hsl longer hue); }
+b { a: color.mix(red, blue, 30%, $method: oklch) color.mix(red, blue, $method: oklab) color.mix(red, blue, $method: lab) color.mix(red, blue, $method: display-p3) color.mix(red, blue, $method: hwb) color.mix(red, blue, $method: xyz) color.mix(red, white, $method: oklch) color.mix(black, blue, $method: lch) color.mix(lab(50% 10 20), red, $method: lab) color.mix(color(srgb 1 none 0), blue, $method: srgb) color.mix(color(srgb 1 none 0 / none), color(srgb none none 0 / 0.5), $method: srgb) color.mix(rgb(1 2 3 / 0.5), rgb(3 4 5 / 0), 50%, rgb) color.mix(gray, blue, $method: hsl); }
+<===> mixed/output.css
+a {
+  a: rgb(50%, 0%, 50%) rgb(25%, 0%, 75%) blue red rgba(25%, 0%, 75%, 0.75) rgba(50%, 0%, 50%, 0) rgb(26.4666666667%, 33.1333333333%, 39.8%);
+  b: fuchsia lime fuchsia lime fuchsia lime fuchsia lime hsl(235, 50%, 50%) hsl(235, 50%, 50%) hsl(180, 50%, 50%) aqua;
+}
+
+b {
+  a: hsl(278.3280552511, 140.7206707006%, 38.4827863205%) rgb(55.044106765%, 32.5620676434%, 63.6500697174%) hsl(315.3237547832, 136.091460698%, 32.0563868691%) rgb(50.1639701929%, 3.861662382%, 56.9228082255%) fuchsia rgb(73.5356983052%, 0%, 73.5356983052%) hsl(7.7859916022, 124.4206597487%, 80.8161081257%) rgb(13.5022550849%, 6.3202637484%, 46.9023273901%) lab(52.1452707023% 45.4024640852 44.9454823843) color(srgb 0.5 0 0.5) color(srgb 1.5 none 0 / 0.5) rgba(1, 2, 3, 0.25) rgb(25.1470588235%, 25.1470588235%, 75.0490196078%);
+}
+<===> mixed/warning
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use color.mix instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+2 | a { a: color.mix(red, blue) color.mix(red, blue, 25%) color.mix(red, blue, 0%) color.mix(red, blue, 100%) color.mix(rgba(red, 0.5), blue) color.mix(rgba(red, 0), rgba(blue, 0)) mix(#abc, #123, 33%); b: color.mix(red, blue, $method: hsl) color.mix(red, blue, $method: hsl longer hue) color.mix(red, blue, $method: hsl shorter hue) color.mix(red, blue, $method: hsl increasing hue) color.mix(red, blue, $method: hsl decreasing hue) color.mix(blue, red, $method: hsl longer hue) color.mix(blue, red, $method: hsl increasing hue) color.mix(blue, red, $method: hsl decreasing hue) color.mix(hsl(10 50% 50%), hsl(100 50% 50%), $method: hsl longer hue) color.mix(hsl(100 50% 50%), hsl(10 50% 50%), $method: hsl longer hue) color.mix(hsl(10 50% 50%), hsl(350 50% 50%), $method: hsl longer hue) color.mix(red, red, $method: hsl longer hue); }
+  |                                                                                                                                                                                  ^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 2:178  root stylesheet
+
+<===> adjusted/input.scss
+@use "sass:color"; @use "sass:meta";
+a { a: color.adjust(red, $red: -10) color.adjust(red, $lightness: 10%) color.adjust(red, $hue: 400deg) color.adjust(red, $alpha: -0.3) color.adjust(red, $blackness: 20%) color.adjust(#123, $green: 300) color.adjust(#123, $green: -300) color.adjust(red, $saturation: -200%) color.adjust(color(srgb 1.5 0 0), $red: 0.1) color.adjust(lab(50% 10 20), $lightness: 10%, $a: -20) color.adjust(oklch(50% 0.1 20), $chroma: -0.3) color.adjust(oklch(50% 0.1 20), $hue: 380deg) color.adjust(red, $lightness: 10%, $space: oklch) color.adjust(red, $x: 0.1, $space: xyz); }
+b { a: color.scale(red, $lightness: 10%) color.scale(red, $lightness: -10%) color.scale(#123, $red: 50%, $green: -50%) color.scale(rgba(red, 0.5), $alpha: 50%) color.scale(rgba(red, 0.5), $alpha: -50%) color.scale(red, $saturation: -100%) color.scale(lab(50% 10 20), $a: 50%) color.scale(lab(50% 10 20), $a: -50%) color.scale(color(srgb 1.5 0 0), $red: 10%) color.scale(red, $chroma: -10%, $space: oklch) color.scale(red, $lightness: 0%) color.scale(#123, $blackness: 10%, $whiteness: 5%); }
+c { a: color.change(red, $red: 10) color.change(red, $hue: 90) color.change(red, $alpha: 0.5) color.change(red, $lightness: 30%) color.change(lab(50% 10 20), $a: none) color.change(oklch(50% 0.1 20), $hue: none) color.change(red, $whiteness: 30%) color.change(red, $alpha: 50%) color.change(red, $green: 300) color.change(red, $lightness: 50%, $space: lab) color.change(red, $alpha: none, $space: oklch); }
+d { a: color.complement(red) color.complement(#abc) color.complement(oklch(50% 0.1 20), oklch) color.invert(red) color.invert(red, 20%) color.invert(#abc, 0%) color.invert(red, $space: oklch) color.invert(lab(50% 10 20), $space: lab) color.invert(hsl(10 20% 30%), $space: hsl) color.invert(red, $space: hwb) color.grayscale(red) color.grayscale(oklch(50% 0.1 20)) color.grayscale(lab(50% 10 20)) color.invert(#abc, 30%, $space: display-p3) grayscale(0.5) invert(50%) invert(0.3) saturate(50%) opacity(50%) alpha(opacity=50) alpha(a=1, b=2) grayscale(var(--x)) invert(var(--x)); }
+e { a: color.to-space(red, lab) color.to-space(red, oklch) color.to-space(white, oklch) color.to-space(black, oklch) color.to-space(gray, hsl) color.to-space(gray, lch) color.to-space(lab(150% 0 0), oklch) color.to-space(lab(-10% 0 0), rgb) color.to-space(color(srgb 2 0 0), rgb) color.to-space(color(display-p3 1 0 0), rgb) color.to-space(rgb(none 2 3), hsl) color.to-space(hsl(none 50% 50%), hwb) color.to-space(red, prophoto-rgb) color.to-space(red, rec2020) color.to-space(red, a98-rgb) color.to-space(red, xyz-d50) color.to-space(red, srgb-linear) color.to-space(rgba(red, 0.5), lab); }
+f { a: color.to-gamut(oklch(90% 0.4 150), $method: local-minde) color.to-gamut(oklch(90% 0.4 150), rgb, clip) color.to-gamut(oklch(120% 0.4 150), rgb, local-minde) color.to-gamut(oklch(-10% 0.4 150), rgb, local-minde) color.to-gamut(color(display-p3 1 0 0), srgb, local-minde) color.to-gamut(lab(50% 200 0), $method: clip) color.to-gamut(red, $method: clip) color.to-gamut(oklch(100% 0.1 20), rgb, local-minde) color.is-in-gamut(red) color.is-in-gamut(color(srgb 2 0 0)) color.is-in-gamut(color(display-p3 1 0 0), srgb) color.is-in-gamut(lab(50% 200 0)); }
+g { a: color.channel(red, "red") color.channel(red, "hue", $space: hsl) color.channel(oklch(50% 0.1 20), "lightness") color.channel(red, "alpha") color.channel(lab(none 1 2), "lightness") color.is-missing(lab(none 1 2), "lightness") color.is-powerless(gray, "hue", $space: hsl) color.is-powerless(red, "hue", $space: hsl) color.is-powerless(hwb(1 50% 50%), "hue") color.is-powerless(lch(50% 0 20), "hue") color.space(red) color.space(lab(1% 1 1)) color.is-legacy(red) color.is-legacy(lab(1% 1 1)) color.same(red, #f00) color.same(red, hsl(0 100% 50%)) color.same(red, color(srgb 1 0 0)) color.same(red, blue) color.ie-hex-str(rgba(red, 0.5)) color.ie-hex-str(#abc); }
+<===> adjusted/output.css
+a {
+  a: #f50000 #ff3333 #ffaa00 rgba(255, 0, 0, 0.7) #cc0000 #11ff33 #110033 rgb(50%, 50%, 50%) color(srgb 1.6 0 0) lab(60% -10 20) oklch(50% 0 20deg) oklch(50% 0.1 40deg) hsl(4.0992195022, 146.8322152448%, 68.081743338%) hsl(343.3106237541, 187.4169529655%, 39.3474271271%);
+}
+
+b {
+  a: rgb(100%, 10%, 10%) rgb(90%, 0%, 0%) #881133 rgba(255, 0, 0, 0.75) rgba(255, 0, 0, 0.25) rgb(50%, 50%, 50%) lab(50% 67.5 20) lab(50% -57.5 20) color(srgb 1.5 0 0) rgb(96.1110480341%, 18.6846703292%, 13.821635629%) red rgb(11.3333333333%, 14.6666666667%, 18%);
+}
+
+c {
+  a: #0a0000 rgb(50%, 100%, 0%) rgba(255, 0, 0, 0.5) #990000 lab(50% none 20) oklch(50% 0.1 none) rgb(100%, 30%, 30%) rgba(255, 0, 0, 0.5) hsl(69, 142.8571428571%, 58.8235294118%) hsl(354.9304463178, 131.2040182287%, 40.8090744789%) rgba(100%, 0%, 0%, 0);
+}
+
+d {
+  a: aqua #ccbbaa oklch(50% 0.1 200deg) aqua #cc3333 #aabbcc hsl(193.1040879095, 539.9188028337%, 8.3164845418%) lab(50% -10 -20) hsl(190, 20%, 70%) aqua rgb(50%, 50%, 50%) oklch(50% 0 20deg) lab(50.1379045038% 0 0) rgb(56.6825307275%, 59.3354738689%, 62.0096262076%) grayscale(0.5) invert(50%) invert(0.3) saturate(50%) opacity(50%) alpha(opacity=50) alpha(a=1, b=2) grayscale(var(--x)) invert(var(--x));
+}
+
+e {
+  a: lab(54.2905414047% 80.8049281704 69.8909647686) oklch(62.7955363921% 0.2576833038 29.2338802796deg) oklch(100% 0 none) oklch(0% 0 none) hsl(0, 0%, 50.1960784314%) lch(53.5850134522% 0 none) oklch(100% 0 none) black hsl(0, 0%, 100%) hsl(356.5173401072, 152.3457440386%, 43.3162194433%) hsl(200, 100%, 0.5882352941%) hsl(0, 50%, 50%) color(prophoto-rgb 0.7022480752 0.275720531 0.1035476647) color(rec2020 0.823464102 0.328429446 0.180339329) color(a98-rgb 0.8585916023 0 0) color(xyz-d50 0.4360657469 0.2224931771 0.0139239215) color(srgb-linear 1 0 0) lab(54.2905414047% 80.8049281704 69.8909647686 / 0.5);
+}
+
+f {
+  a: oklch(90% 0.4 150deg) oklch(86.6439617523% 0.2948272245 142.4953450414deg) oklch(100% 0 none) oklch(0% 0 none) color(display-p3 0.9177905633 0.2107213818 0.1542354933) lab(50% 200 0) red oklch(100% 0 none) true false false true;
+}
+
+g {
+  a: 255 0deg 50% 1 0% true true false true true rgb lab true false true true true false #80FF0000 #FFAABBCC;
+}
+<===> old-names/input.scss
+a { a: lighten(red, 10%) darken(red, 10%) saturate(#abc, 10%) desaturate(#abc, 10%) opacify(rgba(red, 0.5), 0.2) transparentize(red, 0.2) fade-in(rgba(red, 0.5), 0.8) fade-out(red, 0.9) adjust-hue(red, 400deg) adjust-hue(#abc, -30) complement(#abc) lighten(#abc, 100%) darken(#abc, 100%) desaturate(red, 100%); b: red(#abc) green(#abc) blue(#abc) hue(#abc) saturation(#abc) lightness(#abc) alpha(#abc) opacity(rgba(red, 0.3)) blackness(#abc) ie-hex-str(#abc) scale-color(red, $lightness: 10%) adjust-color(red, $red: -10) change-color(red, $alpha: 0.1) mix(red, blue) invert(red) grayscale(red); }
+<===> old-names/output.css
+a {
+  a: #ff3333 #cc0000 rgb(64%, 73.3333333333%, 82.6666666667%) rgb(69.3333333333%, 73.3333333333%, 77.3333333333%) rgba(255, 0, 0, 0.7) rgba(255, 0, 0, 0.8) red rgba(255, 0, 0, 0.1) #ffaa00 #aacccc #ccbbaa white black rgb(50%, 50%, 50%);
+  b: 170 187 204 210deg 25% 73.3333333333% 1 0.3 blackness(#abc) #FFAABBCC rgb(100%, 10%, 10%) #f50000 rgba(255, 0, 0, 0.1) rgb(50%, 0%, 50%) aqua rgb(50%, 50%, 50%);
+}
+<===> old-names/warning
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use color.adjust instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+1 | a { a: lighten(red, 10%) darken(red, 10%) saturate(#abc, 10%) desaturate(#abc, 10%) opacify(rgba(red, 0.5), 0.2) transparentize(red, 0.2) fade-in(rgba(red, 0.5), 0.8) fade-out(red, 0.9) adjust-hue(red, 400deg) adjust-hue(#abc, -30) complement(#abc) lighten(#abc, 100%) darken(#abc, 100%) desaturate(red, 100%); b: red(#abc) green(#abc) blue(#abc) hue(#abc) saturation(#abc) lightness(#abc) alpha(#abc) opacity(rgba(red, 0.3)) blackness(#abc) ie-hex-str(#abc) scale-color(red, $lightness: 10%) adjust-color(red, $red: -10) change-color(red, $alpha: 0.1) mix(red, blue) invert(red) grayscale(red); }
+  |        ^^^^^^^^^^^^^^^^^
+  '
+    input.scss 1:8  root stylesheet
+
+DEPRECATION WARNING [color-functions]: lighten() is deprecated. Suggestions:
+
+color.scale($color, $lightness: 20%)
+color.adjust($color, $lightness: 10%)
+
+More info: https://sass-lang.com/d/color-functions
+
+  ,
+1 | a { a: lighten(red, 10%) darken(red, 10%) saturate(#abc, 10%) desaturate(#abc, 10%) opacify(rgba(red, 0.5), 0.2) transparentize(red, 0.2) fade-in(rgba(red, 0.5), 0.8) fade-out(red, 0.9) adjust-hue(red, 400deg) adjust-hue(#abc, -30) complement(#abc) lighten(#abc, 100%) darken(#abc, 100%) desaturate(red, 100%); b: red(#abc) green(#abc) blue(#abc) hue(#abc) saturation(#abc) lightness(#abc) alpha(#abc) opacity(rgba(red, 0.3)) blackness(#abc) ie-hex-str(#abc) scale-color(red, $lightness: 10%) adjust-color(red, $red: -10) change-color(red, $alpha: 0.1) mix(red, blue) invert(red) grayscale(red); }
+  |        ^^^^^^^^^^^^^^^^^
+  '
+    input.scss 1:8  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use color.adjust instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+1 | a { a: lighten(red, 10%) darken(red, 10%) saturate(#abc, 10%) desaturate(#abc, 10%) opacify(rgba(red, 0.5), 0.2) transparentize(red, 0.2) fade-in(rgba(red, 0.5), 0.8) fade-out(red, 0.9) adjust-hue(red, 400deg) adjust-hue(#abc, -30) complement(#abc) lighten(#abc, 100%) darken(#abc, 100%) desaturate(red, 100%); b: red(#abc) green(#abc) blue(#abc) hue(#abc) saturation(#abc) lightness(#abc) alpha(#abc) opacity(rgba(red, 0.3)) blackness(#abc) ie-hex-str(#abc) scale-color(red, $lightness: 10%) adjust-color(red, $red: -10) change-color(red, $alpha: 0.1) mix(red, blue) invert(red) grayscale(red); }
+  |                          ^^^^^^^^^^^^^^^^
+  '
+    input.scss 1:26  root stylesheet
+
+DEPRECATION WARNING [color-functions]: darken() is deprecated. Suggestions:
+
+color.scale($color, $lightness: -20%)
+color.adjust($color, $lightness: -10%)
+
+More info: https://sass-lang.com/d/color-functions
+
+  ,
+1 | a { a: lighten(red, 10%) darken(red, 10%) saturate(#abc, 10%) desaturate(#abc, 10%) opacify(rgba(red, 0.5), 0.2) transparentize(red, 0.2) fade-in(rgba(red, 0.5), 0.8) fade-out(red, 0.9) adjust-hue(red, 400deg) adjust-hue(#abc, -30) complement(#abc) lighten(#abc, 100%) darken(#abc, 100%) desaturate(red, 100%); b: red(#abc) green(#abc) blue(#abc) hue(#abc) saturation(#abc) lightness(#abc) alpha(#abc) opacity(rgba(red, 0.3)) blackness(#abc) ie-hex-str(#abc) scale-color(red, $lightness: 10%) adjust-color(red, $red: -10) change-color(red, $alpha: 0.1) mix(red, blue) invert(red) grayscale(red); }
+  |                          ^^^^^^^^^^^^^^^^
+  '
+    input.scss 1:26  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use color.adjust instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+1 | a { a: lighten(red, 10%) darken(red, 10%) saturate(#abc, 10%) desaturate(#abc, 10%) opacify(rgba(red, 0.5), 0.2) transparentize(red, 0.2) fade-in(rgba(red, 0.5), 0.8) fade-out(red, 0.9) adjust-hue(red, 400deg) adjust-hue(#abc, -30) complement(#abc) lighten(#abc, 100%) darken(#abc, 100%) desaturate(red, 100%); b: red(#abc) green(#abc) blue(#abc) hue(#abc) saturation(#abc) lightness(#abc) alpha(#abc) opacity(rgba(red, 0.3)) blackness(#abc) ie-hex-str(#abc) scale-color(red, $lightness: 10%) adjust-color(red, $red: -10) change-color(red, $alpha: 0.1) mix(red, blue) invert(red) grayscale(red); }
+  |                                           ^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 1:43  root stylesheet
+
+DEPRECATION WARNING [color-functions]: saturate() is deprecated. Suggestions:
+
+color.scale($color, $saturation: 13.3333333333%)
+color.adjust($color, $saturation: 10%)
+
+More info: https://sass-lang.com/d/color-functions
+
+  ,
+1 | a { a: lighten(red, 10%) darken(red, 10%) saturate(#abc, 10%) desaturate(#abc, 10%) opacify(rgba(red, 0.5), 0.2) transparentize(red, 0.2) fade-in(rgba(red, 0.5), 0.8) fade-out(red, 0.9) adjust-hue(red, 400deg) adjust-hue(#abc, -30) complement(#abc) lighten(#abc, 100%) darken(#abc, 100%) desaturate(red, 100%); b: red(#abc) green(#abc) blue(#abc) hue(#abc) saturation(#abc) lightness(#abc) alpha(#abc) opacity(rgba(red, 0.3)) blackness(#abc) ie-hex-str(#abc) scale-color(red, $lightness: 10%) adjust-color(red, $red: -10) change-color(red, $alpha: 0.1) mix(red, blue) invert(red) grayscale(red); }
+  |                                           ^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 1:43  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use color.adjust instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+1 | a { a: lighten(red, 10%) darken(red, 10%) saturate(#abc, 10%) desaturate(#abc, 10%) opacify(rgba(red, 0.5), 0.2) transparentize(red, 0.2) fade-in(rgba(red, 0.5), 0.8) fade-out(red, 0.9) adjust-hue(red, 400deg) adjust-hue(#abc, -30) complement(#abc) lighten(#abc, 100%) darken(#abc, 100%) desaturate(red, 100%); b: red(#abc) green(#abc) blue(#abc) hue(#abc) saturation(#abc) lightness(#abc) alpha(#abc) opacity(rgba(red, 0.3)) blackness(#abc) ie-hex-str(#abc) scale-color(red, $lightness: 10%) adjust-color(red, $red: -10) change-color(red, $alpha: 0.1) mix(red, blue) invert(red) grayscale(red); }
+  |                                                               ^^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 1:63  root stylesheet
+
+DEPRECATION WARNING [color-functions]: desaturate() is deprecated. Suggestions:
+
+color.scale($color, $saturation: -40%)
+color.adjust($color, $saturation: -10%)
+
+More info: https://sass-lang.com/d/color-functions
+
+  ,
+1 | a { a: lighten(red, 10%) darken(red, 10%) saturate(#abc, 10%) desaturate(#abc, 10%) opacify(rgba(red, 0.5), 0.2) transparentize(red, 0.2) fade-in(rgba(red, 0.5), 0.8) fade-out(red, 0.9) adjust-hue(red, 400deg) adjust-hue(#abc, -30) complement(#abc) lighten(#abc, 100%) darken(#abc, 100%) desaturate(red, 100%); b: red(#abc) green(#abc) blue(#abc) hue(#abc) saturation(#abc) lightness(#abc) alpha(#abc) opacity(rgba(red, 0.3)) blackness(#abc) ie-hex-str(#abc) scale-color(red, $lightness: 10%) adjust-color(red, $red: -10) change-color(red, $alpha: 0.1) mix(red, blue) invert(red) grayscale(red); }
+  |                                                               ^^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 1:63  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use color.adjust instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+1 | a { a: lighten(red, 10%) darken(red, 10%) saturate(#abc, 10%) desaturate(#abc, 10%) opacify(rgba(red, 0.5), 0.2) transparentize(red, 0.2) fade-in(rgba(red, 0.5), 0.8) fade-out(red, 0.9) adjust-hue(red, 400deg) adjust-hue(#abc, -30) complement(#abc) lighten(#abc, 100%) darken(#abc, 100%) desaturate(red, 100%); b: red(#abc) green(#abc) blue(#abc) hue(#abc) saturation(#abc) lightness(#abc) alpha(#abc) opacity(rgba(red, 0.3)) blackness(#abc) ie-hex-str(#abc) scale-color(red, $lightness: 10%) adjust-color(red, $red: -10) change-color(red, $alpha: 0.1) mix(red, blue) invert(red) grayscale(red); }
+  |                                                                                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 1:85  root stylesheet
+
+DEPRECATION WARNING [color-functions]: opacify() is deprecated. Suggestions:
+
+color.scale($color, $alpha: 40%)
+color.adjust($color, $alpha: 0.2)
+
+More info: https://sass-lang.com/d/color-functions
+
+  ,
+1 | a { a: lighten(red, 10%) darken(red, 10%) saturate(#abc, 10%) desaturate(#abc, 10%) opacify(rgba(red, 0.5), 0.2) transparentize(red, 0.2) fade-in(rgba(red, 0.5), 0.8) fade-out(red, 0.9) adjust-hue(red, 400deg) adjust-hue(#abc, -30) complement(#abc) lighten(#abc, 100%) darken(#abc, 100%) desaturate(red, 100%); b: red(#abc) green(#abc) blue(#abc) hue(#abc) saturation(#abc) lightness(#abc) alpha(#abc) opacity(rgba(red, 0.3)) blackness(#abc) ie-hex-str(#abc) scale-color(red, $lightness: 10%) adjust-color(red, $red: -10) change-color(red, $alpha: 0.1) mix(red, blue) invert(red) grayscale(red); }
+  |                                                                                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 1:85  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use color.adjust instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+1 | a { a: lighten(red, 10%) darken(red, 10%) saturate(#abc, 10%) desaturate(#abc, 10%) opacify(rgba(red, 0.5), 0.2) transparentize(red, 0.2) fade-in(rgba(red, 0.5), 0.8) fade-out(red, 0.9) adjust-hue(red, 400deg) adjust-hue(#abc, -30) complement(#abc) lighten(#abc, 100%) darken(#abc, 100%) desaturate(red, 100%); b: red(#abc) green(#abc) blue(#abc) hue(#abc) saturation(#abc) lightness(#abc) alpha(#abc) opacity(rgba(red, 0.3)) blackness(#abc) ie-hex-str(#abc) scale-color(red, $lightness: 10%) adjust-color(red, $red: -10) change-color(red, $alpha: 0.1) mix(red, blue) invert(red) grayscale(red); }
+  |                                                                                                                  ^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 1:114  root stylesheet
+
+DEPRECATION WARNING [color-functions]: transparentize() is deprecated. Suggestions:
+
+color.scale($color, $alpha: -20%)
+color.adjust($color, $alpha: -0.2)
+
+More info: https://sass-lang.com/d/color-functions
+
+  ,
+1 | a { a: lighten(red, 10%) darken(red, 10%) saturate(#abc, 10%) desaturate(#abc, 10%) opacify(rgba(red, 0.5), 0.2) transparentize(red, 0.2) fade-in(rgba(red, 0.5), 0.8) fade-out(red, 0.9) adjust-hue(red, 400deg) adjust-hue(#abc, -30) complement(#abc) lighten(#abc, 100%) darken(#abc, 100%) desaturate(red, 100%); b: red(#abc) green(#abc) blue(#abc) hue(#abc) saturation(#abc) lightness(#abc) alpha(#abc) opacity(rgba(red, 0.3)) blackness(#abc) ie-hex-str(#abc) scale-color(red, $lightness: 10%) adjust-color(red, $red: -10) change-color(red, $alpha: 0.1) mix(red, blue) invert(red) grayscale(red); }
+  |                                                                                                                  ^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 1:114  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use color.adjust instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+1 | a { a: lighten(red, 10%) darken(red, 10%) saturate(#abc, 10%) desaturate(#abc, 10%) opacify(rgba(red, 0.5), 0.2) transparentize(red, 0.2) fade-in(rgba(red, 0.5), 0.8) fade-out(red, 0.9) adjust-hue(red, 400deg) adjust-hue(#abc, -30) complement(#abc) lighten(#abc, 100%) darken(#abc, 100%) desaturate(red, 100%); b: red(#abc) green(#abc) blue(#abc) hue(#abc) saturation(#abc) lightness(#abc) alpha(#abc) opacity(rgba(red, 0.3)) blackness(#abc) ie-hex-str(#abc) scale-color(red, $lightness: 10%) adjust-color(red, $red: -10) change-color(red, $alpha: 0.1) mix(red, blue) invert(red) grayscale(red); }
+  |                                                                                                                                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 1:139  root stylesheet
+
+DEPRECATION WARNING [color-functions]: fade-in() is deprecated. Suggestions:
+
+color.scale($color, $alpha: 100%)
+color.adjust($color, $alpha: 0.8)
+
+More info: https://sass-lang.com/d/color-functions
+
+  ,
+1 | a { a: lighten(red, 10%) darken(red, 10%) saturate(#abc, 10%) desaturate(#abc, 10%) opacify(rgba(red, 0.5), 0.2) transparentize(red, 0.2) fade-in(rgba(red, 0.5), 0.8) fade-out(red, 0.9) adjust-hue(red, 400deg) adjust-hue(#abc, -30) complement(#abc) lighten(#abc, 100%) darken(#abc, 100%) desaturate(red, 100%); b: red(#abc) green(#abc) blue(#abc) hue(#abc) saturation(#abc) lightness(#abc) alpha(#abc) opacity(rgba(red, 0.3)) blackness(#abc) ie-hex-str(#abc) scale-color(red, $lightness: 10%) adjust-color(red, $red: -10) change-color(red, $alpha: 0.1) mix(red, blue) invert(red) grayscale(red); }
+  |                                                                                                                                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 1:139  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use color.adjust instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+1 | a { a: lighten(red, 10%) darken(red, 10%) saturate(#abc, 10%) desaturate(#abc, 10%) opacify(rgba(red, 0.5), 0.2) transparentize(red, 0.2) fade-in(rgba(red, 0.5), 0.8) fade-out(red, 0.9) adjust-hue(red, 400deg) adjust-hue(#abc, -30) complement(#abc) lighten(#abc, 100%) darken(#abc, 100%) desaturate(red, 100%); b: red(#abc) green(#abc) blue(#abc) hue(#abc) saturation(#abc) lightness(#abc) alpha(#abc) opacity(rgba(red, 0.3)) blackness(#abc) ie-hex-str(#abc) scale-color(red, $lightness: 10%) adjust-color(red, $red: -10) change-color(red, $alpha: 0.1) mix(red, blue) invert(red) grayscale(red); }
+  |                                                                                                                                                                        ^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 1:168  root stylesheet
+
+DEPRECATION WARNING [color-functions]: fade-out() is deprecated. Suggestions:
+
+color.scale($color, $alpha: -90%)
+color.adjust($color, $alpha: -0.9)
+
+More info: https://sass-lang.com/d/color-functions
+
+  ,
+1 | a { a: lighten(red, 10%) darken(red, 10%) saturate(#abc, 10%) desaturate(#abc, 10%) opacify(rgba(red, 0.5), 0.2) transparentize(red, 0.2) fade-in(rgba(red, 0.5), 0.8) fade-out(red, 0.9) adjust-hue(red, 400deg) adjust-hue(#abc, -30) complement(#abc) lighten(#abc, 100%) darken(#abc, 100%) desaturate(red, 100%); b: red(#abc) green(#abc) blue(#abc) hue(#abc) saturation(#abc) lightness(#abc) alpha(#abc) opacity(rgba(red, 0.3)) blackness(#abc) ie-hex-str(#abc) scale-color(red, $lightness: 10%) adjust-color(red, $red: -10) change-color(red, $alpha: 0.1) mix(red, blue) invert(red) grayscale(red); }
+  |                                                                                                                                                                        ^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 1:168  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use color.adjust instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+1 | a { a: lighten(red, 10%) darken(red, 10%) saturate(#abc, 10%) desaturate(#abc, 10%) opacify(rgba(red, 0.5), 0.2) transparentize(red, 0.2) fade-in(rgba(red, 0.5), 0.8) fade-out(red, 0.9) adjust-hue(red, 400deg) adjust-hue(#abc, -30) complement(#abc) lighten(#abc, 100%) darken(#abc, 100%) desaturate(red, 100%); b: red(#abc) green(#abc) blue(#abc) hue(#abc) saturation(#abc) lightness(#abc) alpha(#abc) opacity(rgba(red, 0.3)) blackness(#abc) ie-hex-str(#abc) scale-color(red, $lightness: 10%) adjust-color(red, $red: -10) change-color(red, $alpha: 0.1) mix(red, blue) invert(red) grayscale(red); }
+  |                                                                                                                                                                                           ^^^^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 1:187  root stylesheet
+
+DEPRECATION WARNING [color-functions]: adjust-hue() is deprecated. Suggestion:
+
+color.adjust($color, $hue: 400deg)
+
+More info: https://sass-lang.com/d/color-functions
+
+  ,
+1 | a { a: lighten(red, 10%) darken(red, 10%) saturate(#abc, 10%) desaturate(#abc, 10%) opacify(rgba(red, 0.5), 0.2) transparentize(red, 0.2) fade-in(rgba(red, 0.5), 0.8) fade-out(red, 0.9) adjust-hue(red, 400deg) adjust-hue(#abc, -30) complement(#abc) lighten(#abc, 100%) darken(#abc, 100%) desaturate(red, 100%); b: red(#abc) green(#abc) blue(#abc) hue(#abc) saturation(#abc) lightness(#abc) alpha(#abc) opacity(rgba(red, 0.3)) blackness(#abc) ie-hex-str(#abc) scale-color(red, $lightness: 10%) adjust-color(red, $red: -10) change-color(red, $alpha: 0.1) mix(red, blue) invert(red) grayscale(red); }
+  |                                                                                                                                                                                           ^^^^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 1:187  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use color.adjust instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+1 | a { a: lighten(red, 10%) darken(red, 10%) saturate(#abc, 10%) desaturate(#abc, 10%) opacify(rgba(red, 0.5), 0.2) transparentize(red, 0.2) fade-in(rgba(red, 0.5), 0.8) fade-out(red, 0.9) adjust-hue(red, 400deg) adjust-hue(#abc, -30) complement(#abc) lighten(#abc, 100%) darken(#abc, 100%) desaturate(red, 100%); b: red(#abc) green(#abc) blue(#abc) hue(#abc) saturation(#abc) lightness(#abc) alpha(#abc) opacity(rgba(red, 0.3)) blackness(#abc) ie-hex-str(#abc) scale-color(red, $lightness: 10%) adjust-color(red, $red: -10) change-color(red, $alpha: 0.1) mix(red, blue) invert(red) grayscale(red); }
+  |                                                                                                                                                                                                                   ^^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 1:211  root stylesheet
+
+DEPRECATION WARNING [color-functions]: adjust-hue() is deprecated. Suggestion:
+
+color.adjust($color, $hue: -30deg)
+
+More info: https://sass-lang.com/d/color-functions
+
+  ,
+1 | a { a: lighten(red, 10%) darken(red, 10%) saturate(#abc, 10%) desaturate(#abc, 10%) opacify(rgba(red, 0.5), 0.2) transparentize(red, 0.2) fade-in(rgba(red, 0.5), 0.8) fade-out(red, 0.9) adjust-hue(red, 400deg) adjust-hue(#abc, -30) complement(#abc) lighten(#abc, 100%) darken(#abc, 100%) desaturate(red, 100%); b: red(#abc) green(#abc) blue(#abc) hue(#abc) saturation(#abc) lightness(#abc) alpha(#abc) opacity(rgba(red, 0.3)) blackness(#abc) ie-hex-str(#abc) scale-color(red, $lightness: 10%) adjust-color(red, $red: -10) change-color(red, $alpha: 0.1) mix(red, blue) invert(red) grayscale(red); }
+  |                                                                                                                                                                                                                   ^^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 1:211  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use color.complement instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+1 | a { a: lighten(red, 10%) darken(red, 10%) saturate(#abc, 10%) desaturate(#abc, 10%) opacify(rgba(red, 0.5), 0.2) transparentize(red, 0.2) fade-in(rgba(red, 0.5), 0.8) fade-out(red, 0.9) adjust-hue(red, 400deg) adjust-hue(#abc, -30) complement(#abc) lighten(#abc, 100%) darken(#abc, 100%) desaturate(red, 100%); b: red(#abc) green(#abc) blue(#abc) hue(#abc) saturation(#abc) lightness(#abc) alpha(#abc) opacity(rgba(red, 0.3)) blackness(#abc) ie-hex-str(#abc) scale-color(red, $lightness: 10%) adjust-color(red, $red: -10) change-color(red, $alpha: 0.1) mix(red, blue) invert(red) grayscale(red); }
+  |                                                                                                                                                                                                                                         ^^^^^^^^^^^^^^^^
+  '
+    input.scss 1:233  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use color.adjust instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+1 | a { a: lighten(red, 10%) darken(red, 10%) saturate(#abc, 10%) desaturate(#abc, 10%) opacify(rgba(red, 0.5), 0.2) transparentize(red, 0.2) fade-in(rgba(red, 0.5), 0.8) fade-out(red, 0.9) adjust-hue(red, 400deg) adjust-hue(#abc, -30) complement(#abc) lighten(#abc, 100%) darken(#abc, 100%) desaturate(red, 100%); b: red(#abc) green(#abc) blue(#abc) hue(#abc) saturation(#abc) lightness(#abc) alpha(#abc) opacity(rgba(red, 0.3)) blackness(#abc) ie-hex-str(#abc) scale-color(red, $lightness: 10%) adjust-color(red, $red: -10) change-color(red, $alpha: 0.1) mix(red, blue) invert(red) grayscale(red); }
+  |                                                                                                                                                                                                                                                          ^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 1:250  root stylesheet
+
+DEPRECATION WARNING [color-functions]: lighten() is deprecated. Suggestions:
+
+color.scale($color, $lightness: 100%)
+color.adjust($color, $lightness: 100%)
+
+More info: https://sass-lang.com/d/color-functions
+
+  ,
+1 | a { a: lighten(red, 10%) darken(red, 10%) saturate(#abc, 10%) desaturate(#abc, 10%) opacify(rgba(red, 0.5), 0.2) transparentize(red, 0.2) fade-in(rgba(red, 0.5), 0.8) fade-out(red, 0.9) adjust-hue(red, 400deg) adjust-hue(#abc, -30) complement(#abc) lighten(#abc, 100%) darken(#abc, 100%) desaturate(red, 100%); b: red(#abc) green(#abc) blue(#abc) hue(#abc) saturation(#abc) lightness(#abc) alpha(#abc) opacity(rgba(red, 0.3)) blackness(#abc) ie-hex-str(#abc) scale-color(red, $lightness: 10%) adjust-color(red, $red: -10) change-color(red, $alpha: 0.1) mix(red, blue) invert(red) grayscale(red); }
+  |                                                                                                                                                                                                                                                          ^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 1:250  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use color.adjust instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+1 | a { a: lighten(red, 10%) darken(red, 10%) saturate(#abc, 10%) desaturate(#abc, 10%) opacify(rgba(red, 0.5), 0.2) transparentize(red, 0.2) fade-in(rgba(red, 0.5), 0.8) fade-out(red, 0.9) adjust-hue(red, 400deg) adjust-hue(#abc, -30) complement(#abc) lighten(#abc, 100%) darken(#abc, 100%) desaturate(red, 100%); b: red(#abc) green(#abc) blue(#abc) hue(#abc) saturation(#abc) lightness(#abc) alpha(#abc) opacity(rgba(red, 0.3)) blackness(#abc) ie-hex-str(#abc) scale-color(red, $lightness: 10%) adjust-color(red, $red: -10) change-color(red, $alpha: 0.1) mix(red, blue) invert(red) grayscale(red); }
+  |                                                                                                                                                                                                                                                                              ^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 1:270  root stylesheet
+
+DEPRECATION WARNING [color-functions]: darken() is deprecated. Suggestions:
+
+color.scale($color, $lightness: -100%)
+color.adjust($color, $lightness: -100%)
+
+More info: https://sass-lang.com/d/color-functions
+
+  ,
+1 | a { a: lighten(red, 10%) darken(red, 10%) saturate(#abc, 10%) desaturate(#abc, 10%) opacify(rgba(red, 0.5), 0.2) transparentize(red, 0.2) fade-in(rgba(red, 0.5), 0.8) fade-out(red, 0.9) adjust-hue(red, 400deg) adjust-hue(#abc, -30) complement(#abc) lighten(#abc, 100%) darken(#abc, 100%) desaturate(red, 100%); b: red(#abc) green(#abc) blue(#abc) hue(#abc) saturation(#abc) lightness(#abc) alpha(#abc) opacity(rgba(red, 0.3)) blackness(#abc) ie-hex-str(#abc) scale-color(red, $lightness: 10%) adjust-color(red, $red: -10) change-color(red, $alpha: 0.1) mix(red, blue) invert(red) grayscale(red); }
+  |                                                                                                                                                                                                                                                                              ^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 1:270  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use color.adjust instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+1 | a { a: lighten(red, 10%) darken(red, 10%) saturate(#abc, 10%) desaturate(#abc, 10%) opacify(rgba(red, 0.5), 0.2) transparentize(red, 0.2) fade-in(rgba(red, 0.5), 0.8) fade-out(red, 0.9) adjust-hue(red, 400deg) adjust-hue(#abc, -30) complement(#abc) lighten(#abc, 100%) darken(#abc, 100%) desaturate(red, 100%); b: red(#abc) green(#abc) blue(#abc) hue(#abc) saturation(#abc) lightness(#abc) alpha(#abc) opacity(rgba(red, 0.3)) blackness(#abc) ie-hex-str(#abc) scale-color(red, $lightness: 10%) adjust-color(red, $red: -10) change-color(red, $alpha: 0.1) mix(red, blue) invert(red) grayscale(red); }
+  |                                                                                                                                                                                                                                                                                                 ^^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 1:289  root stylesheet
+
+DEPRECATION WARNING [color-functions]: desaturate() is deprecated. Suggestions:
+
+color.scale($color, $saturation: -100%)
+color.adjust($color, $saturation: -100%)
+
+More info: https://sass-lang.com/d/color-functions
+
+  ,
+1 | a { a: lighten(red, 10%) darken(red, 10%) saturate(#abc, 10%) desaturate(#abc, 10%) opacify(rgba(red, 0.5), 0.2) transparentize(red, 0.2) fade-in(rgba(red, 0.5), 0.8) fade-out(red, 0.9) adjust-hue(red, 400deg) adjust-hue(#abc, -30) complement(#abc) lighten(#abc, 100%) darken(#abc, 100%) desaturate(red, 100%); b: red(#abc) green(#abc) blue(#abc) hue(#abc) saturation(#abc) lightness(#abc) alpha(#abc) opacity(rgba(red, 0.3)) blackness(#abc) ie-hex-str(#abc) scale-color(red, $lightness: 10%) adjust-color(red, $red: -10) change-color(red, $alpha: 0.1) mix(red, blue) invert(red) grayscale(red); }
+  |                                                                                                                                                                                                                                                                                                 ^^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 1:289  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use color.red instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+1 | a { a: lighten(red, 10%) darken(red, 10%) saturate(#abc, 10%) desaturate(#abc, 10%) opacify(rgba(red, 0.5), 0.2) transparentize(red, 0.2) fade-in(rgba(red, 0.5), 0.8) fade-out(red, 0.9) adjust-hue(red, 400deg) adjust-hue(#abc, -30) complement(#abc) lighten(#abc, 100%) darken(#abc, 100%) desaturate(red, 100%); b: red(#abc) green(#abc) blue(#abc) hue(#abc) saturation(#abc) lightness(#abc) alpha(#abc) opacity(rgba(red, 0.3)) blackness(#abc) ie-hex-str(#abc) scale-color(red, $lightness: 10%) adjust-color(red, $red: -10) change-color(red, $alpha: 0.1) mix(red, blue) invert(red) grayscale(red); }
+  |                                                                                                                                                                                                                                                                                                                           ^^^^^^^^^
+  '
+    input.scss 1:315  root stylesheet
+
+DEPRECATION WARNING [color-functions]: red() is deprecated. Suggestion:
+
+color.channel($color, "red", $space: rgb)
+
+More info: https://sass-lang.com/d/color-functions
+
+  ,
+1 | a { a: lighten(red, 10%) darken(red, 10%) saturate(#abc, 10%) desaturate(#abc, 10%) opacify(rgba(red, 0.5), 0.2) transparentize(red, 0.2) fade-in(rgba(red, 0.5), 0.8) fade-out(red, 0.9) adjust-hue(red, 400deg) adjust-hue(#abc, -30) complement(#abc) lighten(#abc, 100%) darken(#abc, 100%) desaturate(red, 100%); b: red(#abc) green(#abc) blue(#abc) hue(#abc) saturation(#abc) lightness(#abc) alpha(#abc) opacity(rgba(red, 0.3)) blackness(#abc) ie-hex-str(#abc) scale-color(red, $lightness: 10%) adjust-color(red, $red: -10) change-color(red, $alpha: 0.1) mix(red, blue) invert(red) grayscale(red); }
+  |                                                                                                                                                                                                                                                                                                                           ^^^^^^^^^
+  '
+    input.scss 1:315  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use color.green instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+1 | a { a: lighten(red, 10%) darken(red, 10%) saturate(#abc, 10%) desaturate(#abc, 10%) opacify(rgba(red, 0.5), 0.2) transparentize(red, 0.2) fade-in(rgba(red, 0.5), 0.8) fade-out(red, 0.9) adjust-hue(red, 400deg) adjust-hue(#abc, -30) complement(#abc) lighten(#abc, 100%) darken(#abc, 100%) desaturate(red, 100%); b: red(#abc) green(#abc) blue(#abc) hue(#abc) saturation(#abc) lightness(#abc) alpha(#abc) opacity(rgba(red, 0.3)) blackness(#abc) ie-hex-str(#abc) scale-color(red, $lightness: 10%) adjust-color(red, $red: -10) change-color(red, $alpha: 0.1) mix(red, blue) invert(red) grayscale(red); }
+  |                                                                                                                                                                                                                                                                                                                                     ^^^^^^^^^^^
+  '
+    input.scss 1:325  root stylesheet
+
+DEPRECATION WARNING [color-functions]: green() is deprecated. Suggestion:
+
+color.channel($color, "green", $space: rgb)
+
+More info: https://sass-lang.com/d/color-functions
+
+  ,
+1 | a { a: lighten(red, 10%) darken(red, 10%) saturate(#abc, 10%) desaturate(#abc, 10%) opacify(rgba(red, 0.5), 0.2) transparentize(red, 0.2) fade-in(rgba(red, 0.5), 0.8) fade-out(red, 0.9) adjust-hue(red, 400deg) adjust-hue(#abc, -30) complement(#abc) lighten(#abc, 100%) darken(#abc, 100%) desaturate(red, 100%); b: red(#abc) green(#abc) blue(#abc) hue(#abc) saturation(#abc) lightness(#abc) alpha(#abc) opacity(rgba(red, 0.3)) blackness(#abc) ie-hex-str(#abc) scale-color(red, $lightness: 10%) adjust-color(red, $red: -10) change-color(red, $alpha: 0.1) mix(red, blue) invert(red) grayscale(red); }
+  |                                                                                                                                                                                                                                                                                                                                     ^^^^^^^^^^^
+  '
+    input.scss 1:325  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use color.blue instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+1 | a { a: lighten(red, 10%) darken(red, 10%) saturate(#abc, 10%) desaturate(#abc, 10%) opacify(rgba(red, 0.5), 0.2) transparentize(red, 0.2) fade-in(rgba(red, 0.5), 0.8) fade-out(red, 0.9) adjust-hue(red, 400deg) adjust-hue(#abc, -30) complement(#abc) lighten(#abc, 100%) darken(#abc, 100%) desaturate(red, 100%); b: red(#abc) green(#abc) blue(#abc) hue(#abc) saturation(#abc) lightness(#abc) alpha(#abc) opacity(rgba(red, 0.3)) blackness(#abc) ie-hex-str(#abc) scale-color(red, $lightness: 10%) adjust-color(red, $red: -10) change-color(red, $alpha: 0.1) mix(red, blue) invert(red) grayscale(red); }
+  |                                                                                                                                                                                                                                                                                                                                                 ^^^^^^^^^^
+  '
+    input.scss 1:337  root stylesheet
+
+DEPRECATION WARNING [color-functions]: blue() is deprecated. Suggestion:
+
+color.channel($color, "blue", $space: rgb)
+
+More info: https://sass-lang.com/d/color-functions
+
+  ,
+1 | a { a: lighten(red, 10%) darken(red, 10%) saturate(#abc, 10%) desaturate(#abc, 10%) opacify(rgba(red, 0.5), 0.2) transparentize(red, 0.2) fade-in(rgba(red, 0.5), 0.8) fade-out(red, 0.9) adjust-hue(red, 400deg) adjust-hue(#abc, -30) complement(#abc) lighten(#abc, 100%) darken(#abc, 100%) desaturate(red, 100%); b: red(#abc) green(#abc) blue(#abc) hue(#abc) saturation(#abc) lightness(#abc) alpha(#abc) opacity(rgba(red, 0.3)) blackness(#abc) ie-hex-str(#abc) scale-color(red, $lightness: 10%) adjust-color(red, $red: -10) change-color(red, $alpha: 0.1) mix(red, blue) invert(red) grayscale(red); }
+  |                                                                                                                                                                                                                                                                                                                                                 ^^^^^^^^^^
+  '
+    input.scss 1:337  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use color.hue instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+1 | a { a: lighten(red, 10%) darken(red, 10%) saturate(#abc, 10%) desaturate(#abc, 10%) opacify(rgba(red, 0.5), 0.2) transparentize(red, 0.2) fade-in(rgba(red, 0.5), 0.8) fade-out(red, 0.9) adjust-hue(red, 400deg) adjust-hue(#abc, -30) complement(#abc) lighten(#abc, 100%) darken(#abc, 100%) desaturate(red, 100%); b: red(#abc) green(#abc) blue(#abc) hue(#abc) saturation(#abc) lightness(#abc) alpha(#abc) opacity(rgba(red, 0.3)) blackness(#abc) ie-hex-str(#abc) scale-color(red, $lightness: 10%) adjust-color(red, $red: -10) change-color(red, $alpha: 0.1) mix(red, blue) invert(red) grayscale(red); }
+  |                                                                                                                                                                                                                                                                                                                                                            ^^^^^^^^^
+  '
+    input.scss 1:348  root stylesheet
+
+DEPRECATION WARNING [color-functions]: hue() is deprecated. Suggestion:
+
+color.channel($color, "hue", $space: hsl)
+
+More info: https://sass-lang.com/d/color-functions
+
+  ,
+1 | a { a: lighten(red, 10%) darken(red, 10%) saturate(#abc, 10%) desaturate(#abc, 10%) opacify(rgba(red, 0.5), 0.2) transparentize(red, 0.2) fade-in(rgba(red, 0.5), 0.8) fade-out(red, 0.9) adjust-hue(red, 400deg) adjust-hue(#abc, -30) complement(#abc) lighten(#abc, 100%) darken(#abc, 100%) desaturate(red, 100%); b: red(#abc) green(#abc) blue(#abc) hue(#abc) saturation(#abc) lightness(#abc) alpha(#abc) opacity(rgba(red, 0.3)) blackness(#abc) ie-hex-str(#abc) scale-color(red, $lightness: 10%) adjust-color(red, $red: -10) change-color(red, $alpha: 0.1) mix(red, blue) invert(red) grayscale(red); }
+  |                                                                                                                                                                                                                                                                                                                                                            ^^^^^^^^^
+  '
+    input.scss 1:348  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use color.saturation instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+1 | a { a: lighten(red, 10%) darken(red, 10%) saturate(#abc, 10%) desaturate(#abc, 10%) opacify(rgba(red, 0.5), 0.2) transparentize(red, 0.2) fade-in(rgba(red, 0.5), 0.8) fade-out(red, 0.9) adjust-hue(red, 400deg) adjust-hue(#abc, -30) complement(#abc) lighten(#abc, 100%) darken(#abc, 100%) desaturate(red, 100%); b: red(#abc) green(#abc) blue(#abc) hue(#abc) saturation(#abc) lightness(#abc) alpha(#abc) opacity(rgba(red, 0.3)) blackness(#abc) ie-hex-str(#abc) scale-color(red, $lightness: 10%) adjust-color(red, $red: -10) change-color(red, $alpha: 0.1) mix(red, blue) invert(red) grayscale(red); }
+  |                                                                                                                                                                                                                                                                                                                                                                      ^^^^^^^^^^^^^^^^
+  '
+    input.scss 1:358  root stylesheet
+
+DEPRECATION WARNING [color-functions]: saturation() is deprecated. Suggestion:
+
+color.channel($color, "saturation", $space: hsl)
+
+More info: https://sass-lang.com/d/color-functions
+
+  ,
+1 | a { a: lighten(red, 10%) darken(red, 10%) saturate(#abc, 10%) desaturate(#abc, 10%) opacify(rgba(red, 0.5), 0.2) transparentize(red, 0.2) fade-in(rgba(red, 0.5), 0.8) fade-out(red, 0.9) adjust-hue(red, 400deg) adjust-hue(#abc, -30) complement(#abc) lighten(#abc, 100%) darken(#abc, 100%) desaturate(red, 100%); b: red(#abc) green(#abc) blue(#abc) hue(#abc) saturation(#abc) lightness(#abc) alpha(#abc) opacity(rgba(red, 0.3)) blackness(#abc) ie-hex-str(#abc) scale-color(red, $lightness: 10%) adjust-color(red, $red: -10) change-color(red, $alpha: 0.1) mix(red, blue) invert(red) grayscale(red); }
+  |                                                                                                                                                                                                                                                                                                                                                                      ^^^^^^^^^^^^^^^^
+  '
+    input.scss 1:358  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use color.lightness instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+1 | a { a: lighten(red, 10%) darken(red, 10%) saturate(#abc, 10%) desaturate(#abc, 10%) opacify(rgba(red, 0.5), 0.2) transparentize(red, 0.2) fade-in(rgba(red, 0.5), 0.8) fade-out(red, 0.9) adjust-hue(red, 400deg) adjust-hue(#abc, -30) complement(#abc) lighten(#abc, 100%) darken(#abc, 100%) desaturate(red, 100%); b: red(#abc) green(#abc) blue(#abc) hue(#abc) saturation(#abc) lightness(#abc) alpha(#abc) opacity(rgba(red, 0.3)) blackness(#abc) ie-hex-str(#abc) scale-color(red, $lightness: 10%) adjust-color(red, $red: -10) change-color(red, $alpha: 0.1) mix(red, blue) invert(red) grayscale(red); }
+  |                                                                                                                                                                                                                                                                                                                                                                                       ^^^^^^^^^^^^^^^
+  '
+    input.scss 1:375  root stylesheet
+
+DEPRECATION WARNING [color-functions]: lightness() is deprecated. Suggestion:
+
+color.channel($color, "lightness", $space: hsl)
+
+More info: https://sass-lang.com/d/color-functions
+
+  ,
+1 | a { a: lighten(red, 10%) darken(red, 10%) saturate(#abc, 10%) desaturate(#abc, 10%) opacify(rgba(red, 0.5), 0.2) transparentize(red, 0.2) fade-in(rgba(red, 0.5), 0.8) fade-out(red, 0.9) adjust-hue(red, 400deg) adjust-hue(#abc, -30) complement(#abc) lighten(#abc, 100%) darken(#abc, 100%) desaturate(red, 100%); b: red(#abc) green(#abc) blue(#abc) hue(#abc) saturation(#abc) lightness(#abc) alpha(#abc) opacity(rgba(red, 0.3)) blackness(#abc) ie-hex-str(#abc) scale-color(red, $lightness: 10%) adjust-color(red, $red: -10) change-color(red, $alpha: 0.1) mix(red, blue) invert(red) grayscale(red); }
+  |                                                                                                                                                                                                                                                                                                                                                                                       ^^^^^^^^^^^^^^^
+  '
+    input.scss 1:375  root stylesheet
+
+DEPRECATION WARNING [color-opacity]: alpha() is deprecated. Suggestion:
+
+color.channel($color, "alpha")
+
+More info: https://sass-lang.com/d/color-opacity
+
+  ,
+1 | a { a: lighten(red, 10%) darken(red, 10%) saturate(#abc, 10%) desaturate(#abc, 10%) opacify(rgba(red, 0.5), 0.2) transparentize(red, 0.2) fade-in(rgba(red, 0.5), 0.8) fade-out(red, 0.9) adjust-hue(red, 400deg) adjust-hue(#abc, -30) complement(#abc) lighten(#abc, 100%) darken(#abc, 100%) desaturate(red, 100%); b: red(#abc) green(#abc) blue(#abc) hue(#abc) saturation(#abc) lightness(#abc) alpha(#abc) opacity(rgba(red, 0.3)) blackness(#abc) ie-hex-str(#abc) scale-color(red, $lightness: 10%) adjust-color(red, $red: -10) change-color(red, $alpha: 0.1) mix(red, blue) invert(red) grayscale(red); }
+  |                                                                                                                                                                                                                                                                                                                                                                                                       ^^^^^^^^^^^
+  '
+    input.scss 1:391  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use color.opacity instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+1 | a { a: lighten(red, 10%) darken(red, 10%) saturate(#abc, 10%) desaturate(#abc, 10%) opacify(rgba(red, 0.5), 0.2) transparentize(red, 0.2) fade-in(rgba(red, 0.5), 0.8) fade-out(red, 0.9) adjust-hue(red, 400deg) adjust-hue(#abc, -30) complement(#abc) lighten(#abc, 100%) darken(#abc, 100%) desaturate(red, 100%); b: red(#abc) green(#abc) blue(#abc) hue(#abc) saturation(#abc) lightness(#abc) alpha(#abc) opacity(rgba(red, 0.3)) blackness(#abc) ie-hex-str(#abc) scale-color(red, $lightness: 10%) adjust-color(red, $red: -10) change-color(red, $alpha: 0.1) mix(red, blue) invert(red) grayscale(red); }
+  |                                                                                                                                                                                                                                                                                                                                                                                                                   ^^^^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 1:403  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use color.scale instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+1 | a { a: lighten(red, 10%) darken(red, 10%) saturate(#abc, 10%) desaturate(#abc, 10%) opacify(rgba(red, 0.5), 0.2) transparentize(red, 0.2) fade-in(rgba(red, 0.5), 0.8) fade-out(red, 0.9) adjust-hue(red, 400deg) adjust-hue(#abc, -30) complement(#abc) lighten(#abc, 100%) darken(#abc, 100%) desaturate(red, 100%); b: red(#abc) green(#abc) blue(#abc) hue(#abc) saturation(#abc) lightness(#abc) alpha(#abc) opacity(rgba(red, 0.3)) blackness(#abc) ie-hex-str(#abc) scale-color(red, $lightness: 10%) adjust-color(red, $red: -10) change-color(red, $alpha: 0.1) mix(red, blue) invert(red) grayscale(red); }
+  |                                                                                                                                                                                                                                                                                                                                                                                                                                                                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 1:460  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use color.adjust instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+1 | a { a: lighten(red, 10%) darken(red, 10%) saturate(#abc, 10%) desaturate(#abc, 10%) opacify(rgba(red, 0.5), 0.2) transparentize(red, 0.2) fade-in(rgba(red, 0.5), 0.8) fade-out(red, 0.9) adjust-hue(red, 400deg) adjust-hue(#abc, -30) complement(#abc) lighten(#abc, 100%) darken(#abc, 100%) desaturate(red, 100%); b: red(#abc) green(#abc) blue(#abc) hue(#abc) saturation(#abc) lightness(#abc) alpha(#abc) opacity(rgba(red, 0.3)) blackness(#abc) ie-hex-str(#abc) scale-color(red, $lightness: 10%) adjust-color(red, $red: -10) change-color(red, $alpha: 0.1) mix(red, blue) invert(red) grayscale(red); }
+  |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 1:494  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use color.change instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+1 | a { a: lighten(red, 10%) darken(red, 10%) saturate(#abc, 10%) desaturate(#abc, 10%) opacify(rgba(red, 0.5), 0.2) transparentize(red, 0.2) fade-in(rgba(red, 0.5), 0.8) fade-out(red, 0.9) adjust-hue(red, 400deg) adjust-hue(#abc, -30) complement(#abc) lighten(#abc, 100%) darken(#abc, 100%) desaturate(red, 100%); b: red(#abc) green(#abc) blue(#abc) hue(#abc) saturation(#abc) lightness(#abc) alpha(#abc) opacity(rgba(red, 0.3)) blackness(#abc) ie-hex-str(#abc) scale-color(red, $lightness: 10%) adjust-color(red, $red: -10) change-color(red, $alpha: 0.1) mix(red, blue) invert(red) grayscale(red); }
+  |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 1:523  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use color.mix instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+1 | a { a: lighten(red, 10%) darken(red, 10%) saturate(#abc, 10%) desaturate(#abc, 10%) opacify(rgba(red, 0.5), 0.2) transparentize(red, 0.2) fade-in(rgba(red, 0.5), 0.8) fade-out(red, 0.9) adjust-hue(red, 400deg) adjust-hue(#abc, -30) complement(#abc) lighten(#abc, 100%) darken(#abc, 100%) desaturate(red, 100%); b: red(#abc) green(#abc) blue(#abc) hue(#abc) saturation(#abc) lightness(#abc) alpha(#abc) opacity(rgba(red, 0.3)) blackness(#abc) ie-hex-str(#abc) scale-color(red, $lightness: 10%) adjust-color(red, $red: -10) change-color(red, $alpha: 0.1) mix(red, blue) invert(red) grayscale(red); }
+  |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          ^^^^^^^^^^^^^^
+  '
+    input.scss 1:554  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use color.invert instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+1 | a { a: lighten(red, 10%) darken(red, 10%) saturate(#abc, 10%) desaturate(#abc, 10%) opacify(rgba(red, 0.5), 0.2) transparentize(red, 0.2) fade-in(rgba(red, 0.5), 0.8) fade-out(red, 0.9) adjust-hue(red, 400deg) adjust-hue(#abc, -30) complement(#abc) lighten(#abc, 100%) darken(#abc, 100%) desaturate(red, 100%); b: red(#abc) green(#abc) blue(#abc) hue(#abc) saturation(#abc) lightness(#abc) alpha(#abc) opacity(rgba(red, 0.3)) blackness(#abc) ie-hex-str(#abc) scale-color(red, $lightness: 10%) adjust-color(red, $red: -10) change-color(red, $alpha: 0.1) mix(red, blue) invert(red) grayscale(red); }
+  |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         ^^^^^^^^^^^
+  '
+    input.scss 1:569  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use color.grayscale instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+1 | a { a: lighten(red, 10%) darken(red, 10%) saturate(#abc, 10%) desaturate(#abc, 10%) opacify(rgba(red, 0.5), 0.2) transparentize(red, 0.2) fade-in(rgba(red, 0.5), 0.8) fade-out(red, 0.9) adjust-hue(red, 400deg) adjust-hue(#abc, -30) complement(#abc) lighten(#abc, 100%) darken(#abc, 100%) desaturate(red, 100%); b: red(#abc) green(#abc) blue(#abc) hue(#abc) saturation(#abc) lightness(#abc) alpha(#abc) opacity(rgba(red, 0.3)) blackness(#abc) ie-hex-str(#abc) scale-color(red, $lightness: 10%) adjust-color(red, $red: -10) change-color(red, $alpha: 0.1) mix(red, blue) invert(red) grayscale(red); }
+  |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     ^^^^^^^^^^^^^^
+  '
+    input.scss 1:581  root stylesheet
+
+<===> colors-as-keys/input.scss
+@use "sass:meta"; @use "sass:color";
+a { a: map-get((red: 1, #00f: 2), blue) map-get((red: 1), #f00) red == #f00 red == rgb(255 0 0) red == rgba(red, 0.5) red == hsl(0, 100%, 50%) red == "red" #abc == #aabbcc lab(1% 1 1) == lab(1% 1 1) lab(1% 1 1) == lab(1% 1 2) red == color(srgb 1 0 0); b: #{red} #{#f00} #{rgb(255, 0, 0)} "#{red}" red + "" meta.inspect(red) meta.inspect(#F00) #ABCDEF #AbC #abcd #abcdef80 #abcf transparent TRANSPARENT Red rebeccapurple; c: unquote("red") == red type-of(red) type-of(#{red}) type-of("red") red; d: rgba(0, 0, 0, 0) rgba(1, 2, 3, 0) rgba(255, 255, 255, 1) hsl(0, 0%, 100%) hsl(210deg, 100%, 40%) hsla(210deg, 100%, 40%, 0.3) hwb(210 10% 20%); }
+<===> colors-as-keys/output.css
+a {
+  a: 2 1 true true false true false true true false false;
+  b: red #f00 rgb(255, 0, 0) "red" "red" red #F00 #ABCDEF #AbC rgba(170, 187, 204, 0.8666666667) rgba(171, 205, 239, 0.5019607843) #aabbcc transparent TRANSPARENT Red rebeccapurple;
+  c: false color string string red;
+  d: rgba(0, 0, 0, 0) rgba(1, 2, 3, 0) rgb(255, 255, 255) hsl(0, 0%, 100%) hsl(210, 100%, 40%) hsla(210, 100%, 40%, 0.3) hsl(210, 77.7777777778%, 45%);
+}
+<===> colors-as-keys/warning
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use map.get instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+2 | a { a: map-get((red: 1, #00f: 2), blue) map-get((red: 1), #f00) red == #f00 red == rgb(255 0 0) red == rgba(red, 0.5) red == hsl(0, 100%, 50%) red == "red" #abc == #aabbcc lab(1% 1 1) == lab(1% 1 1) lab(1% 1 1) == lab(1% 1 2) red == color(srgb 1 0 0); b: #{red} #{#f00} #{rgb(255, 0, 0)} "#{red}" red + "" meta.inspect(red) meta.inspect(#F00) #ABCDEF #AbC #abcd #abcdef80 #abcf transparent TRANSPARENT Red rebeccapurple; c: unquote("red") == red type-of(red) type-of(#{red}) type-of("red") red; d: rgba(0, 0, 0, 0) rgba(1, 2, 3, 0) rgba(255, 255, 255, 1) hsl(0, 0%, 100%) hsl(210deg, 100%, 40%) hsla(210deg, 100%, 40%, 0.3) hwb(210 10% 20%); }
+  |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 2:8  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use map.get instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+2 | a { a: map-get((red: 1, #00f: 2), blue) map-get((red: 1), #f00) red == #f00 red == rgb(255 0 0) red == rgba(red, 0.5) red == hsl(0, 100%, 50%) red == "red" #abc == #aabbcc lab(1% 1 1) == lab(1% 1 1) lab(1% 1 1) == lab(1% 1 2) red == color(srgb 1 0 0); b: #{red} #{#f00} #{rgb(255, 0, 0)} "#{red}" red + "" meta.inspect(red) meta.inspect(#F00) #ABCDEF #AbC #abcd #abcdef80 #abcf transparent TRANSPARENT Red rebeccapurple; c: unquote("red") == red type-of(red) type-of(#{red}) type-of("red") red; d: rgba(0, 0, 0, 0) rgba(1, 2, 3, 0) rgba(255, 255, 255, 1) hsl(0, 0%, 100%) hsl(210deg, 100%, 40%) hsla(210deg, 100%, 40%, 0.3) hwb(210 10% 20%); }
+  |                                         ^^^^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 2:41  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use string.unquote instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+2 | a { a: map-get((red: 1, #00f: 2), blue) map-get((red: 1), #f00) red == #f00 red == rgb(255 0 0) red == rgba(red, 0.5) red == hsl(0, 100%, 50%) red == "red" #abc == #aabbcc lab(1% 1 1) == lab(1% 1 1) lab(1% 1 1) == lab(1% 1 2) red == color(srgb 1 0 0); b: #{red} #{#f00} #{rgb(255, 0, 0)} "#{red}" red + "" meta.inspect(red) meta.inspect(#F00) #ABCDEF #AbC #abcd #abcdef80 #abcf transparent TRANSPARENT Red rebeccapurple; c: unquote("red") == red type-of(red) type-of(#{red}) type-of("red") red; d: rgba(0, 0, 0, 0) rgba(1, 2, 3, 0) rgba(255, 255, 255, 1) hsl(0, 0%, 100%) hsl(210deg, 100%, 40%) hsla(210deg, 100%, 40%, 0.3) hwb(210 10% 20%); }
+  |                                                                                                                                                                                                                                                                                                                                                                                                                                         ^^^^^^^^^^^^^^
+  '
+    input.scss 2:425  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use meta.type-of instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+2 | a { a: map-get((red: 1, #00f: 2), blue) map-get((red: 1), #f00) red == #f00 red == rgb(255 0 0) red == rgba(red, 0.5) red == hsl(0, 100%, 50%) red == "red" #abc == #aabbcc lab(1% 1 1) == lab(1% 1 1) lab(1% 1 1) == lab(1% 1 2) red == color(srgb 1 0 0); b: #{red} #{#f00} #{rgb(255, 0, 0)} "#{red}" red + "" meta.inspect(red) meta.inspect(#F00) #ABCDEF #AbC #abcd #abcdef80 #abcf transparent TRANSPARENT Red rebeccapurple; c: unquote("red") == red type-of(red) type-of(#{red}) type-of("red") red; d: rgba(0, 0, 0, 0) rgba(1, 2, 3, 0) rgba(255, 255, 255, 1) hsl(0, 0%, 100%) hsl(210deg, 100%, 40%) hsla(210deg, 100%, 40%, 0.3) hwb(210 10% 20%); }
+  |                                                                                                                                                                                                                                                                                                                                                                                                                                                               ^^^^^^^^^^^^
+  '
+    input.scss 2:447  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use meta.type-of instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+2 | a { a: map-get((red: 1, #00f: 2), blue) map-get((red: 1), #f00) red == #f00 red == rgb(255 0 0) red == rgba(red, 0.5) red == hsl(0, 100%, 50%) red == "red" #abc == #aabbcc lab(1% 1 1) == lab(1% 1 1) lab(1% 1 1) == lab(1% 1 2) red == color(srgb 1 0 0); b: #{red} #{#f00} #{rgb(255, 0, 0)} "#{red}" red + "" meta.inspect(red) meta.inspect(#F00) #ABCDEF #AbC #abcd #abcdef80 #abcf transparent TRANSPARENT Red rebeccapurple; c: unquote("red") == red type-of(red) type-of(#{red}) type-of("red") red; d: rgba(0, 0, 0, 0) rgba(1, 2, 3, 0) rgba(255, 255, 255, 1) hsl(0, 0%, 100%) hsl(210deg, 100%, 40%) hsla(210deg, 100%, 40%, 0.3) hwb(210 10% 20%); }
+  |                                                                                                                                                                                                                                                                                                                                                                                                                                                                            ^^^^^^^^^^^^^^^
+  '
+    input.scss 2:460  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use meta.type-of instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+2 | a { a: map-get((red: 1, #00f: 2), blue) map-get((red: 1), #f00) red == #f00 red == rgb(255 0 0) red == rgba(red, 0.5) red == hsl(0, 100%, 50%) red == "red" #abc == #aabbcc lab(1% 1 1) == lab(1% 1 1) lab(1% 1 1) == lab(1% 1 2) red == color(srgb 1 0 0); b: #{red} #{#f00} #{rgb(255, 0, 0)} "#{red}" red + "" meta.inspect(red) meta.inspect(#F00) #ABCDEF #AbC #abcd #abcdef80 #abcf transparent TRANSPARENT Red rebeccapurple; c: unquote("red") == red type-of(red) type-of(#{red}) type-of("red") red; d: rgba(0, 0, 0, 0) rgba(1, 2, 3, 0) rgba(255, 255, 255, 1) hsl(0, 0%, 100%) hsl(210deg, 100%, 40%) hsla(210deg, 100%, 40%, 0.3) hwb(210 10% 20%); }
+  |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            ^^^^^^^^^^^^^^
+  '
+    input.scss 2:476  root stylesheet
+

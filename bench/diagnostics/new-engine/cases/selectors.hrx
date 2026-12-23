@@ -484,3 +484,741 @@ a { b: c; &:hover { d: e } & f { g: h } > i { j: k } & { l: m } l { m: n; .o & {
 @media screen and (a) { b { c: d } @media print { e { f: g } } }
 @font-face { a: b } @unknown x { y { z: a } } @supports (a: b) { c { d: e } } @keyframes f { from { a: b } }
 .a { --b: { c: d }; e: var(--f, g); h: url(i.png) red RED; width: calc(100% - (1px + 2em)); color: rgb(1 2 3 / 50%); }
+<===> parents/input.scss
+.a, .b { & & { c: d } &.x & { c: d } & > &, & + & { c: d } .p &, .q & .r { c: d } &-s, &_t & { c: d } } .a > { .b { c: d } + .c { c: d } & .e { c: d } } > .lead { a: b; .in { c: d } } .a { > { .x { y: z } } ~ .b { c: d } + .c, .d { e: f } }
+.a { .b & { .c & { d: e } } &:hover:not(&--x) { y: z } &::before, &[data-x="1"] { a: b } @at-root &.z { a: b } @at-root .o & { a: b } @at-root { .p { a: b } & .q { a: b } } @media x { &.m { a: b } & { c: d } } :is(&, .z) { a: b } :not(&) { a: b } :nth-child(2n + 1 of &) { a: b } }
+.a { #{&} { a: b } #{&}__x { a: b } @at-root #{&}__y { a: b } $s: &; b: $s; c: inspect(&) length(&) type-of(&); &#{".z"} { d: e } .x#{&} { a: b } @at-root #{selector-append(&, ".w")} { a: b } } a, b c { d: inspect(&) nth(nth(&, 2), 1); } @if & { x { y: z } } @else { x { y: no-parent } }
+.a { & + & + & { a: b } &.b.c { a: b } &#d { a: b } & * { a: b } * & { a: b } &> .x{ a: b } &+.y{ a: b } &~.z { a: b } }
+.list, .of > .them, .more + .x { &:hover, .y & { a: b } @at-root .single { a: b } }
+<===> parents/output.css
+.a .a, .a .b, .b .a, .b .b {
+  c: d;
+}
+.a.x .a, .a.x .b, .b.x .a, .b.x .b {
+  c: d;
+}
+.a > .a, .a + .a, .a > .b, .a + .b, .b > .a, .b + .a, .b > .b, .b + .b {
+  c: d;
+}
+.p .a, .q .a .r, .p .b, .q .b .r {
+  c: d;
+}
+.a-s, .a_t .a, .b-s, .a_t .b, .b_t .a, .b_t .b {
+  c: d;
+}
+
+.a > .b {
+  c: d;
+}
+.a > .e {
+  c: d;
+}
+
+> .lead {
+  a: b;
+}
+> .lead .in {
+  c: d;
+}
+
+.a > .x {
+  y: z;
+}
+.a ~ .b {
+  c: d;
+}
+.a + .c, .a .d {
+  e: f;
+}
+
+.c .b .a {
+  d: e;
+}
+.a:hover:not(.a--x) {
+  y: z;
+}
+.a::before, .a[data-x="1"] {
+  a: b;
+}
+.a.z {
+  a: b;
+}
+
+.o .a {
+  a: b;
+}
+
+.p {
+  a: b;
+}
+
+.a .q {
+  a: b;
+}
+
+@media x {
+  .a.m {
+    a: b;
+  }
+  .a {
+    c: d;
+  }
+}
+:is(.a, .z) {
+  a: b;
+}
+:not(.a) {
+  a: b;
+}
+:nth-child(2n+1 of .a) {
+  a: b;
+}
+
+.a .a {
+  a: b;
+}
+.a .a__x {
+  a: b;
+}
+.a__y {
+  a: b;
+}
+
+.a {
+  b: .a;
+  c: (.a,) 1 list;
+}
+.a.z {
+  d: e;
+}
+.a .x.a {
+  a: b;
+}
+.a.w {
+  a: b;
+}
+
+a, b c {
+  d: a, b c b;
+}
+
+x {
+  y: no-parent;
+}
+
+.a + .a + .a {
+  a: b;
+}
+.a.b.c {
+  a: b;
+}
+.a#d {
+  a: b;
+}
+.a * {
+  a: b;
+}
+* .a {
+  a: b;
+}
+.a > .x {
+  a: b;
+}
+.a + .y {
+  a: b;
+}
+.a ~ .z {
+  a: b;
+}
+
+.list:hover, .y .list, .of > .them:hover, .y .of > .them, .more + .x:hover, .y .more + .x {
+  a: b;
+}
+.single {
+  a: b;
+}
+<===> parents/warning
+DEPRECATION WARNING [bogus-combinators]: The selector ".a > + .c" is invalid CSS. It will be omitted from the generated CSS.
+This will be an error in Dart Sass 2.0.0.
+
+More info: https://sass-lang.com/d/bogus-combinators
+
+  ,
+1 | .a, .b { & & { c: d } &.x & { c: d } & > &, & + & { c: d } .p &, .q & .r { c: d } &-s, &_t & { c: d } } .a > { .b { c: d } + .c { c: d } & .e { c: d } } > .lead { a: b; .in { c: d } } .a { > { .x { y: z } } ~ .b { c: d } + .c, .d { e: f } }
+  |                                                                                                                            ^^^^
+  '
+    input.scss 1:124  root stylesheet
+
+DEPRECATION WARNING [bogus-combinators]: The selector "> .lead .in" is invalid CSS.
+This will be an error in Dart Sass 2.0.0.
+
+More info: https://sass-lang.com/d/bogus-combinators
+
+  ,
+1 | .a, .b { & & { c: d } &.x & { c: d } & > &, & + & { c: d } .p &, .q & .r { c: d } &-s, &_t & { c: d } } .a > { .b { c: d } + .c { c: d } & .e { c: d } } > .lead { a: b; .in { c: d } } .a { > { .x { y: z } } ~ .b { c: d } + .c, .d { e: f } }
+  |                                                                                                                                                                          ^^^
+  '
+    input.scss 1:170  root stylesheet
+
+DEPRECATION WARNING [bogus-combinators]: The selector "> .lead" is invalid CSS.
+This will be an error in Dart Sass 2.0.0.
+
+More info: https://sass-lang.com/d/bogus-combinators
+
+  ,
+1 | .a, .b { & & { c: d } &.x & { c: d } & > &, & + & { c: d } .p &, .q & .r { c: d } &-s, &_t & { c: d } } .a > { .b { c: d } + .c { c: d } & .e { c: d } } > .lead { a: b; .in { c: d } } .a { > { .x { y: z } } ~ .b { c: d } + .c, .d { e: f } }
+  |                                                                                                                                                          ^^^^^^^
+  '
+    input.scss 1:154  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use meta.inspect instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+3 | .a { #{&} { a: b } #{&}__x { a: b } @at-root #{&}__y { a: b } $s: &; b: $s; c: inspect(&) length(&) type-of(&); &#{".z"} { d: e } .x#{&} { a: b } @at-root #{selector-append(&, ".w")} { a: b } } a, b c { d: inspect(&) nth(nth(&, 2), 1); } @if & { x { y: z } } @else { x { y: no-parent } }
+  |                                                                                ^^^^^^^^^^
+  '
+    input.scss 3:80  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use list.length instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+3 | .a { #{&} { a: b } #{&}__x { a: b } @at-root #{&}__y { a: b } $s: &; b: $s; c: inspect(&) length(&) type-of(&); &#{".z"} { d: e } .x#{&} { a: b } @at-root #{selector-append(&, ".w")} { a: b } } a, b c { d: inspect(&) nth(nth(&, 2), 1); } @if & { x { y: z } } @else { x { y: no-parent } }
+  |                                                                                           ^^^^^^^^^
+  '
+    input.scss 3:91  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use meta.type-of instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+3 | .a { #{&} { a: b } #{&}__x { a: b } @at-root #{&}__y { a: b } $s: &; b: $s; c: inspect(&) length(&) type-of(&); &#{".z"} { d: e } .x#{&} { a: b } @at-root #{selector-append(&, ".w")} { a: b } } a, b c { d: inspect(&) nth(nth(&, 2), 1); } @if & { x { y: z } } @else { x { y: no-parent } }
+  |                                                                                                     ^^^^^^^^^^
+  '
+    input.scss 3:101  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use selector.append instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+3 | .a { #{&} { a: b } #{&}__x { a: b } @at-root #{&}__y { a: b } $s: &; b: $s; c: inspect(&) length(&) type-of(&); &#{".z"} { d: e } .x#{&} { a: b } @at-root #{selector-append(&, ".w")} { a: b } } a, b c { d: inspect(&) nth(nth(&, 2), 1); } @if & { x { y: z } } @else { x { y: no-parent } }
+  |                                                                                                                                                              ^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 3:158  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use meta.inspect instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+3 | .a { #{&} { a: b } #{&}__x { a: b } @at-root #{&}__y { a: b } $s: &; b: $s; c: inspect(&) length(&) type-of(&); &#{".z"} { d: e } .x#{&} { a: b } @at-root #{selector-append(&, ".w")} { a: b } } a, b c { d: inspect(&) nth(nth(&, 2), 1); } @if & { x { y: z } } @else { x { y: no-parent } }
+  |                                                                                                                                                                                                               ^^^^^^^^^^
+  '
+    input.scss 3:207  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use list.nth instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+3 | .a { #{&} { a: b } #{&}__x { a: b } @at-root #{&}__y { a: b } $s: &; b: $s; c: inspect(&) length(&) type-of(&); &#{".z"} { d: e } .x#{&} { a: b } @at-root #{selector-append(&, ".w")} { a: b } } a, b c { d: inspect(&) nth(nth(&, 2), 1); } @if & { x { y: z } } @else { x { y: no-parent } }
+  |                                                                                                                                                                                                                              ^^^^^^^^^
+  '
+    input.scss 3:222  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use list.nth instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+3 | .a { #{&} { a: b } #{&}__x { a: b } @at-root #{&}__y { a: b } $s: &; b: $s; c: inspect(&) length(&) type-of(&); &#{".z"} { d: e } .x#{&} { a: b } @at-root #{selector-append(&, ".w")} { a: b } } a, b c { d: inspect(&) nth(nth(&, 2), 1); } @if & { x { y: z } } @else { x { y: no-parent } }
+  |                                                                                                                                                                                                                          ^^^^^^^^^^^^^^^^^
+  '
+    input.scss 3:218  root stylesheet
+
+<===> written-in-many-ways/input.scss
+a>b{c:d} a+b~c   >   d{c:d} a , b,c{d:e} a:hover::before{c:d} a:not(.b):not( .c , .d ){e:f} a:nth-child( 2n+1 ){c:d} a:nth-child(odd){c:d} a:nth-child(-n + 3){c:d} a:nth-last-child(2n - 1 of .a, .b){c:d} a:nth-of-type(even){c:d} a:nth-child(+3n-0){c:d}
+[a]{c:d} [a=b]{c:d} [a="b"]{c:d} [a='b']{c:d} [a="b c"]{c:d} [a~=b][a|=b][a^=b][a$=b][a*=b]{c:d} [a="b" i]{c:d} [a=b I]{c:d} [ns|a=b]{c:d} [*|a]{c:d} [|a]{c:d} [ a = b ]{c:d} [a="--b"]{c:d} [a="1b"]{c:d} [a="-b"]{c:d} [a=""]{c:d}
+ns|a{c:d} *|a{c:d} |a{c:d} *|*{c:d} *{c:d} ns|*{c:d} a:is(b,c) d{c:d} :where(a b,c>d){e:f} :host(.x) y{c:d} :host-context(h1){c:d} ::slotted(span){c:d} a:lang(en){c:d} a:dir(rtl){c:d} ::-webkit-scrollbar{c:d} a::part(foo){c:d} :foo(a "b" [c] /* d */ url(x)){c:d} a:matches(b,c){d:e} :-moz-any(a,b){c:d} :has(> a, + b){c:d} :current(p){c:d}
+.\31 23{c:d} .a\:b{c:d} .a\/b{c:d} .\@x{c:d} #\#a{c:d} .é{c:d} .a\.b\,c{c:d} .sm\:w-1\/2{c:d} .-a{c:d} .--a{c:d} .a-1{c:d} .\-{c:d} .a\ b{c:d} ._a{c:d} .\{x\}{c:d} .A{c:d} DIV{c:d} .w-\[10px\]{c:d} .a\20 b{c:d} .\1F600{c:d}
+a /* c */ b{c:d} a, /* c */ b{c:d} a // c
+b{c:d} a,
+b,
+
+c{d:e} a
+b{c:d} a:HOVER{c:d} a::BEFORE{c:d} a:Not(b){c:d} .a.a{c:d} a:hover:hover{c:d} >a{c:d} a >{b{c:d}}
+<===> written-in-many-ways/output.css
+@charset "UTF-8";
+a > b {
+  c: d;
+}
+
+a + b ~ c > d {
+  c: d;
+}
+
+a, b, c {
+  d: e;
+}
+
+a:hover::before {
+  c: d;
+}
+
+a:not(.b):not(.c, .d) {
+  e: f;
+}
+
+a:nth-child(2n+1) {
+  c: d;
+}
+
+a:nth-child(odd) {
+  c: d;
+}
+
+a:nth-child(-n+3) {
+  c: d;
+}
+
+a:nth-last-child(2n-1 of .a, .b) {
+  c: d;
+}
+
+a:nth-of-type(even) {
+  c: d;
+}
+
+a:nth-child(+3n-0) {
+  c: d;
+}
+
+[a] {
+  c: d;
+}
+
+[a=b] {
+  c: d;
+}
+
+[a=b] {
+  c: d;
+}
+
+[a=b] {
+  c: d;
+}
+
+[a="b c"] {
+  c: d;
+}
+
+[a~=b][a|=b][a^=b][a$=b][a*=b] {
+  c: d;
+}
+
+[a=b i] {
+  c: d;
+}
+
+[a=b I] {
+  c: d;
+}
+
+[ns|a=b] {
+  c: d;
+}
+
+[*|a] {
+  c: d;
+}
+
+[|a] {
+  c: d;
+}
+
+[a=b] {
+  c: d;
+}
+
+[a="--b"] {
+  c: d;
+}
+
+[a="1b"] {
+  c: d;
+}
+
+[a=-b] {
+  c: d;
+}
+
+[a=""] {
+  c: d;
+}
+
+ns|a {
+  c: d;
+}
+
+*|a {
+  c: d;
+}
+
+|a {
+  c: d;
+}
+
+*|* {
+  c: d;
+}
+
+* {
+  c: d;
+}
+
+ns|* {
+  c: d;
+}
+
+a:is(b, c) d {
+  c: d;
+}
+
+:where(a b, c > d) {
+  e: f;
+}
+
+:host(.x) y {
+  c: d;
+}
+
+:host-context(h1) {
+  c: d;
+}
+
+::slotted(span) {
+  c: d;
+}
+
+a:lang(en) {
+  c: d;
+}
+
+a:dir(rtl) {
+  c: d;
+}
+
+::-webkit-scrollbar {
+  c: d;
+}
+
+a::part(foo) {
+  c: d;
+}
+
+:foo(a "b" [c] /* d */ url(x)) {
+  c: d;
+}
+
+a:matches(b, c) {
+  d: e;
+}
+
+:-moz-any(a, b) {
+  c: d;
+}
+
+:has(> a, + b) {
+  c: d;
+}
+
+:current(p) {
+  c: d;
+}
+
+.\31 23 {
+  c: d;
+}
+
+.a\:b {
+  c: d;
+}
+
+.a\/b {
+  c: d;
+}
+
+.\@x {
+  c: d;
+}
+
+#\#a {
+  c: d;
+}
+
+.é {
+  c: d;
+}
+
+.a\.b\,c {
+  c: d;
+}
+
+.sm\:w-1\/2 {
+  c: d;
+}
+
+.-a {
+  c: d;
+}
+
+.--a {
+  c: d;
+}
+
+.a-1 {
+  c: d;
+}
+
+.\2d  {
+  c: d;
+}
+
+.a\ b {
+  c: d;
+}
+
+._a {
+  c: d;
+}
+
+.\{x\} {
+  c: d;
+}
+
+.A {
+  c: d;
+}
+
+DIV {
+  c: d;
+}
+
+.w-\[10px\] {
+  c: d;
+}
+
+.a\ b {
+  c: d;
+}
+
+.😀 {
+  c: d;
+}
+
+a b {
+  c: d;
+}
+
+a, b {
+  c: d;
+}
+
+a b {
+  c: d;
+}
+
+a,
+b,
+c {
+  d: e;
+}
+
+a b {
+  c: d;
+}
+
+a:HOVER {
+  c: d;
+}
+
+a::BEFORE {
+  c: d;
+}
+
+a:Not(b) {
+  c: d;
+}
+
+.a.a {
+  c: d;
+}
+
+a:hover:hover {
+  c: d;
+}
+
+> a {
+  c: d;
+}
+
+a > b {
+  c: d;
+}
+<===> written-in-many-ways/warning
+DEPRECATION WARNING [bogus-combinators]: The selector "> a" is invalid CSS.
+This will be an error in Dart Sass 2.0.0.
+
+More info: https://sass-lang.com/d/bogus-combinators
+
+   ,
+10 | b{c:d} a:HOVER{c:d} a::BEFORE{c:d} a:Not(b){c:d} .a.a{c:d} a:hover:hover{c:d} >a{c:d} a >{b{c:d}}
+   |                                                                               ^^
+   '
+    input.scss 10:79  root stylesheet
+
+<===> written-in-many-ways-compressed/input.scss
+a > b , c + d{e:f} a:not( .b , .c ){d:e} [a="b"] [a='b c'] [a="1"]{c:d} a:nth-child( 2n + 1 ){c:d} a  b{c:d} :is(a , b > c){d:e} a, a, b{c:d} .\31 a{c:d} a,
+b{c:d} ::before , a::after{c:d} [a="b" i]{c:d} .a\:b , .c{d:e} a:nth-child(2n + 1 of .x , .y){c:d} *{c:d} * + *{c:d} > a{c:d} @media screen and (min-width: 1px) , print{a > b{c:d}} .p { > .q , & + & {a:b} }
+<===> written-in-many-ways-compressed/output.css
+a>b,c+d{e:f}a:not(.b,.c){d:e}[a=b] [a="b c"] [a="1"]{c:d}a:nth-child(2n+1){c:d}a b{c:d}:is(a,b>c){d:e}a,a,b{c:d}.\31 a{c:d}a,b{c:d}::before,a::after{c:d}[a=b i]{c:d}.a\:b,.c{d:e}a:nth-child(2n+1 of .x,.y){c:d}*{c:d}*+*{c:d}>a{c:d}@media screen and (min-width: 1px),print{a>b{c:d}}.p>.q,.p+.p{a:b}
+<===> written-in-many-ways-compressed/warning
+DEPRECATION WARNING [bogus-combinators]: The selector "> a" is invalid CSS.
+This will be an error in Dart Sass 2.0.0.
+
+More info: https://sass-lang.com/d/bogus-combinators
+
+  ,
+2 | b{c:d} ::before , a::after{c:d} [a="b" i]{c:d} .a\:b , .c{d:e} a:nth-child(2n + 1 of .x , .y){c:d} *{c:d} * + *{c:d} > a{c:d} @media screen and (min-width: 1px) , print{a > b{c:d}} .p { > .q , & + & {a:b} }
+  |                                                                                                                      ^^^
+  '
+    input.scss 2:118  root stylesheet
+
+<===> functions-many/input.scss
+@use "sass:selector"; @use "sass:meta";
+a { a: selector.append(".a", ".b") selector.append(".a, .b", ".c, .d") selector.append(".a", "-b", ":c") selector.append("a > b", ".c d") selector.append(".a" ".b", ".c"); b: selector.nest(".a", ".b") selector.nest(".a, .b", "&-c, .d &") selector.nest(".a", "&:hover", "> .b") selector.nest(".a > .b", ".c &, &.d") selector.nest("a"); c: meta.inspect(selector.parse(".a .b > .c, d")) meta.inspect(selector.parse((".a" ".b", ".c"))) meta.inspect(selector.parse("a")) meta.inspect(selector.simple-selectors("a.b:c#d[e]")) meta.inspect(selector.simple-selectors(".a")); }
+b { a: selector.replace(".a.b", ".a", ".x") selector.replace(".a .b", ".b", ".x .y") selector.replace(".a", ".z", ".x") selector.replace("a:not(.b)", ".b", ".c") selector.replace(".a.b, .c", ".a, .c", ".x"); b: selector.extend(".a", ".a", ".b") selector.extend(".a .b", ".b", ".c .d") selector.extend(".a.b", ".a.b", ".c") selector.extend(".a > .b", ".b", ".c > .d") selector.extend("a.b", "a", "c") selector.extend(".x .a, .y", ".a, .y", ".z"); c: selector.is-superselector(".a", ".a.b") selector.is-superselector(".a.b", ".a") selector.is-superselector(".a", ".b .a") selector.is-superselector("a", "a:hover") selector.is-superselector(".a, .b", ".a") selector.is-superselector(".a > .b", ".a .b") selector.is-superselector(".a .b", ".a > .b") selector.is-superselector(":not(.a)", ":not(.a, .b)") selector.is-superselector("*", "a") selector.is-superselector("a", "*") selector.is-superselector(":is(.a, .b)", ".a") selector.is-superselector(".a ~ .c", ".a + .c") selector.is-superselector(".a + .c", ".a ~ .c") selector.is-superselector(".a .c", ".a .b .c") selector.is-superselector(".a::before", ".a") selector.is-superselector(".a", ".a::before") selector.is-superselector(":nth-child(2 of .a)", ":nth-child(2 of .a.b)") selector.is-superselector("ns|a", "a") selector.is-superselector("*|a", "ns|a") selector.is-superselector(".a > .b .c", ".a > .b > .d .c"); }
+c { a: selector.unify("a", ".b") selector.unify(".a", ".b") meta.inspect(selector.unify("a", "b")) selector.unify(".a .b", ".c .d") selector.unify("a", "a") selector.unify(".a > .b", ".c > .d") selector.unify(".a + .b", ".c ~ .d") selector.unify(".a > .b", ".c + .d") meta.inspect(selector.unify("#a", "#b")) selector.unify(".a:hover", "b::before") meta.inspect(selector.unify("a::before", "b::after")) selector.unify("ns|a", "*") selector.unify("*|*", "ns|a") selector.unify("*", ".a") selector.unify(".a .b.c", ".a .c.d") selector.unify(".a, .b", ".c") selector.unify(".a ~ .b", ".c ~ .d") selector.unify(".a ~ .b", ".a.x ~ .d") selector.unify(".a + .b", ".a.x ~ .d") selector.unify("#r .a", "#r .b") selector.unify(":host", ".a") selector.unify(":root .a", ".x .b") selector.unify(".x > .a .b", ".y > .c") selector.unify(".a .x .b", ".c .x .d") selector.unify("a:is(b)", "c"); }
+d { a: selector-nest("a", "b") selector-append("a", ".b") selector-replace("a", "a", "b") selector-extend("a", "a", "b") is-superselector("a", "a") selector-unify("a", ".b") selector-parse("a b") simple-selectors("a.b"); }
+<===> functions-many/output.css
+a {
+  a: .a.b .a.c, .a.d, .b.c, .b.d .a-b:c a > b.c d .a .b.c;
+  b: .a .b .a-c, .d .a, .b-c, .d .b .a:hover > .b .c .a > .b, .a > .b.d a;
+  c: .a .b > .c, d .a .b, .c (a,) a, .b, :c, #d, [e] (.a,);
+}
+
+b {
+  a: .b.x .a .x .y, .x .a .y .a a:not(.c) .b.x, .x;
+  b: .a, .b .a .b, .a .c .d, .c .a .d .a.b, .c .a > .b, .a.c > .d a.b, c.b .x .a, .y, .z;
+  c: true false true true true false true true true false true true false true false false true false true true;
+}
+
+c {
+  a: a.b .a.b null .a .c .b.d, .c .a .b.d a .a.c > .b.d .c ~ .a + .b.d, .c.a + .b.d .a > .c + .b.d null b.a:hover::before null ns|a .a .a .b.c.d .a.c, .b.c .a ~ .c ~ .b.d, .c ~ .a ~ .b.d, .a.c ~ .b.d .a.x ~ .b.d .a.x ~ .a + .b.d, .a.x + .b.d #r .a.b :root .x .a.b .x > .a .y > .b.c .a .c .x .b.d, .c .a .x .b.d;
+}
+
+d {
+  a: a b a.b b a, b true a.b a b a, .b;
+}
+<===> functions-many/warning
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use selector.nest instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+5 | d { a: selector-nest("a", "b") selector-append("a", ".b") selector-replace("a", "a", "b") selector-extend("a", "a", "b") is-superselector("a", "a") selector-unify("a", ".b") selector-parse("a b") simple-selectors("a.b"); }
+  |        ^^^^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 5:8  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use selector.append instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+5 | d { a: selector-nest("a", "b") selector-append("a", ".b") selector-replace("a", "a", "b") selector-extend("a", "a", "b") is-superselector("a", "a") selector-unify("a", ".b") selector-parse("a b") simple-selectors("a.b"); }
+  |                                ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 5:32  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use selector.replace instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+5 | d { a: selector-nest("a", "b") selector-append("a", ".b") selector-replace("a", "a", "b") selector-extend("a", "a", "b") is-superselector("a", "a") selector-unify("a", ".b") selector-parse("a b") simple-selectors("a.b"); }
+  |                                                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 5:59  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use selector.extend instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+5 | d { a: selector-nest("a", "b") selector-append("a", ".b") selector-replace("a", "a", "b") selector-extend("a", "a", "b") is-superselector("a", "a") selector-unify("a", ".b") selector-parse("a b") simple-selectors("a.b"); }
+  |                                                                                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 5:91  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use selector.is-superselector instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+5 | d { a: selector-nest("a", "b") selector-append("a", ".b") selector-replace("a", "a", "b") selector-extend("a", "a", "b") is-superselector("a", "a") selector-unify("a", ".b") selector-parse("a b") simple-selectors("a.b"); }
+  |                                                                                                                          ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 5:122  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use selector.unify instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+5 | d { a: selector-nest("a", "b") selector-append("a", ".b") selector-replace("a", "a", "b") selector-extend("a", "a", "b") is-superselector("a", "a") selector-unify("a", ".b") selector-parse("a b") simple-selectors("a.b"); }
+  |                                                                                                                                                     ^^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 5:149  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use selector.parse instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+5 | d { a: selector-nest("a", "b") selector-append("a", ".b") selector-replace("a", "a", "b") selector-extend("a", "a", "b") is-superselector("a", "a") selector-unify("a", ".b") selector-parse("a b") simple-selectors("a.b"); }
+  |                                                                                                                                                                               ^^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 5:175  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use selector.simple-selectors instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+5 | d { a: selector-nest("a", "b") selector-append("a", ".b") selector-replace("a", "a", "b") selector-extend("a", "a", "b") is-superselector("a", "a") selector-unify("a", ".b") selector-parse("a b") simple-selectors("a.b"); }
+  |                                                                                                                                                                                                     ^^^^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 5:197  root stylesheet
+

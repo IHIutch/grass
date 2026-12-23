@@ -550,3 +550,468 @@ More info and automated migrator: https://sass-lang.com/d/import
   '
     input.scss 6:28  root stylesheet
 
+<===> scope-of-functions/input.scss
+@use "sass:meta";
+@function outer-f() { @return outer }
+.a { @function inner-f() { @return inner } b: inner-f() outer-f(); @function outer-f() { @return replaced } c: outer-f(); .n { d: inner-f() outer-f() } } .b { c: outer-f() inner-f() }
+@mixin m { x: outer } .c { @mixin m { x: inner } @include m; .d { @include m } @mixin only { y: only } @include only; } .e { @include m }
+@function closure() { $x: 1; @if true { $x: 2; $y: 3; } @each $z in 5 { $x: $x + $z; } @return $x } .i { j: closure() }
+.j { @if meta.function-exists("later-f") { a: yes } @else { a: no } b: meta.function-exists("outer-f") meta.mixin-exists("m") meta.mixin-exists("n") meta.variable-exists("x") meta.global-variable-exists("x") } @function later-f() { @return 1 } .k { a: meta.function-exists(later-f) later-f() }
+.l { @function f() { @return first } a: f(); @function f() { @return second } b: f(); c: meta.call(meta.get-function("f")); }
+@mixin rec($n) { @if $n > 0 { .r#{$n} { a: $n } $n: $n - 1; @include rec($n); .s#{$n} { a: $n } } } @include rec(3);
+@function fib($n) { @if $n < 2 { @return $n } @return fib($n - 1) + fib($n - 2) } .m { n: fib(15) }
+.n { $f: meta.get-function("outer-f"); a: meta.call($f); @function outer-f() { @return again } b: meta.call($f) outer-f() meta.call("outer-f") }
+<===> scope-of-functions/output.css
+.a {
+  b: inner outer;
+  c: replaced;
+}
+.a .n {
+  d: inner replaced;
+}
+
+.b {
+  c: outer inner-f();
+}
+
+.c {
+  x: inner;
+}
+.c .d {
+  x: inner;
+}
+.c {
+  y: only;
+}
+
+.e {
+  x: outer;
+}
+
+.i {
+  j: 7;
+}
+
+.j {
+  a: no;
+  b: true true false false false;
+}
+
+.k {
+  a: true 1;
+}
+
+.l {
+  a: first;
+  b: second;
+  c: second;
+}
+
+.r3 {
+  a: 3;
+}
+
+.r2 {
+  a: 2;
+}
+
+.r1 {
+  a: 1;
+}
+
+.s0 {
+  a: 0;
+}
+
+.s1 {
+  a: 1;
+}
+
+.s2 {
+  a: 2;
+}
+
+.m {
+  n: 610;
+}
+
+.n {
+  a: outer;
+  b: outer again again;
+}
+<===> scope-of-functions/warning
+DEPRECATION WARNING [call-string]: Passing a string to call() is deprecated and will be illegal in Dart Sass 2.0.0.
+
+Recommendation: call(get-function("outer-f"))
+
+   ,
+10 | .n { $f: meta.get-function("outer-f"); a: meta.call($f); @function outer-f() { @return again } b: meta.call($f) outer-f() meta.call("outer-f") }
+   |                                                                                                                           ^^^^^^^^^^^^^^^^^^^^
+   '
+    input.scss 10:123  root stylesheet
+
+<===> scope-of-variables/input.scss
+@use "sass:meta";
+$g: 1; .a { b: $g; $g: 2; c: $g; .d { $g: 3; e: $g } f: $g; @media x { $g: 4; g: $g } h: $g } .b { c: $g }
+.c { @if true { $new: 1 } @else { $new: 2 } @if false {} @else if true { $g: 5; d: $g } e: $g }
+@each $k in a b { .d-#{$k} { $seen: $k; e: $seen } } .e { @each $i in 1 2 3 { $sum: 0 !default; $sum: $sum + $i; f: $sum } $sum: 1; @each $i in 1 2 3 { $sum: $sum + $i } g: $sum }
+@function f($a, $b: $a + 1, $c: $b * 2) { $a: $a + 1; @return $a $b $c } .f { g: f(1) f(1, 5) f(1, $c: 0) f($b: 3, $a: 2); $a: 9; h: $a }
+@mixin m($x: $g) { a: $x; $x: changed; b: $x; $g: local; c: $g; @content($g) } .g { @include m; @include m(2) using ($y) { d: $y; $y: 3; e: $y $g } }
+@mixin deep { $v: 1; .x { $v: $v + 1; a: $v; .y { $v: $v + 1; a: $v } b: $v } c: $v } .h { @include deep }
+.i { $i: outer; @for $i from 1 through 2 { a: $i } b: $i; @each $i in x { c: $i } d: $i; $w: 2; @while $w > 0 { $w: $w - 1; $inner: $w; e: $inner } f: $w }
+$late: null; .j { $late: 1 !global; a: $late; $late: 2; b: $late; $late: 3 !global; c: $late } .k { a: $late }
+.l { @if not meta.variable-exists(maybe) { $maybe: 1 } a: meta.variable-exists(maybe); $maybe: 2; b: meta.variable-exists(maybe) $maybe } .m { $d: 1; .n { $d: 2 !default; a: $d; $e: 3 !default; b: $e } $n: null; $n: 4 !default; c: $n }
+@mixin with-content { $z: mixin; @content } $z: global; .o { $z: rule; @include with-content { a: $z; $z: content } b: $z } @include with-content { .p { a: $z } $z: changed } .q { a: $z }
+@if $g == 1 { $g: 10; $fresh: 1 } .r { a: $g meta.global-variable-exists(fresh) } @for $i from 1 through 2 { $g: $g + $i } .s { a: $g }
+<===> scope-of-variables/output.css
+.a {
+  b: 1;
+  c: 2;
+}
+.a .d {
+  e: 3;
+}
+.a {
+  f: 3;
+}
+@media x {
+  .a {
+    g: 4;
+  }
+}
+.a {
+  h: 4;
+}
+
+.b {
+  c: 1;
+}
+
+.c {
+  d: 5;
+  e: 1;
+}
+
+.d-a {
+  e: a;
+}
+
+.d-b {
+  e: b;
+}
+
+.e {
+  f: 1;
+  f: 3;
+  f: 6;
+  g: 7;
+}
+
+.f {
+  g: 2 2 4 2 5 10 2 2 0 3 3 6;
+  h: 9;
+}
+
+.g {
+  a: 1;
+  b: changed;
+  c: local;
+  a: 2;
+  b: changed;
+  c: local;
+  d: local;
+  e: 3 1;
+}
+
+.h .x {
+  a: 2;
+}
+.h .x .y {
+  a: 3;
+}
+.h .x {
+  b: 3;
+}
+.h {
+  c: 3;
+}
+
+.i {
+  a: 1;
+  a: 2;
+  b: outer;
+  c: x;
+  d: outer;
+  e: 1;
+  e: 0;
+  f: 0;
+}
+
+.j {
+  a: 1;
+  b: 2;
+  c: 2;
+}
+
+.k {
+  a: 3;
+}
+
+.l {
+  a: false;
+  b: true 2;
+}
+
+.m .n {
+  a: 1;
+  b: 3;
+}
+.m {
+  c: 4;
+}
+
+.o {
+  a: rule;
+  b: content;
+}
+
+.p {
+  a: global;
+}
+
+.q {
+  a: global;
+}
+
+.r {
+  a: 10 false;
+}
+
+.s {
+  a: 13;
+}
+<===> arguments/input.scss
+@use "sass:meta"; @use "sass:map"; @use "sass:list";
+@function all($args...) { @return meta.inspect($args) meta.inspect(meta.keywords($args)) list.length($args) list.separator($args) } a { a: all() all(1) all(1, 2) all($x: 1) all(1, $x: 2, $y-z: 3) all(1 2...) all((1, 2)...) all((a: 1)...) all(1, (a: 2)...) all((1 2)..., (b: 3)...) all(()...) all([1 2]...); }
+@function some($a, $b: 2, $rest...) { @return meta.inspect($a $b $rest) } b { a: some(1) some(1, 3) some(1, 3, 4) some(1, 3, 4, 5) some(1 3 4 5...) some($b: 1, $a: 2) some(1, (2, 3, 4)...) some(1, (b: 2)...); }
+@mixin pass($args...) { @include take($args...) } @mixin take($x, $y: 0, $z: 0) { v: $x $y $z } c { @include pass(1, 2); @include pass(1, $z: 3); @include pass($x: 5); @include pass((x: 1, y: 2)...); @include take(1 2 3...); @include take(1, (z: 5)...); }
+@function keys($args...) { @return map.keys(meta.keywords($args)) } d { a: meta.inspect(keys($a-b: 1, $c_d: 2)); } @function u_n($p_q) { @return $p-q } e { f: u-n($p-q: 1) u_n($p_q: 2) }
+f { a: meta.call("all", 1, $k: 2) meta.call(meta.get-function("some"), 1, $b: 5) meta.call(meta.get-function("rgb"), 1, 2, 3) meta.call(meta.get-function("nth", $module: list), a b, 2) meta.call(meta.get-function("foo", $css: true), 1, 2) meta.call("rgb", 1 2 3...) meta.call(meta.get-function("max"), 1, 2, 3); }
+g { a: rgb(1 2 3...) rgb(("red": 1, "green": 2, "blue": 3)...) nth((list: a b, n: 1)...) max(1 2 3...) min(3, 1 2...) if(true 1 2...) if($condition: false, $if-true: 1, $if-false: 2) if(true, 1, $undefined); }
+@mixin ct($a) { @content($a, $a * 2, $k: 5) } h { @include ct(1) using ($x, $y, $k) { a: $x $y $k } @include ct(1) using ($rest...) { a: meta.inspect($rest) meta.inspect(meta.keywords($rest)) } @include ct(1) using ($x, $y, $k, $d: $x + $y) { a: $d } }
+<===> arguments/output.css
+a {
+  a: () () 0 comma (1,) () 1 comma 1, 2 () 2 comma () (x: 1) 0 comma (1,) (x: 2, y-z: 3) 1 comma 1 2 () 2 space 1, 2 () 2 comma () (a: 1) 0 comma (1,) (a: 2) 1 comma 1 2 (b: 3) 2 space () () 0 comma 1 2 () 2 space;
+}
+
+b {
+  a: 1 2 () 1 3 () 1 3 (4,) 1 3 (4, 5) 1 3 (4 5) 2 1 () 1 2 (3, 4) 1 2 ();
+}
+
+c {
+  v: 1 2 0;
+  v: 1 0 3;
+  v: 5 0 0;
+  v: 1 2 0;
+  v: 1 2 3;
+  v: 1 0 5;
+}
+
+d {
+  a: a-b, c-d;
+}
+
+e {
+  f: 1 2;
+}
+
+f {
+  a: (1,) (k: 2) 1 comma 1 5 () rgb(1, 2, 3) b foo(1, 2) rgb(1, 2, 3) 3;
+}
+
+g {
+  a: rgb(1, 2, 3) rgb(1, 2, 3) a 3 1 1 2 1;
+}
+
+h {
+  a: 1 2 5;
+  a: 1, 2 (k: 5);
+  a: 3;
+}
+<===> arguments/warning
+DEPRECATION WARNING [if-function]: The Sass if() syntax is deprecated in favor of the modern CSS syntax.
+
+More info: https://sass-lang.com/d/if-function
+
+  ,
+7 | g { a: rgb(1 2 3...) rgb(("red": 1, "green": 2, "blue": 3)...) nth((list: a b, n: 1)...) max(1 2 3...) min(3, 1 2...) if(true 1 2...) if($condition: false, $if-true: 1, $if-false: 2) if(true, 1, $undefined); }
+  |                                                                                                                       ^^^^^^^^^^^^^^^
+  '
+    input.scss 7:119  root stylesheet
+
+DEPRECATION WARNING [if-function]: The Sass if() syntax is deprecated in favor of the modern CSS syntax.
+
+More info: https://sass-lang.com/d/if-function
+
+  ,
+7 | g { a: rgb(1 2 3...) rgb(("red": 1, "green": 2, "blue": 3)...) nth((list: a b, n: 1)...) max(1 2 3...) min(3, 1 2...) if(true 1 2...) if($condition: false, $if-true: 1, $if-false: 2) if(true, 1, $undefined); }
+  |                                                                                                                                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 7:135  root stylesheet
+
+DEPRECATION WARNING [if-function]: The Sass if() syntax is deprecated in favor of the modern CSS syntax.
+
+Suggestion: if(sass(true): 1; else: $undefined)
+
+More info: https://sass-lang.com/d/if-function
+
+  ,
+7 | g { a: rgb(1 2 3...) rgb(("red": 1, "green": 2, "blue": 3)...) nth((list: a b, n: 1)...) max(1 2 3...) min(3, 1 2...) if(true 1 2...) if($condition: false, $if-true: 1, $if-false: 2) if(true, 1, $undefined); }
+  |                                                                                                                                                                                        ^^^^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 7:184  root stylesheet
+
+DEPRECATION WARNING [call-string]: Passing a string to call() is deprecated and will be illegal in Dart Sass 2.0.0.
+
+Recommendation: call(get-function("all"))
+
+  ,
+6 | f { a: meta.call("all", 1, $k: 2) meta.call(meta.get-function("some"), 1, $b: 5) meta.call(meta.get-function("rgb"), 1, 2, 3) meta.call(meta.get-function("nth", $module: list), a b, 2) meta.call(meta.get-function("foo", $css: true), 1, 2) meta.call("rgb", 1 2 3...) meta.call(meta.get-function("max"), 1, 2, 3); }
+  |        ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 6:8  root stylesheet
+
+DEPRECATION WARNING [call-string]: Passing a string to call() is deprecated and will be illegal in Dart Sass 2.0.0.
+
+Recommendation: call(get-function("rgb"))
+
+  ,
+6 | f { a: meta.call("all", 1, $k: 2) meta.call(meta.get-function("some"), 1, $b: 5) meta.call(meta.get-function("rgb"), 1, 2, 3) meta.call(meta.get-function("nth", $module: list), a b, 2) meta.call(meta.get-function("foo", $css: true), 1, 2) meta.call("rgb", 1 2 3...) meta.call(meta.get-function("max"), 1, 2, 3); }
+  |                                                                                                                                                                                                                                                ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 6:240  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use math.max instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+6 | f { a: meta.call("all", 1, $k: 2) meta.call(meta.get-function("some"), 1, $b: 5) meta.call(meta.get-function("rgb"), 1, 2, 3) meta.call(meta.get-function("nth", $module: list), a b, 2) meta.call(meta.get-function("foo", $css: true), 1, 2) meta.call("rgb", 1 2 3...) meta.call(meta.get-function("max"), 1, 2, 3); }
+  |                                                                                                                                                                                                                                                                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 6:267  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use list.nth instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+7 | g { a: rgb(1 2 3...) rgb(("red": 1, "green": 2, "blue": 3)...) nth((list: a b, n: 1)...) max(1 2 3...) min(3, 1 2...) if(true 1 2...) if($condition: false, $if-true: 1, $if-false: 2) if(true, 1, $undefined); }
+  |                                                                ^^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 7:64  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use math.max instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+7 | g { a: rgb(1 2 3...) rgb(("red": 1, "green": 2, "blue": 3)...) nth((list: a b, n: 1)...) max(1 2 3...) min(3, 1 2...) if(true 1 2...) if($condition: false, $if-true: 1, $if-false: 2) if(true, 1, $undefined); }
+  |                                                                                          ^^^^^^^^^^^^^
+  '
+    input.scss 7:90  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use math.min instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+7 | g { a: rgb(1 2 3...) rgb(("red": 1, "green": 2, "blue": 3)...) nth((list: a b, n: 1)...) max(1 2 3...) min(3, 1 2...) if(true 1 2...) if($condition: false, $if-true: 1, $if-false: 2) if(true, 1, $undefined); }
+  |                                                                                                        ^^^^^^^^^^^^^^
+  '
+    input.scss 7:104  root stylesheet
+
+<===> contents/input.scss
+@use "sass:meta";
+@mixin wrap { .w { @content } } @mixin twice { @content; @content } @mixin maybe { @if meta.content-exists() { a: with; @content } @else { a: without } } @mixin through { @include wrap { @content } } @mixin media($q) { @media #{$q} { @content } }
+.a { @include wrap { b: c } @include twice { d: e } @include maybe; @include maybe {} @include maybe { f: g } @include through { h: i; &:j { k: l } } @include media("(a: b)") { m: n } }
+$x: 0; .b { @include twice { $x: $x + 1 !global; y: $x } } @mixin loop($n) { @for $i from 1 through $n { @content($i) } } @include loop(2) using ($i) { .c#{$i} { a: $i; @include loop(2) using ($j) { b: $i $j } } }
+@mixin outer { $v: outer; @include inner { a: $v; @content } } @mixin inner { $v: inner; @content; b: $v } .d { $v: rule; @include outer { c: $v } }
+@mixin nested-rules { .e { @content; .f { @content } } } @include nested-rules { a: b; .g { c: d } @at-root .h { e: f } } @mixin returns { @content } .i { @include returns { @include returns { a: b } } @include returns { @each $q in 1 2 { c: $q } } @include returns { @if true { d: e } } }
+<===> contents/output.css
+.a .w {
+  b: c;
+}
+.a {
+  d: e;
+  d: e;
+  a: without;
+  a: with;
+  a: with;
+  f: g;
+}
+.a .w {
+  h: i;
+}
+.a .w:j {
+  k: l;
+}
+@media (a: b) {
+  .a {
+    m: n;
+  }
+}
+
+.b {
+  y: 1;
+  y: 2;
+}
+
+.c1 {
+  a: 1;
+  b: 1 1;
+  b: 1 2;
+}
+
+.c2 {
+  a: 2;
+  b: 2 1;
+  b: 2 2;
+}
+
+.d {
+  a: outer;
+  c: rule;
+  b: inner;
+}
+
+.e {
+  a: b;
+}
+.e .g {
+  c: d;
+}
+.h {
+  e: f;
+}
+
+.e .f {
+  a: b;
+}
+.e .f .g {
+  c: d;
+}
+.h {
+  e: f;
+}
+
+.i {
+  a: b;
+  c: 1;
+  c: 2;
+  d: e;
+}

@@ -623,3 +623,735 @@ a {
 @media print {
   @import "h.css";
 }
+<===> media-queries/input.scss
+$q: "(a: b)"; $w: 100px; @media not screen { a { b: c } } @media not (a: b) { a { b: c } } @media (not (a: b)) { a { b: c } } @media (a: b) or (c: d) { a { b: c } } @media (a: b) and (c: d) and (e: f) { a { b: c } } @media only screen and (a: b), print { a { b: c } } @media screen and not (a: b) { a { b: c } } @media (100px < width) { a { b: c } } @media (100px <= width <= $w * 2) { a { b: c } } @media (width >= $w) { a { b: c } } @media (width = 5px) { a { b: c } } @media #{$q} and (c: d) { a { b: c } } @media (min-width: $w + 1) { a { b: c } } @media (#{"min"}-width: 1px) { a { b: c } } @media scr#{een} { a { b: c } } @media SCREEN AND (A: B) { a { b: c } } @media (grid) { a { b: c } } @media ((a: b) and (c: d)) or (e: f) { a { b: c } } @media (min-width: calc(1px + #{$w})) { a { b: c } } @media (a: 1/2) { a { b: c } } @media screen   and   (a:b)  ,  print { a { b: c } } @media (a: "x") { a { b: c } } @media #{"screen, print"} { a { b: c } } @media screen /* c */ and /* d */ (a: b) { a { b: c } } @media (color) and (min-width: $w) { a { b: c } }
+<===> media-queries/output.css
+@media not screen {
+  a {
+    b: c;
+  }
+}
+@media not (a: b) {
+  a {
+    b: c;
+  }
+}
+@media not (a: b) {
+  a {
+    b: c;
+  }
+}
+@media (a: b) or (c: d) {
+  a {
+    b: c;
+  }
+}
+@media (a: b) and (c: d) and (e: f) {
+  a {
+    b: c;
+  }
+}
+@media only screen and (a: b), print {
+  a {
+    b: c;
+  }
+}
+@media screen and not (a: b) {
+  a {
+    b: c;
+  }
+}
+@media (100px < width) {
+  a {
+    b: c;
+  }
+}
+@media (100px <= width <= 200px) {
+  a {
+    b: c;
+  }
+}
+@media (width >= 100px) {
+  a {
+    b: c;
+  }
+}
+@media (width = 5px) {
+  a {
+    b: c;
+  }
+}
+@media (a: b) and (c: d) {
+  a {
+    b: c;
+  }
+}
+@media (min-width: 101px) {
+  a {
+    b: c;
+  }
+}
+@media (min-width: 1px) {
+  a {
+    b: c;
+  }
+}
+@media screen {
+  a {
+    b: c;
+  }
+}
+@media SCREEN and (A: B) {
+  a {
+    b: c;
+  }
+}
+@media (grid) {
+  a {
+    b: c;
+  }
+}
+@media ((a: b) and (c: d)) or (e: f) {
+  a {
+    b: c;
+  }
+}
+@media (min-width: calc(1px + 100px)) {
+  a {
+    b: c;
+  }
+}
+@media (a: 1/2) {
+  a {
+    b: c;
+  }
+}
+@media screen and (a: b), print {
+  a {
+    b: c;
+  }
+}
+@media (a: x) {
+  a {
+    b: c;
+  }
+}
+@media screen, print {
+  a {
+    b: c;
+  }
+}
+@media screen and (a: b) {
+  a {
+    b: c;
+  }
+}
+@media (color) and (min-width: 100px) {
+  a {
+    b: c;
+  }
+}
+<===> media-in-media/input.scss
+@media screen { @media (a: b) { a { b: c } } @media print { a { b: c } } @media not screen { a { b: c } } @media not print { a { b: c } } @media screen and (c: d) { a { b: c } } @media all { a { b: c } } } @media (a: b) { @media (c: d) { a { b: c } } @media print { a { b: c } } @media (c: d) or (e: f) { a { b: c } } @media not (c: d) { a { b: c } } } @media not screen { @media print { a { b: c } } @media not screen { a { b: c } } @media not print { a { b: c } } @media (a: b) { a { b: c } } @media not screen and (a: b) { a { b: c } } @media screen { a { b: c } } } @media a, b { @media (c: d), a { a { b: c } } } @media only screen { @media (a: b) { a { b: c } } @media screen { a { b: c } } } @media not screen and (a: b) { @media screen and (a: b) { a { b: c } } @media screen { a { b: c } } @media print and (a: b) { a { b: c } } @media not screen { a { b: c } } } @media (a: b) or (c: d) { @media (e: f) { a { b: c } } } @media not all { @media screen { a { b: c } } } @media screen and (a: b) { @media not screen { a { b: c } } @media not screen and (a: b) { a { b: c } } @media not print and (a: b) { a { b: c } } }
+.r { @media screen { a: b; @media (c: d) { e: f; .s { g: h } } i: j } k: l; @media print { .t & { m: n } } } @media screen { $x: 1; a { b: $x } c { d: e; @media (x: y) { f: g } h: i } }
+<===> media-in-media/output.css
+@media screen and (a: b) {
+  a {
+    b: c;
+  }
+}
+@media screen {
+  a {
+    b: c;
+  }
+}
+@media screen and (c: d) {
+  a {
+    b: c;
+  }
+}
+@media screen {
+  a {
+    b: c;
+  }
+}
+@media (a: b) and (c: d) {
+  a {
+    b: c;
+  }
+}
+@media print and (a: b) {
+  a {
+    b: c;
+  }
+}
+@media (a: b) {
+  @media (c: d) or (e: f) {
+    a {
+      b: c;
+    }
+  }
+}
+@media (a: b) and (not (c: d)) {
+  a {
+    b: c;
+  }
+}
+@media print {
+  a {
+    b: c;
+  }
+}
+@media not screen {
+  a {
+    b: c;
+  }
+  @media not print {
+    a {
+      b: c;
+    }
+  }
+  @media (a: b) {
+    a {
+      b: c;
+    }
+  }
+}
+@media not screen and (a: b) {
+  a {
+    b: c;
+  }
+}
+@media a and (c: d), a, b and (c: d) {
+  a {
+    b: c;
+  }
+}
+@media only screen and (a: b) {
+  a {
+    b: c;
+  }
+}
+@media only screen {
+  a {
+    b: c;
+  }
+}
+@media not screen and (a: b) {
+  @media screen {
+    a {
+      b: c;
+    }
+  }
+}
+@media print and (a: b) {
+  a {
+    b: c;
+  }
+}
+@media not screen and (a: b) {
+  a {
+    b: c;
+  }
+}
+@media (a: b) or (c: d) {
+  @media (e: f) {
+    a {
+      b: c;
+    }
+  }
+}
+@media not all {
+  @media screen {
+    a {
+      b: c;
+    }
+  }
+}
+@media screen and (a: b) {
+  a {
+    b: c;
+  }
+}
+@media screen {
+  .r {
+    a: b;
+    i: j;
+  }
+}
+@media screen and (c: d) {
+  .r {
+    e: f;
+  }
+  .r .s {
+    g: h;
+  }
+}
+.r {
+  k: l;
+}
+@media print {
+  .t .r {
+    m: n;
+  }
+}
+
+@media screen {
+  a {
+    b: 1;
+  }
+  c {
+    d: e;
+    h: i;
+  }
+}
+@media screen and (x: y) {
+  c {
+    f: g;
+  }
+}
+<===> at-root-queries/input.scss
+.a { @media screen { @supports (x: y) { @at-root (without: media) { .b { c: d } } @at-root (without: supports) { .b { c: d } } @at-root (without: media supports) { .b { c: d } } @at-root (without: all) { .b { c: d } } @at-root (with: media) { .b { c: d } } @at-root (with: rule) { .b { c: d } } @at-root (with: rule media) { .b { c: d } } @at-root (without: rule) { .b { c: d } } @at-root (without: media rule) { .b { c: d } } e: f; } } @at-root { .c { d: e } .d & { f: g } } @at-root .e, .f { g: h; .i { j: k } } @foo { @at-root (without: foo) { .j { a: b } a: b } } @at-root (without: media) { a: b } } @media screen { @at-root (without: media) { .k { a: b } } @at-root { .l { a: b } } } @keyframes k { @at-root (without: keyframes) { .m { a: b } } } $r: rule; .n { @at-root (without: #{$r}) { .o { a: b } } @at-root (without: "media") { .p { q: r } } } @at-root { .q { a: b } } @at-root .r { a: b } .s { @at-root { @media screen { .t { a: b } } } @media (a: b) { x: y; @at-root (without: media) { z: w; &.u { a: b } } v: w } }
+<===> at-root-queries/output.css
+@media screen {
+  @supports (x: y) {
+    .b {
+      c: d;
+    }
+    .a {
+      e: f;
+    }
+  }
+}
+@supports (x: y) {
+  .a .b {
+    c: d;
+  }
+}
+@media screen {
+  .a .b {
+    c: d;
+  }
+}
+.a .b {
+  c: d;
+}
+.b {
+  c: d;
+}
+
+@media screen {
+  .b {
+    c: d;
+  }
+}
+.a .b {
+  c: d;
+}
+@media screen {
+  .a .b {
+    c: d;
+  }
+}
+@supports (x: y) {
+  .b {
+    c: d;
+  }
+}
+.c {
+  d: e;
+}
+
+.d .a {
+  f: g;
+}
+
+.e, .f {
+  g: h;
+}
+.e .i, .f .i {
+  j: k;
+}
+
+@foo {}
+.a .j {
+  a: b;
+}
+.a {
+  a: b;
+}
+.a {
+  a: b;
+}
+
+.k {
+  a: b;
+}
+
+@media screen {
+  .l {
+    a: b;
+  }
+}
+@keyframes k {}
+.m {
+  a: b;
+}
+
+.o {
+  a: b;
+}
+
+.n .p {
+  q: r;
+}
+
+.q {
+  a: b;
+}
+
+.r {
+  a: b;
+}
+
+@media screen {
+  .t {
+    a: b;
+  }
+}
+@media (a: b) {
+  .s {
+    x: y;
+    v: w;
+  }
+}
+.s {
+  z: w;
+}
+.s.u {
+  a: b;
+}
+<===> unknown/input.scss
+@foo; @foo bar; @foo bar { a: b } @foo { a { b: c } } a { @foo { b: c } @foo bar; d: e; @foo x { f: g; h { i: j } } } @font-face { font-family: x; src: url(a), url(b) } @page { margin: 1 } @page :first { a: b; @top-left { c: d } } @layer a, b; @layer a { b { c: d } } @container (min-width: 1px) { a { b: c } } @container name (width > 1px) and (height < 2px) { a { b: c } } @property --x { syntax: "<length>"; inherits: false; initial-value: 0px } @counter-style x { system: cyclic; symbols: "a" } @namespace a url(x); @foo #{1 + 1} "b #{c}" { a { b: c } } @-webkit-keyframes x { from { a: b } } @keyframes #{"y"} { 0%, 50.5% { a: b } FROM, to { c: d } #{10 * 2%} { a: b } 1e2% { a: b } } @scope (.a) to (.b) { img { c: d } } @starting-style { a { b: c } } a { @starting-style { b: c } @layer x { d: e } @container (a: b) { f: g } } @foo/* c */bar; @foo bar /* c */; @foo a:b, c(d); @foo { } @foo {/* x */} a { @foo; } @FOO x; @viewport { width: x } @position-try --a { top: 1 } @view-transition { navigation: auto } @font-feature-values F { @styleset { a: 1 } }
+<===> unknown/output.css
+@foo;
+@foo bar;
+@foo bar {
+  a: b;
+}
+@foo {
+  a {
+    b: c;
+  }
+}
+@foo {
+  a {
+    b: c;
+  }
+}
+a {
+  @foo bar;
+  d: e;
+}
+@foo x {
+  a {
+    f: g;
+  }
+  a h {
+    i: j;
+  }
+}
+
+@font-face {
+  font-family: x;
+  src: url(a), url(b);
+}
+@page {
+  margin: 1;
+}
+@page :first {
+  a: b;
+  @top-left {
+    c: d;
+  }
+}
+@layer a, b;
+@layer a {
+  b {
+    c: d;
+  }
+}
+@container (min-width: 1px) {
+  a {
+    b: c;
+  }
+}
+@container name (width > 1px) and (height < 2px) {
+  a {
+    b: c;
+  }
+}
+@property --x {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+@counter-style x {
+  system: cyclic;
+  symbols: "a";
+}
+@namespace a url(x);
+@foo 2 "b c" {
+  a {
+    b: c;
+  }
+}
+@-webkit-keyframes x {
+  from {
+    a: b;
+  }
+}
+@keyframes y {
+  0%, 50.5% {
+    a: b;
+  }
+  from, to {
+    c: d;
+  }
+  20% {
+    a: b;
+  }
+  1e2% {
+    a: b;
+  }
+}
+@scope (.a) to (.b) {
+  img {
+    c: d;
+  }
+}
+@starting-style {
+  a {
+    b: c;
+  }
+}
+@starting-style {
+  a {
+    b: c;
+  }
+}
+@layer x {
+  a {
+    d: e;
+  }
+}
+@container (a: b) {
+  a {
+    f: g;
+  }
+}
+
+@foo bar;
+@foo bar /* c */;
+@foo a:b, c(d);
+@foo {}
+@foo { /* x */ }
+a {
+  @foo;
+}
+
+@FOO x;
+@viewport {
+  width: x;
+}
+@position-try --a {
+  top: 1;
+}
+@view-transition {
+  navigation: auto;
+}
+@font-feature-values F {
+  @styleset {
+    a: 1;
+  }
+}
+<===> unknown-compressed/input.scss
+@foo   bar  ,  baz  { a  { b : c } } @media screen  and (a : b) ,  print { a { b: c } } @supports  not  ( a : b ) { a { b: c } } @font-face { a: b } @keyframes k { from , 50% { a: b } 100% { c: d } } @charset "x"; @import "a.css"; @layer a , b; @page  :first { a: b } a { @media print { b: c } @foo; } @foo { } @foo {/*! x */} @media (min-width: 10px) and (max-width: 0.5px) { a { b: 0.5px } } @container x (a > b) { a { b: c } } é { a: b } @media not screen { a { b: c } }
+<===> unknown-compressed/output.css
+﻿@import"a.css";@foo bar , baz{a{b:c}}@media screen and (a: b),print{a{b:c}}@supports not (a: b){a{b:c}}@font-face{a:b}@keyframes k{from,50%{a:b}100%{c:d}}@layer a , b;@page :first{a:b}@media print{a{b:c}}a{@foo}@foo{}@foo{/*! x */}@media(min-width: 10px)and (max-width: 0.5px){a{b:.5px}}@container x (a > b){a{b:c}}é{a:b}@media not screen{a{b:c}}
+<===> supports-conditions/input.scss
+$p: gap; $v: 1px; @supports (a: b) and (c: d) { a { b: c } } @supports (a: b) or (c: d) or (e: f) { a { b: c } } @supports not (a: b) { a { b: c } } @supports (not (a: b)) and (c: d) { a { b: c } } @supports ((a: b) or (c: d)) and (e: f) { a { b: c } } @supports ($p: $v + 1) { a { b: c } } @supports (#{$p}: #{$v}) { a { b: c } } @supports selector(a > b) { a { b: c } } @supports selector(:focus-visible) and (a: b) { a { b: c } } @supports font-tech(color-COLRv1) { a { b: c } } @supports #{"(a: b)"} { a { b: c } } @supports #{"(a: b)"} and (c: d) { a { b: c } } @supports (--a: b) { a { b: c } } @supports (--a:  { b }) { a { b: c } } @supports (a b) { a { b: c } } @supports (a: b, c) { a { b: c } } @supports (a: calc(1px + #{$v})) { a { b: c } } a { @supports (a: b) { c: d; @supports (e: f) { g: h } } } @supports not ((a: b) and (c: d)) { a { b: c } } @supports (display: grid) and (not (display: inline-grid)) { a { b: c } } @supports NOT (a: b) { a { b: c } } @supports (a: b) AND (c: d) { a { b: c } } @supports (a:b){a{b:c}} @supports not selector(a) { a { b: c } } @supports ( a : b ) { a { b: c } } @supports (#{a b}) { a { b: c } } @supports (a: "b") { a { b: c } }
+<===> supports-conditions/output.css
+@supports (a: b) and (c: d) {
+  a {
+    b: c;
+  }
+}
+@supports (a: b) or (c: d) or (e: f) {
+  a {
+    b: c;
+  }
+}
+@supports not (a: b) {
+  a {
+    b: c;
+  }
+}
+@supports (not (a: b)) and (c: d) {
+  a {
+    b: c;
+  }
+}
+@supports ((a: b) or (c: d)) and (e: f) {
+  a {
+    b: c;
+  }
+}
+@supports (gap: 2px) {
+  a {
+    b: c;
+  }
+}
+@supports (gap: 1px) {
+  a {
+    b: c;
+  }
+}
+@supports selector(a > b) {
+  a {
+    b: c;
+  }
+}
+@supports selector(:focus-visible) and (a: b) {
+  a {
+    b: c;
+  }
+}
+@supports font-tech(color-COLRv1) {
+  a {
+    b: c;
+  }
+}
+@supports (a: b) {
+  a {
+    b: c;
+  }
+}
+@supports (a: b) and (c: d) {
+  a {
+    b: c;
+  }
+}
+@supports (--a: b) {
+  a {
+    b: c;
+  }
+}
+@supports (--a: { b }) {
+  a {
+    b: c;
+  }
+}
+@supports (a b) {
+  a {
+    b: c;
+  }
+}
+@supports (a: b, c) {
+  a {
+    b: c;
+  }
+}
+@supports (a: calc(1px + 1px)) {
+  a {
+    b: c;
+  }
+}
+@supports (a: b) {
+  a {
+    c: d;
+  }
+  @supports (e: f) {
+    a {
+      g: h;
+    }
+  }
+}
+
+@supports not ((a: b) and (c: d)) {
+  a {
+    b: c;
+  }
+}
+@supports (display: grid) and (not (display: inline-grid)) {
+  a {
+    b: c;
+  }
+}
+@supports not (a: b) {
+  a {
+    b: c;
+  }
+}
+@supports (a: b) and (c: d) {
+  a {
+    b: c;
+  }
+}
+@supports (a: b) {
+  a {
+    b: c;
+  }
+}
+@supports not selector(a) {
+  a {
+    b: c;
+  }
+}
+@supports (a: b) {
+  a {
+    b: c;
+  }
+}
+@supports (a b) {
+  a {
+    b: c;
+  }
+}
+@supports (a: "b") {
+  a {
+    b: c;
+  }
+}
+<===> css-imports-many/input.scss
+@import "a.css"; @import url("b"); @import url(c.css) screen; @import "//dd.e"; @import "http://e"; @import "f.css" supports(a: b); @import "g.css" layer; @import "h.css" layer(x) screen and (a: b); @import url("i#{1}"), "j.css"; @import 'k.css' (min-width: 1px), print; @import url(l) supports(not (a: b)) screen, print; @import "m.css" supports(a: b) layer; @import "n.css" #{"screen"} and (x: y); @import "o.css" foo(bar); a { @import "p.css"; @import url(q); b: c } @import "t.CSS" screen; .x { y: z } @import url(u); @import "v.css" supports((a: b) and (c: d)); @import "w.css" supports(selector(a)); @import "x" screen;
+<===> css-imports-many/output.css
+@import "a.css";
+@import url("b");
+@import url(c.css) screen;
+@import "//dd.e";
+@import "http://e";
+@import "f.css" supports(a: b);
+@import "g.css" layer;
+@import "h.css" layer(x) screen and (a: b);
+@import url("i1");
+@import "j.css";
+@import 'k.css' (min-width: 1px), print;
+@import url(l) supports(not (a: b)) screen, print;
+@import "m.css" supports(a: b) layer;
+@import "n.css" screen and (x: y);
+@import "o.css" foo(bar);
+@import "t.CSS" screen;
+@import url(u);
+@import "v.css" supports((a: b) and (c: d));
+@import "w.css" supports(selector(a));
+@import "x" screen;
+a {
+  @import "p.css";
+  @import url(q);
+  b: c;
+}
+
+.x {
+  y: z;
+}

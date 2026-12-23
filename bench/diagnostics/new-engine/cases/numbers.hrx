@@ -541,3 +541,161 @@ More info: https://sass-lang.com/d/color-functions
   '
     input.scss 4:87  root stylesheet
 
+<===> smallest-and-largest/input.scss
+@use "sass:math"; @use "sass:meta";
+a { a: max(1, 2px) min(1, 2px) max(3, 2px, 1px) min(1px, 2, 0.5px) max(1in, 2cm) min(1in, 2cm) math.max(1px, 2, 3px) math.min(3, 2px, 1); b: min(1px, 1px) max(1in, 96px) max(96px, 1in) min(1) max(-1, -2) min(1.5, 1.4999999999999); c: math.clamp(0, 5, 3) math.clamp(3, 1, 0) math.clamp(1, 1, 1) math.clamp(1in, 2in, 100px) math.clamp(1px, 0px, 10px) clamp(1px, 5px, 3px) clamp(3px, 5px, 1px) clamp(1px, 0px, 3px); }
+b { a: math.round(1.5) math.round(-1.5) math.round(0.49999999999999994) math.round(2.5px) math.round(-0.2) math.ceil(-0.5) math.floor(-0.5) math.ceil(1.2px) math.floor(1.99999999999999) math.abs(-3px) math.abs(-0) round(1.4) round(-2.5) ceil(1.1) floor(-1.1) abs(-1.5em); b: math.hypot(3px, 4px) math.hypot(1in, 96px) math.hypot(3, 4, 12); c: math.sqrt(2) math.sqrt(-1) math.pow(2, 0.5) math.pow(-8, 1/3) math.pow(0, 0) math.log(8, 2) math.log(-1) math.log(0) math.log(10); }
+c { a: math.sin(1) math.cos(90deg) math.tan(45deg) math.asin(2) math.acos(1) math.atan(1) math.atan2(1, 1) math.atan2(-1px, 0px) math.sin(1turn) math.cos(200grad) math.tan(1rad) math.asin(0.5); b: math.compatible(1px, 1in) math.compatible(1, 1px) math.compatible(1px, 1em) math.is-unitless(1) math.is-unitless(1px) math.unit(1px) math.unit(1px * 1em) math.unit(math.div(1px, 1em)) math.unit(1) math.unit(math.div(1, 1px)) math.percentage(0.255) math.percentage(-1); c: math.div(1px, 1px) math.div(1in, 1px) math.div(1, 3) math.div(6px, 2) math.div(1, 0) math.div(-1, 0) math.div(0, 0) math.div(a, b) math.div(10px, 1em) * 1em; d: math.$pi math.$e math.$epsilon math.$max-number math.$min-number math.$max-safe-integer math.$min-safe-integer; }
+<===> smallest-and-largest/output.css
+a {
+  a: 2px 1 3 0.5px 1in 2cm 3px 1;
+  b: 1px 1in 96px 1 -1 1.5;
+  c: 3 3 1 100px 1px 3px 1px 1px;
+}
+
+b {
+  a: 2 -2 0 3px 0 0 -1 2px 1 3px 0 1 -3 2 -2 1.5em;
+  b: 5px 1.4142135624in 13;
+  c: 1.4142135624 calc(NaN) 1.4142135624 calc(NaN) 1 3 calc(NaN) calc(-infinity) 2.302585093;
+}
+
+c {
+  a: 0.8414709848 0 1 calc(NaN * 1deg) 0deg 45deg 45deg -90deg 0 -1 1.5574077247 30deg;
+  b: true true false true false "px" "px*em" "px/em" "" "px^-1" 25.5% -100%;
+  c: 1 96 0.3333333333 3px calc(infinity) calc(-infinity) calc(NaN) a/b 10px;
+  d: 3.1415926536 2.7182818285 0 179769313486231570000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000 0 9007199254740991 -9007199254740991;
+}
+<===> smallest-and-largest/warning
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use math.ceil instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+3 | b { a: math.round(1.5) math.round(-1.5) math.round(0.49999999999999994) math.round(2.5px) math.round(-0.2) math.ceil(-0.5) math.floor(-0.5) math.ceil(1.2px) math.floor(1.99999999999999) math.abs(-3px) math.abs(-0) round(1.4) round(-2.5) ceil(1.1) floor(-1.1) abs(-1.5em); b: math.hypot(3px, 4px) math.hypot(1in, 96px) math.hypot(3, 4, 12); c: math.sqrt(2) math.sqrt(-1) math.pow(2, 0.5) math.pow(-8, 1/3) math.pow(0, 0) math.log(8, 2) math.log(-1) math.log(0) math.log(10); }
+  |                                                                                                                                                                                                                                              ^^^^^^^^^
+  '
+    input.scss 3:238  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use math.floor instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+3 | b { a: math.round(1.5) math.round(-1.5) math.round(0.49999999999999994) math.round(2.5px) math.round(-0.2) math.ceil(-0.5) math.floor(-0.5) math.ceil(1.2px) math.floor(1.99999999999999) math.abs(-3px) math.abs(-0) round(1.4) round(-2.5) ceil(1.1) floor(-1.1) abs(-1.5em); b: math.hypot(3px, 4px) math.hypot(1in, 96px) math.hypot(3, 4, 12); c: math.sqrt(2) math.sqrt(-1) math.pow(2, 0.5) math.pow(-8, 1/3) math.pow(0, 0) math.log(8, 2) math.log(-1) math.log(0) math.log(10); }
+  |                                                                                                                                                                                                                                                        ^^^^^^^^^^^
+  '
+    input.scss 3:248  root stylesheet
+
+DEPRECATION WARNING [slash-div]: Using / for division is deprecated and will be removed in Dart Sass 2.0.0.
+
+Recommendation: math.div(1, 3)
+
+More info and automated migrator: https://sass-lang.com/d/slash-div
+
+  ,
+3 | b { a: math.round(1.5) math.round(-1.5) math.round(0.49999999999999994) math.round(2.5px) math.round(-0.2) math.ceil(-0.5) math.floor(-0.5) math.ceil(1.2px) math.floor(1.99999999999999) math.abs(-3px) math.abs(-0) round(1.4) round(-2.5) ceil(1.1) floor(-1.1) abs(-1.5em); b: math.hypot(3px, 4px) math.hypot(1in, 96px) math.hypot(3, 4, 12); c: math.sqrt(2) math.sqrt(-1) math.pow(2, 0.5) math.pow(-8, 1/3) math.pow(0, 0) math.log(8, 2) math.log(-1) math.log(0) math.log(10); }
+  |                                                                                                                                                                                                                                                                                                                                                                                                                 ^^^
+  '
+    input.scss 3:401  root stylesheet
+
+WARNING: math.div() will only support number arguments in a future release.
+Use list.slash() instead for a slash separator.
+
+  ,
+4 | c { a: math.sin(1) math.cos(90deg) math.tan(45deg) math.asin(2) math.acos(1) math.atan(1) math.atan2(1, 1) math.atan2(-1px, 0px) math.sin(1turn) math.cos(200grad) math.tan(1rad) math.asin(0.5); b: math.compatible(1px, 1in) math.compatible(1, 1px) math.compatible(1px, 1em) math.is-unitless(1) math.is-unitless(1px) math.unit(1px) math.unit(1px * 1em) math.unit(math.div(1px, 1em)) math.unit(1) math.unit(math.div(1, 1px)) math.percentage(0.255) math.percentage(-1); c: math.div(1px, 1px) math.div(1in, 1px) math.div(1, 3) math.div(6px, 2) math.div(1, 0) math.div(-1, 0) math.div(0, 0) math.div(a, b) math.div(10px, 1em) * 1em; d: math.$pi math.$e math.$epsilon math.$max-number math.$min-number math.$max-safe-integer math.$min-safe-integer; }
+  |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          ^^^^^^^^^^^^^^
+  '
+    input.scss 4:586  root stylesheet
+
+<===> steps/input.scss
+a { a: round(nearest, 12px, 5px) round(up, 12px, 5px) round(down, 12px, 5px) round(to-zero, 12px, 5px) round(to-zero, -12px, 5px) round(up, -12px, 5px) round(down, -12px, 5px) round(nearest, -12.5px, 5px) round(nearest, 12.5px, 5px) round(12px, 5px) round(12px, -5px) round(up, 12px, -5px) round(up, 10px, 5px) round(1in, 7px); b: round(nearest, 5px, 0px) round(up, 5px, infinity * 1px) round(up, -5px, infinity * 1px) round(up, 0px, infinity * 1px) round(down, 5px, infinity * 1px) round(down, -5px, infinity * 1px) round(to-zero, 5px, infinity * 1px) round(nearest, -5px, infinity * 1px) round(infinity * 1px, 5px) round(infinity * 1px, infinity * 1px) round(NaN * 1px, 5px); c: round(nearest, 5%, 2%) round(1px, 2em) round(up, 1px, 2em) round(var(--a), 2px) round(nearest, var(--a), 1px) round(1px, 1%); }
+b { a: sign(-3px) sign(0) sign(-0) sign(2) sign(NaN) sign(1em) sign(5%) sign(var(--x)) sign(NaN * 1%); b: mod(5px, 3px) mod(-5px, 3px) mod(5px, -3px) mod(-5px, -3px) rem(5px, 3px) rem(-5px, 3px) rem(5px, -3px) mod(5, 0) rem(5, 0) mod(5px, infinity * 1px) mod(-5px, infinity * 1px) mod(5px, -infinity * 1px) rem(-5px, infinity * 1px) mod(1in, 10px) mod(1px, 1em) rem(1px, 1%) mod(infinity * 1px, 1px); c: exp(1) exp(-infinity) sqrt(4) hypot(3px, 4px) hypot(1px, 1em) pow(2, 3) pow(var(--a), 2) log(8, 2) log(var(--a)) log(0) sin(90deg) cos(0) tan(45deg) asin(1) acos(2) atan(infinity) atan2(1px, 2px) atan2(1px, 1em) atan2(1%, 2%); d: abs(-1px) abs(-5%) abs(var(--x)) max(1px, 5%) min(1px, 2em, 3px) max(1px, var(--a), 3px) min(1px, 1in) clamp(1px, var(--a), 3px) clamp(1px, 5%, 3px) max(1px + 2px, 1em * 2); }
+<===> steps/output.css
+a {
+  a: 10px 15px 10px 10px -10px -10px -15px -15px 15px 10px 10px 15px 10px 1.0208333333in;
+  b: calc(NaN * 1px) calc(infinity * 1px) -0px 0px 0px calc(-infinity * 1px) 0px -0px calc(infinity * 1px) calc(NaN * 1px) calc(NaN * 1px);
+  c: 6% round(1px, 2em) round(up, 1px, 2em) round(var(--a), 2px) round(nearest, var(--a), 1px) round(1px, 1%);
+}
+
+b {
+  a: -1px 0 -0 1 calc(NaN) 1em sign(5%) sign(var(--x)) calc(NaN * 1%);
+  b: 2px 1px -1px -2px 2px -2px 2px calc(NaN) calc(NaN) 5px calc(NaN * 1px) calc(NaN * 1px) -5px 0.0625in mod(1px, 1em) rem(1px, 1%) calc(NaN * 1px);
+  c: 2.7182818285 0 2 5px hypot(1px, 1em) 8 pow(var(--a), 2) 3 log(var(--a)) calc(-infinity) 1 1 1 90deg calc(NaN * 1deg) 90deg 26.5650511771deg atan2(1px, 1em) atan2(1%, 2%);
+  d: 1px 5% abs(var(--x)) max(1px, 5%) min(1px, 2em, 3px) max(1px, var(--a), 3px) 1px clamp(1px, var(--a), 3px) clamp(1px, 5%, 3px) max(3px, 2em);
+}
+<===> steps/warning
+DEPRECATION WARNING [abs-percent]: Passing percentage units to the global abs() function is deprecated.
+In the future, this will emit a CSS abs() function to be resolved by the browser.
+To preserve current behavior: math.abs(-5%)
+To emit a CSS abs() now: abs(#{-5%})
+More info: https://sass-lang.com/d/abs-percent
+
+  ,
+2 | b { a: sign(-3px) sign(0) sign(-0) sign(2) sign(NaN) sign(1em) sign(5%) sign(var(--x)) sign(NaN * 1%); b: mod(5px, 3px) mod(-5px, 3px) mod(5px, -3px) mod(-5px, -3px) rem(5px, 3px) rem(-5px, 3px) rem(5px, -3px) mod(5, 0) rem(5, 0) mod(5px, infinity * 1px) mod(-5px, infinity * 1px) mod(5px, -infinity * 1px) rem(-5px, infinity * 1px) mod(1in, 10px) mod(1px, 1em) rem(1px, 1%) mod(infinity * 1px, 1px); c: exp(1) exp(-infinity) sqrt(4) hypot(3px, 4px) hypot(1px, 1em) pow(2, 3) pow(var(--a), 2) log(8, 2) log(var(--a)) log(0) sin(90deg) cos(0) tan(45deg) asin(1) acos(2) atan(infinity) atan2(1px, 2px) atan2(1px, 1em) atan2(1%, 2%); d: abs(-1px) abs(-5%) abs(var(--x)) max(1px, 5%) min(1px, 2em, 3px) max(1px, var(--a), 3px) min(1px, 1in) clamp(1px, var(--a), 3px) clamp(1px, 5%, 3px) max(1px + 2px, 1em * 2); }
+  |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     ^^^^^^^^
+  '
+    input.scss 2:645  root stylesheet
+
+<===> large-and-small/input.scss
+@use "sass:meta"; @use "sass:math";
+a { a: 1e5 1e10 123456789012 1e20 1e21 1.5e21 1e-5 1e-10 1e-11 123456.789012345 0.1 + 0.2 1/3 * 1px 2/3 * 1 -0.5 +0.5 -.5px 100000 99999.99999999999 1.00000000001 0.99999999999 1e3px 5e-324 1.7976931348623157e308 123456789.123456789 10e2 1E3 1e+2 0.000001 12345678901234567890; b: 1px * 1px == 1; }
+b { a: meta.inspect(1px * 1em) meta.inspect(math.div(1px, 1em)) meta.inspect(math.div(1, 1em)) meta.inspect(math.div(1px * 1in, 1em * 1s)) meta.inspect(math.div(1, 1em * 1s)) meta.inspect(1px * 1px * 1in); b: meta.inspect(math.div(1px * 1em, 1in)) math.div(1px * 1em, 1em) math.div(1px * 1em, 2px) math.div(1s, 1ms) 1s + 1ms 1in + 1cm + 1mm + 1q + 1pt + 1pc + 1px 1turn + 1deg + 1rad + 1grad 1kHz + 1Hz 1dppx + 1dpi + 1dpcm; c: 1in == 96px 1in == 2.54cm 1px == 1 1px != 1em 1in > 95px 1cm < 1in 1 < 2px 10mm <= 1cm 1cm >= 10mm; d: 10 % 3 -10 % 3 10 % -3 5.5 % 2 10px % 3 1in % 10px 5 % 0; }
+<===> large-and-small/output.css
+a {
+  a: 100000 10000000000 123456789012 100000000000000000000 1000000000000000000000 1500000000000000000000 0.00001 0.0000000001 0 123456.789012345 0.3 0.3333333333px 0.6666666667 0 -0.5px 100000 100000 1 1 1000px 0 179769313486231570000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000 123456789.12345679 1000 1000 100 0.000001 12345678901234567000;
+  b: false;
+}
+
+b {
+  a: calc(1px * 1em) calc(1px / 1em) calc(1 / 1em) calc(1px * 1in / 1em / 1s) calc(1 / 1em / 1s) calc(1px * 1px * 1in);
+  b: 0.010416666666666666em 1px 0.5em 1000 1.001s 1.633885608in 1.1644327209turn 1.001kHz 1.036875dppx;
+  c: true true false true true true true true true;
+  d: 1 2 -2 1.5 1px 0.0625in calc(NaN);
+}
+<===> large-and-small/warning
+DEPRECATION WARNING [strict-unary]: This operation is parsed as:
+
+    -0.5 + 0.5
+
+but you may have intended it to mean:
+
+    -0.5 (+0.5)
+
+Add a space after + to clarify that it's meant to be a binary operation, or wrap
+it in parentheses to make it a unary operation. This will be an error in future
+versions of Sass.
+
+More info and automated migrator: https://sass-lang.com/d/strict-unary
+
+  ,
+2 | a { a: 1e5 1e10 123456789012 1e20 1e21 1.5e21 1e-5 1e-10 1e-11 123456.789012345 0.1 + 0.2 1/3 * 1px 2/3 * 1 -0.5 +0.5 -.5px 100000 99999.99999999999 1.00000000001 0.99999999999 1e3px 5e-324 1.7976931348623157e308 123456789.123456789 10e2 1E3 1e+2 0.000001 12345678901234567890; b: 1px * 1px == 1; }
+  |                                                                                                             ^^^^^^^^^
+  '
+    input.scss 2:109  root stylesheet
+
+DEPRECATION WARNING [slash-div]: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.
+
+Recommendation: math.div(1, 3) or calc(1 / 3)
+
+More info and automated migrator: https://sass-lang.com/d/slash-div
+
+  ,
+2 | a { a: 1e5 1e10 123456789012 1e20 1e21 1.5e21 1e-5 1e-10 1e-11 123456.789012345 0.1 + 0.2 1/3 * 1px 2/3 * 1 -0.5 +0.5 -.5px 100000 99999.99999999999 1.00000000001 0.99999999999 1e3px 5e-324 1.7976931348623157e308 123456789.123456789 10e2 1E3 1e+2 0.000001 12345678901234567890; b: 1px * 1px == 1; }
+  |                                                                                           ^^^
+  '
+    input.scss 2:91  root stylesheet
+
+DEPRECATION WARNING [slash-div]: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.
+
+Recommendation: math.div(2, 3) or calc(2 / 3)
+
+More info and automated migrator: https://sass-lang.com/d/slash-div
+
+  ,
+2 | a { a: 1e5 1e10 123456789012 1e20 1e21 1.5e21 1e-5 1e-10 1e-11 123456.789012345 0.1 + 0.2 1/3 * 1px 2/3 * 1 -0.5 +0.5 -.5px 100000 99999.99999999999 1.00000000001 0.99999999999 1e3px 5e-324 1.7976931348623157e308 123456789.123456789 10e2 1E3 1e+2 0.000001 12345678901234567890; b: 1px * 1px == 1; }
+  |                                                                                                     ^^^
+  '
+    input.scss 2:101  root stylesheet
+

@@ -875,3 +875,376 @@ Error: Expected escape sequence.
   |             ^
   '
   input.scss 1:13  root stylesheet
+<===> declarations-many/input.scss
+$n: x; a { b:c; b :c; b : c; b
+: c; b: c ;; ; b#{$n}: c; #{$n}b: c; #{$n}: c; #{$n}-#{$n}: c; b-#{$n}-d: c; *b: c; _b: c; -b: c; --b: c; b: c !important; b: "c" ! important; $v: 1; b: $v; b: $v+1; b: c, d; b: c d; b: (c); b/* x */: c; b: /* x */ c; b: c /* x */; b: c // x
+; b: d } a { b: null; d: (null null); e: ""; f: [] ; g: unquote(""); h: "" ""; i: (null, a); } a { b: { c: d; e: { f: g } } h: i { j: k; } l: 1 + 1 { m: n } #{$n}: { o: p } q-#{$n}: r { s: t } font: { family: x; size: 1px + 1px; } } a { b: c; d { e: f } g: h; i { j: k } l: m } a { &:hover { b: c } b:hover { c: d } b:c { d: e } b: c d { e: f } b:not(.c) { d: e } b:#{$n} { d: e } }
+<===> declarations-many/output.css
+a {
+  b: c;
+  b: c;
+  b: c;
+  b: c;
+  b: c;
+  bx: c;
+  xb: c;
+  x: c;
+  x-x: c;
+  b-x-d: c;
+  *b: c;
+  _b: c;
+  -b: c;
+  --b: c;
+  b: c !important;
+  b: "c" !important;
+  b: 1;
+  b: 2;
+  b: c, d;
+  b: c d;
+  b: c;
+  b/* x */: c;
+  b: c;
+  b: c;
+  b: c;
+  b: d;
+}
+
+a {
+  e: "";
+  f: [];
+  h: "" "";
+  i: a;
+}
+
+a {
+  b-c: d;
+  b-e-f: g;
+  h: i;
+  h-j: k;
+  l: 2;
+  l-m: n;
+  x-o: p;
+  q-x: r;
+  q-x-s: t;
+  font-family: x;
+  font-size: 2px;
+}
+
+a {
+  b: c;
+}
+a d {
+  e: f;
+}
+a {
+  g: h;
+}
+a i {
+  j: k;
+}
+a {
+  l: m;
+}
+
+a:hover {
+  b: c;
+}
+a b:hover {
+  c: d;
+}
+a b:c {
+  d: e;
+}
+a {
+  b: c d;
+  b-e: f;
+}
+a b:not(.c) {
+  d: e;
+}
+a b:x {
+  d: e;
+}
+<===> declarations-many/warning
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use string.unquote instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+3 | ; b: d } a { b: null; d: (null null); e: ""; f: [] ; g: unquote(""); h: "" ""; i: (null, a); } a { b: { c: d; e: { f: g } } h: i { j: k; } l: 1 + 1 { m: n } #{$n}: { o: p } q-#{$n}: r { s: t } font: { family: x; size: 1px + 1px; } } a { b: c; d { e: f } g: h; i { j: k } l: m } a { &:hover { b: c } b:hover { c: d } b:c { d: e } b: c d { e: f } b:not(.c) { d: e } b:#{$n} { d: e } }
+  |                                                         ^^^^^^^^^^^
+  '
+    input.scss 3:57  root stylesheet
+
+<===> custom-properties-many/input.scss
+$x: 1; a { --a: b; --a:b; --a: ; --a:; --a:  b  ; --a: $x; --a: #{$x}; --a: #{$x + 1}px; --a: { b: c }; --a: {b: c; d: e}; --a: [1, 2]; --a: (a; b); --a: "a;b"; --a: 'c'; --a: a /* b */ c; --a: a // b
+ c; --a: url(a;b); --a: a\;b; --a: 1+1; --a: a !important; --#{$x}: b; --a-#{$x}-b: c; --A: b; --a: "#{$x}"; --a: {
+    b: c;
+      d: e;
+  f: g
+    }; --a:
+    b,
+      c; --a: if(sass(true): 1; else: 2); --a: rgba(1, 2, 3, 0.5); --a: #FFF; --a: a
+b; --a: \41; --a: <!--; --a: @foo { }; } :root { --b: { @media x { c: d } }; } @media x { a { --c:   d
+  e; } } .outer { .inner { --d: {
+      a: b;
+    }; --e:
+    x
+    y; } }
+<===> custom-properties-many/output.css
+a {
+  --a: b;
+  --a:b;
+  --a: ;
+  --a:;
+  --a: b ;
+  --a: $x;
+  --a: 1;
+  --a: 2px;
+  --a: { b: c };
+  --a: {b: c; d: e};
+  --a: [1, 2];
+  --a: (a; b);
+  --a: "a;b";
+  --a: 'c';
+  --a: a /* b */ c;
+  --a: a // b
+  c;
+  --a: url(a;b);
+  --a: a\;b;
+  --a: 1+1;
+  --a: a !important;
+  --1: b;
+  --a-1-b: c;
+  --A: b;
+  --a: "1";
+  --a: {
+    b: c;
+      d: e;
+  f: g
+    };
+  --a:
+  b,
+    c;
+  --a: if(sass(true): 1; else: 2);
+  --a: rgba(1, 2, 3, 0.5);
+  --a: #FFF;
+  --a: a
+  b;
+  --a: \41;
+  --a: <!--;
+  --a: @foo { };
+}
+
+:root {
+  --b: { @media x { c: d } };
+}
+
+@media x {
+  a {
+    --c: d
+    e;
+  }
+}
+.outer .inner {
+  --d: {
+    a: b;
+  };
+  --e:
+  x
+  y;
+}
+<===> custom-properties-many-compressed/input.scss
+a { --a: b; --a:  b  c ; --a: ; --a: {
+    b: c;
+      d: e;
+    }; --a: a, b; --a: 0.5px; --a: #ffffff; --a:
+     x
+     y; }
+<===> custom-properties-many-compressed/output.css
+a{--a: b;--a: b c ;--a: ;--a: { b: c; d: e; };--a: a, b;--a: 0.5px;--a: #ffffff;--a: x y}
+<===> comments-many/input.scss
+/* a */ // b
+/* #{1 + 1} */ /*! c */ /**/ /***/ /* d
+   e
+  f */ a { /* g */ b: c; /* h */ /* i */ d: e /* j */; // k
+  /* l
+     m */
+  n: o; } /* p */ a, /* q */ b { c: d } a /* r */ { b: c } a { /* only */ } a { // only
+} @media /* s */ screen { /* t */ a { b: c } } $x: 1 /* u */; $y: /* v */ 1; a { b: /* w */ c /* x */ d; e: foo(/* y */ 1, 2 /* z */); } @mixin m(/* a */ $a /* b */, $b: 1 /* c */) { /* in mixin #{$a} */ } @include m(1); @include m(/* a */ 1 /* b */); @if /* a */ true /* b */ { a { b: c } } /* before else */ @else { } @each /* a */ $i /* b */ in /* c */ 1 { /* #{$i} */ } @function f() { /* no */ @return 1; } a { b: f(); } /* end
+	tab */
+<===> comments-many/output.css
+/* a */
+/* 2 */ /*! c */ /**/ /***/ /* d
+ e
+f */
+a { /* g */
+  b: c; /* h */ /* i */
+  d: e;
+  /* l
+     m */
+  n: o;
+} /* p */
+a, b {
+  c: d;
+}
+
+a {
+  b: c;
+}
+
+a { /* only */ }
+
+@media screen { /* t */
+  a {
+    b: c;
+  }
+}
+a {
+  b: c d;
+  e: foo(1, 2);
+} /* in mixin 1 */
+/* in mixin 1 */
+a {
+  b: c;
+} /* 1 */
+a {
+  b: 1;
+} /* end
+tab */
+<===> comments-many-compressed/input.scss
+/* a */ /*! b */ a { /* c */ /*! d
+   e */ f: g; } /*! #{1 + 1} */ // h
+/*! i */ @media screen { /*! j */ } /*! k */
+<===> comments-many-compressed/output.css
+/*! b */a{/*! d
+e */f:g}/*! 2 *//*! i */@media screen{/*! j */}/*! k */
+<===> numbers-as-written/input.scss
+a { a: 1 1.0 1.50 .5 0.5 +1 -1 +.5 -.5 1e3 1e+3 1e-3 1E3 1.5e3 1em 1e 1ex 1e3px 1x 1-a 1_a 1% 1.5% 00012 0.0 -0 1é 1\65 1e-7 1.23456789012345 100000000000000000000000 0.00000000001; }
+<===> numbers-as-written/output.css
+@charset "UTF-8";
+a {
+  a: 1 1 1.5 0.5 1.5 -0.5 -0.5 1000 1000 0.001 1000 1500 1em 1e 1ex 1000px 1x 1-a 1_a 1% 1.5% 12 0 -0 1é -6\65 1e 1.2345678901 100000000000000000000000 0;
+}
+<===> numbers-as-written/warning
+DEPRECATION WARNING [strict-unary]: This operation is parsed as:
+
+    0.5 + 1
+
+but you may have intended it to mean:
+
+    0.5 (+1)
+
+Add a space after + to clarify that it's meant to be a binary operation, or wrap
+it in parentheses to make it a unary operation. This will be an error in future
+versions of Sass.
+
+More info and automated migrator: https://sass-lang.com/d/strict-unary
+
+  ,
+1 | a { a: 1 1.0 1.50 .5 0.5 +1 -1 +.5 -.5 1e3 1e+3 1e-3 1E3 1.5e3 1em 1e 1ex 1e3px 1x 1-a 1_a 1% 1.5% 00012 0.0 -0 1é 1\65 1e-7 1.23456789012345 100000000000000000000000 0.00000000001; }
+  |                      ^^^^^^
+  '
+    input.scss 1:22  root stylesheet
+
+DEPRECATION WARNING [strict-unary]: This operation is parsed as:
+
+    -1 + 0.5
+
+but you may have intended it to mean:
+
+    -1 (+0.5)
+
+Add a space after + to clarify that it's meant to be a binary operation, or wrap
+it in parentheses to make it a unary operation. This will be an error in future
+versions of Sass.
+
+More info and automated migrator: https://sass-lang.com/d/strict-unary
+
+  ,
+1 | a { a: 1 1.0 1.50 .5 0.5 +1 -1 +.5 -.5 1e3 1e+3 1e-3 1E3 1.5e3 1em 1e 1ex 1e3px 1x 1-a 1_a 1% 1.5% 00012 0.0 -0 1é 1\65 1e-7 1.23456789012345 100000000000000000000000 0.00000000001; }
+  |                             ^^^^^^
+  '
+    input.scss 1:29  root stylesheet
+
+<===> whitespace-many/input.scss
+$a:1;$b :2;$c: 3 ;$d:1+1;@mixin m($x:1,$y:2){a:$x $y}@function f($x){@return $x}a{b:$a;c:f(1)f(2);@include m;@include m(3);@include m( 4 , $y : 5 );}@if$a==1{a{b:c}}@else{a{b:d}}@if $a==2{a{b:c}}@else if$a==1{a{b:e}}@each $i in 1,2{a{b:$i}}@for $i from 1 through 2{a{b:$i}}@each $k,$v in(a:1){a{b:$k $v}}@while$a<2{$a:$a+1}a{b:$a;c:(1,2,);}
+<===> whitespace-many/output.css
+a {
+  b: 1;
+  c: 1 2;
+  a: 1 2;
+  a: 3 2;
+  a: 4 5;
+}
+
+a {
+  b: c;
+}
+
+a {
+  b: e;
+}
+
+a {
+  b: 1;
+}
+
+a {
+  b: 2;
+}
+
+a {
+  b: 1;
+}
+
+a {
+  b: 2;
+}
+
+a {
+  b: a 1;
+}
+
+a {
+  b: 2;
+  c: 1, 2;
+}
+<===> flags-and-names/input.scss
+$a-b: 1; $a_b: 2; $é: 3; $-x: 4; $_y: 5; $A: 6; $a: 7 !default; $a: 8!default; $a:9 !global; $b: 1 !default !global; $\41 b: 1; $a1: 1; $--c: 2; a { b: $a-b $é $-x $-y $A $a $b $a1 $--c $_x; } @function _f() { @return 1 } @function F() { @return 2 } a { b: -f() F() f(); } @mixin _m { c: d } a { @include -m; @include _m() } %ph-#{1} { a: b } .x { @extend %ph-1; } @mixin with-default($a: 1, $b: $a + 1, $c: ($a, $b)) { d: $a $b $c } a { @include with-default; @include with-default($c: 1); @include with-default(5); }
+<===> flags-and-names/output.css
+a {
+  b: 2 3 4 5 6 9 1 1 2 4;
+}
+
+a {
+  b: 1 2 f();
+}
+
+a {
+  c: d;
+  c: d;
+}
+
+.x {
+  a: b;
+}
+
+a {
+  d: 1 2 1, 2;
+  d: 1 2 1;
+  d: 5 6 5, 6;
+}
+<===> flags-and-names/warning
+DEPRECATION WARNING [new-global]: As of Dart Sass 2.0.0, !global assignments won't be able to declare new variables.
+
+Since this assignment is at the root of the stylesheet, the !global flag is
+unnecessary and can safely be removed.
+
+  ,
+1 | $a-b: 1; $a_b: 2; $é: 3; $-x: 4; $_y: 5; $A: 6; $a: 7 !default; $a: 8!default; $a:9 !global; $b: 1 !default !global; $\41 b: 1; $a1: 1; $--c: 2; a { b: $a-b $é $-x $-y $A $a $b $a1 $--c $_x; } @function _f() { @return 1 } @function F() { @return 2 } a { b: -f() F() f(); } @mixin _m { c: d } a { @include -m; @include _m() } %ph-#{1} { a: b } .x { @extend %ph-1; } @mixin with-default($a: 1, $b: $a + 1, $c: ($a, $b)) { d: $a $b $c } a { @include with-default; @include with-default($c: 1); @include with-default(5); }
+  |                                                                                              ^^^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 1:94  root stylesheet
+

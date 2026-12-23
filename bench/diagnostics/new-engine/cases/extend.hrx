@@ -250,3 +250,301 @@ li.a1 a, .a3 li.a4 a, .a1.a2 a, .a3 .a2.a4 a {
 .b { c: d } .e { @extend .a } .f > .g { @extend .b } %x { a: b } .y { @extend %x }
 <===> compressed/output.css
 .a,.e,.b,.f>.g{c:d}.y{a:b}
+<===> with-arguments/input.scss
+.a:not(.b) { c: d } .x { @extend .b } .a:not(.p, .q) { c: d } .y { @extend .p } :is(.r, .s) .t { c: d } .z { @extend .r } :nth-child(2n of .u) { c: d } .v { @extend .u } :not(.w .m) { c: d } .n { @extend .m } .o .n2 { @extend .b } :has(> .aa) { c: d } .bb { @extend .aa } :where(.cc) { c: d } .dd { @extend .cc } ::slotted(.ee) { c: d } .ff { @extend .ee } :not(:not(.gg)) { c: d } .hh { @extend .gg } :not(:is(.ii)) { c: d } .jj { @extend .ii } .kk:is(.ll) { c: d } .ll2, .ll3 { @extend .ll; @extend .kk }
+<===> with-arguments/output.css
+.a:not(.b):not(.x) {
+  c: d;
+}
+
+.a:not(.p, .y, .q) {
+  c: d;
+}
+
+:is(.r, .z, .s) .t {
+  c: d;
+}
+
+:nth-child(2n of .u, .v) {
+  c: d;
+}
+
+:not(.w .m):not(.w .n) {
+  c: d;
+}
+
+:has(> .aa, > .bb) {
+  c: d;
+}
+
+:where(.cc, .dd) {
+  c: d;
+}
+
+::slotted(.ee, .ff) {
+  c: d;
+}
+
+:not(:not(.gg):not(.hh)) {
+  c: d;
+}
+
+:not(.ii):not(.jj) {
+  c: d;
+}
+
+.kk:is(.ll, .ll2, .ll3), .ll2:is(.ll, .ll2, .ll3), .ll3:is(.ll, .ll2, .ll3) {
+  c: d;
+}
+<===> weaving/input.scss
+.a .b { c: d } .x .y { @extend .b } .p > .q { @extend .b } .r + .s { @extend .b } .a .t { @extend .b } .a.z .u { @extend .b } #id .v { @extend .b } .e > .f { c: d } .g > .h { @extend .f } .g .h2 { @extend .f } .e.g > .h3 { @extend .f } .i + .j { c: d } .k + .l { @extend .j } .k ~ .l2 { @extend .j } .k > .l3 { @extend .j } .m ~ .n { c: d } .o ~ .n2 { @extend .n } .o + .n3 { @extend .n } .m ~ .n4 { @extend .n } .m.o + .n5 { @extend .n } a.aa { c: d } b.bb { @extend .aa } .cc { @extend a } .one .two .three { c: d } .four .two .five { @extend .three } .one .six { @extend .three } #x .y1 { c: d } #x .y2 { @extend .y1 } #z .y3 { @extend .y1 } :root .r1 { c: d } .s1 .r2 { @extend .r1 } .a1 > .b1 .c1 { c: d } .d1 > .e1 .f1 { @extend .c1 } .g1 .h1 > .i1 { @extend .c1 }
+<===> weaving/output.css
+.a .b, .a #id .v, #id .a .v, .a.z .u, .a .t, .a .r + .s, .a .p > .q, .a .x .y, .x .a .y {
+  c: d;
+}
+
+.e > .f, .e.g > .h3, .g .e > .h2, .e.g > .h {
+  c: d;
+}
+
+.i + .j, .k > .i + .l3, .k ~ .i + .l2, .k.i + .l2, .i.k + .l {
+  c: d;
+}
+
+.m ~ .n, .m.o + .n5, .m ~ .n4, .m ~ .o + .n3, .m.o + .n3, .m ~ .o ~ .n2, .o ~ .m ~ .n2, .m.o ~ .n2 {
+  c: d;
+}
+
+a.aa, .aa.cc {
+  c: d;
+}
+
+.one .two .three, .one .two .six, .one .four .two .five, .four .one .two .five {
+  c: d;
+}
+
+#x .y1, #x #z .y3, #z #x .y3, #x .y2 {
+  c: d;
+}
+
+:root .r1, :root .s1 .r2 {
+  c: d;
+}
+
+.a1 > .b1 .c1, .a1 > .b1 .g1 .h1 > .i1, .g1 .a1 > .b1 .h1 > .i1, .a1 > .b1 .d1 > .e1 .f1, .d1 > .e1 .a1 > .b1 .f1 {
+  c: d;
+}
+<===> chains/input.scss
+.a { a: b } .b { @extend .a; c: d } .c { @extend .b; e: f } .d .e { @extend .c; } .f { @extend .e; @extend .a } .loop-1 { @extend .loop-2; a: b } .loop-2 { @extend .loop-1; c: d } .self { @extend .self; a: b } .self.x { @extend .self; c: d } %p { a: b } %q { @extend %p; c: d } .use { @extend %q } %unused { a: b } .u2 { %inner { a: b } } .v { @extend %inner; } .opt { @extend .missing !optional; a: b } a:hover { c: d } .link { @extend a; } .many { @extend .a, .b; g: h } .a.b { i: j } .z-a { @extend .a } .a, .b { k: l } .n { .m { @extend .a } } .a .a { m: n } .a:hover .b { o: p }
+<===> chains/output.css
+.a, .n .m, .z-a, .many, .f, .b, .c, .d .e, .d .f {
+  a: b;
+}
+
+.b, .many, .c, .d .e, .d .f {
+  c: d;
+}
+
+.c, .d .e, .d .f {
+  e: f;
+}
+
+.loop-1, .loop-2 {
+  a: b;
+}
+
+.loop-2, .loop-1 {
+  c: d;
+}
+
+.self, .self.x {
+  a: b;
+}
+
+.self.x {
+  c: d;
+}
+
+.use {
+  a: b;
+}
+
+.use {
+  c: d;
+}
+
+.u2 .v {
+  a: b;
+}
+
+.opt {
+  a: b;
+}
+
+a:hover, .link:hover {
+  c: d;
+}
+
+.many {
+  g: h;
+}
+
+.a.b, .n .b.m, .b, .c, .d .e, .d .f, .many {
+  i: j;
+}
+
+.a, .n .m, .b, .c, .d .e, .d .f, .f, .many, .z-a, .d .e {
+  k: l;
+}
+
+.a .a, .b .a, .c .a, .d .e .a, .d .f .a, .f .a, .many .a, .z-a .a, .n .m .a, .a .b, .b .b, .c .b, .d .e .b, .d .f .b, .f .b, .many .b, .z-a .b, .n .m .b, .a .c, .b .c, .c .c, .d .e .c, .d .f .c, .f .c, .many .c, .z-a .c, .n .m .c, .a .d .e, .d .a .e, .b .d .e, .d .b .e, .c .d .e, .d .c .e, .d .e .e, .d .f .e, .f .d .e, .d .f .e, .many .d .e, .d .many .e, .z-a .d .e, .d .z-a .e, .n .m .d .e, .d .n .m .e, .a .d .f, .d .a .f, .b .d .f, .d .b .f, .c .d .f, .d .c .f, .d .e .f, .d .f .f, .f .d .f, .d .f .f, .many .d .f, .d .many .f, .z-a .d .f, .d .z-a .f, .n .m .d .f, .d .n .m .f, .a .f, .b .f, .c .f, .d .e .f, .d .f .f, .f .f, .many .f, .z-a .f, .n .m .f, .a .many, .b .many, .c .many, .d .e .many, .d .f .many, .f .many, .many .many, .z-a .many, .n .m .many, .a .z-a, .b .z-a, .c .z-a, .d .e .z-a, .d .f .z-a, .f .z-a, .many .z-a, .z-a .z-a, .n .m .z-a, .a .n .m, .n .a .m, .b .n .m, .n .b .m, .c .n .m, .n .c .m, .d .e .n .m, .n .d .e .m, .d .f .n .m, .n .d .f .m, .f .n .m, .n .f .m, .many .n .m, .n .many .m, .z-a .n .m, .n .z-a .m, .n .m .m {
+  m: n;
+}
+
+.a:hover .b, .b:hover .b, .c:hover .b, .d .e:hover .b, .f:hover .b, .many:hover .b, .z-a:hover .b, .n .m:hover .b, .a:hover .c, .b:hover .c, .c:hover .c, .d .e:hover .c, .f:hover .c, .many:hover .c, .z-a:hover .c, .n .m:hover .c, .a:hover .d .e, .d .a:hover .e, .b:hover .d .e, .d .b:hover .e, .c:hover .d .e, .d .c:hover .e, .d .e:hover .e, .f:hover .d .e, .d .f:hover .e, .many:hover .d .e, .d .many:hover .e, .z-a:hover .d .e, .d .z-a:hover .e, .n .m:hover .d .e, .d .n .m:hover .e, .a:hover .d .f, .d .a:hover .f, .b:hover .d .f, .d .b:hover .f, .c:hover .d .f, .d .c:hover .f, .d .e:hover .f, .f:hover .d .f, .d .f:hover .f, .many:hover .d .f, .d .many:hover .f, .z-a:hover .d .f, .d .z-a:hover .f, .n .m:hover .d .f, .d .n .m:hover .f, .a:hover .many, .b:hover .many, .c:hover .many, .d .e:hover .many, .f:hover .many, .many:hover .many, .z-a:hover .many, .n .m:hover .many {
+  o: p;
+}
+<===> in-other-rules/input.scss
+@media print { .a { b: c } .d { @extend .a; } } @media screen { .e { b: c } .f { @extend .e; g: h } } @supports (a: b) { .g { c: d } } .h { @extend .g; } .i { j: k; @at-root .l { m: n; } @media print { o: p; } } .q { @extend .i; @extend .l; } @mixin m($s) { @extend #{$s}; } .r { @include m(".i"); @include m("%z") } %z { a: b; .deep & { c: d } &:hover { e: f } } @keyframes k { from { a: b } } .s { t: u; &.v { w: x } + .y { a: b } } .t1 { @extend .s; } .u1 { @extend .v !optional; } @each $n in 1 2 { .n#{$n} { @extend %z; } } .p1, .p2 { @extend .s; .p3 { @extend .t1 } }
+<===> in-other-rules/output.css
+@media print {
+  .a, .d {
+    b: c;
+  }
+}
+@media screen {
+  .e, .f {
+    b: c;
+  }
+  .f {
+    g: h;
+  }
+}
+@supports (a: b) {
+  .g, .h {
+    c: d;
+  }
+}
+.i, .r, .q {
+  j: k;
+}
+.l, .q {
+  m: n;
+}
+
+@media print {
+  .i, .r, .q {
+    o: p;
+  }
+}
+
+.n2, .n1, .r {
+  a: b;
+}
+.deep .n2, .deep .n1, .deep .r {
+  c: d;
+}
+.n2:hover, .n1:hover, .r:hover {
+  e: f;
+}
+
+@keyframes k {
+  from {
+    a: b;
+  }
+}
+.s, .p1, .p2, .t1, .p1 .p3, .p2 .p3 {
+  t: u;
+}
+.s.v, .v.p1, .v.p2, .s.u1, .u1.p1, .u1.p2, .v.t1, .p1 .v.p3, .p2 .v.p3, .t1.u1, .p1 .u1.p3, .p2 .u1.p3 {
+  w: x;
+}
+.s + .y, .p1 + .y, .p2 + .y, .t1 + .y, .p1 .p3 + .y, .p2 .p3 + .y {
+  a: b;
+}
+<===> modules-that-use-each-other/input.scss
+@use "a"; @use "b"; .in { @extend .a; @extend .b; @extend .shared; c: d } .shared { e: f } %-private { a: b } .own { @extend %-private; }
+<===> modules-that-use-each-other/output.css
+.shared, .b2, .in, .a2 {
+  s: s;
+}
+
+.x .shared:not(.y), .x .b2:not(.y), .x .in:not(.y), .x .a2:not(.y) {
+  t: t;
+}
+
+.a, .in {
+  a: a;
+}
+
+.a3 {
+  p: a;
+}
+
+.b, .in {
+  b: b;
+}
+
+.in {
+  c: d;
+}
+
+.shared, .in {
+  e: f;
+}
+
+.own {
+  a: b;
+}
+<===> modules-that-use-each-other/_a.scss
+@use "shared"; .a { a: a } .a2 { @extend .shared; } %-private { p: a } .a3 { @extend %-private; }
+<===> modules-that-use-each-other/_b.scss
+@use "shared"; @forward "shared"; .b { b: b } .b2 { @extend .shared; } .b3 { @extend .a !optional; }
+<===> modules-that-use-each-other/_shared.scss
+.shared { s: s } .x .shared:not(.y) { t: t }
+<===> across-media-on-one-line/input.scss
+@media print { .a { b: c } .d { @extend .a; } } @media screen { .e { b: c } .f { @extend .e; g: h } @media (x: y) { .e { i: j } } } @supports (a: b) { .g { c: d } } .h { @extend .g; } .i { j: k; @at-root .l { m: n; } @media print { o: p; } } .q { @extend .i; @extend .l; } @mixin m($s) { @extend #{$s}; } .r { @include m(".i"); @include m("%z") } %z { a: b; .deep & { c: d } &:hover { e: f } } @keyframes k { from { a: b } } .s { t: u; &.v { w: x } + .y { a: b } } .t1 { @extend .s; } .u1 { @extend .v !optional; } @each $n in 1 2 { .n#{$n} { @extend %z; } } .p1, .p2 { @extend .s; .p3 { @extend .t1 } }
+<===> across-media-on-one-line/error
+Error: You may not @extend selectors across media queries.
+  ,
+1 | @media print { .a { b: c } .d { @extend .a; } } @media screen { .e { b: c } .f { @extend .e; g: h } @media (x: y) { .e { i: j } } } @supports (a: b) { .g { c: d } } .h { @extend .g; } .i { j: k; @at-root .l { m: n; } @media print { o: p; } } .q { @extend .i; @extend .l; } @mixin m($s) { @extend #{$s}; } .r { @include m(".i"); @include m("%z") } %z { a: b; .deep & { c: d } &:hover { e: f } } @keyframes k { from { a: b } } .s { t: u; &.v { w: x } + .y { a: b } } .t1 { @extend .s; } .u1 { @extend .v !optional; } @each $n in 1 2 { .n#{$n} { @extend %z; } } .p1, .p2 { @extend .s; .p3 { @extend .t1 } }
+  |                                                                                  ^^^^^^^^^^ extension
+  |                                                        ====== extended selector @media
+  |                                                                                                                     == extended selector
+  '
+  input.scss 1:82  root stylesheet
+<===> across-media-with-two/input.scss
+.a { b: c } @media print { .d { @extend .a; } }
+<===> across-media-with-two/error
+Error: You may not @extend selectors across media queries.
+  ,
+1 | .a { b: c } @media print { .d { @extend .a; } }
+  |                                 ^^^^^^^^^^ extension
+  | == extended selector
+  |                    ===== extension @media
+  '
+  input.scss 1:33  root stylesheet
+<===> across-media-by-two/input.scss
+.a { b: c } @media print { .d { @extend .a; }
+.e { @extend .d } } @media screen { .f { @extend .d } }
+<===> across-media-by-two/error
+Error: You may not @extend selectors across media queries.
+  ,
+1 | .a { b: c } @media print { .d { @extend .a; }
+  |                                 ^^^^^^^^^^ extension
+  | == extended selector
+  |                    ===== extension @media
+  '
+  input.scss 1:33  root stylesheet
+<===> across-media-same/input.scss
+@media print { .a { b: c } .d { @extend .a; } } @media screen { .a { b: c } .d { @extend .a; } }
+<===> across-media-same/error
+Error: You may not @extend selectors across media queries.
+  ,
+1 | @media print { .a { b: c } .d { @extend .a; } } @media screen { .a { b: c } .d { @extend .a; } }
+  |                                 ^^^^^^^^^^ extension
+  |        ===== extension @media
+  |                                                        ====== extended selector @media
+  |                                                                 == extended selector
+  '
+  input.scss 1:33  root stylesheet

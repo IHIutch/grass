@@ -640,3 +640,1009 @@ $x: wrong;
 @forward "other" as lib-*;
 <===> import-only/_other.scss
 $x: right;
+<===> imported-in-blocks/input.scss
+$a: outer; $c: 3;
+.x { @import "values"; b: $a $b; c: value-f(); @include value-m; $a: changed; d: $a value-f(); .y { e: $a $b; @import "values"; f: $a } g: $a }
+.z { a: $a; }
+@function g() { @return $a } .v { @import "globals"; j: g() } .u { k: g() } .s { m: value-f() }
+.r { @import "values"; @import "values"; a: $b; }
+<===> imported-in-blocks/output.css
+.x .inside {
+  v: imported;
+}
+.x {
+  b: imported 2;
+  c: imported;
+  from: imported;
+  d: changed changed;
+}
+.x .y {
+  e: changed 2;
+}
+.x .y .inside {
+  v: imported;
+}
+.x .y {
+  f: imported;
+}
+.x {
+  g: imported;
+}
+
+.z {
+  a: outer;
+}
+
+.v {
+  j: from-import;
+}
+
+.u {
+  k: from-import;
+}
+
+.s {
+  m: value-f();
+}
+
+.r .inside {
+  v: imported;
+}
+.r .inside {
+  v: imported;
+}
+.r {
+  a: 2;
+}
+<===> imported-in-blocks/warning
+DEPRECATION WARNING [import]: Sass @import rules are deprecated and will be removed in Dart Sass 3.0.0.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+2 | .x { @import "values"; b: $a $b; c: value-f(); @include value-m; $a: changed; d: $a value-f(); .y { e: $a $b; @import "values"; f: $a } g: $a }
+  |              ^^^^^^^^
+  '
+    input.scss 2:14  root stylesheet
+
+DEPRECATION WARNING [import]: Sass @import rules are deprecated and will be removed in Dart Sass 3.0.0.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+2 | .x { @import "values"; b: $a $b; c: value-f(); @include value-m; $a: changed; d: $a value-f(); .y { e: $a $b; @import "values"; f: $a } g: $a }
+  |                                                                                                                       ^^^^^^^^
+  '
+    input.scss 2:119  root stylesheet
+
+DEPRECATION WARNING [import]: Sass @import rules are deprecated and will be removed in Dart Sass 3.0.0.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+4 | @function g() { @return $a } .v { @import "globals"; j: g() } .u { k: g() } .s { m: value-f() }
+  |                                           ^^^^^^^^^
+  '
+    input.scss 4:43  root stylesheet
+
+DEPRECATION WARNING [import]: Sass @import rules are deprecated and will be removed in Dart Sass 3.0.0.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+5 | .r { @import "values"; @import "values"; a: $b; }
+  |              ^^^^^^^^
+  '
+    input.scss 5:14  root stylesheet
+
+DEPRECATION WARNING [import]: Sass @import rules are deprecated and will be removed in Dart Sass 3.0.0.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+5 | .r { @import "values"; @import "values"; a: $b; }
+  |                                ^^^^^^^^
+  '
+    input.scss 5:32  root stylesheet
+
+<===> imported-in-blocks/_values.scss
+$a: imported; $b: 2 !default; @function value-f() { @return $a } @mixin value-m { from: $a } .inside { v: $a }
+<===> imported-in-blocks/_globals.scss
+$a: from-import !global;
+<===> imported-forwards-in-blocks/input.scss
+.x { @import "module"; a: $a pre-f() $own; @include pre-m; } .y { $a: mine; @import "module"; a: $a; }
+<===> imported-forwards-in-blocks/output.css
+.x .lib {
+  c: 1;
+}
+.x {
+  a: 1 1 2;
+  b: 1;
+}
+
+.y .lib {
+  c: 1;
+}
+.y {
+  a: 1;
+}
+<===> imported-forwards-in-blocks/warning
+DEPRECATION WARNING [import]: Sass @import rules are deprecated and will be removed in Dart Sass 3.0.0.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+1 | .x { @import "module"; a: $a pre-f() $own; @include pre-m; } .y { $a: mine; @import "module"; a: $a; }
+  |              ^^^^^^^^
+  '
+    input.scss 1:14  root stylesheet
+
+DEPRECATION WARNING [import]: Sass @import rules are deprecated and will be removed in Dart Sass 3.0.0.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+1 | .x { @import "module"; a: $a pre-f() $own; @include pre-m; } .y { $a: mine; @import "module"; a: $a; }
+  |                                                                                     ^^^^^^^^
+  '
+    input.scss 1:85  root stylesheet
+
+<===> imported-forwards-in-blocks/_module.scss
+@use "lib"; @forward "lib" show $a; @forward "lib" as pre-* hide $pre-a; $own: 1 + lib.$a;
+<===> imported-forwards-in-blocks/_lib.scss
+$a: 1 !default; @function f() { @return $a } @mixin m { b: $a } .lib { c: $a }
+<===> imported-forwards/input.scss
+$a: configured; $pre-b: 5; @import "module"; .x { a: $a; b: $pre-b; c: pre-g(); d: f(); } $a: later; $pre-b: 6; .y { a: $a f(); b: $pre-b pre-g() } @import "module"; .z { a: $a f() $pre-b pre-g(); } @import "plain"; .w { a: $a $plain f() }
+<===> imported-forwards/output.css
+.one {
+  a: configured;
+}
+
+.two {
+  b: 5;
+}
+
+.module {
+  a: b;
+}
+
+.x {
+  a: configured;
+  b: 5;
+  c: 5;
+  d: configured;
+}
+
+.y {
+  a: later later;
+  b: 6 6;
+}
+
+.one {
+  a: configured;
+}
+
+.two {
+  b: 5;
+}
+
+.module {
+  a: b;
+}
+
+.z {
+  a: later later 6 6;
+}
+
+.w {
+  a: plain later plain;
+}
+<===> imported-forwards/warning
+DEPRECATION WARNING [import]: Sass @import rules are deprecated and will be removed in Dart Sass 3.0.0.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+1 | $a: configured; $pre-b: 5; @import "module"; .x { a: $a; b: $pre-b; c: pre-g(); d: f(); } $a: later; $pre-b: 6; .y { a: $a f(); b: $pre-b pre-g() } @import "module"; .z { a: $a f() $pre-b pre-g(); } @import "plain"; .w { a: $a $plain f() }
+  |                                    ^^^^^^^^
+  '
+    input.scss 1:36  root stylesheet
+
+DEPRECATION WARNING [import]: Sass @import rules are deprecated and will be removed in Dart Sass 3.0.0.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+1 | $a: configured; $pre-b: 5; @import "module"; .x { a: $a; b: $pre-b; c: pre-g(); d: f(); } $a: later; $pre-b: 6; .y { a: $a f(); b: $pre-b pre-g() } @import "module"; .z { a: $a f() $pre-b pre-g(); } @import "plain"; .w { a: $a $plain f() }
+  |                                                                                                                                                             ^^^^^^^^
+  '
+    input.scss 1:157  root stylesheet
+
+DEPRECATION WARNING [import]: Sass @import rules are deprecated and will be removed in Dart Sass 3.0.0.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+1 | $a: configured; $pre-b: 5; @import "module"; .x { a: $a; b: $pre-b; c: pre-g(); d: f(); } $a: later; $pre-b: 6; .y { a: $a f(); b: $pre-b pre-g() } @import "module"; .z { a: $a f() $pre-b pre-g(); } @import "plain"; .w { a: $a $plain f() }
+  |                                                                                                                                                                                                                ^^^^^^^
+  '
+    input.scss 1:208  root stylesheet
+
+<===> imported-forwards/_module.scss
+@forward "one" show $a, f; @forward "two" as pre-*; .module { a: b }
+<===> imported-forwards/_one.scss
+$a: 1 !default; $not: 1; @function f() { @return $a } .one { a: $a }
+<===> imported-forwards/_two.scss
+$b: 2 !default; @function g() { @return $b } .two { b: $b }
+<===> imported-forwards/_plain.scss
+$plain: $a; $a: plain;
+<===> configured-through/input.scss
+@use "a" with ($x: 1, $p-y: 2, $n: null); @use "b"; @use "a" as other; .r { a: a.$x a.$p-y a.f(); b: b.$x; c: other.$x; a.$x: 10; d: a.$x other.$x a.f() b.g() }
+<===> configured-through/output.css
+.c {
+  x: 1;
+  z: from-a;
+}
+
+.d {
+  y: 2;
+  h: 1;
+}
+
+.a {
+  n: default;
+}
+
+.r {
+  a: 1 2 1 from-a;
+  b: 1;
+  c: 1;
+  d: 10 10 10 from-a 10;
+}
+<===> configured-through/_a.scss
+@forward "c" show $x, f with ($z: from-a); @forward "d" as p-* hide $p-hidden; $n: default !default; .a { n: $n }
+<===> configured-through/_b.scss
+@use "c"; $x: c.$x; @function g() { @return c.$x }
+<===> configured-through/_c.scss
+$x: 0 !default; $z: 0 !default; @function f() { @return $x $z } .c { x: $x; z: $z }
+<===> configured-through/_d.scss
+$y: 0 !default; $hidden: 1 !default; .d { y: $y; h: $hidden }
+<===> assigned-from-outside/input.scss
+@use "lib" as *; @use "lib"; @use "sass:meta"; $a: 2; .x { a: $a lib.$a f(); lib.$a: 3; b: $a lib.$a f(); $a: 4; c: $a lib.$a; $a: 5 !global; d: lib.$a f(); $new: 1; e: $new } .y { a: $a meta.global-variable-exists(a) meta.global-variable-exists(new) meta.global-variable-exists("a", "lib") meta.variable-exists(a) } @mixin set { lib.$a: 6 } @include set; .z { a: lib.f() } lib.$b: 1 !default; lib.$n: 7 !default; .w { a: lib.$b lib.$n; b: meta.inspect(meta.module-variables("lib")) }
+<===> assigned-from-outside/output.css
+.x {
+  a: 2 2 2;
+  b: 3 3 3;
+  c: 4 3;
+  d: 5 5;
+  e: 1;
+}
+
+.y {
+  a: 5 true false true true;
+}
+
+.z {
+  a: 6;
+}
+
+.w {
+  a: b 7;
+  b: ("a": 6, "b": b, "n": 7);
+}
+<===> assigned-from-outside/_lib.scss
+$a: 1; $b: b; $n: null; @function f() { @return $a }
+<===> loaded-by-many/input.scss
+@use "a"; @use "b"; @use "c" as *; @use "sass:meta"; .x { a: a.$v b.$v $v; b: meta.inspect(map-keys(meta.module-functions("a"))) meta.inspect(meta.module-functions("b")); c: meta.function-exists("fa", "a") meta.mixin-exists("ma", "a") meta.function-exists("fa") meta.function-exists("fc"); d: meta.call(meta.get-function("fa", $module: "a")) meta.call(meta.get-function("fc")) }
+<===> loaded-by-many/output.css
+.c {
+  b: c;
+}
+
+.a {
+  b: c;
+}
+
+.b {
+  b: c;
+}
+
+.x {
+  a: a c b c a c c;
+  b: ("fa",) ();
+  c: true true false true;
+  d: fa fc;
+}
+<===> loaded-by-many/warning
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use map.keys instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+1 | @use "a"; @use "b"; @use "c" as *; @use "sass:meta"; .x { a: a.$v b.$v $v; b: meta.inspect(map-keys(meta.module-functions("a"))) meta.inspect(meta.module-functions("b")); c: meta.function-exists("fa", "a") meta.mixin-exists("ma", "a") meta.function-exists("fa") meta.function-exists("fc"); d: meta.call(meta.get-function("fa", $module: "a")) meta.call(meta.get-function("fc")) }
+  |                                                                                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 1:92  root stylesheet
+
+<===> loaded-by-many/_a.scss
+@use "c"; $v: a c.$v; @function fa() { @return fa } @mixin ma { } .a { b: c }
+<===> loaded-by-many/_b.scss
+@use "c"; @use "a"; $v: b c.$v a.$v; .b { b: c }
+<===> loaded-by-many/_c.scss
+$v: c; @function fc() { @return fc } .c { b: c }
+<===> built-in-names/input.scss
+@use "sass:math" as m; @use "sass:string" as *; @use "sass:map"; @use "sass:list" as l; @use "sass:selector"; @use "sass:color"; @use "sass:meta" as meta-2; a { a: m.$pi m.floor(1.5) quote(a) to-upper-case(b) index("abc", "b") slice("abc", 2) l.nth(1 2, 1) length("abc") insert("abc", "d", 2) unquote("x"); b: selector.append("a", ".b") meta-2.inspect(map.get((a: 1), a)) meta-2.feature-exists("at-error") meta-2.type-of(m.$pi) meta-2.inspect(map-keys(meta-2.module-variables("m"))); c: length("a b") index("a b", "b"); }
+<===> built-in-names/output.css
+a {
+  a: 3.1415926536 1 "a" B 2 "bc" 1 3 "adbc" x;
+  b: a.b 1 true number "e", "pi", "epsilon", "max-safe-integer", "min-safe-integer", "max-number", "min-number";
+  c: 3 3;
+}
+<===> built-in-names/warning
+DEPRECATION WARNING [feature-exists]: The feature-exists() function is deprecated.
+
+More info: https://sass-lang.com/d/feature-exists
+
+  ,
+1 | @use "sass:math" as m; @use "sass:string" as *; @use "sass:map"; @use "sass:list" as l; @use "sass:selector"; @use "sass:color"; @use "sass:meta" as meta-2; a { a: m.$pi m.floor(1.5) quote(a) to-upper-case(b) index("abc", "b") slice("abc", 2) l.nth(1 2, 1) length("abc") insert("abc", "d", 2) unquote("x"); b: selector.append("a", ".b") meta-2.inspect(map.get((a: 1), a)) meta-2.feature-exists("at-error") meta-2.type-of(m.$pi) meta-2.inspect(map-keys(meta-2.module-variables("m"))); c: length("a b") index("a b", "b"); }
+  |                                                                                                                                                                                                                                                                                                                                                                                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 1:373  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use map.keys instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+1 | @use "sass:math" as m; @use "sass:string" as *; @use "sass:map"; @use "sass:list" as l; @use "sass:selector"; @use "sass:color"; @use "sass:meta" as meta-2; a { a: m.$pi m.floor(1.5) quote(a) to-upper-case(b) index("abc", "b") slice("abc", 2) l.nth(1 2, 1) length("abc") insert("abc", "d", 2) unquote("x"); b: selector.append("a", ".b") meta-2.inspect(map.get((a: 1), a)) meta-2.feature-exists("at-error") meta-2.type-of(m.$pi) meta-2.inspect(map-keys(meta-2.module-variables("m"))); c: length("a b") index("a b", "b"); }
+  |                                                                                                                                                                                                                                                                                                                                                                                                                                                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 1:444  root stylesheet
+
+<===> loads-again/input.scss
+@use "sass:meta"; @use "seen"; .x { @include meta.load-css("seen"); @include meta.load-css("rules"); @include meta.load-css("rules", $with: null); } @media screen { @include meta.load-css("rules"); @include meta.load-css("only-media") } @supports (a: b) { .n { @include meta.load-css("rules"); } } a > { @include meta.load-css("only-media") } @include meta.load-css("only-media"); .many, .parents { @include meta.load-css("rules"); c: d }
+<===> loads-again/output.css
+.seen {
+  a: b;
+}
+
+.x .seen {
+  a: b;
+}
+.x {
+  /* one */
+}
+.x .r {
+  a: b; /* two */
+}
+.x .s .r {
+  c: d;
+}
+.x .r.t {
+  e: f;
+}
+@media (a: b) {
+  .x .m {
+    g: h;
+  }
+}
+@media print and (c: d) {
+  .x .m {
+    g: h;
+  }
+}
+@supports (x: y) {
+  .x .sup {
+    i: j;
+  }
+}
+@keyframes k {
+  0% {
+    a: b;
+  }
+  to {
+    c: d;
+  }
+}
+@font-face {
+  src: x;
+}
+@foo bar {
+  .x .q {
+    a: b;
+  }
+}
+.x {
+  @foo;
+}
+@page :first {
+  margin: 1;
+}
+.x a, .x b {
+  c: d;
+}
+.x .ext {
+  e: f;
+}
+.x {
+  /* one */
+}
+.x .r {
+  a: b; /* two */
+}
+.x .s .r {
+  c: d;
+}
+.x .r.t {
+  e: f;
+}
+@media (a: b) {
+  .x .m {
+    g: h;
+  }
+}
+@media print and (c: d) {
+  .x .m {
+    g: h;
+  }
+}
+@supports (x: y) {
+  .x .sup {
+    i: j;
+  }
+}
+@keyframes k {
+  0% {
+    a: b;
+  }
+  to {
+    c: d;
+  }
+}
+@font-face {
+  src: x;
+}
+@foo bar {
+  .x .q {
+    a: b;
+  }
+}
+.x {
+  @foo;
+}
+@page :first {
+  margin: 1;
+}
+.x a, .x b {
+  c: d;
+}
+.x .ext {
+  e: f;
+}
+@media screen {
+  /* one */
+  .r {
+    a: b; /* two */
+  }
+  .s .r {
+    c: d;
+  }
+  .r.t {
+    e: f;
+  }
+}
+@media screen and (a: b) {
+  .m {
+    g: h;
+  }
+}
+@media screen {
+  @supports (x: y) {
+    .sup {
+      i: j;
+    }
+  }
+  @keyframes k {
+    0% {
+      a: b;
+    }
+    to {
+      c: d;
+    }
+  }
+  @font-face {
+    src: x;
+  }
+  @foo bar {
+    .q {
+      a: b;
+    }
+  }
+}
+@media screen {
+  @foo;
+  @page :first {
+    margin: 1;
+  }
+  a, b {
+    c: d;
+  }
+  .ext {
+    e: f;
+  }
+}
+@media screen {
+  .o {
+    a: b;
+  }
+}
+@media screen and (x: y) {
+  .o {
+    c: d;
+  }
+}
+@supports (a: b) {
+  .n {
+    /* one */
+  }
+  .n .r {
+    a: b; /* two */
+  }
+  .n .s .r {
+    c: d;
+  }
+  .n .r.t {
+    e: f;
+  }
+  @media (a: b) {
+    .n .m {
+      g: h;
+    }
+  }
+  @media print and (c: d) {
+    .n .m {
+      g: h;
+    }
+  }
+  @supports (x: y) {
+    .n .sup {
+      i: j;
+    }
+  }
+  @keyframes k {
+    0% {
+      a: b;
+    }
+    to {
+      c: d;
+    }
+  }
+  @font-face {
+    src: x;
+  }
+  @foo bar {
+    .n .q {
+      a: b;
+    }
+  }
+  .n {
+    @foo;
+  }
+  @page :first {
+    margin: 1;
+  }
+  .n a, .n b {
+    c: d;
+  }
+  .n .ext {
+    e: f;
+  }
+}
+@media screen {
+  a > .o {
+    a: b;
+  }
+}
+@media screen and (x: y) {
+  a > .o {
+    c: d;
+  }
+}
+@media print {
+  a > .o {
+    e: f;
+  }
+}
+
+@media screen {
+  .o {
+    a: b;
+  }
+}
+@media screen and (x: y) {
+  .o {
+    c: d;
+  }
+}
+@media print {
+  .o {
+    e: f;
+  }
+}
+.many, .parents {
+  /* one */
+}
+.many .r, .parents .r {
+  a: b; /* two */
+}
+.many .s .r, .parents .s .r {
+  c: d;
+}
+.many .r.t, .parents .r.t {
+  e: f;
+}
+@media (a: b) {
+  .many .m, .parents .m {
+    g: h;
+  }
+}
+@media print and (c: d) {
+  .many .m, .parents .m {
+    g: h;
+  }
+}
+@supports (x: y) {
+  .many .sup, .parents .sup {
+    i: j;
+  }
+}
+@keyframes k {
+  0% {
+    a: b;
+  }
+  to {
+    c: d;
+  }
+}
+@font-face {
+  src: x;
+}
+@foo bar {
+  .many .q, .parents .q {
+    a: b;
+  }
+}
+.many, .parents {
+  @foo;
+}
+@page :first {
+  margin: 1;
+}
+.many a, .many b, .parents a, .parents b {
+  c: d;
+}
+.many .ext, .parents .ext {
+  e: f;
+}
+.many, .parents {
+  c: d;
+}
+<===> loads-again/_seen.scss
+.seen { a: b }
+<===> loads-again/_rules.scss
+@charset "utf-8"; /* one */ .r { a: b; /* two */ .s & { c: d } &.t { e: f } } @media (a: b) { .m { g: h } } @media print and (c: d) { .m { g: h } } @supports (x: y) { .sup { i: j } } @keyframes k { 0% { a: b } to { c: d } } @font-face { src: x } @foo bar { .q { a: b } } @foo; @page :first { margin: 1 } a, b { c: d } %p { e: f } .ext { @extend %p; }
+<===> loads-again/_only-media.scss
+@media screen { .o { a: b } @media (x: y) { .o { c: d } } } @media print { .o { e: f } }
+<===> loads-again/_empty.scss
+$x: 1;
+<===> imported-into-rules/input.scss
+.x { @import "rules"; } @media screen { @import "rules"; .y { @import "rules"; } } .p, .q { @import "rules"; z: z } @supports (a: b) { @import "rules"; }
+<===> imported-into-rules/output.css
+.x {
+  /* one */
+}
+.x .r {
+  a: b;
+}
+.s .x .r {
+  c: d;
+}
+.x a:hover > b {
+  c: d;
+}
+@media (a: b) {
+  .x .m {
+    g: h;
+  }
+}
+@supports (x: y) {
+  .x .sup {
+    i: j;
+  }
+}
+@keyframes k {
+  0% {
+    a: b;
+  }
+}
+@font-face {
+  src: x;
+}
+.root {
+  k: l;
+}
+
+.root-2 {
+  k: l;
+}
+
+.x > .child {
+  m: n;
+}
+@page {
+  .x {
+    margin: 1;
+  }
+}
+
+@media screen {
+  /* one */
+  .r {
+    a: b;
+  }
+  .s .r {
+    c: d;
+  }
+  a:hover > b {
+    c: d;
+  }
+}
+@media screen and (a: b) {
+  .m {
+    g: h;
+  }
+}
+@media screen {
+  @supports (x: y) {
+    .sup {
+      i: j;
+    }
+  }
+  @keyframes k {
+    0% {
+      a: b;
+    }
+  }
+  @font-face {
+    src: x;
+  }
+  .root {
+    k: l;
+  }
+  .root-2 {
+    k: l;
+  }
+  > .child {
+    m: n;
+  }
+  @page {
+    margin: 1;
+  }
+  .y {
+    /* one */
+  }
+  .y .r {
+    a: b;
+  }
+  .s .y .r {
+    c: d;
+  }
+  .y a:hover > b {
+    c: d;
+  }
+}
+@media screen and (a: b) {
+  .y .m {
+    g: h;
+  }
+}
+@media screen {
+  @supports (x: y) {
+    .y .sup {
+      i: j;
+    }
+  }
+  @keyframes k {
+    0% {
+      a: b;
+    }
+  }
+  @font-face {
+    src: x;
+  }
+  .root {
+    k: l;
+  }
+  .root-2 {
+    k: l;
+  }
+  .y > .child {
+    m: n;
+  }
+  @page {
+    .y {
+      margin: 1;
+    }
+  }
+}
+.p, .q {
+  /* one */
+}
+.p .r, .q .r {
+  a: b;
+}
+.s .p .r, .s .q .r {
+  c: d;
+}
+.p a:hover > b, .q a:hover > b {
+  c: d;
+}
+@media (a: b) {
+  .p .m, .q .m {
+    g: h;
+  }
+}
+@supports (x: y) {
+  .p .sup, .q .sup {
+    i: j;
+  }
+}
+@keyframes k {
+  0% {
+    a: b;
+  }
+}
+@font-face {
+  src: x;
+}
+.root {
+  k: l;
+}
+
+.root-2 {
+  k: l;
+}
+
+.p > .child, .q > .child {
+  m: n;
+}
+@page {
+  .p, .q {
+    margin: 1;
+  }
+}
+.p, .q {
+  z: z;
+}
+
+@supports (a: b) {
+  /* one */
+  .r {
+    a: b;
+  }
+  .s .r {
+    c: d;
+  }
+  a:hover > b {
+    c: d;
+  }
+  @media (a: b) {
+    .m {
+      g: h;
+    }
+  }
+  @supports (x: y) {
+    .sup {
+      i: j;
+    }
+  }
+  @keyframes k {
+    0% {
+      a: b;
+    }
+  }
+  @font-face {
+    src: x;
+  }
+  .root {
+    k: l;
+  }
+  .root-2 {
+    k: l;
+  }
+  > .child {
+    m: n;
+  }
+  @page {
+    margin: 1;
+  }
+}
+<===> imported-into-rules/warning
+DEPRECATION WARNING [import]: Sass @import rules are deprecated and will be removed in Dart Sass 3.0.0.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+1 | .x { @import "rules"; } @media screen { @import "rules"; .y { @import "rules"; } } .p, .q { @import "rules"; z: z } @supports (a: b) { @import "rules"; }
+  |              ^^^^^^^
+  '
+    input.scss 1:14  root stylesheet
+
+DEPRECATION WARNING [import]: Sass @import rules are deprecated and will be removed in Dart Sass 3.0.0.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+1 | .x { @import "rules"; } @media screen { @import "rules"; .y { @import "rules"; } } .p, .q { @import "rules"; z: z } @supports (a: b) { @import "rules"; }
+  |                                                 ^^^^^^^
+  '
+    input.scss 1:49  root stylesheet
+
+DEPRECATION WARNING [import]: Sass @import rules are deprecated and will be removed in Dart Sass 3.0.0.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+1 | .x { @import "rules"; } @media screen { @import "rules"; .y { @import "rules"; } } .p, .q { @import "rules"; z: z } @supports (a: b) { @import "rules"; }
+  |                                                                       ^^^^^^^
+  '
+    input.scss 1:71  root stylesheet
+
+DEPRECATION WARNING [import]: Sass @import rules are deprecated and will be removed in Dart Sass 3.0.0.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+1 | .x { @import "rules"; } @media screen { @import "rules"; .y { @import "rules"; } } .p, .q { @import "rules"; z: z } @supports (a: b) { @import "rules"; }
+  |                                                                                                     ^^^^^^^
+  '
+    input.scss 1:101  root stylesheet
+
+DEPRECATION WARNING [import]: Sass @import rules are deprecated and will be removed in Dart Sass 3.0.0.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+1 | .x { @import "rules"; } @media screen { @import "rules"; .y { @import "rules"; } } .p, .q { @import "rules"; z: z } @supports (a: b) { @import "rules"; }
+  |                                                                                                                                                ^^^^^^^
+  '
+    input.scss 1:144  root stylesheet
+
+DEPRECATION WARNING [bogus-combinators]: The selector "> .child" is invalid CSS.
+This will be an error in Dart Sass 2.0.0.
+
+More info: https://sass-lang.com/d/bogus-combinators
+
+  ,
+1 | /* one */ .r { a: b; .s & { c: d } } a:hover > b { c: d } @media (a: b) { .m { g: h } } @supports (x: y) { .sup { i: j } } @keyframes k { 0% { a: b } } @font-face { src: x } @at-root .root { k: l } @at-root { .root-2 { k: l } } > .child { m: n } @page { margin: 1 }
+  |                                                                                                                                                                                                                                     ^^^^^^^^
+  '
+    _rules.scss 1:229  @import
+    input.scss 1:49    root stylesheet
+
+DEPRECATION WARNING [bogus-combinators]: The selector "> .child" is invalid CSS.
+This will be an error in Dart Sass 2.0.0.
+
+More info: https://sass-lang.com/d/bogus-combinators
+
+  ,
+1 | /* one */ .r { a: b; .s & { c: d } } a:hover > b { c: d } @media (a: b) { .m { g: h } } @supports (x: y) { .sup { i: j } } @keyframes k { 0% { a: b } } @font-face { src: x } @at-root .root { k: l } @at-root { .root-2 { k: l } } > .child { m: n } @page { margin: 1 }
+  |                                                                                                                                                                                                                                     ^^^^^^^^
+  '
+    _rules.scss 1:229  @import
+    input.scss 1:144   root stylesheet
+
+<===> imported-into-rules/_rules.scss
+/* one */ .r { a: b; .s & { c: d } } a:hover > b { c: d } @media (a: b) { .m { g: h } } @supports (x: y) { .sup { i: j } } @keyframes k { 0% { a: b } } @font-face { src: x } @at-root .root { k: l } @at-root { .root-2 { k: l } } > .child { m: n } @page { margin: 1 }

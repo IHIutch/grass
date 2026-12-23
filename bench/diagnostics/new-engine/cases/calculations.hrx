@@ -103,3 +103,61 @@ a {
   c: own-round 1.5;
   d: calc(2px + 1%);
 }
+<===> calculations-many/input.scss
+@use "sass:math"; $x: 1px; $y: 2%; $s: unquote("a + b"); $q: calc(1px + 2%);
+a { a: calc(1px) calc(1px + 2px) calc(1px + 2%) calc(1px - 2%) calc(1px - -2%) calc(1px + -2%) calc(2 * 3px) calc(2 * (1px + 2%)) calc((1px + 2%) * 2) calc(1px + 2% + 3px) calc(1px - (2% + 3px)) calc(1px - (2% - 3px)) calc(1px + (2% + 3px)) calc((1px + 2%) / 2) calc(1px / 2) calc(1px * 2 / 4) calc(100% / 3) calc(1px * (2 * 3)) calc(2 / (3 * 1em / 1px)); b: calc($x + $y) calc($x * 2) calc(#{$x} + 2%) calc(#{$x + 1px} + #{$y}) calc(#{$s}) calc(#{$s} * 2) calc(2 * #{$s}) calc($q + 1px) calc($q * 2) calc(2 * $q) calc($q - $q) calc((#{$s}) * 2); c: calc(var(--a)) calc(var(--a) + 1px) calc(var(--a) * 2) calc((var(--a)) * 2) calc(1px * var(--a)) calc(1px + var(--a) + 2px) calc(-1 * var(--a)) calc(a) calc(a + b) calc(a b) calc(var(--a) var(--b)) calc(env(x) + 1px) calc(foo(1) + 1px); d: calc(pi) calc(e * 1px) calc(infinity) calc(-infinity * 1px) calc(NaN) calc(1px / 0) calc(PI) calc(infinity * 1%) calc(1 / 0 * 1em); }
+b { a: calc(calc(1px + 2%)) calc(calc(1px + 2%) * 2) calc(max(1px, 2%) + 3px) calc(min(1px, 2px) + 2%) max(1px, 2px + 1%) min(1px + 2px, 4px) max(1px, 2em, 3px) clamp(1px, 2%, 3px) clamp(1px, 2px, 3px) clamp(var(--a), 1px, 2px) clamp(1px + 1%, 2em, 3px) max(calc(1px + 1%), 2px) min($x, $y) max($x...) max(1px 2px...) min(#{$x}, 2px) max(#{$s}, 1px) max(1, 2) max(1 + 1, 3); } c { a: calc(1px*2) calc( 1px + 2% ) }
+d { a: CALC(1px + 2%) Max(1px, 2%) -webkit-calc(1px + 2%) -webkit-calc(1px + #{$x}) calc-size(auto, size) calc-size(max-content, size * 2) hypot(1px, 2px) sqrt(4) pow(2, 3) mod(5, 3) round(1.5) abs(-1) sign(-1) exp(0) sin(0) atan2(1, 1) log(1) rem(5, 3) calc(sqrt(4) * 1px) calc(1px + abs(-2px)) calc(round(1.5px, 1px)) calc(sin(30deg) * 1px) calc(1px + round(up, 1.5px, 1px)); }
+<===> calculations-many/output.css
+a {
+  a: 1px 3px calc(1px + 2%) calc(1px - 2%) calc(1px + 2%) calc(1px - 2%) 6px calc(2 * (1px + 2%)) calc((1px + 2%) * 2) calc(1px + 2% + 3px) calc(1px - (2% + 3px)) calc(1px - (2% - 3px)) calc(1px + 2% + 3px) calc((1px + 2%) / 2) 0.5px 0.5px 33.3333333333% 6px calc(0.6666666667px / 1em);
+  b: calc(1px + 2%) 2px calc(1px + 2%) calc(2px + 2%) calc(a + b) calc(a + b * 2) calc(2 * a + b) calc(1px + 2% + 1px) calc((1px + 2%) * 2) calc(2 * (1px + 2%)) calc(1px + 2% - (1px + 2%)) calc((a + b) * 2);
+  c: calc(var(--a)) calc(var(--a) + 1px) calc(var(--a) * 2) calc((var(--a)) * 2) calc(1px * var(--a)) calc(1px + var(--a) + 2px) calc(-1 * var(--a)) calc(a) calc(a + b) calc(a b) calc(var(--a) var(--b)) calc(env(x) + 1px) calc(foo(1) + 1px);
+  d: 3.1415926536 2.7182818285px calc(infinity) calc(-infinity * 1px) calc(NaN) calc(infinity * 1px) 3.1415926536 calc(infinity * 1%) calc(infinity * 1em);
+}
+
+b {
+  a: calc(1px + 2%) calc((1px + 2%) * 2) calc(max(1px, 2%) + 3px) calc(1px + 2%) max(1px, 2px + 1%) 3px max(1px, 2em, 3px) clamp(1px, 2%, 3px) 2px clamp(var(--a), 1px, 2px) clamp(1px + 1%, 2em, 3px) max(1px + 1%, 2px) min(1px, 2%) 1px 2px min(1px, 2px) max(a + b, 1px) 2 3;
+}
+
+c {
+  a: 2px calc(1px + 2%);
+}
+
+d {
+  a: calc(1px + 2%) max(1px, 2%) -webkit-calc(1px + 2%) -webkit-calc(1px + 1px) calc-size(auto, size) calc-size(max-content, size * 2) 2.2360679775px 2 8 2 2 1 -1 1 0 45deg 0 2 2px 3px 2px 0.5px 3px;
+}
+<===> calculations-many/warning
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use string.unquote instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+1 | @use "sass:math"; $x: 1px; $y: 2%; $s: unquote("a + b"); $q: calc(1px + 2%);
+  |                                        ^^^^^^^^^^^^^^^^
+  '
+    input.scss 1:40  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use math.max instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+3 | b { a: calc(calc(1px + 2%)) calc(calc(1px + 2%) * 2) calc(max(1px, 2%) + 3px) calc(min(1px, 2px) + 2%) max(1px, 2px + 1%) min(1px + 2px, 4px) max(1px, 2em, 3px) clamp(1px, 2%, 3px) clamp(1px, 2px, 3px) clamp(var(--a), 1px, 2px) clamp(1px + 1%, 2em, 3px) max(calc(1px + 1%), 2px) min($x, $y) max($x...) max(1px 2px...) min(#{$x}, 2px) max(#{$s}, 1px) max(1, 2) max(1 + 1, 3); } c { a: calc(1px*2) calc( 1px + 2% ) }
+  |                                                                                                                                                                                                                                                                                                    ^^^^^^^^^^
+  '
+    input.scss 3:292  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use math.max instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+3 | b { a: calc(calc(1px + 2%)) calc(calc(1px + 2%) * 2) calc(max(1px, 2%) + 3px) calc(min(1px, 2px) + 2%) max(1px, 2px + 1%) min(1px + 2px, 4px) max(1px, 2em, 3px) clamp(1px, 2%, 3px) clamp(1px, 2px, 3px) clamp(var(--a), 1px, 2px) clamp(1px + 1%, 2em, 3px) max(calc(1px + 1%), 2px) min($x, $y) max($x...) max(1px 2px...) min(#{$x}, 2px) max(#{$s}, 1px) max(1, 2) max(1 + 1, 3); } c { a: calc(1px*2) calc( 1px + 2% ) }
+  |                                                                                                                                                                                                                                                                                                               ^^^^^^^^^^^^^^^
+  '
+    input.scss 3:303  root stylesheet
+

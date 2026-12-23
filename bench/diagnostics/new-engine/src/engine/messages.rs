@@ -340,26 +340,11 @@ impl Engine<'_> {
         places.get(part as usize).map_or(Span(0, 0), |p| p[extent as usize])
     }
 
-    /// What tells a message about a selector from others. Dart Sass repeats
-    /// these messages for the next rule, except those about a single place that
-    /// white space follows, because it cannot compare the other places. `now`
-    /// tells the rules apart.
-    fn says_again(&self, marks: &Marks, text: &str, now: usize) -> u64 {
-        match marks.place {
-            Place::Source(span) if marks.others.is_empty() && self.files.sources.after(span.1).starts_with([' ', '\t', '\n', '\r']) => {
-                hash_bytes(text.as_bytes())
-            }
-            _ if marks.others.is_empty() => hash_bytes(format!("{now} {text}").as_bytes()),
-            _ => self.said.seen.len() as u64,
-        }
-    }
-
     /// Warns about combinators in wrong places in the selector of a rule that
     /// ends.
     #[cold]
     pub(super) fn say_bogus(&mut self, rule: u32) -> R<()> {
         let Some((first, comments)) = self.sheet.first_in(rule) else { return Ok(()) };
-        let now = self.said.seen.len();
         for BogusPart { text, kind, born } in self.sheet.bogus_parts(&mut self.v, rule)? {
             let error = "This will be an error in Dart Sass 2.0.0.\n\nMore info: https://sass-lang.com/d/bogus-combinators";
             let (start, end) = (text.starts_with(['>', '+', '~']), text.trim_end().ends_with(['>', '+', '~']));
@@ -379,7 +364,7 @@ impl Engine<'_> {
                      rules. It will be omitted from the generated CSS.\n{error}"
                 )
             };
-            let id = self.says_again(&marks, &text, now);
+            let id = self.said.seen.len() as u64;
             self.say(Some(Deprecation::BogusCombinators), marks, id, |_| text);
         }
         Ok(())
@@ -413,7 +398,6 @@ impl Engine<'_> {
 
     #[cold]
     fn say_extender(&mut self, rule: u32, at: Span) -> R<()> {
-        let now = self.said.seen.len();
         for BogusPart { text, kind, born } in self.sheet.bogus_extenders(&mut self.v, rule)? {
             let how = if kind == Bogus::Useless { "can't" } else { "shouldn't" };
             let marks = Marks::with(self.place_of_part(born), "invalid selector", vec![(Place::Source(at), "@extend rule".to_owned())]);
@@ -421,7 +405,7 @@ impl Engine<'_> {
                 "The selector \"{text}\" is invalid CSS and {how} be an extender.\nThis will be an error in Dart Sass \
                  2.0.0.\n\nMore info: https://sass-lang.com/d/bogus-combinators"
             );
-            let id = self.says_again(&marks, &text, now);
+            let id = self.said.seen.len() as u64;
             self.say(Some(Deprecation::BogusCombinators), marks, id, |_| text);
         }
         Ok(())

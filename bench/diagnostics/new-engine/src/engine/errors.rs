@@ -193,7 +193,9 @@ impl<'a> Engine<'a> {
                 ("extension", others)
             }
         };
-        let others = others.into_iter().map(|(span, label)| (Place::Source(span), label.to_owned())).collect();
+        // Dart Sass keeps one label for each place, the last one.
+        let last = |(i, other): &(usize, &(Span, &str))| others[i + 1..].iter().all(|o| o.0 != other.0);
+        let others = others.iter().enumerate().filter(last).map(|(_, o)| (Place::Source(o.0), o.1.to_owned())).collect();
         e.clash = None;
         e.marks = Some(Marks::with(about, label, others));
         e

@@ -2205,18 +2205,7 @@ impl<'a> Engine<'a> {
 
     /// Appends the call `e` of a function Sass does not know.
     fn append_plain_call(&mut self, name: u32, args: &Args, e: u32) -> R<()> {
-        self.append_unknown_call(name, args).map_err(|mut error| {
-            let span = self.ast.expr_spans[e as usize];
-            match &mut error.marks {
-                Some(marks) if error.message.ends_with("isn't a valid CSS value.") => {
-                    marks.label = Some("value".to_owned());
-                    marks.others =
-                        vec![(Place::Source(span), "unknown function treated as plain CSS".to_owned())];
-                }
-                _ => error = located(error, span),
-            }
-            error
-        })
+        self.append_unknown_call(name, args).map_err(|error| not_plain(error, self.ast.expr_spans[e as usize]))
     }
 
     fn append_unknown_call(&mut self, name: u32, args: &Args) -> R<()> {
@@ -2265,12 +2254,9 @@ impl<'a> Engine<'a> {
             }
             let mut buf = self.v.text(f & !PLAIN).as_bytes().to_vec();
             buf.push(b'(');
-            for (i, &v) in list.pos.iter().enumerate() {
-                if i > 0 {
-                    put(&mut buf, b", ");
-                }
-                self.v.write(&mut buf, v, Form::Css, true)?;
-            }
+            // Dart Sass writes the arguments as a single list.
+            let all = self.v.arg_list(&list.pos, list.sep.unwrap_or(Sep::Comma), false, NO_KEYWORDS);
+            self.v.write(&mut buf, all, Form::Css, true).map_err(|e| not_plain(e, at))?;
             buf.push(b')');
             let text = String::from_utf8(buf).unwrap();
             return Ok(self.v.str(false, &text));
@@ -2698,6 +2684,18 @@ impl<'a> Engine<'a> {
         let v = self.expr(e)?;
         Ok(self.v.unslash(v))
     }
+}
+
+/// Labels an error about an argument of a function Sass does not know, which was
+/// called at `span`.
+fn not_plain(mut error: Box<Error>, span: Span) -> Box<Error> {
+    if !error.message.ends_with("isn't a valid CSS value.") {
+        return located(error, span);
+    }
+    let marks = error.marks.get_or_insert_with(|| Marks::at(span));
+    marks.label = Some("value".to_owned());
+    marks.others = vec![(Place::Source(span), "unknown function treated as plain CSS".to_owned())];
+    error
 }
 
 /// The value of a custom property on one line, as compressed CSS has it.

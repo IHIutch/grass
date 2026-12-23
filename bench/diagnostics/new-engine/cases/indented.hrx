@@ -486,3 +486,616 @@ input.sass:29 DEBUG: 3
 WARNING: x
     input.sass 30:1  root stylesheet
 
+<===> everything/input.sass
+@use "sass:math"
+$a: 1
+$map: (a: 1, b: 2)
+$long: 1 + 2 +
+  3
+=mix($x, $y: 2)
+  a: $x $y
+  @content
+@mixin other
+  b: c
+@function f($x)
+  @if $x > 1
+    @return big
+  @else if $x == 1
+    @return one
+  @else
+    @return small
+// silent
+  still silent
+    deeper
+/* loud
+  still loud
+    deeper #{1 + 1}
+/* closed */
+.a
+  +mix(1)
+    c: d
+  +other
+  @include mix(1, 3)
+  b: f(2) f(1) f(0)
+  &:hover
+    c: d
+  .b,
+  .c
+    d: e
+  > .d
+    f: g
+  :pseudo &
+    a: b
+  font:
+    family: x
+    size: $a
+  margin: 0
+    left: 1px
+  --custom: a b
+  --custom-2: {a: b}
+  @media screen
+    e: f
+  /* comment
+  // silent
+  g: h // after
+  i: j /* after */
+  a:hover
+    k: l
+  a: hover
+%place
+  m: n
+.e
+  @extend %place
+@each $k, $v in $map
+  .#{$k}
+    v: $v
+@for $i from 1 through 2
+  .f#{$i}
+    a: $i
+@while $a < 3
+  $a: $a + 1
+.g
+  a: $a
+
+  b: c
+
+
+.h
+  a: b
+@media screen and (a: b), print
+  .i
+    a: b
+@supports (a: b)
+  .j
+    a: b
+@font-face
+  font-family: x
+@at-root .k
+  a: b
+@foo bar
+@foo bar
+  .l
+    a: b
+@keyframes k
+  from
+    a: b
+  50%, 60%
+    a: b
+@import a.css
+@import "b.css", url(c)
+@debug 1
+@warn "x"
+*
+  a: b
+[a=b]
+  a: b
+#id
+  a: b
++ .m
+  a: b
+.empty
+.n
+  a: b
+  $b: 1
+  c: $b !important
+<===> everything/output.css
+/* loud
+ * still loud
+ *  deeper 2 */
+/* closed */
+@import "a.css";
+@import "b.css";
+@import url(c);
+.a {
+  a: 1 2;
+  c: d;
+  b: c;
+  a: 1 3;
+  b: big one small;
+}
+.a:hover {
+  c: d;
+}
+.a .b,
+.a .c {
+  d: e;
+}
+.a > .d {
+  f: g;
+}
+:pseudo .a {
+  a: b;
+}
+.a {
+  font-family: x;
+  font-size: 1;
+  margin: 0;
+  margin-left: 1px;
+  --custom: a b;
+  --custom-2: {a: b};
+}
+@media screen {
+  .a {
+    e: f;
+  }
+}
+.a {
+  /* comment */
+  g: h;
+  i: j;
+}
+.a a:hover {
+  k: l;
+}
+.a {
+  a: hover;
+}
+
+.e {
+  m: n;
+}
+
+.a {
+  v: 1;
+}
+
+.b {
+  v: 2;
+}
+
+.f1 {
+  a: 1;
+}
+
+.f2 {
+  a: 2;
+}
+
+.g {
+  a: 3;
+  b: c;
+}
+
+.h {
+  a: b;
+}
+
+@media screen and (a: b), print {
+  .i {
+    a: b;
+  }
+}
+@supports (a: b) {
+  .j {
+    a: b;
+  }
+}
+@font-face {
+  font-family: x;
+}
+.k {
+  a: b;
+}
+
+@foo bar;
+@foo bar {
+  .l {
+    a: b;
+  }
+}
+@keyframes k {
+  from {
+    a: b;
+  }
+  50%, 60% {
+    a: b;
+  }
+}
+* {
+  a: b;
+}
+
+[a=b] {
+  a: b;
+}
+
+#id {
+  a: b;
+}
+
++ .m {
+  a: b;
+}
+
+.n {
+  a: b;
+  c: 1 !important;
+}
+<===> everything/warning
+WARNING: This selector doesn't have any properties and won't be rendered.
+
+    ,
+107 | .empty
+    | ^^^^^^
+    '
+    input.sass 107:1  root stylesheet
+
+input.sass:97 DEBUG: 1
+WARNING: x
+    input.sass 98:1  root stylesheet
+
+DEPRECATION WARNING [bogus-combinators]: The selector "+ .m" is invalid CSS.
+This will be an error in Dart Sass 2.0.0.
+
+More info: https://sass-lang.com/d/bogus-combinators
+
+    ,
+105 | + .m
+    | ^^^^
+    '
+    input.sass 105:1  root stylesheet
+
+<===> multiline/input.sass
+$list: (1,
+  2,
+  3)
+.a
+  b: foo(1,
+    2)
+  c: [1
+    2]
+  d: 1 +
+    2
+  @include m($a: 1,
+    $b: 2)
+  e: "a" +
+    "b"
+=m($a,
+  $b)
+  f: $a $b
+<===> multiline/error
+Error: Undefined mixin.
+   ,
+11 | /   @include m($a: 1,
+12 | \     $b: 2)
+   '
+  input.sass 11:3  root stylesheet
+<===> multiline-valid/input.sass
+=m($a,
+  $b)
+  f: $a $b
+$list: (1,
+  2,
+  3)
+.a
+  b: foo(1,
+    2) $list
+  @include m($a: 1,
+    $b: 2)
+  @include m((
+    1
+  ), 2)
+.b,
+.c
+  d: e
+@media screen, print
+  .d
+    e: f
+@function g($a: 1,
+  $b: 2)
+  @return $a
+.e
+  f: g(
+    2
+  )
+<===> multiline-valid/output.css
+.a {
+  b: foo(1, 2) 1, 2, 3;
+  f: 1 2;
+  f: 1 2;
+}
+
+.b,
+.c {
+  d: e;
+}
+
+@media screen, print {
+  .d {
+    e: f;
+  }
+}
+.e {
+  f: 2;
+}
+<===> comments/input.sass
+/* one
+/* two
+ * three
+   four
+
+   five
+.a
+  /* six
+     seven
+  b: c
+  // eight
+     nine
+  //ten
+  d: e
+    /* odd
+// eleven
+
+  twelve
+/* */
+/*
+  thirteen
+  fourteen
+/**
+ * fifteen
+ */
+.b /* sixteen */
+  c: d
+//
+/*#{1 + 1}
+.c // seventeen
+  d: e
+<===> comments/output.css
+/* one */
+/* two
+ * * three
+ * four
+ *
+ * five */
+.a {
+  /* six
+  * seven */
+  b: c;
+  d: e;
+  /* odd */
+}
+
+/* */
+/* thirteen
+ * fourteen */
+/**
+ * * fifteen
+ * */
+.b {
+  c: d;
+}
+
+/*2 */
+.c {
+  d: e;
+}
+<===> comments-simple/input.sass
+/* one
+/* two
+ * three
+   four
+
+   five
+.a
+  /* six
+     seven
+  b: c
+  // eight
+     nine
+  //ten
+  d: e
+// eleven
+
+  twelve
+/* */
+/*
+  thirteen
+  fourteen
+/*#{1 + 1}
+.c // seventeen
+  d: e
+<===> comments-simple/output.css
+/* one */
+/* two
+ * * three
+ * four
+ *
+ * five */
+.a {
+  /* six
+  * seven */
+  b: c;
+  d: e;
+}
+
+/* */
+/* thirteen
+ * fourteen */
+/*2 */
+.c {
+  d: e;
+}
+<===> with-semicolons/input.sass
+$a: 1;
+.a
+  b: $a;
+  c: d
+<===> with-semicolons/output.css
+.a {
+  b: 1;
+  c: d;
+}
+<===> with-braces/input.sass
+.a { b: c }
+<===> with-braces/error
+Error: Expected newline.
+  ,
+1 | .a { b: c }
+  |    ^
+  '
+  input.sass 1:4  root stylesheet
+<===> windows-lines/input.sass
+.a
+	b: c
+	.b
+		d: e
+
+	f: g
+<===> windows-lines/output.css
+.a {
+  b: c;
+}
+.a .b {
+  d: e;
+}
+.a {
+  f: g;
+}
+<===> error-after-declaration/input.sass
+.a
+  b: c
+    d: e
+      f
+<===> error-after-declaration/error
+Error: expected ":".
+  ,
+4 |       f
+  |        ^
+  '
+  input.sass 4:8  root stylesheet
+<===> error-control/input.sass
+@if true a
+  b: c
+<===> error-control/error
+Error: Expected identifier.
+  ,
+2 |   b: c
+  |     ^
+  '
+  input.sass 2:5  root stylesheet
+<===> error-control/warning
+WARNING: This selector doesn't have any properties and won't be rendered.
+
+  ,
+2 |   b: c
+  |   ^^^^
+  '
+    input.sass 2:3  root stylesheet
+
+<===> error-include/input.sass
+.a
+  +
+<===> error-include/output.css
+<===> error-include/warning
+WARNING: This selector doesn't have any properties and won't be rendered.
+
+  ,
+2 |   +
+  |   ^
+  '
+    input.sass 2:3  root stylesheet
+
+<===> error-mixin/input.sass
+=
+  a: b
+<===> error-mixin/error
+Error: Expected newline.
+  ,
+2 |   a: b
+  |    ^
+  '
+  input.sass 2:4  root stylesheet
+<===> error-custom/input.sass
+.a
+  --b: {
+    c: d
+  }
+<===> error-custom/output.css
+.a {
+  --b: {
+    c: d
+  };
+}
+<===> error-paren/input.sass
+.a
+  b: (1, 2
+  c: d
+<===> error-paren/error
+Error: expected ")".
+  ,
+3 |   c: d
+  |    ^
+  '
+  input.sass 3:4  root stylesheet
+<===> error-unknown/input.sass
+.a
+  b: $x
+<===> error-unknown/error
+Error: Undefined variable.
+  ,
+2 |   b: $x
+  |      ^^
+  '
+  input.sass 2:6  root stylesheet
+<===> error-colon/input.sass
+.a
+  b
+<===> error-colon/output.css
+<===> error-colon/warning
+WARNING: This selector doesn't have any properties and won't be rendered.
+
+  ,
+2 |   b
+  |   ^
+  '
+    input.sass 2:3  root stylesheet
+
+<===> error-in-comment/input.sass
+/* #{$x}
+<===> error-in-comment/error
+Error: Undefined variable.
+  ,
+1 | /* #{$x}
+  |      ^^
+  '
+  input.sass 1:6  root stylesheet
+<===> error-each/input.sass
+@each $a 1 2
+  a: b
+<===> error-each/error
+Error: Expected "in".
+  ,
+1 | @each $a 1 2
+  |          ^
+  '
+  input.sass 1:10  root stylesheet
+<===> error-use/input.sass
+.a
+  @use "sass:math"
+<===> error-use/error
+Error: This at-rule is not allowed here.
+  ,
+2 |   @use "sass:math"
+  |   ^^^^^^^^^^^^^^^^
+  '
+  input.sass 2:3  root stylesheet

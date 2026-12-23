@@ -292,3 +292,215 @@ b {
   g: 1, 2;
   i: "" "";
 }
+<===> maps-merged/input.scss
+@use "sass:map"; @use "sass:list"; @use "sass:meta";
+a { b: meta.inspect(map.deep-merge((a: ()), (a: (b: 1)))) meta.inspect(map.deep-merge((a: (b: 1)), (a: ()))); c: meta.inspect(map.deep-merge((a: 1), (a: ()))) meta.inspect(map.deep-merge((a: (b: 1)), (a: 2))) meta.inspect(map.deep-merge((a: 1), (a: (b: 2)))); d: meta.inspect(map.deep-merge((), (a: 1))) meta.inspect(map.deep-merge((a: 1), ())); e: meta.inspect(map.deep-merge((a: (b: (c: 1, d: 2))), (a: (b: (d: 3, e: 4), f: 5)))); }
+b { a: meta.inspect(map.deep-remove((a: (b: (c: 1, d: 2))), a, b, c)) meta.inspect(map.deep-remove((a: (b: 1)), x, b)) meta.inspect(map.deep-remove((a: (b: 1)), a, x)) meta.inspect(map.deep-remove((a: 1), a, b)) meta.inspect(map.deep-remove((a: 1, b: 2), a)) meta.inspect(map.deep-remove((a: (b: (c: 1))), a, x, c)); }
+c { a: (a: 1) == (a: 1, b: 2) (a: 1, b: 2) == (a: 1) (a: 1, b: 2) == (b: 2, a: 1) (a: 1) == (a: 2) (a: 1) == (b: 1) map.remove((a: 1), a) == (1 2) map.remove((a: 1), a) == () () == map.remove((a: 1), a) (1 2) == map.remove((a: 1), a); }
+d { a: meta.inspect(map.set((a: 1), b, 2)) meta.inspect(map.set((a: (b: 1)), a, b, 2)) meta.inspect(map.set((a: 1), a, b, 2)) meta.inspect(map.set((), a, b, c, 2)) meta.inspect(map.merge((a: (b: 1)), a, (c: 2))) meta.inspect(map.merge((a: 1), a, (c: 2))) meta.inspect(map.merge((a: 1), x, y, (c: 2))); b: map.get((a: (b: 1)), a, b) meta.inspect(map.get((a: 1), a, b)) map.has-key((a: (b: 1)), a, b) map.has-key((a: 1), a, b) map.has-key((a: 1), b); }
+e { a: meta.inspect(map.remove((a: 1, b: 2, c: 3), c, a, x)); b: meta.inspect(map.keys(())) meta.inspect(map.values((a: 1))) meta.inspect(map.keys((a: 1, b: 2))) list.separator(map.keys((a: 1))); }
+$many: (a: 1, b: 2, c: 3, d: 4, e: 5, f: 6, g: 7, h: 8, i: 9, j: 10, k: 11, l: 12, m: 13, n: 14, o: 15, p: 16, q: 17, r: 18, s: 19);
+f { a: map.get($many, s) map.get($many, a) meta.inspect(map.get($many, z)) list.length($many); $many: map.merge($many, (s: 20, t: 21, a: 0)); b: map.get($many, s) map.get($many, t) map.get($many, a) list.length($many); $many: map.remove($many, b, s); c: meta.inspect($many); d: meta.inspect(map.get($many, b)) map.get($many, t); }
+g { a: map.get((1px: a, 1: b, "x": c, null: d, true: e, (1 2): f, #f00: g), x) map.get((1px: a, 1: b), 1) map.get((1: a), 1.0) map.get((null: d), null) map.get(((1 2): f), 1 2) map.get((#f00: g), red) map.get((1in: g), 96px) meta.inspect(map.get((1: g), 1px)); }
+<===> maps-merged/output.css
+a {
+  b: (a: (b: 1)) (a: (b: 1));
+  c: (a: ()) (a: 2) (a: (b: 2));
+  d: (a: 1) (a: 1);
+  e: (a: (b: (c: 1, d: 3, e: 4), f: 5));
+}
+
+b {
+  a: (a: (b: (d: 2))) (a: (b: 1), x: null) (a: (b: 1)) (a: 1) (b: 2) (a: (b: (c: 1), x: null));
+}
+
+c {
+  a: false false true false false false true true false;
+}
+
+d {
+  a: (a: 1, b: 2) (a: (b: 2)) (a: (b: 2)) (a: (b: (c: 2))) (a: (b: 1, c: 2)) (a: (c: 2)) (a: 1, x: (y: (c: 2)));
+  b: 1 null true false false;
+}
+
+e {
+  a: (b: 2);
+  b: () (1,) a, b comma;
+}
+
+f {
+  a: 19 1 null 19;
+  b: 20 21 0 20;
+  c: (a: 0, c: 3, d: 4, e: 5, f: 6, g: 7, h: 8, i: 9, j: 10, k: 11, l: 12, m: 13, n: 14, o: 15, p: 16, q: 17, r: 18, t: 21);
+  d: null 21;
+}
+
+g {
+  a: c b a d f g g null;
+}
+<===> lists-changed/input.scss
+@use "sass:list"; @use "sass:meta";
+a { b: list.append((), 1) list.append(1, 2) list.append(1 2, 3) list.append((1, 2), 3) list.append([1], 2) list.append((), 1, comma) meta.inspect(list.append((), 1, comma)) list.append((a: 1), 2) list.append(1 2, 3, comma) list.append((1, 2), 3, space) list.append(1 2, 3, slash) list.append(1 2, 3, auto) meta.inspect(list.append(1, ())); }
+b { a: list.join(1, 2) list.join(1 2, (3, 4)) list.join((1, 2), 3 4) list.join((), (3, 4)) list.join((1, 2), ()) list.join(1, (2, 3)) list.join([1], 2) list.join(1, [2]) list.join([1 2], [3], comma) list.join(1, 2, $bracketed: true) list.join([1], 2, $bracketed: false) list.join(1, 2, $bracketed: null) list.join((a: 1), (b: 2)) list.join(1 2, list.slash(3, 4)) meta.inspect(list.join((), ())) meta.inspect(list.join(1, 2, comma, true)); }
+c { a: list.set-nth(1 2 3, 2, x) list.set-nth((1, 2, 3), -1, x) list.set-nth([1], 1, 2) meta.inspect(list.set-nth((a: 1, b: 2), 1, x)) list.set-nth(1, 1, 2); b: list.nth(1 2 3, -3) list.nth((a: 1), 1) list.nth(1, 1); c: list.index(1 2 3, 2) meta.inspect(list.index(1 2, 3)) list.index((a: 1, b: 2), b 2) list.index(a, a) list.index(1 1px, 1px); }
+d { a: list.zip(1 2 3, a b) meta.inspect(list.zip()) meta.inspect(list.zip(1 2, ())) list.zip(1 2, a b, (x: y, z: w)); b: list.separator(1 2) list.separator((1, 2)) list.separator(1) list.separator(()) list.separator((1,)) list.separator(list.slash(1, 2)) list.separator((a: 1)); c: list.is-bracketed([1]) list.is-bracketed(1) list.is-bracketed([]); d: list.length(1) list.length(()) list.length((a: 1, b: 2)) list.length([]) list.length((1,)); }
+e { a: 1 2 == (1, 2) [1 2] == (1 2) (1, 2) == (1, 2) () == [] (1,) == (1,) (1 2) == (1 2 3) [] == [] (1 2) == 1 1 == (1,); b: 1 (2 3) (4, 5) [6 [7]]; c: (1, (2, 3), 4 5); d: 1 null 2; e: (null, 1, null); f: [null]; g: [] ; h: 1 () 2; i: (1 (null null)); j: "a" + (1 2) + b; k: (1, 2) + "x"; l: a + (b, c); m: #{1 (2 null) (3, 4)}; n: #{(1, null, "x")}; }
+f { a: meta.inspect((1 2, 3 4)) meta.inspect((1, 2) (3, 4)) meta.inspect([1, 2]) meta.inspect([1,]) meta.inspect(((1, 2),)) meta.inspect((1,)) meta.inspect([(1, 2)]) meta.inspect([[1] 2]) meta.inspect((1 (2 3))) meta.inspect(list.slash(1 2, (3, 4))) meta.inspect(list.slash(list.slash(1, 2), 3)) meta.inspect((list.slash(1, 2), 3)) meta.inspect(list.slash(1, 2) 3) meta.inspect(((a: 1) (b: 2))) meta.inspect((a: (1, 2), b: 1 2, (1, 2): c)); }
+g { a: nth(a b, 1) nth($list: a b, $n: 2) length(a b) append(a, b) join(a, b) index(a b, b) zip(a b, c d) set-nth(a b, 1, c) list-separator(a b) is-bracketed(a); }
+<===> lists-changed/output.css
+a {
+  b: 1 1 2 1 2 3 1, 2, 3 [1 2] 1 (1,) a 1, 2 1, 2, 3 1 2 3 1 / 2 / 3 1 2 3 1 ();
+}
+
+b {
+  a: 1 2 1 2 3 4 1, 2, 3, 4 3, 4 1, 2 1, 2, 3 [1 2] 1 2 [1, 2, 3] [1 2] 1 2 1 2 a 1, b 2 1 2 3 4 () [1, 2];
+}
+
+c {
+  a: 1 x 3 1, 2, x [2] x, b 2 2;
+  b: 1 a 1 1;
+  c: 2 null 2 1 2;
+}
+
+d {
+  a: 1 a, 2 b () () 1 a x y, 2 b z w;
+  b: space comma space space comma slash comma;
+  c: true false true;
+  d: 1 0 2 0 1;
+}
+
+e {
+  a: 1 false false true false true false true false false;
+  b: 1 2 3 4, 5 [6 [7]];
+  c: 1, 2, 3, 4 5;
+  d: 1 2;
+  e: 1;
+  f: [];
+  g: [];
+  h: 1 2;
+  i: 1;
+  j: "a1 2b";
+  k: "1, 2x";
+  l: ab, c;
+  m: 1 2 3, 4;
+  n: 1, x;
+}
+
+f {
+  a: 1 2, 3 4 (1, 2) (3, 4) [1, 2] [1,] ((1, 2),) (1,) [(1, 2)] [[1] 2] 1 (2 3) 1 2 / (3, 4) (1 / 2) / 3 1 / 2, 3 (1 / 2) 3 (a: 1) (b: 2) (a: (1, 2), b: 1 2, (1, 2): c);
+}
+
+g {
+  a: a b 2 a b a b 2 a c, b d c b space false;
+}
+<===> lists-changed/warning
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use list.nth instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+8 | g { a: nth(a b, 1) nth($list: a b, $n: 2) length(a b) append(a, b) join(a, b) index(a b, b) zip(a b, c d) set-nth(a b, 1, c) list-separator(a b) is-bracketed(a); }
+  |        ^^^^^^^^^^^
+  '
+    input.scss 8:8  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use list.nth instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+8 | g { a: nth(a b, 1) nth($list: a b, $n: 2) length(a b) append(a, b) join(a, b) index(a b, b) zip(a b, c d) set-nth(a b, 1, c) list-separator(a b) is-bracketed(a); }
+  |                    ^^^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 8:20  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use list.length instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+8 | g { a: nth(a b, 1) nth($list: a b, $n: 2) length(a b) append(a, b) join(a, b) index(a b, b) zip(a b, c d) set-nth(a b, 1, c) list-separator(a b) is-bracketed(a); }
+  |                                           ^^^^^^^^^^^
+  '
+    input.scss 8:43  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use list.append instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+8 | g { a: nth(a b, 1) nth($list: a b, $n: 2) length(a b) append(a, b) join(a, b) index(a b, b) zip(a b, c d) set-nth(a b, 1, c) list-separator(a b) is-bracketed(a); }
+  |                                                       ^^^^^^^^^^^^
+  '
+    input.scss 8:55  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use list.join instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+8 | g { a: nth(a b, 1) nth($list: a b, $n: 2) length(a b) append(a, b) join(a, b) index(a b, b) zip(a b, c d) set-nth(a b, 1, c) list-separator(a b) is-bracketed(a); }
+  |                                                                    ^^^^^^^^^^
+  '
+    input.scss 8:68  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use list.index instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+8 | g { a: nth(a b, 1) nth($list: a b, $n: 2) length(a b) append(a, b) join(a, b) index(a b, b) zip(a b, c d) set-nth(a b, 1, c) list-separator(a b) is-bracketed(a); }
+  |                                                                               ^^^^^^^^^^^^^
+  '
+    input.scss 8:79  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use list.zip instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+8 | g { a: nth(a b, 1) nth($list: a b, $n: 2) length(a b) append(a, b) join(a, b) index(a b, b) zip(a b, c d) set-nth(a b, 1, c) list-separator(a b) is-bracketed(a); }
+  |                                                                                             ^^^^^^^^^^^^^
+  '
+    input.scss 8:93  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use list.set-nth instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+8 | g { a: nth(a b, 1) nth($list: a b, $n: 2) length(a b) append(a, b) join(a, b) index(a b, b) zip(a b, c d) set-nth(a b, 1, c) list-separator(a b) is-bracketed(a); }
+  |                                                                                                           ^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 8:107  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use list.separator instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+8 | g { a: nth(a b, 1) nth($list: a b, $n: 2) length(a b) append(a, b) join(a, b) index(a b, b) zip(a b, c d) set-nth(a b, 1, c) list-separator(a b) is-bracketed(a); }
+  |                                                                                                                              ^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 8:126  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use list.is-bracketed instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+8 | g { a: nth(a b, 1) nth($list: a b, $n: 2) length(a b) append(a, b) join(a, b) index(a b, b) zip(a b, c d) set-nth(a b, 1, c) list-separator(a b) is-bracketed(a); }
+  |                                                                                                                                                  ^^^^^^^^^^^^^^^
+  '
+    input.scss 8:146  root stylesheet
+
