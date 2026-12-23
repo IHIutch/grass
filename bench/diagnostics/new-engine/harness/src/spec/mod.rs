@@ -15,11 +15,11 @@ use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
     panic::AssertUnwindSafe,
     path::{Path, PathBuf},
-    sync::{atomic::Ordering::Relaxed, Mutex},
+    sync::{Mutex, atomic::Ordering::Relaxed},
     time::Instant,
 };
 
-use crate::{projects::mappings, Input, Mode};
+use crate::{Input, Mode, projects::mappings};
 use cases::Cases;
 
 /// What Dart Sass gave, by path: the CSS and the map, expanded and compressed.
@@ -142,7 +142,10 @@ fn differs(input: &Input, root: &Path, case: &Path, exact: &HashMap<PathBuf, [St
             return Some(crate::first_difference(css, &ours));
         }
         let ours = answer.map.replace(&format!("{}/", root.to_str().unwrap()), "");
-        if ours != *map && mappings(&ours) != mappings(map) && !OTHER_MAPS.iter().any(|name| case.parent().unwrap().ends_with(name)) {
+        if ours != *map
+            && mappings(&ours) != mappings(map)
+            && !OTHER_MAPS.iter().any(|name| case.parent().unwrap().ends_with(name))
+        {
             return Some(crate::first_difference(&mappings(map), &mappings(&ours)));
         }
     }
@@ -188,12 +191,14 @@ pub fn run(root: &Path, mut input: Input, filter: &str, list: &str) -> bool {
     let passing = Mutex::new(BTreeSet::<&str>::new());
     std::panic::set_hook(Box::new(|_| {}));
     std::thread::scope(|scope| {
-        scope.spawn(|| while left.load(Relaxed) > 0 {
-            std::thread::sleep(std::time::Duration::from_millis(50));
-            for (case, start) in current.lock().unwrap().iter().flatten() {
-                if Instant::elapsed(start).as_secs() > 5 {
-                    println!("[HANGS] {case}");
-                    std::process::exit(1);
+        scope.spawn(|| {
+            while left.load(Relaxed) > 0 {
+                std::thread::sleep(std::time::Duration::from_millis(50));
+                for (case, start) in current.lock().unwrap().iter().flatten() {
+                    if Instant::elapsed(start).as_secs() > 5 {
+                        println!("[HANGS] {case}");
+                        std::process::exit(1);
+                    }
                 }
             }
         });
@@ -208,7 +213,9 @@ pub fn run(root: &Path, mut input: Input, filter: &str, list: &str) -> bool {
                 };
                 current.lock().unwrap()[worker] = Some((&case.name, Instant::now()));
                 let mut outcome = judge(input, cases, root, &case.path);
-                if let Some(note) = Some(&case.path).filter(|_| outcome.passes).and_then(|path| differs(input, root, path, exact)) {
+                if let Some(note) =
+                    Some(&case.path).filter(|_| outcome.passes).and_then(|path| differs(input, root, path, exact))
+                {
                     outcome = Outcome { passes: false, kind: "OTHER BYTES", note };
                 }
                 let Outcome { passes, kind, note } = outcome;

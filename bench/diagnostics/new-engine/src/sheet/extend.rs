@@ -458,17 +458,19 @@ impl<'e, 'a> Extender<'e, 'a> {
     }
 
     fn same_compound(&self, one: u32, two: u32) -> bool {
-        one == two || self.exact && !is_comb(one) && !is_comb(two) && {
-            let same = &self.same_compounds.0;
-            same[one as usize] == same[two as usize]
-        }
+        one == two
+            || self.exact && !is_comb(one) && !is_comb(two) && {
+                let same = &self.same_compounds.0;
+                same[one as usize] == same[two as usize]
+            }
     }
 
     fn same_complex(&self, one: u32, two: u32) -> bool {
-        one == two || self.exact && {
-            let same = &self.same_complexes.0;
-            same[one as usize] == same[two as usize]
-        }
+        one == two
+            || self.exact && {
+                let same = &self.same_complexes.0;
+                same[one as usize] == same[two as usize]
+            }
     }
 
     /// The result can depend on where something was written.
@@ -795,7 +797,13 @@ impl<'e, 'a> Extender<'e, 'a> {
                 let follow = |r: &Written, w: &Written| Written {
                     tokens: [&r.tokens[..], &w.tokens[..]].concat(),
                     line_break: r.line_break || w.line_break,
-                    me: if r.me == NONE { w.me } else if part.iter().any(|&t| has_parent(self, t)) { r.me } else { me },
+                    me: if r.me == NONE {
+                        w.me
+                    } else if part.iter().any(|&t| has_parent(self, t)) {
+                        r.me
+                    } else {
+                        me
+                    },
                 };
                 results = results.iter().flat_map(|r| ways.iter().map(|w| follow(r, w))).collect();
             }
@@ -891,7 +899,9 @@ impl<'e, 'a> Extender<'e, 'a> {
                 Some(compound)
             }
             _ => {
-                if kind == SimpleKind::Id && compound.iter().any(|&c| self.kind(c) == SimpleKind::Id && !self.same(c, s)) {
+                if kind == SimpleKind::Id
+                    && compound.iter().any(|&c| self.kind(c) == SimpleKind::Id && !self.same(c, s))
+                {
                     return None;
                 }
                 if compound.len() == 1 && (first == Some(SimpleKind::Universal) || lone_host) {
@@ -1045,11 +1055,7 @@ impl<'e, 'a> Extender<'e, 'a> {
                 return None;
             }
             let mut unified = self.unify_complex(vec![a.clone(), b.clone()])?;
-            if unified.len() == 1 {
-                unified.pop()
-            } else {
-                None
-            }
+            if unified.len() == 1 { unified.pop() } else { None }
         });
 
         let mut choices: Vec<Vec<Tokens>> = vec![vec![initial]];
@@ -1186,17 +1192,11 @@ impl<'e, 'a> Extender<'e, 'a> {
         let element = |c: &[u32]| c.iter().position(|&s| self.kind(s) == SimpleKind::PseudoElement);
         match (element(one), element(two)) {
             // Dart Sass compares lengths first, so `.a.a` does not match `.a`.
-            (None, None)
-                if one.len() > two.len() && !one.iter().chain(two).any(|&s| self.has_argument_list(s)) =>
-            {
+            (None, None) if one.len() > two.len() && !one.iter().chain(two).any(|&s| self.has_argument_list(s)) => {
                 false
             }
             (None, None) => one.iter().all(|&s| {
-                if self.has_argument_list(s) {
-                    self.pseudo_super(s, two, parents)
-                } else {
-                    self.simple_super(s, two)
-                }
+                if self.has_argument_list(s) { self.pseudo_super(s, two, parents) } else { self.simple_super(s, two) }
             }),
             (Some(a), Some(b)) => {
                 let same = self.same(one[a], two[b])
@@ -1221,17 +1221,17 @@ impl<'e, 'a> Extender<'e, 'a> {
     fn simple_super(&self, s: u32, compound: &[u32]) -> bool {
         let named = matches!(self.kind(s), SimpleKind::Universal | SimpleKind::Type);
         compound.iter().any(|&other| {
-                if self.same(other, s) || named && self.name_super(s, other) {
-                    return true;
-                }
-                let Some(list) = self.inner.get(&other) else { return false };
-                // `.a` matches everything that `:is(.a.b, .a.c)` matches.
-                matches!(unvendor(self.name(other)), "is" | "matches" | "where" | "any" | "nth-child" | "nth-last-child")
-                    && list.iter().all(|c| match *self.complexes.get(c.id) {
-                        [.., last] => !is_comb(last) && self.simple_super(s, self.compounds.get(last)),
-                        _ => false,
-                    })
-            })
+            if self.same(other, s) || named && self.name_super(s, other) {
+                return true;
+            }
+            let Some(list) = self.inner.get(&other) else { return false };
+            // `.a` matches everything that `:is(.a.b, .a.c)` matches.
+            matches!(unvendor(self.name(other)), "is" | "matches" | "where" | "any" | "nth-child" | "nth-last-child")
+                && list.iter().all(|c| match *self.complexes.get(c.id) {
+                    [.., last] => !is_comb(last) && self.simple_super(s, self.compounds.get(last)),
+                    _ => false,
+                })
+        })
     }
 
     /// Whether a type or universal selector matches everything `other` does, if
@@ -1564,7 +1564,8 @@ impl<'e, 'a> Extender<'e, 'a> {
             if let Some(&ext) = only.iter().find(other_media) {
                 return self.media_clash(ext);
             }
-            let all: Vec<Cx> = only.iter().map(|e| e.extender).filter(|c| !self.is_useless(self.complexes.get(c.id))).collect();
+            let all: Vec<Cx> =
+                only.iter().map(|e| e.extender).filter(|c| !self.is_useless(self.complexes.get(c.id))).collect();
             return Ok(Some(all).filter(|all| !all.is_empty()));
         }
         let mut unified: Vec<Cx> = Vec::new();
@@ -1603,8 +1604,7 @@ impl<'e, 'a> Extender<'e, 'a> {
     /// argument of a pseudo selector. Dart Sass does not add such results.
     fn is_useless(&self, complex: &[u32]) -> bool {
         let mut compounds = complex.iter().filter(|&&t| !is_comb(t));
-        adjacent_combinators(complex)
-            || compounds.any(|&t| self.compounds.get(t).iter().any(|&s| self.simple(s).bogus))
+        adjacent_combinators(complex) || compounds.any(|&t| self.compounds.get(t).iter().any(|&s| self.simple(s).bogus))
     }
 
     /// The alternatives for one simple selector, or nothing if it has none.
@@ -1894,7 +1894,14 @@ impl<'e, 'a> Extender<'e, 'a> {
         let mut new: Vec<Ext> = Vec::new();
         for &extender in extenders {
             let origin = self.new_origin(extend.optional, by);
-            let ext = Ext { extender, media: extend.media.map_or(NONE, |m| m.0), optional: extend.optional, origin, by, itself: false };
+            let ext = Ext {
+                extender,
+                media: extend.media.map_or(NONE, |m| m.0),
+                optional: extend.optional,
+                origin,
+                by,
+                itself: false,
+            };
             if let Some(i) = self.extension_of(target, extender) {
                 let old = &mut self.store.sources(target)[i];
                 *old = Self::merge(self.step, &mut self.origins, *old, ext)?;
@@ -1983,7 +1990,13 @@ impl<'e, 'a> Extender<'e, 'a> {
     // ---- modules --------------------------------------------------------
 
     /// Replays these `@extend`s and the rules of the modules that take part.
-    fn replay(&mut self, extends: &[Extend], modules: &ModuleGraph, takes_part: &[bool], asked: u32) -> R<(Changed, Vec<Born>)> {
+    fn replay(
+        &mut self,
+        extends: &[Extend],
+        modules: &ModuleGraph,
+        takes_part: &[bool],
+        asked: u32,
+    ) -> R<(Changed, Vec<Born>)> {
         let mut marks = modules.marks.iter().peekable();
         let mut now = 0;
         let mut index: Ids<u32> = Ids::default();
@@ -2147,11 +2160,9 @@ fn fits(previous: Option<u32>, between: &[u32]) -> bool {
     }
     match previous {
         None => true,
-        Some(FOLLOWING) => {
-            between.chunks(2).all(|pair| {
-                matches!(*pair, [compound, comb] if !is_comb(compound) && (comb == FOLLOWING || comb == NEXT))
-            })
-        }
+        Some(FOLLOWING) => between
+            .chunks(2)
+            .all(|pair| matches!(*pair, [compound, comb] if !is_comb(compound) && (comb == FOLLOWING || comb == NEXT))),
         Some(_) => false,
     }
 }
@@ -2249,7 +2260,8 @@ impl Extends {
         self.bogus |= sels.bogus(out.nodes[rule as usize].a).1 != Bogus::No;
         let list = sels.parse_with(v, text, Allow { parents: true, plain: false })?;
         for (n, &c) in sels.complexes_of(list).iter().enumerate() {
-            let parent = sels.tokens_of(c).iter().find(|&&t| !is_comb(t) && sels.simple_at(t).kind == SimpleKind::Parent);
+            let parent =
+                sels.tokens_of(c).iter().find(|&&t| !is_comb(t) && sels.simple_at(t).kind == SimpleKind::Parent);
             if let Some(&parent) = parent {
                 let text = v.text(text);
                 let (start, _, end) = selector_part(text, n);

@@ -270,7 +270,9 @@ impl<'a> Values<'a> {
                     (Some(_), b'/') => true,
                     (Some(_), b'+') => false,
                     (Some(o), _) => level(o) == 1,
-                    (None, b'/') => matches!(op.right.k(), K::Num(u, n) if u >= UNIT_COMPLEX || !n.is_finite() && u != 0),
+                    (None, b'/') => {
+                        matches!(op.right.k(), K::Num(u, n) if u >= UNIT_COMPLEX || !n.is_finite() && u != 0)
+                    }
                     _ => false,
                 };
                 self.write_parens(out, op.right, right, form)

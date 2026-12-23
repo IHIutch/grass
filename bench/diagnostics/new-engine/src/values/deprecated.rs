@@ -2,8 +2,8 @@
 //! holds the kinds, and what built-in functions say about their arguments.
 //! They leave it in `Values::said` for the engine, which knows who called.
 
-use super::number::*;
 use super::base::*;
+use super::number::*;
 use super::sass_modules;
 use super::text::{identifier, resolved};
 use super::value::*;
@@ -118,7 +118,8 @@ impl Values<'_> {
 
     pub fn say_feature_exists(&mut self) {
         if self.tell {
-            let text = "The feature-exists() function is deprecated.\n\nMore info: https://sass-lang.com/d/feature-exists";
+            let text =
+                "The feature-exists() function is deprecated.\n\nMore info: https://sass-lang.com/d/feature-exists";
             self.say(Deprecation::FeatureExists, text.to_owned());
         }
     }

@@ -5,7 +5,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use crate::{is_stylesheet, Input};
+use crate::{Input, is_stylesheet};
 
 const EXPECTED: [&str; 4] = ["output.css", "error", "warning", "options.yml"];
 const INPUTS: [&str; 2] = ["input.scss", "input.sass"];

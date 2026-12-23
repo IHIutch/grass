@@ -311,7 +311,11 @@ impl Loops {
             versions += 1;
             if !l.ok {
                 failed += 1;
-            } else if l.vars.iter().all(|v| !v.enters || matches!(locals[v.slot as usize].k(), K::Num(u, _) if u == v.unit)) {
+            } else if l
+                .vars
+                .iter()
+                .all(|v| !v.enters || matches!(locals[v.slot as usize].k(), K::Num(u, _) if u == v.unit))
+            {
                 found = Some(i);
                 break;
             }

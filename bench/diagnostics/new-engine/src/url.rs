@@ -129,7 +129,9 @@ pub fn normal(url: &str) -> Result<Cow<'_, str>, &'static str> {
     }
     let relative = scheme.is_none() && !rooted && !clean.starts_with('/');
     let clean = without_dots(&clean, relative);
-    let colon = clean.find(|c: char| !c.is_ascii() || !in_scheme(c as u8)).filter(|&at| relative && clean[at..].starts_with(':'));
+    let colon = clean
+        .find(|c: char| !c.is_ascii() || !in_scheme(c as u8))
+        .filter(|&at| relative && clean[at..].starts_with(':'));
     match colon {
         // It would look like a scheme.
         Some(at) => out.extend([&clean[..at], "%3A", &clean[at + 1..]]),

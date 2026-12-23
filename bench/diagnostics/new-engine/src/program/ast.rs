@@ -1,7 +1,7 @@
 //! The syntax tree: flat arrays of small `Copy` nodes with 32-bit ids.
 
 use crate::values::deprecated::Deprecation;
-use crate::values::{Error, Marks, Op, Sep, Span, NONE, V};
+use crate::values::{Error, Marks, NONE, Op, Sep, Span, V};
 use crate::vars::{Member, NsRef};
 
 /// Text with interpolation: a run of `Ast::extra`. Each part is a string id,

@@ -6,11 +6,7 @@ use crate::values::*;
 impl<'a> Parser<'_, 'a> {
     #[inline]
     pub(super) fn peek(&self) -> u8 {
-        if self.at < self.s.len() {
-            self.s[self.at]
-        } else {
-            0
-        }
+        if self.at < self.s.len() { self.s[self.at] } else { 0 }
     }
     #[inline]
     pub(super) fn peek_at(&self, n: usize) -> u8 {

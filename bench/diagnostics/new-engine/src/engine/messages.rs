@@ -8,10 +8,10 @@ use super::eval::*;
 use crate::program::*;
 use crate::sheet::{Bogus, BogusPart, Born};
 use crate::values::builtins::Builtin;
-use crate::values::deprecated::{adjacent_compounds, successor, use_instead, Deprecation};
+use crate::values::deprecated::{Deprecation, adjacent_compounds, successor, use_instead};
 use crate::values::signatures;
 use crate::values::*;
-use crate::{restate, Messages};
+use crate::{Messages, restate};
 
 /// How many warnings of a kind there are before Dart Sass only counts them.
 const LIMIT: u32 = 5;
@@ -33,9 +33,15 @@ pub(super) struct Said {
 impl Said {
     pub fn new(messages: Messages) -> Self {
         let limit = if messages == Messages::All { u32::MAX } else { LIMIT };
-        Said { texts: Vec::new(), seen: HashSet::new(), counts: [0; Deprecation::COUNT], limit, places: Vec::new(), extenders: Vec::new() }
+        Said {
+            texts: Vec::new(),
+            seen: HashSet::new(),
+            counts: [0; Deprecation::COUNT],
+            limit,
+            places: Vec::new(),
+            extenders: Vec::new(),
+        }
     }
-
 }
 
 impl Engine<'_> {
@@ -143,7 +149,9 @@ impl Engine<'_> {
         let Some((module, name)) = successor(b.name) else { return };
         let names: Vec<&str> = names.iter().map(|&n| self.v.text(n)).collect();
         if signatures::misfit(b.name, count, &names).is_none_or(|misfit| misfit.declaration.is_none()) {
-            self.say(Some(Deprecation::GlobalBuiltin), Marks::at(call), hash_bytes(name.as_bytes()), |_| use_instead(module, name));
+            self.say(Some(Deprecation::GlobalBuiltin), Marks::at(call), hash_bytes(name.as_bytes()), |_| {
+                use_instead(module, name)
+            });
         }
     }
 
@@ -317,7 +325,8 @@ impl Engine<'_> {
     /// `Extent`.
     fn places_of(&mut self, rule: OpenRule) -> Vec<[Span; 3]> {
         let run = &mut self.run;
-        let (base, outer) = (std::mem::replace(&mut run.base, rule.base), std::mem::replace(&mut run.outer, rule.outer));
+        let (base, outer) =
+            (std::mem::replace(&mut run.base, rule.base), std::mem::replace(&mut run.outer, rule.outer));
         let text = self.v.text(rule.text).to_owned();
         let places = self.sheet.selector_places(&mut self.v, rule.text).unwrap_or_default();
         let mut place = |place| self.source_of(&text, place, rule.sel, rule.stmt);
@@ -346,7 +355,8 @@ impl Engine<'_> {
     pub(super) fn say_bogus(&mut self, rule: u32) -> R<()> {
         let Some((first, comments)) = self.sheet.first_in(rule) else { return Ok(()) };
         for BogusPart { text, kind, born } in self.sheet.bogus_parts(&mut self.v, rule)? {
-            let error = "This will be an error in Dart Sass 2.0.0.\n\nMore info: https://sass-lang.com/d/bogus-combinators";
+            let error =
+                "This will be an error in Dart Sass 2.0.0.\n\nMore info: https://sass-lang.com/d/bogus-combinators";
             let (start, end) = (text.starts_with(['>', '+', '~']), text.trim_end().ends_with(['>', '+', '~']));
             let place = self.place_of_part(born);
             let mut marks = Marks::at(place);
@@ -400,7 +410,11 @@ impl Engine<'_> {
     fn say_extender(&mut self, rule: u32, at: Span) -> R<()> {
         for BogusPart { text, kind, born } in self.sheet.bogus_extenders(&mut self.v, rule)? {
             let how = if kind == Bogus::Useless { "can't" } else { "shouldn't" };
-            let marks = Marks::with(self.place_of_part(born), "invalid selector", vec![(Place::Source(at), "@extend rule".to_owned())]);
+            let marks = Marks::with(
+                self.place_of_part(born),
+                "invalid selector",
+                vec![(Place::Source(at), "@extend rule".to_owned())],
+            );
             let text = format!(
                 "The selector \"{text}\" is invalid CSS and {how} be an extender.\nThis will be an error in Dart Sass \
                  2.0.0.\n\nMore info: https://sass-lang.com/d/bogus-combinators"

@@ -1,8 +1,8 @@
 //! The functions of `sass:selector`.
 
-use super::extend::{extend, is_super, unify, Mode};
+use super::extend::{Mode, extend, is_super, unify};
 use super::out::Out;
-use super::sel::{find_name, namespace_and_name, Allow, Bogus, Layout, Sels, SimpleKind, Written, COMB, DESC};
+use super::sel::{Allow, Bogus, COMB, DESC, Layout, Sels, SimpleKind, Written, find_name, namespace_and_name};
 use crate::values::builtins::OfSelectors;
 use crate::values::*;
 
@@ -129,7 +129,14 @@ impl Sels {
     /// resolved, and the result. The places are in the texts of the arguments
     /// `a`, but if they are not `nested`, `&` stands for the whole call.
     #[cold]
-    fn misplaced(&mut self, v: &mut Values, a: &[V], steps: &[(u32, u32)], nested: bool, mut e: Box<Error>) -> Box<Error> {
+    fn misplaced(
+        &mut self,
+        v: &mut Values,
+        a: &[V],
+        steps: &[(u32, u32)],
+        nested: bool,
+        mut e: Box<Error>,
+    ) -> Box<Error> {
         let Some(misfit) = e.misfit.take() else { return e };
         let (mut step, mut part) = (steps.len() - 1, misfit.parent);
         while step > 0 {

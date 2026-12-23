@@ -6,10 +6,10 @@
 //! of it on.
 
 use super::eval::*;
+use crate::SourceMap;
 use crate::program::*;
 use crate::sheet::Map;
 use crate::values::*;
-use crate::SourceMap;
 
 /// Marks an origin that is a place in `Origins::places`. Others are
 /// expressions.

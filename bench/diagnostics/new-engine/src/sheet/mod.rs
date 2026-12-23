@@ -29,8 +29,8 @@ pub use map::Map;
 use media::{Media, MediaTable};
 use modules::{Modules, Part};
 use out::{Kind, Out, ROOT};
-pub use sel::{find_name, Bogus, BogusPart, Born, Written};
 use sel::{Allow, Sels};
+pub use sel::{Bogus, BogusPart, Born, Written, find_name};
 
 /// Where in the stylesheet the program is.
 #[derive(Clone, Copy)]
@@ -155,7 +155,12 @@ impl Sheet {
             let leads = |c: &sel::Complex| self.sels.tokens_of(*c)[0] >= sel::COMB;
             if let Some(i) = self.sels.complexes_of(parsed).iter().position(leads) {
                 let at = self.sels.places(v, text, plain)?[i].whole.0;
-                return error_in(v.text(text), at, at + 1, "Top-level leading combinators aren't allowed in plain CSS.");
+                return error_in(
+                    v.text(text),
+                    at,
+                    at + 1,
+                    "Top-level leading combinators aren't allowed in plain CSS.",
+                );
             }
         }
         if self.at.outer_rule == NONE && !plain && self.sels.list_has_parent(parsed) {
@@ -425,11 +430,7 @@ impl Sheet {
             let p = self.out.nodes[parent as usize];
             let last = self.out.last_child(p.parent);
             let l = &self.out.nodes[last as usize];
-            parent = if l.kind == p.kind && l.a == p.a {
-                last
-            } else {
-                self.out.copy(parent)
-            };
+            parent = if l.kind == p.kind && l.a == p.a { last } else { self.out.copy(parent) };
         }
         Ok(parent)
     }

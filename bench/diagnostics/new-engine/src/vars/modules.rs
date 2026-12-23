@@ -475,7 +475,13 @@ impl Modules {
 
     /// The configuration for a file with `@forward`: all variables in sight,
     /// where `locals` come first.
-    pub fn implicit_config(&mut self, slots: &Slots, v: &Values, mut locals: Vec<Given>, origin: impl Fn(u32) -> u32) -> R<Config> {
+    pub fn implicit_config(
+        &mut self,
+        slots: &Slots,
+        v: &Values,
+        mut locals: Vec<Given>,
+        origin: impl Fn(u32) -> u32,
+    ) -> R<Config> {
         let module = self.now;
         let given = |sym, slot| Given { sym, value: slots.value(slot), at: Span(0, 0), origin: origin(slot) };
         let mut others = Vec::new();
@@ -488,7 +494,8 @@ impl Modules {
         // Some slots are not of variables: see `Parser::known_states`.
         let own = slots.variables_of(module).filter(|&(sym, _)| !v.text(sym).starts_with('$'));
         others.extend(own.map(|(sym, slot)| given(sym, slot)));
-        others.extend(self.all[module as usize].imported.iter().filter(|m| m.0 == Member::Var).map(|m| given(m.1, m.2)));
+        others
+            .extend(self.all[module as usize].imported.iter().filter(|m| m.0 == Member::Var).map(|m| given(m.1, m.2)));
         for other in others.into_iter().filter(|o| !o.value.is_undef()) {
             if !locals.iter().any(|l| l.sym == other.sym) {
                 locals.push(other);
@@ -677,7 +684,15 @@ impl Modules {
 
     /// Makes the running module forward `module`, which left `left` of what
     /// it was passed.
-    pub fn forward(&mut self, slots: &mut Slots, v: &mut Values, rule: Forward, module: u32, passed: &Passed, left: Config) -> R<()> {
+    pub fn forward(
+        &mut self,
+        slots: &mut Slots,
+        v: &mut Values,
+        rule: Forward,
+        module: u32,
+        passed: &Passed,
+        left: Config,
+    ) -> R<()> {
         self.forward_members(slots, v, rule, module)?;
         self.use_up(passed, left)
     }
@@ -706,10 +721,7 @@ impl Modules {
         to.sources.push(Source { module, prefix, names: names.to_vec(), show, hide });
         let from = self.forwarded(module);
         let plain = rule.prefix == NONE && !rule.show && !rule.hide;
-        if plain
-            && self.envs[env].forwarded.is_empty()
-            && slots.members_of(module).is_empty()
-        {
+        if plain && self.envs[env].forwarded.is_empty() && slots.members_of(module).is_empty() {
             // The same names again, which is common for a file that only has
             // `@forward`s, so there is no need to look at each.
             let (forwarded, names) = (from.forwarded.clone(), from.names.clone());
@@ -729,7 +741,8 @@ impl Modules {
             match env.names.get(0, member, sym) {
                 Some(old) if old == slot => {}
                 Some(old) => {
-                    let before = env.forwarded.iter().position(|f| (f.0, f.1) == (member, sym)).expect("it is forwarded");
+                    let before =
+                        env.forwarded.iter().position(|f| (f.0, f.1) == (member, sym)).expect("it is forwarded");
                     if same(old, slot) {
                         if !env.first.iter().any(|f| (f.0, f.1) == (member, sym)) {
                             env.first.push((member, sym, old));

@@ -2,7 +2,7 @@
 //! Whole projects and sass-spec are compared by the scripts in `gates/`.
 
 use new_engine::host::{ColorSpace, Context, Importer, Loaded, Number, Value};
-use new_engine::{Options, compile, FileTree, Messages, Style};
+use new_engine::{FileTree, Messages, Options, Style, compile};
 use std::cell::Cell;
 
 fn run(files: &[(&str, &str)]) -> Result<String, String> {
@@ -58,14 +58,16 @@ fn answers_as_dart_sass() {
     let mut wrong = String::new();
     for archive in std::fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/cases")).unwrap() {
         let text = std::fs::read_to_string(archive.unwrap().path()).unwrap();
-        let files: Vec<(&str, &str)> = text.split("<===> ").skip(1).map(|file| file.split_once('\n').unwrap()).collect();
+        let files: Vec<(&str, &str)> =
+            text.split("<===> ").skip(1).map(|file| file.split_once('\n').unwrap()).collect();
         for (path, _) in &files {
             let (folder, name) = path.rsplit_once('/').unwrap();
             if !name.starts_with("input.") {
                 continue;
             }
             let mut tree = FileTree::default();
-            let inside = files.iter().filter_map(|(path, text)| Some((path.strip_prefix(folder)?.strip_prefix('/')?, *text)));
+            let inside =
+                files.iter().filter_map(|(path, text)| Some((path.strip_prefix(folder)?.strip_prefix('/')?, *text)));
             inside.clone().for_each(|(path, text)| tree.insert(format!("/{path}"), text.as_bytes().to_vec()));
             let expected = |name| inside.clone().find(|f| f.0 == name).map_or("", |f| f.1);
             let options = Options {
@@ -100,7 +102,11 @@ fn says_all_that_dart_sass_says() {
     assert_eq!(said, ["WARNING: 1", "WARNING: 1", "WARNING: 2", "a.scss:2 DEBUG: 1"]);
     // Not one per round, because each is about the same place.
     let source = "$m: (a: 1); @for $i from 1 to 9 { $x: map-get($m, a) + type-of($i); $y: ($i / 2) }";
-    let kinds = ["DEPRECATION WARNING [global-builtin]", "DEPRECATION WARNING [global-builtin]", "DEPRECATION WARNING [slash-div]"];
+    let kinds = [
+        "DEPRECATION WARNING [global-builtin]",
+        "DEPRECATION WARNING [global-builtin]",
+        "DEPRECATION WARNING [slash-div]",
+    ];
     let said = says(source, Messages::Some);
     assert!(said.len() == 3 && said.iter().zip(kinds).all(|(m, k)| m.starts_with(k)), "{said:?}");
     assert!(says(source, Messages::None).is_empty());
@@ -139,7 +145,8 @@ fn maps_values_to_where_they_were_written() {
 /// What the README lists as unsupported must say so.
 #[test]
 fn refuses_what_it_does_not_support() {
-    let deep = || run(&[("a.scss", "@function f($n) { @return if($n > 0, f($n - 1), 0) } a { b: f(500) }")]).unwrap_err();
+    let deep =
+        || run(&[("a.scss", "@function f($n) { @return if($n > 0, f($n - 1), 0) } a { b: f(500) }")]).unwrap_err();
     // Without optimization, this needs more than the 2 MB of a test.
     let error = std::thread::Builder::new().stack_size(64 << 20).spawn(deep).unwrap().join().unwrap();
     assert!(error.starts_with("unsupported"), "{error}");
@@ -187,7 +194,12 @@ fn finds_what_imports_in_blocks_define() {
     ];
     let error = run(&forwards).unwrap_err();
     assert!(error.starts_with("Error: @forward rules must be written before any other rules."), "{error}");
-    let forwards = [("b.scss", "@use \"sass:math\"; @forward \"d\"; @import \"c\"; $b: $a;"), forwards[2], forwards[3], forwards[4]];
+    let forwards = [
+        ("b.scss", "@use \"sass:math\"; @forward \"d\"; @import \"c\"; $b: $a;"),
+        forwards[2],
+        forwards[3],
+        forwards[4],
+    ];
     let entry = |text| [&[("a.scss", text)], &forwards[..]].concat();
     assert_eq!(run(&entry(".a { @import \"b\"; x: f() $b }")).as_deref(), Ok(".a {\n  x: 1 2;\n}\n"));
     assert!(run(&entry(".a { @import \"b\"; x: $a }")).unwrap_err().starts_with("Error: Undefined variable."));
@@ -213,19 +225,31 @@ fn warns_about_combinators_after_extend() {
     };
     assert_eq!(places(".c { @extend .a } .a > { b: c }"), ["  |                   ^^", "  | ^^"]);
     assert_eq!(places(".c { &.a + & > { b: c } }"), ["  |      ^^^^^"]);
-    assert_eq!(places("@mixin m($s) { #{$s} { @content } } @include m(a) { & > { b: c } }"), ["  |                ^^^^^"]);
+    assert_eq!(
+        places("@mixin m($s) { #{$s} { @content } } @include m(a) { & > { b: c } }"),
+        ["  |                ^^^^^"]
+    );
 }
 
 #[test]
 fn reads_plain_css() {
-    assert_eq!(run(&[("a.css", "a { b: null; c { d: f($e: 1) } }")]).unwrap_err().lines().next(), Some("Error: Sass variables aren't allowed in plain CSS."));
+    assert_eq!(
+        run(&[("a.css", "a { b: null; c { d: f($e: 1) } }")]).unwrap_err().lines().next(),
+        Some("Error: Sass variables aren't allowed in plain CSS.")
+    );
     let plain = |scss: &str, css: &str| run(&[("b.scss", scss), ("a.css", css)]).unwrap();
     // Nesting stays, except in a rule of Sass, and copies are like those.
     let css = "a { b: c; d { e: true } } & { f: g; @media h { i: j } }";
-    assert_eq!(plain("x { @import 'a'; y: z }", css), "\
-x {\n  & {\n    f: g;\n    @media h {\n      i: j;\n    }\n  }\n}\nx a {\n  b: c;\n  d {\n    e: true;\n  }\n}\nx {\n  y: z;\n}\n");
-    assert_eq!(plain("@use 'a'; .c { @extend .a }", ".a { b: c; .a & { d: e } }"), "\
-.a, .c {\n  b: c;\n  .a &, .c & {\n    d: e;\n  }\n}\n");
+    assert_eq!(
+        plain("x { @import 'a'; y: z }", css),
+        "\
+x {\n  & {\n    f: g;\n    @media h {\n      i: j;\n    }\n  }\n}\nx a {\n  b: c;\n  d {\n    e: true;\n  }\n}\nx {\n  y: z;\n}\n"
+    );
+    assert_eq!(
+        plain("@use 'a'; .c { @extend .a }", ".a { b: c; .a & { d: e } }"),
+        "\
+.a, .c {\n  b: c;\n  .a &, .c & {\n    d: e;\n  }\n}\n"
+    );
     assert_eq!(plain("@use 'a'", "a { b: min(1px, 2px) MAX(3px, x) 1///c }"), "a {\n  b: 1px max(3px, x) 1///c;\n}\n");
     assert_eq!(plain("@use 'a'", "@import 'x' screen; @use 'y';"), "@import \"x\" screen;\n@use 'y';\n");
 }
@@ -253,7 +277,8 @@ fn numeric_loops_agree_with_the_interpreter() {
 /// never reads it first, and keeps its value if the loop never runs.
 #[test]
 fn numeric_loops_write_every_variable_back() {
-    let source = "@function f($to) { $last: 7px; $i: 1; @while $i <= $to { $last: $i; $new: $i; $i: $i + 1 } @return $last }";
+    let source =
+        "@function f($to) { $last: 7px; $i: 1; @while $i <= $to { $last: $i; $new: $i; $i: $i + 1 } @return $last }";
     assert_eq!(css(&format!("{source} a {{ b: f(3); c: f(0) }}")), "a {\n  b: 3;\n  c: 7px;\n}\n");
 }
 
@@ -262,7 +287,8 @@ fn numeric_loops_write_every_variable_back() {
 fn follows_dart_sass_in_rare_cases() {
     // It merges three equal `@extend`s and then misses one.
     let twice = "@use 'b'; x { @extend .a; @extend .a }";
-    let error = run(&[("a.scss", twice), ("b.scss", "@use 'c'; x { @extend .a }"), ("c.scss", ".a { b: c }")]).unwrap_err();
+    let error =
+        run(&[("a.scss", twice), ("b.scss", "@use 'c'; x { @extend .a }"), ("c.scss", ".a { b: c }")]).unwrap_err();
     assert!(error.starts_with("Error: The target selector was not found."), "{error}");
     // It sees that `x:is(.a, .e) + x.a` covers `.c + x.a + x.a`.
     let user = "@use 'b'; x:is(.a, .e) { @extend .c }";
@@ -280,17 +306,29 @@ fn follows_dart_sass_in_rare_cases() {
         ("@use 'sass:math' as *; $pi: 3 !default; a { b: div(4, 2) $pi }", "a {\n  b: 2 3.1415926536;\n}\n"),
         // Something that prints nothing still splits the rule.
         ("a { b: c; d { } f: g }", "a {\n  b: c;\n}\na {\n  f: g;\n}\n"),
-        ("@media print { @media (x) { a { b: c } } @foo; }", "@media print and (x) {\n  a {\n    b: c;\n  }\n}\n@media print {\n  @foo;\n}\n"),
+        (
+            "@media print { @media (x) { a { b: c } } @foo; }",
+            "@media print and (x) {\n  a {\n    b: c;\n  }\n}\n@media print {\n  @foo;\n}\n",
+        ),
         (".nav > %btn, %btn { b: c } .d { @extend %btn; }", ".d {\n  b: c;\n}\n"),
         ("a { b: adjust-color(hsl(10, 20%, 30%), $red: 27) }", "a {\n  b: hsl(5.3125, 32%, 35.2941176471%);\n}\n"),
-        ("a { b: inspect(1/3) inspect(rgba(1, 2, 3, 1/3)) }", "a {\n  b: 0.3333333333333333 rgba(1, 2, 3, 0.3333333333333333);\n}\n"),
+        (
+            "a { b: inspect(1/3) inspect(rgba(1, 2, 3, 1/3)) }",
+            "a {\n  b: 0.3333333333333333 rgba(1, 2, 3, 0.3333333333333333);\n}\n",
+        ),
         ("a { b: red(adjust-color(#cde, $lightness: 40%)) }", "a {\n  b: 357;\n}\n"),
         ("a { b: if(sass(true): 1/2) if(true, 1/2, 3) }", "a {\n  b: 1/2 0.5;\n}\n"),
         ("a { b: 1 aNd 2; c: c(1/2=3 d); d: #abcde }", "a {\n  b: 2;\n  c: c(0.5=3 d);\n  d: #abcde;\n}\n"),
         ("$l: 1, 2; a { b: if(false, $l...) }", "a {\n  b: 2;\n}\n"),
         // A value or a selector, depending on what follows.
-        ("a { *b:c; .d:e {f: g} .d: e {f: g} }", "a {\n  *b: c;\n}\na .d:e {\n  f: g;\n}\na {\n  .d: e;\n  .d-f: g;\n}\n"),
-        ("@media not (a) { b { c: d } } @media (not (a)) { b { c: d } }", "@media not (a) {\n  b {\n    c: d;\n  }\n}\n@media not (a) {\n  b {\n    c: d;\n  }\n}\n"),
+        (
+            "a { *b:c; .d:e {f: g} .d: e {f: g} }",
+            "a {\n  *b: c;\n}\na .d:e {\n  f: g;\n}\na {\n  .d: e;\n  .d-f: g;\n}\n",
+        ),
+        (
+            "@media not (a) { b { c: d } } @media (not (a)) { b { c: d } }",
+            "@media not (a) {\n  b {\n    c: d;\n  }\n}\n@media not (a) {\n  b {\n    c: d;\n  }\n}\n",
+        ),
         // Only a suffix on the first `&` is wrong at the top level.
         ("& &b { c: d }", "& &b {\n  c: d;\n}\n"),
         (":foo(a\n   b  ) x*y { c: d }", ":foo(a\n   b) x* y {\n  c: d;\n}\n"),
@@ -311,7 +349,10 @@ fn keeps_known_bugs_fixed() {
         ("@import 'x' supports(selector(a\n  b));", "@import 'x' supports(selector(a b));\n"),
         ("@import 'x' supports(--a: b\n c);", "@import 'x' supports(--a: b c);\n"),
         // The names of functions have no underscore.
-        ("@function f_g() { @return 1 } a { b: inspect(get-function('f_g')) }", "a {\n  b: get-function(\"f-g\");\n}\n"),
+        (
+            "@function f_g() { @return 1 } a { b: inspect(get-function('f_g')) }",
+            "a {\n  b: get-function(\"f-g\");\n}\n",
+        ),
         ("@use 'sass:math' as *; $pi: 3 !default; a { b: c }", "a {\n  b: c;\n}\n"),
         ("@use 'sass:math'; math.$pi: 3 !default; a { b: c }", "a {\n  b: c;\n}\n"),
         // A selector before a combinator is never redundant.
@@ -320,7 +361,10 @@ fn keeps_known_bugs_fixed() {
             ".c.a > .n, .c.a .c.b > .n, .c.a .c.b .c.b > .n {\n  v: 1;\n}\n",
         ),
         // `/` divides anywhere inside parentheses, unless a list comes first.
-        ("a { b: (foo(1/2)); c: ([1/2]); d: (foo(1 2, 3/4)) }", "a {\n  b: foo(0.5);\n  c: [0.5];\n  d: foo(1 2, 3/4);\n}\n"),
+        (
+            "a { b: (foo(1/2)); c: ([1/2]); d: (foo(1 2, 3/4)) }",
+            "a {\n  b: foo(0.5);\n  c: [0.5];\n  d: foo(1 2, 3/4);\n}\n",
+        ),
         ("a { b: (1/2/3 4); c: (1/2 4); d: 1, +7/2 }", "a {\n  b: 0.1666666667 4;\n  c: 1/2 4;\n  d: 1, 3.5;\n}\n"),
         // A call divides, but may then be a side of another `/`.
         ("@function one() { @return 1 } a { b: 1/one()/2 }", "a {\n  b: 1/2;\n}\n"),
@@ -356,10 +400,12 @@ fn rejects_invalid_code_anywhere() {
 /// A remembered result must not survive a change of what the function read.
 #[test]
 fn function_results_follow_globals() {
-    let source = "$x: 1; @function f($a) { @return $a + $x } a { b: f(1); $x: 5 !global; c: f(1); $x: 1 !global; d: f(1) }";
+    let source =
+        "$x: 1; @function f($a) { @return $a + $x } a { b: f(1); $x: 5 !global; c: f(1); $x: 1 !global; d: f(1) }";
     assert_eq!(css(source), "a {\n  b: 2;\n  c: 6;\n  d: 2;\n}\n");
     // Whether `!default` sets anything depends on the variable too.
-    let source = "$x: 1; @function f() { $x: 5 !default !global; @return 1 } a { b: f() } $x: null; c { d: f(); e: $x }";
+    let source =
+        "$x: 1; @function f() { $x: 5 !default !global; @return 1 } a { b: f() } $x: null; c { d: f(); e: $x }";
     assert_eq!(css(source), "a {\n  b: 1;\n}\n\nc {\n  d: 1;\n  e: 5;\n}\n");
 }
 
@@ -386,13 +432,28 @@ fn finds_variables_that_may_not_exist() {
              @if $i == 1 { $size: 2 !global; } @if $i == 1 { $late: here; } $late: $i; $size: 3; } after: $size; }",
             ".a {\n  now: 1 false;\n  now: 3 true;\n  after: 2;\n}\n",
         ),
-        ("a { @each $i in 1 2 { @each $q in b { c: variable-exists(z); $z: 1 } $z: null } }", "a {\n  c: false;\n  c: true;\n}\n"),
-        ("$w: 6; a { @each $i in 1 2 { @each $q in a { b: $w; $w: 1 !default } $w: 3 } }", "a {\n  b: 6;\n  b: 3;\n}\n"),
+        (
+            "a { @each $i in 1 2 { @each $q in b { c: variable-exists(z); $z: 1 } $z: null } }",
+            "a {\n  c: false;\n  c: true;\n}\n",
+        ),
+        (
+            "$w: 6; a { @each $i in 1 2 { @each $q in a { b: $w; $w: 1 !default } $w: 3 } }",
+            "a {\n  b: 6;\n  b: 3;\n}\n",
+        ),
         // Dart Sass goes to the global one if `!global` runs before it looks.
-        ("a { @each $z in a b { @each $z in c { b: $z } $z: 8 !global; c: $z } }", "a {\n  b: c;\n  c: 8;\n  b: c;\n  c: 8;\n}\n"),
-        ("@mixin m { @content } a { $z: 1; @include m { $z: 2 !global; b: $z } @include m { c: $z; $z: 3 !global; d: $z } }", "a {\n  b: 2;\n  c: 1;\n  d: 1;\n}\n"),
+        (
+            "a { @each $z in a b { @each $z in c { b: $z } $z: 8 !global; c: $z } }",
+            "a {\n  b: c;\n  c: 8;\n  b: c;\n  c: 8;\n}\n",
+        ),
+        (
+            "@mixin m { @content } a { $z: 1; @include m { $z: 2 !global; b: $z } @include m { c: $z; $z: 3 !global; d: $z } }",
+            "a {\n  b: 2;\n  c: 1;\n  d: 1;\n}\n",
+        ),
         // The function may ask for any name.
-        ("a { $x: 1; b: variable-exists(\"#{x}\") call(get-function(variable-exists), y) call(get-function(global-variable-exists), x); }", "a {\n  b: true false false;\n}\n"),
+        (
+            "a { $x: 1; b: variable-exists(\"#{x}\") call(get-function(variable-exists), y) call(get-function(global-variable-exists), x); }",
+            "a {\n  b: true false false;\n}\n",
+        ),
     ]);
     // It makes a variable of the block, unless one of that name was set before.
     let used = |source| run(&[("b.scss", source), ("a.scss", "$x: 1;")]).unwrap();
@@ -436,23 +497,34 @@ fn loads_css_in_a_block() {
 
 #[test]
 fn equal_colors_keep_their_spelling() {
-    assert_eq!(css("a { b: red; c: #f00; d: #ff0000; e: red == #f00 }"), "a {\n  b: red;\n  c: #f00;\n  d: #ff0000;\n  e: true;\n}\n");
+    assert_eq!(
+        css("a { b: red; c: #f00; d: #ff0000; e: red == #f00 }"),
+        "a {\n  b: red;\n  c: #f00;\n  d: #ff0000;\n  e: true;\n}\n"
+    );
 }
 
 /// A missing channel is not the same as one that is 0.
 #[test]
 fn compares_and_prints_colors_of_every_space() {
     gives(&[
-        ("a { b: rgb(0 0 0) == rgb(none 0 0); c: lab(0% 0 0) == lab(0% 0 0); d: lab(0% 0 0) == lab(0% none 0) }",
-         "a {\n  b: false;\n  c: true;\n  d: false;\n}\n"),
-        ("$m: (oklch(50% 0 0): 1, oklch(50% 0 none): 2); a { b: map-get($m, oklch(0.5 0 0deg)) map-get($m, oklch(0.5 0 none)) }",
-         "a {\n  b: 1 2;\n}\n"),
+        (
+            "a { b: rgb(0 0 0) == rgb(none 0 0); c: lab(0% 0 0) == lab(0% 0 0); d: lab(0% 0 0) == lab(0% none 0) }",
+            "a {\n  b: false;\n  c: true;\n  d: false;\n}\n",
+        ),
+        (
+            "$m: (oklch(50% 0 0): 1, oklch(50% 0 none): 2); a { b: map-get($m, oklch(0.5 0 0deg)) map-get($m, oklch(0.5 0 none)) }",
+            "a {\n  b: 1 2;\n}\n",
+        ),
         // Only the legacy spaces are alike.
         ("a { b: hsl(0, 100%, 50%) == red; c: color(srgb 1 0 0) == red }", "a {\n  b: true;\n  c: false;\n}\n"),
-        ("@use 'sass:color'; a { b: color.to-space(gray, lch) color.to-space(gray, hsl); c: color.hwb(0, 60%, 40%) }",
-         "a {\n  b: lch(53.5850134522% 0 none) hsl(0, 0%, 50.1960784314%);\n  c: #999999;\n}\n"),
-        ("@use 'sass:color'; a { b: color.adjust(lch(50% 20 30deg), $chroma: 5, $hue: -40deg); c: color.scale(oklab(0.5 0.1 0), $a: 50%) }",
-         "a {\n  b: lch(50% 25 350deg);\n  c: oklab(50% 0.25 0);\n}\n"),
+        (
+            "@use 'sass:color'; a { b: color.to-space(gray, lch) color.to-space(gray, hsl); c: color.hwb(0, 60%, 40%) }",
+            "a {\n  b: lch(53.5850134522% 0 none) hsl(0, 0%, 50.1960784314%);\n  c: #999999;\n}\n",
+        ),
+        (
+            "@use 'sass:color'; a { b: color.adjust(lch(50% 20 30deg), $chroma: 5, $hue: -40deg); c: color.scale(oklab(0.5 0.1 0), $a: 50%) }",
+            "a {\n  b: lch(50% 25 350deg);\n  c: oklab(50% 0.25 0);\n}\n",
+        ),
     ]);
     rejects(&[
         "@use 'sass:color'; a { b: color.adjust(lab(50% none 0), $a: 1) }",
@@ -483,8 +555,14 @@ fn extend_only_reaches_used_modules() {
 fn slash_makes_a_slash_separated_list() {
     gives(&[
         ("@use 'sass:list'; a { b: list.slash(1/2, 3 4, (5, 6)) }", "a {\n  b: 0.5 / 3 4 / 5, 6;\n}\n"),
-        ("@use 'sass:list'; a { b: list.slash((1 2)...); c: list.slash(1, null, 3) }", "a {\n  b: 1 / 2;\n  c: 1 / 3;\n}\n"),
-        ("@use 'sass:list' as *; a { b: slash(1, 2); c: separator(slash(1, 2)) }", "a {\n  b: 1 / 2;\n  c: slash;\n}\n"),
+        (
+            "@use 'sass:list'; a { b: list.slash((1 2)...); c: list.slash(1, null, 3) }",
+            "a {\n  b: 1 / 2;\n  c: 1 / 3;\n}\n",
+        ),
+        (
+            "@use 'sass:list' as *; a { b: slash(1, 2); c: separator(slash(1, 2)) }",
+            "a {\n  b: 1 / 2;\n  c: slash;\n}\n",
+        ),
         ("@use 'sass:list'; a { b: rgb(list.slash(1 2 3, 0.5)) }", "a {\n  b: rgba(1, 2, 3, 0.5);\n}\n"),
         // Only the module has it.
         ("a { b: slash(1, 2) }", "a {\n  b: slash(1, 2);\n}\n"),
@@ -500,20 +578,44 @@ fn slash_makes_a_slash_separated_list() {
 fn prints_plain_css_imports() {
     gives(&[
         // Every kind of URL. Interpolation counts only in an unquoted one.
-        ("@import 'x.css', '//x.y', \"http://x\", 'https://x';", "@import 'x.css';\n@import '//x.y';\n@import \"http://x\";\n@import 'https://x';\n"),
-        ("@import url(x), url('y z'), url(a#{1 + 1}b), 'x#{1}.css';", "@import url(x);\n@import url(\"y z\");\n@import url(a2b);\n@import 'x#{1}.css';\n"),
+        (
+            "@import 'x.css', '//x.y', \"http://x\", 'https://x';",
+            "@import 'x.css';\n@import '//x.y';\n@import \"http://x\";\n@import 'https://x';\n",
+        ),
+        (
+            "@import url(x), url('y z'), url(a#{1 + 1}b), 'x#{1}.css';",
+            "@import url(x);\n@import url(\"y z\");\n@import url(a2b);\n@import 'x#{1}.css';\n",
+        ),
         // What may follow it.
-        ("$w: 3px; @import 'x' screen and (min-width: $w), print;", "@import 'x' screen and (min-width: 3px), print;\n"),
+        (
+            "$w: 3px; @import 'x' screen and (min-width: $w), print;",
+            "@import 'x' screen and (min-width: 3px), print;\n",
+        ),
         ("@import 'x' #{print} and (1px < width <= 2px), a;", "@import 'x' print and (1px < width <= 2px), a;\n"),
         ("@import 'x' supports(a: 1 + 1) layer(b) screen;", "@import 'x' supports(a: 2) layer(b) screen;\n"),
-        ("@import 'x' supports(not (c: d)), 'y' supports(selector(a > b));", "@import 'x' supports(not (c: d));\n@import 'y' supports(selector(a > b));\n"),
+        (
+            "@import 'x' supports(not (c: d)), 'y' supports(selector(a > b));",
+            "@import 'x' supports(not (c: d));\n@import 'y' supports(selector(a > b));\n",
+        ),
         // In a block it stays where it is.
-        ("a { b: c; @import 'x.css'; @media print { @import url(y) } }", "a {\n  b: c;\n  @import 'x.css';\n}\n@media print {\n  a {\n    @import url(y);\n  }\n}\n"),
+        (
+            "a { b: c; @import 'x.css'; @media print { @import url(y) } }",
+            "a {\n  b: c;\n  @import 'x.css';\n}\n@media print {\n  a {\n    @import url(y);\n  }\n}\n",
+        ),
         ("@mixin m { @import 'x.css' } a { @include m } @include m;", "@import 'x.css';\na {\n  @import 'x.css';\n}\n"),
         // At the top level it goes before all but the comments above it.
-        ("/* 1 */ @import 'x.css'; /* 2 */\na { b: c }\n/* 3 */\n@import 'y.css';\n/* 4 */", "/* 1 */\n@import 'x.css'; /* 2 */\n@import 'y.css';\na {\n  b: c;\n}\n\n/* 3 */\n/* 4 */\n"),
+        (
+            "/* 1 */ @import 'x.css'; /* 2 */\na { b: c }\n/* 3 */\n@import 'y.css';\n/* 4 */",
+            "/* 1 */\n@import 'x.css'; /* 2 */\n@import 'y.css';\na {\n  b: c;\n}\n\n/* 3 */\n/* 4 */\n",
+        ),
     ]);
-    rejects(&["@import 'x.css' (a: );", "@import 'x.css' supports(a);", "@import 'x.css", "@import url(x) 'y';", "@import x;"]);
+    rejects(&[
+        "@import 'x.css' (a: );",
+        "@import 'x.css' supports(a);",
+        "@import 'x.css",
+        "@import url(x) 'y';",
+        "@import x;",
+    ]);
 }
 
 /// Each module's imports go to the top, with the comments before them.
@@ -532,7 +634,10 @@ fn moves_imports_of_modules_to_the_top() {
 #[test]
 fn keeps_comments_on_their_line() {
     gives(&[
-        ("a { b: c } /* 1 */\nd { /* 2 */ e: f; /* 3 */\n  /* 4 */ }", "a {\n  b: c;\n} /* 1 */\nd { /* 2 */\n  e: f; /* 3 */\n  /* 4 */\n}\n"),
+        (
+            "a { b: c } /* 1 */\nd { /* 2 */ e: f; /* 3 */\n  /* 4 */ }",
+            "a {\n  b: c;\n} /* 1 */\nd { /* 2 */\n  e: f; /* 3 */\n  /* 4 */\n}\n",
+        ),
         ("a { b { c: d } /* 1 */ e: f }", "a b {\n  c: d;\n}\na { /* 1 */\n  e: f;\n}\n"),
         // What was written before it may have moved, or print nothing.
         ("a {\n  b { c: d }\n} /* 1 */", "a b {\n  c: d;\n}\n\n/* 1 */\n"),
@@ -576,17 +681,38 @@ fn finds_members_of_a_module() {
 #[test]
 fn finds_members_of_built_in_modules() {
     gives(&[
-        ("@use 'sass:list'; a { b: function-exists(slash, list) function-exists(slash, $module: 'list') function-exists(merge, list) }", "a {\n  b: true true false;\n}\n"),
-        ("@use 'sass:math'; a { b: global-variable-exists(pi, math) global-variable-exists(tau, math) }", "a {\n  b: true false;\n}\n"),
-        ("@use 'sass:meta'; a { b: mixin-exists(load-css, meta) mixin-exists(inspect, meta) }", "a {\n  b: true false;\n}\n"),
-        ("@use 'sass:math' as *; a { b: function-exists(div) global-variable-exists(pi) mixin-exists(div) }", "a {\n  b: true true false;\n}\n"),
+        (
+            "@use 'sass:list'; a { b: function-exists(slash, list) function-exists(slash, $module: 'list') function-exists(merge, list) }",
+            "a {\n  b: true true false;\n}\n",
+        ),
+        (
+            "@use 'sass:math'; a { b: global-variable-exists(pi, math) global-variable-exists(tau, math) }",
+            "a {\n  b: true false;\n}\n",
+        ),
+        (
+            "@use 'sass:meta'; a { b: mixin-exists(load-css, meta) mixin-exists(inspect, meta) }",
+            "a {\n  b: true false;\n}\n",
+        ),
+        (
+            "@use 'sass:math' as *; a { b: function-exists(div) global-variable-exists(pi) mixin-exists(div) }",
+            "a {\n  b: true true false;\n}\n",
+        ),
         // Those that the engine lacks exist too.
-        ("@use 'sass:map'; a { b: function-exists(deep-merge, map) inspect(get-function(deep-merge, $module: map)) }", "a {\n  b: true get-function(\"deep-merge\");\n}\n"),
+        (
+            "@use 'sass:map'; a { b: function-exists(deep-merge, map) inspect(get-function(deep-merge, $module: map)) }",
+            "a {\n  b: true get-function(\"deep-merge\");\n}\n",
+        ),
         // It goes by its name in the module, and is not the global function.
-        ("@use 'sass:map'; a { b: call(get-function(get, $module: map), (c: d), c) inspect(get-function(get, $module: map)) }", "a {\n  b: d get-function(\"get\");\n}\n"),
+        (
+            "@use 'sass:map'; a { b: call(get-function(get, $module: map), (c: d), c) inspect(get-function(get, $module: map)) }",
+            "a {\n  b: d get-function(\"get\");\n}\n",
+        ),
         ("@use 'sass:list'; a { b: get-function(nth, $module: list) == get-function(nth) }", "a {\n  b: false;\n}\n"),
         // The global functions count with any module, but only as they are written.
-        ("@use 'sass:list'; a { b: function-exists(map-get, list) function-exists(map_get, list) function-exists(map_get) }", "a {\n  b: false false true;\n}\n"),
+        (
+            "@use 'sass:list'; a { b: function-exists(map-get, list) function-exists(map_get, list) function-exists(map_get) }",
+            "a {\n  b: false false true;\n}\n",
+        ),
     ]);
     rejects(&[
         "a { b: function-exists(get, map) }",
@@ -606,7 +732,9 @@ fn lists_members_in_the_order_of_dart_sass() {
     let list = "@use 'sass:meta'; @use 'o'; $m: meta.get-module('o'); a { b: meta.inspect(meta.module-variables($m)) }";
     let (p, r) = (("_p.scss", "@forward 'r'; $b: p; $c: p"), ("_r.scss", "$a: r; $c: r; $d: r"));
     // What it forwards comes first, then its own as they were first set.
-    let result = run(&[("a.scss", list), ("_o.scss", "@forward 'p'; @function f() { @return $z } $b: own; $z: own"), p, r]).unwrap();
+    let result =
+        run(&[("a.scss", list), ("_o.scss", "@forward 'p'; @function f() { @return $z } $b: own; $z: own"), p, r])
+            .unwrap();
     assert_eq!(result, "a {\n  b: (\"a\": r, \"c\": p, \"d\": r, \"b\": own, \"z\": own);\n}\n");
     // An import takes the place of what was forwarded before.
     let result = run(&[
@@ -623,7 +751,8 @@ fn lists_members_in_the_order_of_dart_sass() {
 #[test]
 fn imports_files_that_use_modules() {
     let lib = "$color: blue !default; @function double($n) { @return $n * 2; } .lib { color: $color; }";
-    let old = "@use 'sass:map'; @use 'c-lib'; @forward 'c-lib'; .old { color: c-lib.$color; width: map.get((w: 1px), w); }";
+    let old =
+        "@use 'sass:map'; @use 'c-lib'; @forward 'c-lib'; .old { color: c-lib.$color; width: map.get((w: 1px), w); }";
     let import = |source| run(&[("a.scss", source), ("_c-lib.scss", lib), ("_c-old.scss", old)]);
     let css = ".lib {\n  color: blue;\n}\n\n.old {\n  color: blue;\n  width: 1px;\n}\n\n.a {\n  color: blue;\n  width: 4px;\n}\n";
     let user = "$color: red; @import 'c-old'; .a { color: $color; width: double(2px); }";
@@ -696,7 +825,10 @@ fn defines_mixins_and_functions_in_blocks() {
             "a {\n  b: 2 3;\n  c: 3;\n}\n",
         ),
         // An inner one hides an outer one until its block ends.
-        ("@mixin m { b: c } a { d { @mixin m { e: f } @include m } @include m }", "a d {\n  e: f;\n}\na {\n  b: c;\n}\n"),
+        (
+            "@mixin m { b: c } a { d { @mixin m { e: f } @include m } @include m }",
+            "a d {\n  e: f;\n}\na {\n  b: c;\n}\n",
+        ),
         // A reference outlives the block, and so do its variables.
         (
             "$f: null; a { $n: 1; @function f() { $n: $n + 1; @return $n } $f: get-function(f) !global } b { $x: 9; c: call($f) call($f) }",
@@ -724,21 +856,42 @@ fn leaves_the_blocks_that_at_root_names() {
     gives(&[
         // Without a query only the rules go.
         ("@media x { a { @at-root { b { c: d } } } }", "@media x {\n  b {\n    c: d;\n  }\n}\n"),
-        ("@supports (x) { @foo { a { @at-root &-b { c: d } } } }", "@supports (x) {\n  @foo {\n    a-b {\n      c: d;\n    }\n  }\n}\n"),
+        (
+            "@supports (x) { @foo { a { @at-root &-b { c: d } } } }",
+            "@supports (x) {\n  @foo {\n    a-b {\n      c: d;\n    }\n  }\n}\n",
+        ),
         // With one, the other blocks go around what is in it.
-        ("@media x { a { b: c; @at-root (without: media) { d: e } f: g } }", "@media x {\n  a {\n    b: c;\n    f: g;\n  }\n}\na {\n  d: e;\n}\n"),
-        ("@media x { @supports (y) { a { @at-root (without: media rule) { b { c: d } } } } }", "@supports (y) {\n  b {\n    c: d;\n  }\n}\n"),
-        ("@media x { @foo y { a { @at-root (with: foo) { b { c: d } } } } }", "@media x {\n  @foo y {}\n}\n@foo y {\n  b {\n    c: d;\n  }\n}\n"),
+        (
+            "@media x { a { b: c; @at-root (without: media) { d: e } f: g } }",
+            "@media x {\n  a {\n    b: c;\n    f: g;\n  }\n}\na {\n  d: e;\n}\n",
+        ),
+        (
+            "@media x { @supports (y) { a { @at-root (without: media rule) { b { c: d } } } } }",
+            "@supports (y) {\n  b {\n    c: d;\n  }\n}\n",
+        ),
+        (
+            "@media x { @foo y { a { @at-root (with: foo) { b { c: d } } } } }",
+            "@media x {\n  @foo y {}\n}\n@foo y {\n  b {\n    c: d;\n  }\n}\n",
+        ),
         ("@media x { a { @at-root (without: all) { &:hover { b: c } } } }", "a:hover {\n  b: c;\n}\n"),
         ("$q: media; @media x { a { @at-root (WITHOUT: #{$q}) { b: c } } }", "a {\n  b: c;\n}\n"),
         // What is outside all that goes is not opened again.
         ("@foo { @media x { a { @at-root (without: media) { b: c } } } }", "@foo {\n  a {\n    b: c;\n  }\n}\n"),
-        ("@media x { a { @at-root (without: media) { @media y { b: c } } } }", "@media y {\n  a {\n    b: c;\n  }\n}\n"),
+        (
+            "@media x { a { @at-root (without: media) { @media y { b: c } } } }",
+            "@media y {\n  a {\n    b: c;\n  }\n}\n",
+        ),
         // Nothing goes.
         ("a { b { c: d } @at-root (without: media) { e: f } g: h }", "a b {\n  c: d;\n}\na {\n  e: f;\n  g: h;\n}\n"),
         // A block that is left and goes on opens again, once.
-        ("@supports (x) { @at-root (without: supports) { a { b: c } } d { e: f } g { h: i } }", "a {\n  b: c;\n}\n\n@supports (x) {\n  d {\n    e: f;\n  }\n  g {\n    h: i;\n  }\n}\n"),
-        ("@keyframes k { from { a: b; @at-root (without: all) { c { d: e } } f: g } }", "@keyframes k {\n  from {\n    a: b;\n    f: g;\n  }\n}\nc {\n  d: e;\n}\n"),
+        (
+            "@supports (x) { @at-root (without: supports) { a { b: c } } d { e: f } g { h: i } }",
+            "a {\n  b: c;\n}\n\n@supports (x) {\n  d {\n    e: f;\n  }\n  g {\n    h: i;\n  }\n}\n",
+        ),
+        (
+            "@keyframes k { from { a: b; @at-root (without: all) { c { d: e } } f: g } }",
+            "@keyframes k {\n  from {\n    a: b;\n    f: g;\n  }\n}\nc {\n  d: e;\n}\n",
+        ),
         // Copies of a rule are extended with it.
         ("@media x { .a { @at-root (without: media) { b: c } } .d { @extend .a } }", ".a, .d {\n  b: c;\n}\n"),
     ]);

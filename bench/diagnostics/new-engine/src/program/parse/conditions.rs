@@ -2,8 +2,8 @@
 //! of a plain CSS `@import`. All of it becomes a template in the form that
 //! Sass prints.
 
-use super::expr::{Raw, Within};
 use super::Parser;
+use super::expr::{Raw, Within};
 use crate::program::ast::*;
 use crate::values::*;
 

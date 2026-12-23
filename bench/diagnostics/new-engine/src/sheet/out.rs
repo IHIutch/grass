@@ -4,7 +4,7 @@
 //! Selectors stay as ids until the end, when every `@extend` is known.
 
 use super::extend::Changed;
-use super::map::{mark_lines, Mark};
+use super::map::{Mark, mark_lines};
 use crate::values::*;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -142,11 +142,7 @@ impl Out {
 
     fn depth_in(&self, parent: u32) -> u16 {
         let p = &self.nodes[parent as usize];
-        if p.kind == Kind::Root || self.short {
-            0
-        } else {
-            p.depth + 1
-        }
+        if p.kind == Kind::Root || self.short { 0 } else { p.depth + 1 }
     }
 
     #[inline(always)]
@@ -344,11 +340,7 @@ impl Out {
     /// if anything was placed after it, even something that prints nothing.
     #[inline]
     pub fn leaf_parent(&mut self, parent: u32) -> u32 {
-        if self.nodes[parent as usize].next != NONE {
-            self.copy(parent)
-        } else {
-            parent
-        }
+        if self.nodes[parent as usize].next != NONE { self.copy(parent) } else { parent }
     }
 
     /// Prints a declaration below `parent`, in the text node before it if

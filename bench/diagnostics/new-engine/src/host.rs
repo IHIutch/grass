@@ -69,13 +69,23 @@ pub enum Value {
     Null,
     Bool(bool),
     Number(Number),
-    String { text: String, quoted: bool },
+    String {
+        text: String,
+        quoted: bool,
+    },
     Color(Color),
-    List { items: Vec<Value>, separator: Separator, brackets: bool },
+    List {
+        items: Vec<Value>,
+        separator: Separator,
+        brackets: bool,
+    },
     Arguments(Arguments),
     Map(Vec<(Value, Value)>),
     /// A calculation that has no simpler form, such as `min(1px, 2vw)`.
-    Calculation { name: String, arguments: Vec<Value> },
+    Calculation {
+        name: String,
+        arguments: Vec<Value>,
+    },
     /// Only inside calculations: the operator is one of `+-*/`.
     Operation(char, Box<Value>, Box<Value>),
     Reference(Reference),
@@ -229,7 +239,13 @@ impl<'h> Host<'h> {
     }
 
     /// Asks an importer for the URL of a module.
-    pub fn canonicalize(&self, importer: usize, url: &str, from_import: bool, containing: Option<&str>) -> Result<Option<String>, String> {
+    pub fn canonicalize(
+        &self,
+        importer: usize,
+        url: &str,
+        from_import: bool,
+        containing: Option<&str>,
+    ) -> Result<Option<String>, String> {
         let question = |file: Option<&str>| (importer, url.to_owned(), from_import, file.map(str::to_owned));
         for file in [None, containing] {
             if let Some(answer) = self.found.borrow().get(&question(file)) {

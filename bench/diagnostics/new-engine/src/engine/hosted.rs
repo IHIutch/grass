@@ -4,7 +4,7 @@
 use super::call::ArgList;
 use super::eval::*;
 use crate::files::{File, Syntax};
-use crate::host::{ Arguments, Color as HostColor, Host, Number, Reference, Referent, Separator, Value};
+use crate::host::{Arguments, Color as HostColor, Host, Number, Reference, Referent, Separator, Value};
 use crate::program::*;
 use crate::values::calc::CalcKind;
 use crate::values::*;

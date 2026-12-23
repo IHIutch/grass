@@ -1,6 +1,6 @@
 //! Turns the finished output nodes into CSS.
 
-use super::map::{self, encode, Map, Mark};
+use super::map::{self, Map, Mark, encode};
 use super::media::MediaTable;
 use super::out::{Kind, Node, Origins, Out};
 use super::sel::{Layout, Sels};

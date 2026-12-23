@@ -9,7 +9,7 @@ use std::{
     sync::Mutex,
 };
 
-use crate::{usage, Input, Mode};
+use crate::{Input, Mode, usage};
 
 /// A directory that gates/expected.mjs wrote.
 pub struct Job {

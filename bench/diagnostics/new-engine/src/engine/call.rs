@@ -74,7 +74,11 @@ pub fn misfit<T>(b: &Builtin) -> R<T> {
 
 /// Where the arguments called `names` go, after `count` others: the usual form
 /// of the color functions. None if the call is not this simple.
-pub fn simple_places<'n>(b: &Builtin, count: usize, names: impl ExactSizeIterator<Item = &'n str>) -> Option<[usize; 4]> {
+pub fn simple_places<'n>(
+    b: &Builtin,
+    count: usize,
+    names: impl ExactSizeIterator<Item = &'n str>,
+) -> Option<[usize; 4]> {
     let mut places = [0; 4];
     let special = matches!(b.name, "rgb" | "rgba" | "hsl" | "hsla" | "saturate" | "color.hwb");
     if names.len() > 4 || count > b.params.len() || b.rest || special || matches!(b.does, Does::Nothing) {

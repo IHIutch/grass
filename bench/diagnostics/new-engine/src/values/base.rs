@@ -15,7 +15,12 @@ pub struct Span(pub u32, pub u32);
 pub enum Place {
     Source(Span),
     /// Part of a text that is in no file, and the name it goes by.
-    Text { name: Option<&'static str>, text: String, start: usize, end: usize },
+    Text {
+        name: Option<&'static str>,
+        text: String,
+        start: usize,
+        end: usize,
+    },
 }
 
 /// A place with others that matter to the message, each with a label.
@@ -284,10 +289,7 @@ pub fn hash_bytes(s: &[u8]) -> u64 {
     }
     let n = rest.len();
     let (a, b) = if n >= 8 {
-        (
-            u64::from_le_bytes(rest[..8].try_into().unwrap()),
-            u64::from_le_bytes(rest[n - 8..].try_into().unwrap()),
-        )
+        (u64::from_le_bytes(rest[..8].try_into().unwrap()), u64::from_le_bytes(rest[n - 8..].try_into().unwrap()))
     } else if n >= 4 {
         (
             u64::from(u32::from_le_bytes(rest[..4].try_into().unwrap())),
@@ -540,7 +542,9 @@ static CLASS: [u8; 256] = {
             | (matches!(c, b' ' | b'\t' | b'\n' | b'\r' | 0x0c) as u8) << 2
             | (matches!(c, b'=' | b'!' | b'<' | b'>' | b'+' | b'-' | b'*' | b'/' | b'%' | b'a' | b'o') as u8) << 3
             | (matches!(c, b';' | b'}' | b')' | b']' | b'{' | b':' | b',') as u8) << 4
-            | (matches!(c, b'{' | b'}' | b';' | b'(' | b')' | b'[' | b']' | b'#' | b'/' | b'"' | b'\'' | b'\\' | b'!') as u8) << 5;
+            | (matches!(c, b'{' | b'}' | b';' | b'(' | b')' | b'[' | b']' | b'#' | b'/' | b'"' | b'\'' | b'\\' | b'!')
+                as u8)
+                << 5;
         i += 1;
     }
     t

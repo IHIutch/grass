@@ -1,8 +1,8 @@
 //! What is different in plain CSS (`.css`): most of Sass is an error there, and
 //! a name never means anything of Sass.
 
-use super::expr::{Text, Within};
 use super::Parser;
+use super::expr::{Text, Within};
 use crate::program::ast::*;
 use crate::values::builtins::BUILTINS;
 use crate::values::*;
@@ -95,8 +95,8 @@ impl<'a> Parser<'_, 'a> {
     pub(super) fn css_at_rule(&mut self, name: &str, rule: usize) -> R<bool> {
         self.ws()?;
         match name {
-            "at-root" | "content" | "debug" | "each" | "error" | "extend" | "for" | "function" | "if" | "include" | "mixin"
-            | "return" | "warn" | "while"
+            "at-root" | "content" | "debug" | "each" | "error" | "extend" | "for" | "function" | "if" | "include"
+            | "mixin" | "return" | "warn" | "while"
                 if name != "function" || !self.s[self.at..].starts_with(b"--") =>
             {
                 self.raw_text(Text::Any)?;
@@ -119,7 +119,11 @@ impl<'a> Parser<'_, 'a> {
             let string = |e: u32| matches!(self.ast.exprs[e as usize], Expr::Lit(l) if matches!(self.ast.lits[l as usize].k(), K::Str(..)));
             if let Expr::Call(call) = self.ast.exprs[(url & !EXPR) as usize] {
                 let args = self.ast.calls[call as usize].args;
-                if args.len != 1 || args.named_len > 0 || args.rest != NONE || !string(self.ast.extra[args.start as usize]) {
+                if args.len != 1
+                    || args.named_len > 0
+                    || args.rest != NONE
+                    || !string(self.ast.extra[args.start as usize])
+                {
                     return self.err_from("Unsupported plain CSS import.", start);
                 }
             }
@@ -147,10 +151,27 @@ impl<'a> Parser<'_, 'a> {
 
 /// Whether a function of this name is one of Sass that CSS has not.
 fn is_forbidden(name: &str) -> bool {
-    let of_css = matches!(name, "alpha" | "color" | "grayscale" | "hsl" | "hsla" | "hwb" | "invert" | "lab" | "lch" | "oklab"
-        | "oklch" | "opacity" | "rgb" | "rgba" | "saturate");
+    let of_css = matches!(
+        name,
+        "alpha"
+            | "color"
+            | "grayscale"
+            | "hsl"
+            | "hsla"
+            | "hwb"
+            | "invert"
+            | "lab"
+            | "lch"
+            | "oklab"
+            | "oklch"
+            | "opacity"
+            | "rgb"
+            | "rgba"
+            | "saturate"
+    );
     // Dart Sass overlooks those that ask about the program.
-    let overlooked = matches!(name, "call" | "get-function" | "get-mixin") || name.starts_with("module-")
+    let overlooked = matches!(name, "call" | "get-function" | "get-mixin")
+        || name.starts_with("module-")
         || name.ends_with("-exists") && name != "feature-exists";
     !of_css && !overlooked && BUILTINS.iter().any(|b| b.calc.is_none() && b.name == name)
 }

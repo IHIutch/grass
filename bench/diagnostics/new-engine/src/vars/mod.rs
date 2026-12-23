@@ -12,8 +12,8 @@ mod slots;
 
 use crate::values::sass_modules::{builtin_functions, builtin_mixins, builtin_variables};
 use crate::values::*;
-pub use modules::{Config, Current, Given, Forward, Importing, Namespaces, NsRef, Passed, Used, VARIABLE};
 use modules::Modules;
+pub use modules::{Config, Current, Forward, Given, Importing, Namespaces, NsRef, Passed, Used, VARIABLE};
 use results::Results;
 pub use results::Running;
 pub use slots::Member;

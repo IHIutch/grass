@@ -241,8 +241,20 @@ pub struct ComplexUnit {
     pub den: Vec<u32>,
 }
 
-const TYPES: [&str; 12] =
-    ["null", "bool", "number", "string", "color", "arglist", "list", "map", "calculation", "function", "mixin", "module"];
+const TYPES: [&str; 12] = [
+    "null",
+    "bool",
+    "number",
+    "string",
+    "color",
+    "arglist",
+    "list",
+    "map",
+    "calculation",
+    "function",
+    "mixin",
+    "module",
+];
 
 /// Text id of `%`. That of the empty text is 0.
 pub const PERCENT: u32 = 1;
@@ -523,11 +535,8 @@ impl<'a> Values<'a> {
             K::List(l) => self.lists[l as usize],
             K::Map(m) => {
                 let map = self.maps[m as usize];
-                let pairs: Vec<V> = map
-                    .entries()
-                    .iter()
-                    .map(|e| self.list(&[e.key, e.value], Sep::Space, false))
-                    .collect();
+                let pairs: Vec<V> =
+                    map.entries().iter().map(|e| self.list(&[e.key, e.value], Sep::Space, false)).collect();
                 let sep = if pairs.is_empty() { Sep::Undecided } else { Sep::Comma };
                 self.temp_list(&pairs, sep)
             }
@@ -887,11 +896,7 @@ impl<'a> Values<'a> {
                 return None;
             }
             let lower = text.to_ascii_lowercase();
-            if lower == "transparent" {
-                (0, 0.0)
-            } else {
-                (color::named(&lower)?, 1.0)
-            }
+            if lower == "transparent" { (0, 0.0) } else { (color::named(&lower)?, 1.0) }
         };
         let mut c = Color::from_hex(rgb, alpha);
         c.format = id;
@@ -971,7 +976,7 @@ impl Places {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use color::{Space, MISSING};
+    use color::{MISSING, Space};
 
     #[test]
     fn equal_colors_share_an_id() {

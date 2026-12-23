@@ -573,7 +573,8 @@ impl<'s> P<'s> {
         let mut value = String::new();
         loop {
             let from = self.at;
-            while self.at < self.s.len() && !matches!(self.peek(), b'\\' | b'\n' | b'\r' | 0x0c) && self.peek() != quote {
+            while self.at < self.s.len() && !matches!(self.peek(), b'\\' | b'\n' | b'\r' | 0x0c) && self.peek() != quote
+            {
                 self.at += 1;
             }
             value.push_str(&self.text[from..self.at]);
@@ -591,7 +592,8 @@ impl<'s> P<'s> {
 
 /// Where `name` first stands in `text` without being a part of a longer name.
 pub fn find_name(text: &str, name: &str) -> usize {
-    let whole = |&(i, _): &(usize, &str)| !text[i + name.len()..].bytes().next().is_some_and(|c| is_name(c) || c == b'\\');
+    let whole =
+        |&(i, _): &(usize, &str)| !text[i + name.len()..].bytes().next().is_some_and(|c| is_name(c) || c == b'\\');
     text.match_indices(name).find(whole).map_or(0, |found| found.0)
 }
 
@@ -691,10 +693,13 @@ impl Sels {
         if !breaks && complexes.iter().all(|&c| self.tokens_of(c).iter().all(plain)) {
             return;
         }
-        let complexes: Vec<(Vec<u32>, bool)> = complexes.iter().map(|&c| {
-            let same = |&t: &u32| if t < COMB { self.simples[t as usize].same } else { t };
-            (self.tokens_of(c).iter().map(same).collect(), false)
-        }).collect();
+        let complexes: Vec<(Vec<u32>, bool)> = complexes
+            .iter()
+            .map(|&c| {
+                let same = |&t: &u32| if t < COMB { self.simples[t as usize].same } else { t };
+                (self.tokens_of(c).iter().map(same).collect(), false)
+            })
+            .collect();
         let inner = self.build(&complexes);
         self.simples[id as usize].same = self.simple_with(v, id, inner);
     }
@@ -809,7 +814,13 @@ impl Sels {
         let mut place = |p: &P, start: usize| {
             if let Some(places) = &mut places {
                 let end = start + p.text[start..p.at].trim_end().len();
-                places.push(Spots { whole: (start, end), first: (0, 0), first_alone: (0, 0), compound: (0, end), simple: p.last.1 });
+                places.push(Spots {
+                    whole: (start, end),
+                    first: (0, 0),
+                    first_alone: (0, 0),
+                    compound: (0, end),
+                    simple: p.last.1,
+                });
             }
         };
         let start = p.at;
@@ -1201,11 +1212,14 @@ impl Sels {
     /// where each was written.
     pub fn bogus_parts(&self, v: &Values, sel: u32, born: &[Born]) -> Vec<BogusPart> {
         let parts = self.complexes_of(sel).iter().zip(born);
-        parts.filter(|(c, _)| c.bogus != Bogus::No).map(|(&c, &born)| {
-            let mut text = Vec::new();
-            self.write_complex(v, &mut text, c, Layout::Shown);
-            BogusPart { text: String::from_utf8(text).unwrap(), kind: c.bogus, born }
-        }).collect()
+        parts
+            .filter(|(c, _)| c.bogus != Bogus::No)
+            .map(|(&c, &born)| {
+                let mut text = Vec::new();
+                self.write_complex(v, &mut text, c, Layout::Shown);
+                BogusPart { text: String::from_utf8(text).unwrap(), kind: c.bogus, born }
+            })
+            .collect()
     }
 
     /// Says for each part of what `resolve` makes of `sel` where its last
@@ -1216,7 +1230,13 @@ impl Sels {
             let mut compounds = self.tokens_of(c).split(|&t| t >= COMB).filter(|c| !c.is_empty());
             let has_parent = self.tokens_of(c).iter().any(|&t| self.has_parent(t));
             let several = compounds.clone().filter(|c| self.simples[c[0] as usize].kind == SimpleKind::Parent).count();
-            let results = if has_parent { parents.pow(several as u32) } else if implicit { parents } else { 1 };
+            let results = if has_parent {
+                parents.pow(several as u32)
+            } else if implicit {
+                parents
+            } else {
+                1
+            };
             let bare = compounds.next_back().is_some_and(|c| c.len() == 1 && self.is_bare(c[0]));
             all.push((0..results).map(|r| if bare { Written::Parent(r % parents) } else { Written::Own(i) }).collect());
         }
@@ -1269,7 +1289,10 @@ impl Sels {
         self.write_complex(v, &mut text, p, Layout::Shown);
         let text = String::from_utf8(text).unwrap();
         error(format!("Selector \"{text}\" can't be used as a parent in a compound selector.")).map_err(|e| {
-            Box::new(Error { misfit: Some(Misfit { rule: NONE, parent, simple: false, child: self.simple_at(child).text }), ..*e })
+            Box::new(Error {
+                misfit: Some(Misfit { rule: NONE, parent, simple: false, child: self.simple_at(child).text }),
+                ..*e
+            })
         })
     }
 
@@ -1295,7 +1318,10 @@ impl Sels {
         let text = v.text(simple.text);
         if matches!(simple.kind, SimpleKind::Universal | SimpleKind::Attr | SimpleKind::Parent) || text.ends_with(')') {
             return error(format!("Selector \"{text}\" can't have a suffix")).map_err(|e| {
-                Box::new(Error { misfit: Some(Misfit { rule: NONE, parent, simple: true, child: self.simple_at(child).text }), ..*e })
+                Box::new(Error {
+                    misfit: Some(Misfit { rule: NONE, parent, simple: true, child: self.simple_at(child).text }),
+                    ..*e
+                })
             });
         }
         Ok(self.simple(v, &format!("{text}{suffix}"), simple.kind, NONE))

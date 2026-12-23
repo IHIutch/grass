@@ -1,15 +1,15 @@
 //! The functions and mixins of `sass:meta` that need more than their
 //! arguments.
 
-use super::call::{misfit, ArgList};
+use super::call::{ArgList, misfit};
 use super::eval::*;
 use super::origins::Track;
 use crate::program::*;
-use crate::values::builtins::{calc_only, string, the_map, Ask, Builtin, BUILTINS};
+use crate::url;
+use crate::values::builtins::{Ask, BUILTINS, Builtin, calc_only, string, the_map};
 use crate::values::deprecated::Deprecation;
 use crate::values::sass_modules::*;
 use crate::values::signatures;
-use crate::url;
 use crate::values::*;
 use crate::vars::{Config, Given, Member as Kind, Used};
 
@@ -352,7 +352,8 @@ impl<'a> Engine<'a> {
             let origin = if self.origins.on { self.origins.of_place(at) } else { NONE };
             for entry in the_map(&self.v, with, "with")?.entries() {
                 let (_, key) = string(&self.v, entry.key, "with key")?;
-                let sym = self.v.meta_name(entry.key, caller, |name| format!("meta.{caller}(..., $with: ({name}: ...))"));
+                let sym =
+                    self.v.meta_name(entry.key, caller, |name| format!("meta.{caller}(..., $with: ({name}: ...))"));
                 self.pass_on(at);
                 let name = self.v.text(key);
                 let Some(sym) = sym else {

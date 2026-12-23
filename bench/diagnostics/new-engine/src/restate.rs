@@ -3,7 +3,7 @@
 //! tree of this engine leaves out what that takes, so this reads the source
 //! again. It only sees expressions that the parser accepted.
 
-use crate::values::{is_name, is_name_start, is_space, write_exact, Color, Form};
+use crate::values::{Color, Form, is_name, is_name_start, is_space, write_exact};
 
 #[derive(Clone)]
 enum Part {
@@ -31,7 +31,10 @@ enum Tree {
     /// What always looks the same: a number, a word, a variable.
     Atom(String),
     Null,
-    Text { quoted: bool, parts: Vec<Part> },
+    Text {
+        quoted: bool,
+        parts: Vec<Part>,
+    },
     Binary(&'static str, Box<Tree>, Box<Tree>),
     Unary(&'static str, Box<Tree>),
     /// The name, whether it holds interpolation, and the arguments.
@@ -167,7 +170,8 @@ impl Tree {
                 }
             }
             Map(pairs) => {
-                let pairs: Vec<_> = pairs.iter().map(|(key, value)| format!("{}: {}", key.show(), value.show())).collect();
+                let pairs: Vec<_> =
+                    pairs.iter().map(|(key, value)| format!("{}: {}", key.show(), value.show())).collect();
                 format!("({})", pairs.join(", "))
             }
             Parens(inner) => format!("({})", inner.show()),
@@ -568,7 +572,8 @@ impl<'s> Reader<'s> {
             return Atom(text.to_owned());
         }
         // Dart Sass does not write these in hexadecimal.
-        let wide: String = if digits.len() == 4 { digits.chars().flat_map(|c| [c, c]).collect() } else { digits.to_owned() };
+        let wide: String =
+            if digits.len() == 4 { digits.chars().flat_map(|c| [c, c]).collect() } else { digits.to_owned() };
         let value = u32::from_str_radix(&wide, 16).unwrap();
         let mut out = Vec::new();
         Color::from_hex(value >> 8, f64::from(value & 255) / 255.0).write(&mut out, Form::Inspect);

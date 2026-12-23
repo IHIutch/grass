@@ -83,13 +83,7 @@ pub struct Combined {
 impl Modules {
     /// With the module of the entry file, which is module 0.
     pub fn new() -> Self {
-        Modules {
-            all: vec![Module::new(ROOT)],
-            now: 0,
-            marks: vec![(0, 0)],
-            top: Top::new(ROOT),
-            waiting: Vec::new(),
-        }
+        Modules { all: vec![Module::new(ROOT)], now: 0, marks: vec![(0, 0)], top: Top::new(ROOT), waiting: Vec::new() }
     }
 
     pub fn now(&self) -> u32 {
@@ -234,7 +228,12 @@ impl Modules {
     }
 
     pub fn graph(&self, users_first: Vec<usize>) -> ModuleGraph<'_> {
-        ModuleGraph { marks: &self.marks, upstream: self.all.iter().map(|m| &m.upstream[..]).collect(), users_first, so_far: false }
+        ModuleGraph {
+            marks: &self.marks,
+            upstream: self.all.iter().map(|m| &m.upstream[..]).collect(),
+            users_first,
+            so_far: false,
+        }
     }
 
     /// The running module while it still runs.

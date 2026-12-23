@@ -49,7 +49,13 @@ pub fn write_number(out: &mut Vec<u8>, n: f64, form: Form) {
 
 /// How a calculation names a number that is not finite.
 pub fn infinite(n: f64) -> &'static [u8] {
-    if n.is_nan() { b"NaN" } else if n < 0.0 { b"-infinity" } else { b"infinity" }
+    if n.is_nan() {
+        b"NaN"
+    } else if n < 0.0 {
+        b"-infinity"
+    } else {
+        b"infinity"
+    }
 }
 
 /// Writes a number as `inspect()` does: with every digit it needs.
@@ -82,7 +88,13 @@ fn shortest(n: f64) -> String {
 /// decimal that identifies the double.
 pub fn write_f64(out: &mut Vec<u8>, n: f64) {
     if !n.is_finite() {
-        out.extend_from_slice(if n.is_nan() { b"NaN" } else if n < 0.0 { b"-Infinity" } else { b"Infinity" });
+        out.extend_from_slice(if n.is_nan() {
+            b"NaN"
+        } else if n < 0.0 {
+            b"-Infinity"
+        } else {
+            b"Infinity"
+        });
         return;
     }
     if n == 0.0 {

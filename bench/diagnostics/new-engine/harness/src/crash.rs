@@ -7,17 +7,17 @@ use std::{
     panic::AssertUnwindSafe,
     path::Path,
     sync::{
-        atomic::{AtomicUsize, Ordering::Relaxed},
         Mutex,
+        atomic::{AtomicUsize, Ordering::Relaxed},
     },
     time::{Duration, Instant},
 };
 
-use crate::{projects, spec::cases::Cases, Input, Mode};
+use crate::{Input, Mode, projects, spec::cases::Cases};
 
 const ODD: [&str; 23] = [
-    "é", "🎉", "\u{301}", "\u{a0}", "\0", "\r", "\u{2028}", "\\", "\\e9 ", "#{", "}", "(", ")", "\"", "/*", "&", "@", "%", "!",
-    "1e999", "-", "[", ">",
+    "é", "🎉", "\u{301}", "\u{a0}", "\0", "\r", "\u{2028}", "\\", "\\e9 ", "#{", "}", "(", ")", "\"", "/*", "&", "@",
+    "%", "!", "1e999", "-", "[", ">",
 ];
 
 const WORKERS: usize = 8;
@@ -71,7 +71,8 @@ pub fn run(root: &Path, seconds: usize, seed: u64) -> bool {
                         // Damage can make it endless, in Dart Sass too.
                         continue;
                     }
-                    current.lock().unwrap()[worker] = Some((Instant::now(), String::from_utf8_lossy(&text).into_owned()));
+                    current.lock().unwrap()[worker] =
+                        Some((Instant::now(), String::from_utf8_lossy(&text).into_owned()));
                     trees[which].insert(name.to_owned(), text);
                     let mut input = Input {
                         mode: [Mode::Map, Mode::Verbose][random(2)],

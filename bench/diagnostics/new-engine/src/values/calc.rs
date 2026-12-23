@@ -199,7 +199,8 @@ impl<'a> Values<'a> {
             }
             CalcKind::Clamp => {
                 if values.len() == 3 {
-                    if let (K::Num(lu, l), K::Num(vu, v), K::Num(hu, h)) = (values[0].k(), values[1].k(), values[2].k()) {
+                    if let (K::Num(lu, l), K::Num(vu, v), K::Num(hu, h)) = (values[0].k(), values[1].k(), values[2].k())
+                    {
                         if let (Some(fl), Some(fh)) = (self.unit_factor(lu, vu), self.unit_factor(hu, vu)) {
                             return Ok(if fuzzy_le(v, l * fl) {
                                 values[0]

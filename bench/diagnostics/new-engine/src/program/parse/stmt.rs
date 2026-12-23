@@ -2,11 +2,11 @@
 
 use super::cursor::*;
 use super::expr::*;
-use super::{In, Local, LocalCallable, Name, OpenLoop, Parser, Waiting, ANY};
+use super::{ANY, In, Local, LocalCallable, Name, OpenLoop, Parser, Waiting};
 use crate::program::ast::*;
 use crate::url;
-use crate::values::sass_modules::{builtin_module, builtin_variable};
 use crate::values::deprecated::Deprecation;
+use crate::values::sass_modules::{builtin_module, builtin_variable};
 use crate::values::*;
 use crate::vars::{Member, VARIABLE};
 
@@ -1058,10 +1058,7 @@ impl<'a> Parser<'_, 'a> {
             return Ok(());
         }
         if self.kind == In::Function
-            && !matches!(
-                name,
-                "return" | "if" | "else" | "each" | "for" | "while" | "warn" | "error" | "debug"
-            )
+            && !matches!(name, "return" | "if" | "else" | "each" | "for" | "while" | "warn" | "error" | "debug")
         {
             return self.disallowed(rule);
         }
@@ -1082,8 +1079,20 @@ impl<'a> Parser<'_, 'a> {
         // After these, the rest may start on another line.
         if matches!(
             name,
-            "include" | "if" | "each" | "for" | "while" | "return" | "warn" | "error" | "debug" | "mixin" | "function"
-                | "extend" | "use" | "forward"
+            "include"
+                | "if"
+                | "each"
+                | "for"
+                | "while"
+                | "return"
+                | "warn"
+                | "error"
+                | "debug"
+                | "mixin"
+                | "function"
+                | "extend"
+                | "use"
+                | "forward"
         ) {
             self.ws_all()?;
         } else {
@@ -1216,10 +1225,17 @@ impl<'a> Parser<'_, 'a> {
     /// `@`.
     pub(super) fn unknown_at_rule(&mut self, name: Tpl, rule: usize) -> R<()> {
         let plain = self.ast.parts(name);
-        let css_function = self.in_css_function || plain.len() == 1 && self.v.text(plain[0]).eq_ignore_ascii_case("@function");
+        let css_function =
+            self.in_css_function || plain.len() == 1 && self.v.text(plain[0]).eq_ignore_ascii_case("@function");
         let value = if self.peek() == b'!' { NO_TPL } else { self.raw_at_rule()? };
         let ends = |c| matches!(c, b'!' | b';' | b'{' | b'}');
-        if value.len == 0 && if self.indent.on { !self.at_line_end() && self.peek() != b'!' } else { self.at < self.s.len() && !ends(self.peek()) } {
+        if value.len == 0
+            && if self.indent.on {
+                !self.at_line_end() && self.peek() != b'!'
+            } else {
+                self.at < self.s.len() && !ends(self.peek())
+            }
+        {
             return self.err("Expected token.");
         }
         let (mut body, mut span) = (None, self.span(rule, self.at));
@@ -1265,7 +1281,8 @@ impl<'a> Parser<'_, 'a> {
                             self.string_as_written(&mut parts)?;
                         }
                         let empty = |parts: &[u32]| {
-                            let text: Vec<_> = parts.iter().map(|&p| if p & EXPR == 0 { self.v.text(p) } else { "$" }).collect();
+                            let text: Vec<_> =
+                                parts.iter().map(|&p| if p & EXPR == 0 { self.v.text(p) } else { "$" }).collect();
                             matches!(text.concat().as_str(), "url-prefix()" | "url-prefix('')" | "url-prefix(\"\")")
                         };
                         warns |= !empty(&parts[first..]);
@@ -1641,7 +1658,11 @@ impl<'a> Parser<'_, 'a> {
             self.ast.own_calculation = true;
         }
         let sym = self.v.symbol(name);
-        if mixin { self.ws()? } else { self.ws_all()? }
+        if mixin {
+            self.ws()?
+        } else {
+            self.ws_all()?
+        }
         let mut decl = self.callable(sym);
         let in_mixin = self.kind == In::Mixin || self.in_content;
         let in_block = self.depth > 0;
@@ -1964,7 +1985,8 @@ impl<'a> Parser<'_, 'a> {
                 self.expect(b'$')?;
                 let name = self.ident()?;
                 if name.starts_with(['-', '_']) {
-                    let text = "Configuring private variables is deprecated.\nThis will be an error in Dart Sass 2.0.0.";
+                    let text =
+                        "Configuring private variables is deprecated.\nThis will be an error in Dart Sass 2.0.0.";
                     self.notice(Deprecation::WithPrivate, start, self.at, What::Text(text));
                 }
                 let sym = self.v.symbol(name);

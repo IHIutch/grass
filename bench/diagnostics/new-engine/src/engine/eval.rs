@@ -1,7 +1,7 @@
 //! Runs statements and expressions. Local variables live in slots of one
 //! stack.
 
-use super::call::{misfit, place, simple_places, ArgList};
+use super::call::{ArgList, misfit, place, simple_places};
 use super::errors::ClashPlaces;
 use super::hosted::Hosted;
 use super::loops::Loops;
@@ -12,10 +12,10 @@ use crate::host::Host;
 use crate::program::*;
 use crate::report::Style;
 use crate::sheet::{Map, Sheet};
-use crate::values::builtins::{self, Builtin, Does, BUILTINS};
-use crate::values::calc::{calc_symbol, CalcKind};
-use crate::values::signatures::{too_many, unknown_names};
+use crate::values::builtins::{self, BUILTINS, Builtin, Does};
+use crate::values::calc::{CalcKind, calc_symbol};
 use crate::values::sass_modules::{behaves_as, builtin_mixin, builtin_mixin_name, builtin_module};
+use crate::values::signatures::{too_many, unknown_names};
 use crate::values::*;
 use crate::vars::{Config, Current, Forward, Given, Member as Kind, NsRef, Used, Vars};
 use crate::{Messages, Options};
@@ -157,7 +157,15 @@ const MAX_DEPTH: usize = 400;
 
 impl<'a> Engine<'a> {
     /// `remembered` lists what earlier runs found in `forgotten`.
-    pub fn new(tree: &'a FileTree, options: &'a Options<'a>, host: &'a Host<'a>, run: u32, track: Track, remembered: &[(u32, String)], bump: &'a Bump) -> Self {
+    pub fn new(
+        tree: &'a FileTree,
+        options: &'a Options<'a>,
+        host: &'a Host<'a>,
+        run: u32,
+        track: Track,
+        remembered: &[(u32, String)],
+        bump: &'a Bump,
+    ) -> Self {
         let mut v = Values::new(bump, BUILTINS.iter().map(|b| b.name));
         v.tell = options.messages != Messages::None;
         let mut vars = Vars::new();
@@ -204,7 +212,9 @@ impl<'a> Engine<'a> {
     pub fn compile(&mut self, entry: &str, clash: Option<Box<Error>>) -> R<(String, Option<Map>)> {
         let Some((e, clash)) = clash.and_then(|e| e.clash.map(|clash| (e, clash))) else {
             // Something else may have been wrong before.
-            return self.run(entry).map_err(|e| if e.unsupported { e } else { self.sheet.clash(&mut self.v).unwrap_or(e) });
+            return self
+                .run(entry)
+                .map_err(|e| if e.unsupported { e } else { self.sheet.clash(&mut self.v).unwrap_or(e) });
         };
         self.sheet.stop = clash.at;
         self.clash = Some(ClashPlaces::of(clash));
@@ -249,7 +259,8 @@ impl<'a> Engine<'a> {
             Some(parsed) => parsed,
             None => {
                 let file = self.files.open(&mut self.v, id)?;
-                let parser = Parser::new(&mut self.v, &mut self.ast, &mut self.vars, &mut self.files, file, env, imported);
+                let parser =
+                    Parser::new(&mut self.v, &mut self.ast, &mut self.vars, &mut self.files, file, env, imported);
                 let (block, slots, notices, own) = parser.file().map_err(|mut e| {
                     if e.unsupported {
                         e.message = format!("{}: {}", self.v.text(id), e.message);
@@ -333,7 +344,9 @@ impl<'a> Engine<'a> {
                 }
             }
             if taken {
-                return unsupported("@import of a file that forwards a function or mixin of a block around the one that imports it");
+                return unsupported(
+                    "@import of a file that forwards a function or mixin of a block around the one that imports it",
+                );
             }
             if self.local(before).is_undef() {
                 self.set_local(before, V::Num(0, count as f64));
@@ -488,11 +501,7 @@ impl<'a> Engine<'a> {
     pub(super) fn load(&mut self, from: u32, url: u32, config: Config, named: bool) -> R<(u32, Config, bool)> {
         let id = self.resolve(from, url, false)?;
         let what = |engine: &Self| {
-            if named {
-                engine.style.path(engine.v.text(id))
-            } else {
-                "this module".to_owned()
-            }
+            if named { engine.style.path(engine.v.text(id)) } else { "this module".to_owned() }
         };
         self.starts_loading(id, &format!("Module loop: {} is already being loaded.", what(self)))?;
         let loaded = self.vars.loaded(id, &config).map_err(|mut e| {
@@ -586,8 +595,10 @@ impl<'a> Engine<'a> {
                     at = self.ast.stmt_spans[i as usize + 2];
                 }
                 let set = sight != NONE && !self.peek(sight).map_err(|e| located(e, at))?.is_unset()
-                    || matches!(self.ast.stmts[i as usize + 1], Stmt::DefaultGlobal(_, _, true) | Stmt::RememberDefault(..))
-                        && self.vars.is_configured(slot);
+                    || matches!(
+                        self.ast.stmts[i as usize + 1],
+                        Stmt::DefaultGlobal(_, _, true) | Stmt::RememberDefault(..)
+                    ) && self.vars.is_configured(slot);
                 if !set && matches!(self.vars.variable(&self.v, slot), Ok(v) if v.is_undef()) {
                     let source = self.files.sources.text(at);
                     let name = &source[..1 + source[1..].bytes().position(|c| !is_name(c)).unwrap_or(0)];
@@ -1187,7 +1198,10 @@ impl<'a> Engine<'a> {
                 let call = self.ast.calls[c as usize];
                 let plain = call.whose == Whose::Global
                     && call.slot != NONE
-                    && self.callee(Kind::Function, &call).map_err(|error| located(error, self.ast.expr_spans[e as usize]))? == NONE
+                    && self
+                        .callee(Kind::Function, &call)
+                        .map_err(|error| located(error, self.ast.expr_spans[e as usize]))?
+                        == NONE
                     && call.sym.wrapping_sub(FIRST_NAME) as usize >= BUILTINS.len()
                     && self.hosted.find(call.sym).is_none()
                     && !self.v.text(call.name).bytes().any(|b| b.is_ascii_uppercase());
@@ -1506,8 +1520,7 @@ impl<'a> Engine<'a> {
                 match self.v.as_map(map) {
                     Some(m) => list.spread_map(&mut self.v, m, map, origin).map_err(|e| located(e, span))?,
                     None => {
-                        let message =
-                            format!("Variable keyword arguments must be a map (was {}).", self.v.show(map));
+                        let message = format!("Variable keyword arguments must be a map (was {}).", self.v.show(map));
                         return error_at(message, Marks::at(span));
                     }
                 }
@@ -1528,7 +1541,12 @@ impl<'a> Engine<'a> {
         let mut names: Vec<u32> = named.clone().step_by(2).map(|i| self.ast.extra[i]).collect();
         names.extend(list.named.iter().map(|n| n.0));
         let mut different = Vec::new();
-        names.retain(|name| !different.contains(name) && { different.push(*name); true });
+        names.retain(|name| {
+            !different.contains(name) && {
+                different.push(*name);
+                true
+            }
+        });
         let b = BUILTINS.iter().find(|b| b.name == "if").unwrap();
         let shown: Vec<&str> = names.iter().map(|&name| self.v.text(name)).collect();
         if signatures::misfit("if", count, &shown).is_some() {
@@ -1910,9 +1928,7 @@ impl<'a> Engine<'a> {
         let call = &self.ast.calls[id as usize];
         self.vars.price_of_a_name(call.sym);
         let quick = call.quick;
-        if quick != Quick::No
-            && self.vars.callable(&self.v, Kind::Function, call.sym, call.slot)? == NONE
-        {
+        if quick != Quick::No && self.vars.callable(&self.v, Kind::Function, call.sym, call.slot)? == NONE {
             let at = call.args.start as usize;
             let e_first = self.ast.extra[at];
             let v = self.operand(e_first)?;
@@ -2100,13 +2116,13 @@ impl<'a> Engine<'a> {
                 Ok(None) => {}
                 Err(error) => {
                     let named = args.named as usize;
-                    let names: Vec<u32> =
-                        (0..args.named_len as usize).map(|i| self.ast.extra[named + i * 2]).collect();
+                    let names: Vec<u32> = (0..args.named_len as usize).map(|i| self.ast.extra[named + i * 2]).collect();
                     return Err(self.builtin_failed(error, b, count, &names, at(self)));
                 }
             }
         }
-        if args.named_len > 0 || args.rest != NONE || count > 8 || b.params.len() > 8 || matches!(b.does, Does::Nothing) {
+        if args.named_len > 0 || args.rest != NONE || count > 8 || b.params.len() > 8 || matches!(b.does, Does::Nothing)
+        {
             let list = self.arg_list_of(args)?;
             self.run.caller = id;
             if call.fresh {
@@ -2308,8 +2324,8 @@ impl<'a> Engine<'a> {
             }
         }
         if kind.legacy() {
-            let safe = simple
-                && (args.start..args.start + args.len).all(|i| self.calc_safe(self.ast.extra[i as usize]));
+            let safe =
+                simple && (args.start..args.start + args.len).all(|i| self.calc_safe(self.ast.extra[i as usize]));
             if !safe {
                 return Ok(None);
             }
@@ -2413,7 +2429,12 @@ impl<'a> Engine<'a> {
                     _ => V::Str(false, id),
                 },
                 K::Num(..) => return Ok(self.ast.lits[l as usize]),
-                _ => return error_at("This expression can't be used in a calculation.", Marks::at(self.ast.expr_spans[e as usize])),
+                _ => {
+                    return error_at(
+                        "This expression can't be used in a calculation.",
+                        Marks::at(self.ast.expr_spans[e as usize]),
+                    );
+                }
             },
             Expr::Local(_)
             | Expr::Maybe(..)
@@ -2424,7 +2445,9 @@ impl<'a> Engine<'a> {
             | Expr::If(_)
             | Expr::UnevenIf(_) => self.expr(e)?,
             Expr::Text(false, _) if self.calc_safe(e) => self.expr(e)?,
-            Expr::List(l) if matches!(self.ast.lists[l as usize], ListExpr { sep: Sep::Space, brackets: false, .. }) => {
+            Expr::List(l)
+                if matches!(self.ast.lists[l as usize], ListExpr { sep: Sep::Space, brackets: false, .. }) =>
+            {
                 return self.calc_list(l, legacy);
             }
             Expr::Bin(..) => {
@@ -2455,7 +2478,8 @@ impl<'a> Engine<'a> {
         let is_text = |v: V| matches!(v.k(), K::Str(..));
         if let Some(i) = (1..values.len()).find(|&i| !is_text(values[i - 1]) && !is_text(values[i])) {
             let at = self.ast.outer_span(items[i]);
-            if matches!(self.ast.exprs[items[i] as usize], Expr::Lit(l) if matches!(self.ast.lits[l as usize].k(), K::Num(_, n) if n < 0.0)) {
+            if matches!(self.ast.exprs[items[i] as usize], Expr::Lit(l) if matches!(self.ast.lits[l as usize].k(), K::Num(_, n) if n < 0.0))
+            {
                 let message = "\"+\" and \"-\" must be surrounded by whitespace in calculations.";
                 return error_at(message, Marks::at(Span(at.0, at.0 + 1)));
             }
@@ -2601,16 +2625,16 @@ impl<'a> Engine<'a> {
                 let right = self.operand(b)?;
                 let v = self.v.binary(Op::Div, left, right)?;
                 if self.ast.own_calculation && (self.is_own_call(a)? || self.is_own_call(b)?) {
-                    if self.v.tell && matches!((self.v.unslash(left).k(), self.v.unslash(right).k()), (K::Num(..), K::Num(..))) {
+                    if self.v.tell
+                        && matches!((self.v.unslash(left).k(), self.v.unslash(right).k()), (K::Num(..), K::Num(..)))
+                    {
                         self.ast.exprs[e as usize] = Expr::Div(a, b);
                         self.say_division(e);
                     }
                     return Ok(v);
                 }
                 match (v.k(), self.v.unslash(left).k(), self.v.unslash(right).k()) {
-                    (K::Num(unit, n), K::Num(..), K::Num(..)) => {
-                        Ok(self.v.slash(SlashNum { unit, n, left, right }))
-                    }
+                    (K::Num(unit, n), K::Num(..), K::Num(..)) => Ok(self.v.slash(SlashNum { unit, n, left, right })),
                     _ => Ok(v),
                 }
             }

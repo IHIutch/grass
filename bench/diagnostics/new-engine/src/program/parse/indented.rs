@@ -4,8 +4,8 @@
 //! The parser stands at the newline after a statement, not after it, and looks
 //! ahead for how deep the next line is.
 
-use super::expr::Text;
 use super::Parser;
+use super::expr::Text;
 use crate::program::ast::*;
 use crate::values::*;
 

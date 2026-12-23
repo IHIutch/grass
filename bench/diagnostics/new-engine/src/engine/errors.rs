@@ -3,7 +3,7 @@
 
 use super::eval::*;
 use crate::program::*;
-use crate::sheet::{find_name, Written};
+use crate::sheet::{Written, find_name};
 use crate::values::builtins::Builtin;
 use crate::values::signatures;
 use crate::values::*;
@@ -173,20 +173,30 @@ impl<'a> Engine<'a> {
             Against::Extend(first) => {
                 let (first, its_media) = self.sheet.place_of(Step::Extend(first));
                 let its_media = its_media.map_or(Span(0, 0), last_query);
-                let others = [(media, "second extension @media"), (first, "first extension"), (its_media, "first extension @media")];
+                let others = [
+                    (media, "second extension @media"),
+                    (first, "first extension"),
+                    (its_media, "first extension @media"),
+                ];
                 ("second extension", others.to_vec())
             }
             Against::Rule(node, known) => {
                 let target = self.sheet.target(&self.v, clash.about);
-                let has = |c: &str| c.match_indices(target).any(|(i, _)| !c[i + target.len()..].bytes().next().is_some_and(is_name));
+                let has = |c: &str| {
+                    c.match_indices(target).any(|(i, _)| !c[i + target.len()..].bytes().next().is_some_and(is_name))
+                };
                 let near: Vec<_> = compounds.iter().filter(|c| known.is_none_or(|k| k.0 == c.0)).collect();
-                let found = near.iter().find(|c| has(&c.1)).or(near.first()).map_or(Span(0, 0), |c| if c.1 == target { c.2 } else { c.3 });
+                let found = near
+                    .iter()
+                    .find(|c| has(&c.1))
+                    .or(near.first())
+                    .map_or(Span(0, 0), |c| if c.1 == target { c.2 } else { c.3 });
                 let mut others = vec![(media, "extension @media"), (found, "extended selector")];
                 let mut around = self.sheet.place_of(Step::Rule(node)).1;
                 if let Some((_, by)) = known {
                     around = self.sheet.place_of(Step::Extend(by)).1;
                     if let (Some(first), Some(last)) = (near.first(), near.last()) {
-                        others.push((Span(first.2 .0, last.2 .1), "target selector"));
+                        others.push((Span(first.2.0, last.2.1), "target selector"));
                     }
                 }
                 others.extend(around.map(|around| (last_query(around), "extended selector @media")));
@@ -195,7 +205,8 @@ impl<'a> Engine<'a> {
         };
         // Dart Sass keeps one label for each place, the last one.
         let last = |(i, other): &(usize, &(Span, &str))| others[i + 1..].iter().all(|o| o.0 != other.0);
-        let others = others.iter().enumerate().filter(last).map(|(_, o)| (Place::Source(o.0), o.1.to_owned())).collect();
+        let others =
+            others.iter().enumerate().filter(last).map(|(_, o)| (Place::Source(o.0), o.1.to_owned())).collect();
         e.clash = None;
         e.marks = Some(Marks::with(about, label, others));
         e
@@ -433,7 +444,14 @@ impl<'a> Engine<'a> {
     /// not fit matter more than what the function found, because Dart Sass
     /// checks them first.
     #[cold]
-    pub(super) fn builtin_failed(&self, mut e: Box<Error>, b: &Builtin, count: usize, names: &[u32], at: Span) -> Box<Error> {
+    pub(super) fn builtin_failed(
+        &self,
+        mut e: Box<Error>,
+        b: &Builtin,
+        count: usize,
+        names: &[u32],
+        at: Span,
+    ) -> Box<Error> {
         if e.marks.is_some() {
             return e;
         }
@@ -465,7 +483,9 @@ impl<'a> Engine<'a> {
             e.marks = i.map(|i| Marks::at(at(i)));
         }
         if e.message.ends_with(" are incompatible.") {
-            let pair = |i: usize| Some((i, (i + 1..values.len()).find(|&j| self.v.never_compatible_values(values[i], values[j]))?));
+            let pair = |i: usize| {
+                Some((i, (i + 1..values.len()).find(|&j| self.v.never_compatible_values(values[i], values[j]))?))
+            };
             e.marks = (0..values.len()).find_map(pair).map(|(i, j)| {
                 let other = (Place::Source(at(j)), self.v.show(values[j]));
                 Marks::with(at(i), &self.v.show(values[i]), vec![other])

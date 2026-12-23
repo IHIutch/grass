@@ -2,7 +2,7 @@
 //! What gets a mapping, and which mappings are left out as redundant, follows
 //! `SourceMapBuffer` of Dart Sass, so that the maps are the same.
 
-use crate::files::{line_starts, Placer, Sources};
+use crate::files::{Placer, Sources, line_starts};
 use crate::values::*;
 
 /// A piece of CSS that starts at `at` comes from the offset `source` of the

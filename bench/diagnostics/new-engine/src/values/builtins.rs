@@ -120,14 +120,18 @@ pub static BUILTINS: &[Builtin] = &[
     calc("min", CalcKind::Min, Some(|e, a| extreme(e, a, true))),
     calc("max", CalcKind::Max, Some(|e, a| extreme(e, a, false))),
     calc("round", CalcKind::Round, Some(|e, a| rounding(e, a, |n| whole_number(n, "round", f64::round)))),
-    calc("abs", CalcKind::Abs, Some(|e, a| {
-        match a[0].k() {
-            K::Num(PERCENT, _) if a.len() == 1 => e.say_abs_percent(a[0]),
-            K::Num(..) if a.len() == 1 => e.say_global("math", "abs"),
-            _ => {}
-        }
-        rounding(e, a, |n| Ok(n.abs()))
-    })),
+    calc(
+        "abs",
+        CalcKind::Abs,
+        Some(|e, a| {
+            match a[0].k() {
+                K::Num(PERCENT, _) if a.len() == 1 => e.say_abs_percent(a[0]),
+                K::Num(..) if a.len() == 1 => e.say_global("math", "abs"),
+                _ => {}
+            }
+            rounding(e, a, |n| Ok(n.abs()))
+        }),
+    ),
     calc("hypot", CalcKind::Hypot, None),
     calc("sin", CalcKind::Sin, None),
     calc("cos", CalcKind::Cos, None),
@@ -232,9 +236,7 @@ pub static BUILTINS: &[Builtin] = &[
     }),
     f("is-bracketed", &["list"], 1, |e, a| Ok(V::Bool(e.as_list(a[0]).brackets))),
     // Maps.
-    rest("map-get", MAP_KEY, 2, |e, a| {
-        Ok(map_path(e, a)?.unwrap_or(V::Null))
-    }),
+    rest("map-get", MAP_KEY, 2, |e, a| Ok(map_path(e, a)?.unwrap_or(V::Null))),
     rest("map-has-key", MAP_KEY, 2, |e, a| Ok(V::Bool(map_path(e, a)?.is_some()))),
     f("map-keys", &["map"], 1, |e, a| {
         let keys: Vec<V> = the_map(e, a[0], "map")?.entries().iter().map(|e| e.key).collect();
@@ -352,9 +354,7 @@ pub static BUILTINS: &[Builtin] = &[
     }),
     Builtin { does: Does::Vary(unique_id), ..f("unique-id", &[], 0, unique_id) },
     // Introspection.
-    f("type-of", &["value"], 1, |e, a| {
-        Ok(V::Str(false, e.type_name(a[0])))
-    }),
+    f("type-of", &["value"], 1, |e, a| Ok(V::Str(false, e.type_name(a[0])))),
     f("inspect", &["value"], 1, |e, a| {
         let mut out = Vec::new();
         e.write(&mut out, a[0], Form::Inspect, true)?;
@@ -381,7 +381,11 @@ pub static BUILTINS: &[Builtin] = &[
         let feature = e.text(string(e, a[0], "feature")?.1);
         Ok(V::Bool(matches!(
             feature,
-            "global-variable-shadowing" | "extend-selector-pseudoclass" | "units-level-3" | "at-error" | "custom-property"
+            "global-variable-shadowing"
+                | "extend-selector-pseudoclass"
+                | "units-level-3"
+                | "at-error"
+                | "custom-property"
         )))
     }),
     Builtin { min: 0, ..ask("content-exists", &[], Ask::ContentExists) },
@@ -553,7 +557,6 @@ pub fn calc_only(f: u32) -> bool {
         matches!(b.does, Does::Nothing) && b.calc.is_some()
     }
 }
-
 
 // ---- randomness ----------------------------------------------------------
 
@@ -734,11 +737,8 @@ fn merge_at(e: &mut Values, map: Map, keys: &[V], other: Map) -> R<V> {
             e.as_map(empty).unwrap()
         }
     };
-    let merged = if keys.len() == 1 {
-        e.map_merge(inner, other.entries())
-    } else {
-        merge_at(e, inner, &keys[1..], other)?
-    };
+    let merged =
+        if keys.len() == 1 { e.map_merge(inner, other.entries()) } else { merge_at(e, inner, &keys[1..], other)? };
     let entry = e.entry(keys[0], merged);
     Ok(e.map_merge(map, &[entry]))
 }
@@ -847,7 +847,13 @@ pub fn whole_number(n: f64, name: &str, op: fn(f64) -> f64) -> R<f64> {
     if n.is_finite() {
         return Ok(op(n));
     }
-    let n = if n.is_nan() { "NaN" } else if n > 0.0 { "Infinity" } else { "-Infinity" };
+    let n = if n.is_nan() {
+        "NaN"
+    } else if n > 0.0 {
+        "Infinity"
+    } else {
+        "-Infinity"
+    };
     error(format!("Unsupported operation: {n}.{name}()"))
 }
 

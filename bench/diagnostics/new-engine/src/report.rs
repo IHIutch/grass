@@ -2,7 +2,7 @@
 //! underlined, then the calls that led there. The format is that of Dart Sass.
 //! Nothing here runs unless there is something to report.
 
-use crate::files::{width, At, Lines, Sources};
+use crate::files::{At, Lines, Sources, width};
 use crate::values::*;
 
 /// The characters that lines are drawn with.
@@ -119,14 +119,28 @@ impl Style {
                     let (path, text, start) = sources.find(span.0);
                     let lines = sources.place(span.0).1;
                     let name = v.text(path);
-                    ((!name.is_empty()).then(|| self.path(name)), Some(path), text, lines, start, start + (span.1 - span.0) as usize)
+                    (
+                        (!name.is_empty()).then(|| self.path(name)),
+                        Some(path),
+                        text,
+                        lines,
+                        start,
+                        start + (span.1 - span.0) as usize,
+                    )
                 }
-                Place::Text { name, text, start, end } => {
-                    (name.filter(|name| !name.is_empty()).map(str::to_owned), None, &text[..], Lines::new(text), *start, *end)
-                }
+                Place::Text { name, text, start, end } => (
+                    name.filter(|name| !name.is_empty()).map(str::to_owned),
+                    None,
+                    &text[..],
+                    Lines::new(text),
+                    *start,
+                    *end,
+                ),
             };
-            let known = files.iter().position(|f| path.is_some() && f.1 == path || path.is_none() && name.is_some() && f.0 == name);
-                        let file = known.unwrap_or_else(|| {
+            let known = files
+                .iter()
+                .position(|f| path.is_some() && f.1 == path || path.is_none() && name.is_some() && f.0 == name);
+            let file = known.unwrap_or_else(|| {
                 files.push((name, path, all.clone()));
                 files.len() - 1
             });
@@ -164,7 +178,8 @@ impl Style {
                 }
             }
             for line in &mut lines[first..] {
-                let touches = |h: &&usize| (highlights[**h].start.line..=highlights[**h].end.line).contains(&line.number);
+                let touches =
+                    |h: &&usize| (highlights[**h].start.line..=highlights[**h].end.line).contains(&line.number);
                 line.highlights = own.iter().filter(touches).copied().collect();
             }
         }
@@ -194,7 +209,9 @@ impl Style {
                         let (path, _, at) = sources.place(span.0);
                         (self.path(v.text(path)), at)
                     }
-                    Place::Text { name, text, start, .. } => (name.filter(|name| !name.is_empty()).unwrap_or("-").to_owned(), Lines::new(text).at(*start)),
+                    Place::Text { name, text, start, .. } => {
+                        (name.filter(|name| !name.is_empty()).unwrap_or("-").to_owned(), Lines::new(text).at(*start))
+                    }
                 };
                 format!("{path} {}:{}", at.line + 1, at.column + 1)
             })
@@ -307,7 +324,11 @@ impl Drawing<'_> {
                 None if found => g.horizontal,
                 Some(_) if found => g.cross,
                 None => {
-                    if opened { g.horizontal } else { " " }
+                    if opened {
+                        g.horizontal
+                    } else {
+                        " "
+                    }
                 }
                 Some(h) => {
                     let h = &self.highlights[h];

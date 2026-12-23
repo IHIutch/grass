@@ -8,10 +8,12 @@ pub mod builtins;
 pub mod calc;
 pub mod color;
 pub mod deprecated;
+#[rustfmt::skip]
 mod matrices;
 mod number;
 mod ops;
 pub mod sass_modules;
+#[rustfmt::skip]
 pub mod signatures;
 mod space;
 mod text;

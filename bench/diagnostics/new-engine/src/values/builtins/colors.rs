@@ -468,7 +468,9 @@ pub fn mix(e: &mut Values, a: &[V]) -> R<V> {
     for (c, name) in [(x, "color1"), (y, "color2")] {
         if !c.space.is_legacy() {
             let c = show(e, &c);
-            return error(format!("${name}: To use color.mix() with non-legacy color {c}, you must provide a $method."));
+            return error(format!(
+                "${name}: To use color.mix() with non-legacy color {c}, you must provide a $method."
+            ));
         }
     }
     let c = mix_legacy(e, &x, &y, weight)?;
@@ -563,7 +565,12 @@ pub fn grayscale(e: &mut Values, a: &[V]) -> R<V> {
     let c = color(e, a[0], "color")?;
     let legacy = c.space.is_legacy();
     let polar = c.to(if legacy { Space::Hsl } else { Space::Oklch });
-    let gray = Color::new(polar.space, [polar.ch[0], 0.0, polar.ch[2]], polar.missing & !MISSING[1] & !MISSING_ALPHA, polar.alpha);
+    let gray = Color::new(
+        polar.space,
+        [polar.ch[0], 0.0, polar.ch[2]],
+        polar.missing & !MISSING[1] & !MISSING_ALPHA,
+        polar.alpha,
+    );
     Ok(e.color(gray.complete_in(c.space)))
 }
 

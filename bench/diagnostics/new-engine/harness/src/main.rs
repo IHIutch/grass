@@ -139,12 +139,19 @@ impl Input {
         if self.compressed {
             options = options.style(grass_compiler::OutputStyle::Compressed);
         }
-        let (css, _map) = grass_compiler::from_path_with_source_map(&self.entry, &options).map_err(|e| e.to_string())?;
+        let (css, _map) =
+            grass_compiler::from_path_with_source_map(&self.entry, &options).map_err(|e| e.to_string())?;
         Ok(css)
     }
 
     /// Messages show paths from `directory`.
-    fn run(&self, entry: &Path, directory: &Path, mode: Mode, compressed: bool) -> Result<new_engine::Output, new_engine::Failure> {
+    fn run(
+        &self,
+        entry: &Path,
+        directory: &Path,
+        mode: Mode,
+        compressed: bool,
+    ) -> Result<new_engine::Output, new_engine::Failure> {
         let options = new_engine::Options {
             load_paths: &self.load_paths,
             style: new_engine::Style { ascii: true, directory: directory.to_str().unwrap().to_owned() },
@@ -171,7 +178,9 @@ impl Input {
     fn answer_as(&self, entry: &Path, directory: &Path, mode: Mode, compressed: bool) -> Answer {
         match self.run(entry, directory, mode, compressed) {
             Ok(output) => {
-                let map = output.map.map(|map| map.sources.iter().chain([&map.mappings]).cloned().collect::<Vec<_>>().join("\n"));
+                let map = output
+                    .map
+                    .map(|map| map.sources.iter().chain([&map.mappings]).cloned().collect::<Vec<_>>().join("\n"));
                 Answer { css: Ok(output.css), messages: output.messages, map: map.unwrap_or_default() }
             }
             Err(e) => {
@@ -329,7 +338,10 @@ fn main() {
                 counts[i].sort_by(f64::total_cmp);
                 println!(
                     "{:<6} median {:8.3} ms  p95 {:8.3} ms  {:9.3} M instructions",
-                    ENGINES[i], times[i][rounds / 2], times[i][rounds * 95 / 100], counts[i][rounds / 2]
+                    ENGINES[i],
+                    times[i][rounds / 2],
+                    times[i][rounds * 95 / 100],
+                    counts[i][rounds / 2]
                 );
             }
             println!("output {}", if css[0] == css[1] { "same" } else { "DIFFERENT" });

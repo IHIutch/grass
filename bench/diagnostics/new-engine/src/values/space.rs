@@ -1,8 +1,8 @@
 //! Color spaces, and how the channels of a color change between them.
 
-pub use crate::host::ColorSpace as Space;
 use super::matrices::*;
 use super::number::*;
+pub use crate::host::ColorSpace as Space;
 use std::f64::consts::PI;
 
 /// A channel of a color space.
@@ -105,8 +105,22 @@ impl Space {
             return Some(XyzD65);
         }
         let all = [
-            Rgb, Hsl, Hwb, Srgb, SrgbLinear, DisplayP3, DisplayP3Linear, A98Rgb, ProphotoRgb, Rec2020, XyzD65, XyzD50,
-            Lab, Lch, Oklab, Oklch,
+            Rgb,
+            Hsl,
+            Hwb,
+            Srgb,
+            SrgbLinear,
+            DisplayP3,
+            DisplayP3Linear,
+            A98Rgb,
+            ProphotoRgb,
+            Rec2020,
+            XyzD65,
+            XyzD50,
+            Lab,
+            Lch,
+            Oklab,
+            Oklch,
         ];
         all.into_iter().find(|s| s.name().eq_ignore_ascii_case(name))
     }

@@ -170,9 +170,8 @@ impl Results {
                 if key == args {
                     let (deps, len) = (entry.deps as usize, entry.deps_len as usize);
                     if entry.epoch != self.epoch {
-                        let fresh = self.deps[deps..deps + len]
-                            .iter()
-                            .all(|&(slot, version)| slots.version(slot) == version);
+                        let fresh =
+                            self.deps[deps..deps + len].iter().all(|&(slot, version)| slots.version(slot) == version);
                         if !fresh {
                             return None;
                         }

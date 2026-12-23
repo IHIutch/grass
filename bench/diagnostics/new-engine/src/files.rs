@@ -3,7 +3,7 @@
 
 use crate::host::Host;
 use crate::url;
-use crate::values::{error, error_at, hash_bytes, mix, Marks, Span, Values, R};
+use crate::values::{Marks, R, Span, Values, error, error_at, hash_bytes, mix};
 use std::cell::OnceCell;
 use std::collections::HashMap;
 use std::hash::{BuildHasherDefault, Hasher};
@@ -279,9 +279,7 @@ impl<'a> Files<'a> {
     pub fn open(&mut self, v: &mut Values<'a>, path: u32) -> R<File<'a>> {
         let bytes = self.bytes(v, path);
         match std::str::from_utf8(bytes) {
-            Ok(text) => {
-                Ok(File { path, text, base: self.sources.add(path, text), syntax: self.syntax(v, path) })
-            }
+            Ok(text) => Ok(File { path, text, base: self.sources.add(path, text), syntax: self.syntax(v, path) }),
             Err(e) => {
                 let shown = v.intern(&String::from_utf8_lossy(bytes));
                 let at = self.sources.add(path, v.text(shown)) + e.valid_up_to() as u32;
@@ -431,7 +429,8 @@ impl<'e, 'a> Placer<'e, 'a> {
         let line = &self.now;
         let mut column = offset - line.at.start;
         if !line.ascii {
-            column = width(&line.text[(line.at.start - line.file.start) as usize..(offset - line.file.start) as usize]) as u32;
+            column = width(&line.text[(line.at.start - line.file.start) as usize..(offset - line.file.start) as usize])
+                as u32;
         }
         [line.of, line.number, column]
     }

@@ -1,10 +1,10 @@
 //! Expressions, and text with expressions in it.
 
 use super::cursor::*;
-use super::{Local, LocalCallable, Name, Parser, Waiting, ANY};
+use super::{ANY, Local, LocalCallable, Name, Parser, Waiting};
 use crate::program::ast::*;
+use crate::values::deprecated::{Deprecation, successor};
 use crate::values::sass_modules::{behaves_as, builtin_function, builtin_variable};
-use crate::values::deprecated::{successor, Deprecation};
 use crate::values::*;
 use crate::vars::{Member, NsRef};
 
@@ -179,7 +179,9 @@ impl<'a> Parser<'_, 'a> {
     /// Where the name ends that a selector starts with, after one sign.
     fn first_name_end(&self) -> usize {
         let at = |i: usize| self.s.get(i).copied().unwrap_or(0);
-        self.name_end(self.at + usize::from(matches!(at(self.at), b':' | b'*' | b'.' | b'#') && at(self.at + 1) != b'{'))
+        self.name_end(
+            self.at + usize::from(matches!(at(self.at), b':' | b'*' | b'.' | b'#') && at(self.at + 1) != b'{'),
+        )
     }
 
     /// Where a name with interpolation ends that starts at `i`.
@@ -522,11 +524,7 @@ impl<'a> Parser<'_, 'a> {
                 b'-' => {
                     let next = self.peek_at(1);
                     let number = next.is_ascii_digit() || next == b'.' && self.peek_at(2).is_ascii_digit();
-                    if number && spaced || self.starts_interp_ident() {
-                        (0, 0)
-                    } else {
-                        (6, 1)
-                    }
+                    if number && spaced || self.starts_interp_ident() { (0, 0) } else { (6, 1) }
                 }
                 b'*' | b'/' => (7, 1),
                 b'%' if self.nothing_after(1)? => (0, 0),
@@ -710,8 +708,12 @@ impl<'a> Parser<'_, 'a> {
             b'.' if self.peek_at(1).is_ascii_digit() => self.number(),
             b'#' if self.peek_at(1) == b'{' => self.identifier_like(),
             b'#' => self.hash(),
-            b'+' | b'-' if !std::mem::take(&mut self.lone_plus) && self.peek_at(1).is_ascii_digit()
-                || self.peek_at(1) == b'.' && self.peek_at(2).is_ascii_digit() => self.number(),
+            b'+' | b'-'
+                if !std::mem::take(&mut self.lone_plus) && self.peek_at(1).is_ascii_digit()
+                    || self.peek_at(1) == b'.' && self.peek_at(2).is_ascii_digit() =>
+            {
+                self.number()
+            }
             b'-' if self.starts_interp_ident() => self.identifier_like(),
             c @ (b'-' | b'+' | b'/') => {
                 if self.plain && c != b'/' {
@@ -861,8 +863,8 @@ impl<'a> Parser<'_, 'a> {
             }
         }
         const POWERS: [f64; 23] = [
-            1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15, 1e16, 1e17,
-            1e18, 1e19, 1e20, 1e21, 1e22,
+            1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15, 1e16, 1e17, 1e18,
+            1e19, 1e20, 1e21, 1e22,
         ];
         let n = if exact {
             let n = mantissa as f64 / POWERS[scale];
@@ -880,7 +882,9 @@ impl<'a> Parser<'_, 'a> {
             let mut text = String::new();
             loop {
                 let start = self.at;
-                while is_name(self.peek()) && !(self.peek() == b'-' && (self.peek_at(1).is_ascii_digit() || self.peek_at(1) == b'.')) {
+                while is_name(self.peek())
+                    && !(self.peek() == b'-' && (self.peek_at(1).is_ascii_digit() || self.peek_at(1) == b'.'))
+                {
                     self.at += 1;
                 }
                 if self.peek() != b'\\' {
@@ -1690,7 +1694,12 @@ impl<'a> Parser<'_, 'a> {
         }
         let t = self.tpl_of(parts);
         if invalid {
-            self.notice(Deprecation::FunctionName, start, self.at, What::Prefixed("url()", "be parsed as SassScript", t));
+            self.notice(
+                Deprecation::FunctionName,
+                start,
+                self.at,
+                What::Prefixed("url()", "be parsed as SassScript", t),
+            );
         }
         Ok(Some(self.push(Expr::Text(false, t))))
     }
@@ -1754,11 +1763,16 @@ impl<'a> Parser<'_, 'a> {
             }
             Expr::Call(c) => {
                 let Call { whose, args, .. } = self.ast.calls[c as usize];
-                whose == Whose::Global && args.named_len == 0 && args.rest == NONE && all(Tpl { start: args.start, len: args.len })
+                whose == Whose::Global
+                    && args.named_len == 0
+                    && args.rest == NONE
+                    && all(Tpl { start: args.start, len: args.len })
             }
-            Expr::Branches(branches) => {
-                self.ast.parts(branches).chunks(2).all(|b| (b[0] == NONE || self.is_plain_css(b[0])) && self.is_plain_css(b[1]))
-            }
+            Expr::Branches(branches) => self
+                .ast
+                .parts(branches)
+                .chunks(2)
+                .all(|b| (b[0] == NONE || self.is_plain_css(b[0])) && self.is_plain_css(b[1])),
             Expr::Condition(Condition::Sass, _) => false,
             Expr::Condition(Condition::Text, _) => true,
             Expr::Condition(_, of) => all(of),
@@ -2036,7 +2050,22 @@ fn quick_for(name: &str, args: &Args) -> Quick {
 pub fn is_calc_name(name: &str) -> bool {
     matches!(
         name,
-        "calc" | "clamp" | "hypot" | "sin" | "cos" | "tan" | "asin" | "acos" | "atan" | "atan2" | "sqrt" | "exp"
-            | "sign" | "mod" | "rem" | "pow" | "log"
+        "calc"
+            | "clamp"
+            | "hypot"
+            | "sin"
+            | "cos"
+            | "tan"
+            | "asin"
+            | "acos"
+            | "atan"
+            | "atan2"
+            | "sqrt"
+            | "exp"
+            | "sign"
+            | "mod"
+            | "rem"
+            | "pow"
+            | "log"
     )
 }

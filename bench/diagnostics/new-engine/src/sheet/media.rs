@@ -283,7 +283,13 @@ impl MediaTable {
     /// Merges the queries of a nested rule into those around it. Returns the
     /// new list, or NONE if nothing can match, and every query it came from.
     /// `None` when CSS cannot express the result.
-    fn merge_media<'a>(&mut self, v: &mut Values<'a>, outer: u32, inner: u32, mut sources: Vec<u32>) -> Option<(u32, Vec<u32>)> {
+    fn merge_media<'a>(
+        &mut self,
+        v: &mut Values<'a>,
+        outer: u32,
+        inner: u32,
+        mut sources: Vec<u32>,
+    ) -> Option<(u32, Vec<u32>)> {
         let mut out = Vec::new();
         for a in &self.lists[outer as usize] {
             for b in &self.lists[inner as usize] {
