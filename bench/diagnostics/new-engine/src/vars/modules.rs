@@ -432,7 +432,7 @@ impl Vars {
 
     /// The configuration for a file with `@forward`: all variables in sight,
     /// where `locals` come first.
-    pub fn implicit_config(&mut self, v: &Values, mut locals: Vec<Given>, origin: impl Fn(u32) -> u32) -> R<Config> {
+    pub fn implicit_config(&mut self, mut locals: Vec<Given>, origin: impl Fn(u32) -> u32) -> R<Config> {
         let module = self.now;
         let given = |sym, slot| Given { sym, value: self.slots.value(slot), at: Span(0, 0), origin: origin(slot) };
         let mut others = Vec::new();
@@ -443,8 +443,7 @@ impl Vars {
                 return unsupported("a variable of a block that also imported one of that name");
             }
         }
-        // Some slots are not of variables: see `Parser::known_states`.
-        let own = self.slots.variables_of(module).filter(|&(sym, _)| !v.text(sym).starts_with('$'));
+        let own = self.slots.variables_of(module);
         others.extend(own.map(|(sym, slot)| given(sym, slot)));
         others.extend(
             self.all[module as usize]
@@ -799,7 +798,17 @@ impl Vars {
             // Dart Sass now remembers that the name is global.
             return unsupported("!global with a variable that a file forwards in a block");
         }
+        self.passed_on.push(slot);
         self.settable(found)
+    }
+
+    /// Flow control makes a local variable of a name that one of a module used
+    /// with `as *` has.
+    pub fn may_hide(&self, slot: u32) -> R<()> {
+        if self.passed_on.contains(&slot) {
+            return unsupported("an assignment in flow control after one to a variable of another module");
+        }
+        Ok(())
     }
 
     /// The variable that one of another module hides, or itself.
@@ -892,8 +901,7 @@ impl Vars {
             views.push(view);
         }
         let mut own = self.slots.in_order(module, member);
-        // Some slots are not of variables: see `Parser::known_states`.
-        own.retain(|m| !is_private(v, m.0) && !v.text(m.0).starts_with('$'));
+        own.retain(|m| !is_private(v, m.0));
         views.push(Rc::new(self.merged.plain(own)));
         let view = Rc::new(self.merged.merge(&views));
         self.merged.views.push(((module, member), view.clone()));

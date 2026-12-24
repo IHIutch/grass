@@ -78,7 +78,7 @@ fn shortest(n: f64) -> String {
 pub fn write_f64(out: &mut Vec<u8>, n: f64) {
     let a = n.abs();
     if !n.is_finite() {
-        put(out, if a.is_nan() { "NaN" } else { &["Infinity", "-Infinity"][usize::from(n < 0.0)] }.as_bytes());
+        put(out, if a.is_nan() { "NaN" } else { ["Infinity", "-Infinity"][usize::from(n < 0.0)] }.as_bytes());
         return;
     }
     if a >= 9_223_372_036_854_775_808.0 {

@@ -149,24 +149,20 @@ pub(super) fn global_function(name: u32) -> Option<u32> {
 const MAX_DEPTH: usize = 400;
 
 impl<'a> Engine<'a> {
-    /// `remembered` lists what earlier runs found in `forgotten`.
     pub fn new(
         tree: &'a FileTree,
         options: &'a Options<'a>,
         host: &'a Host<'a>,
         run: u32,
         track: Track,
-        remembered: &[(u32, String)],
         bump: &'a Bump,
     ) -> Self {
         let mut v = Values::new(bump, BUILTINS.iter().map(|b| b.name));
         v.tell = options.messages != Messages::None;
-        let mut vars = Vars::default();
-        vars.remembered = remembered.iter().map(|(module, name)| (*module, v.intern(name))).collect();
         Engine {
             files: Files::new(tree, options.load_paths, host),
             v,
-            vars,
+            vars: Vars::default(),
             ast: Ast::default(),
             form: if options.compressed { Form::Short } else { Form::Css },
             sheet: Sheet::new(options.source_map, options.compressed),
@@ -215,12 +211,6 @@ impl<'a> Engine<'a> {
             Err(stopped) if !stopped.unsupported => Err(self.place_clash(e)),
             _ => unsupported(e.message),
         }
-    }
-
-    /// A variable that must be among `remembered`, so the compile has to start
-    /// again.
-    pub fn forgotten(&self) -> Option<(u32, String)> {
-        self.vars.forgotten.map(|(module, sym)| (module, self.v.text(sym).to_owned()))
     }
 
     fn run(&mut self, entry: &str) -> R<(String, Option<Map>)> {
@@ -309,7 +299,7 @@ impl<'a> Engine<'a> {
                 }
             }
             let origins = &self.origins;
-            config = Some(self.vars.implicit_config(&self.v, locals, |slot| origins.of_global(slot))?);
+            config = Some(self.vars.implicit_config(locals, |slot| origins.of_global(slot))?);
         }
         let before = self.vars.start_import(own.env, config);
         if own.user {
@@ -571,20 +561,14 @@ impl<'a> Engine<'a> {
             }
             Stmt::SetMaybe(id) => self.set_maybe(id)?,
             Stmt::SetSight(id) => self.set_sight(id)?,
-            stmt @ (Stmt::Remember(..) | Stmt::RememberDefault(..) | Stmt::Forget(..)) => self.keep_up(stmt)?,
-            Stmt::LookUp(member, chain) => {
-                self.defined_in_block(member, chain, self.ast.chains[chain as usize].global)?;
-            }
             Stmt::NewGlobal(slot, sight, top) => {
                 let mut at = self.ast.stmt_spans[i as usize + 1];
                 if at == Span(0, 0) {
                     at = self.ast.stmt_spans[i as usize + 2];
                 }
-                let set = sight != NONE && !self.peek(sight).map_err(|e| located(e, at))?.is_unset()
-                    || matches!(
-                        self.ast.stmts[i as usize + 1],
-                        Stmt::DefaultGlobal(_, _, true) | Stmt::RememberDefault(..)
-                    ) && self.vars.is_configured(slot);
+                let set = sight != NONE && !self.look(sight).map_err(|e| located(e, at))?.is_unset()
+                    || matches!(self.ast.stmts[i as usize + 1], Stmt::DefaultGlobal(_, _, true))
+                        && self.vars.is_configured(slot);
                 if !set && matches!(self.vars.variable(&self.v, slot), Ok(v) if v.is_undef()) {
                     let source = self.files.sources.text(at);
                     let name = &source[..1 + source[1..].bytes().position(|c| !is_name(c)).unwrap_or(0)];
@@ -805,10 +789,8 @@ impl<'a> Engine<'a> {
         let v = self.plain(v, m.value);
         // Flow control at the top level sets globals that exist already.
         let existed = m.flow && !self.vars.read(m.global).is_undef();
-        if m.flow && !existed && !matches!(self.vars.variable(&self.v, m.global), Ok(v) if v.is_undef()) {
-            // It comes from a module used with `as *`. Dart Sass makes a local
-            // or a global one, depending on what ran.
-            return self.vars.must_remember_slot(m.global);
+        if m.flow && !existed {
+            self.vars.may_hide(m.global)?;
         }
         if existed && local.is_undef() {
             self.note_global(m.global, m.value);
@@ -822,56 +804,8 @@ impl<'a> Engine<'a> {
 
     // ---- variables that may not exist -----------------------------------
 
-    /// What Dart Sass remembers about a name: nothing, or whether it found the
-    /// global one.
-    #[cold]
-    #[inline(never)]
-    fn remembered(&mut self, state: u32) -> V {
-        if state & REMEMBERED != 0 { self.vars.read(state & !REMEMBERED) } else { self.local(state) }
-    }
-
-    #[cold]
-    #[inline(never)]
-    fn remember(&mut self, state: u32, what: V) {
-        if state & REMEMBERED != 0 {
-            self.vars.set(state & !REMEMBERED, what);
-        } else {
-            self.set_local(state, what);
-        }
-    }
-
-    /// Runs one of the statements about what Dart Sass remembers.
-    #[cold]
-    #[inline(never)]
-    fn keep_up(&mut self, stmt: Stmt) -> R<()> {
-        match stmt {
-            Stmt::Remember(state, global) => {
-                if !global || self.remembered(state).is_undef() {
-                    self.remember(state, V::Bool(global));
-                }
-            }
-            Stmt::RememberDefault(state, slot) => {
-                let elsewhere = self.vars.read(slot).is_undef() && !self.vars.is_configured(slot);
-                if !elsewhere || self.vars.variable(&self.v, slot)?.is_unset() {
-                    self.remember(state, V::Bool(true));
-                }
-            }
-            Stmt::Forget(state, slot) => {
-                if slot == NONE || !self.local(slot).is_undef() {
-                    self.remember(state, V::Undef);
-                }
-            }
-            _ => unreachable!(),
-        }
-        Ok(())
-    }
-
-    /// The first local variable of a sight that exists. None if there is none,
-    /// or if Dart Sass goes to the global one because it remembers that.
-    fn local_in_sight(&mut self, sight: Sight) -> Option<u32> {
-        if sight.state != NONE && matches!(self.remembered(sight.state).k(), K::Bool(true)) {
-            return None;
-        }
+    /// The first local variable of a sight that exists.
+    fn local_in_sight(&self, sight: Sight) -> Option<u32> {
         let slots = sight.slots as usize..(sight.slots + sight.len) as usize;
         self.ast.extra[slots].iter().copied().find(|&slot| !self.run.stack[self.place_of(slot)].is_undef())
     }
@@ -888,29 +822,13 @@ impl<'a> Engine<'a> {
     /// The value of the variable in sight, or Undef.
     #[cold]
     #[inline(never)]
-    fn peek(&mut self, sight: u32) -> R<V> {
+    pub(super) fn look(&mut self, sight: u32) -> R<V> {
         let sight = self.ast.sights[sight as usize];
         match self.local_in_sight(sight) {
             Some(slot) => Ok(self.run.stack[self.place_of(slot)]),
             None if sight.global == NONE => Ok(V::Undef),
             None => self.variable(sight.global),
         }
-    }
-
-    /// The same, and remembers where it was.
-    #[cold]
-    #[inline(never)]
-    pub(super) fn look(&mut self, id: u32) -> R<V> {
-        let v = self.peek(id)?;
-        let sight = self.ast.sights[id as usize];
-        if sight.state != NONE {
-            if self.local_in_sight(sight).is_some() {
-                self.remember(sight.state, V::Bool(false));
-            } else if !self.vars.read(sight.global).is_undef() {
-                self.remember(sight.state, V::Bool(true));
-            }
-        }
-        Ok(v)
     }
 
     #[cold]
@@ -927,9 +845,6 @@ impl<'a> Engine<'a> {
             let slot = self.vars.assigned(&self.v, set.own)?;
             self.note_global(slot, set.value);
             self.vars.set(slot, v);
-            if sight.state != NONE && self.remembered(sight.state).is_undef() {
-                self.remember(sight.state, V::Bool(true));
-            }
             return Ok(());
         }
         let mut slot = self.local_in_sight(sight);
@@ -943,18 +858,12 @@ impl<'a> Engine<'a> {
         }
         if slot.is_none() && set.flow && sight.global != NONE {
             // Flow control at the top level sets globals that exist already.
-            let remembered = sight.state != NONE && matches!(self.remembered(sight.state).k(), K::Bool(true));
-            if remembered || !self.vars.read(sight.global).is_undef() {
+            if !self.vars.read(sight.global).is_undef() {
                 self.note_global(sight.global, set.value);
                 self.vars.set(sight.global, v);
-                if sight.state != NONE {
-                    self.remember(sight.state, V::Bool(true));
-                }
                 return Ok(());
             }
-            if sight.state == NONE && !matches!(self.vars.variable(&self.v, sight.global), Ok(v) if v.is_undef()) {
-                return self.vars.must_remember_slot(sight.global);
-            }
+            self.vars.may_hide(sight.global)?;
         }
         let at = self.place_of(*slot.get_or_insert(set.own));
         if self.origins.on {
@@ -964,9 +873,6 @@ impl<'a> Engine<'a> {
             self.origins.missed = true;
         }
         self.run.stack[at] = v;
-        if sight.state != NONE {
-            self.remember(sight.state, V::Bool(false));
-        }
         Ok(())
     }
 
@@ -1796,9 +1702,6 @@ impl<'a> Engine<'a> {
         let sees = self.vars.current;
         self.vars.current = c.sees;
         let around = std::mem::replace(&mut self.run.outer, c.around);
-        for i in 0..decl.states {
-            self.set_local(decl.slots - 1 - i, V::Undef);
-        }
         for i in 0..decl.params_len {
             let slot = decl.slots + i;
             if self.local(slot).is_undef() {
@@ -1964,36 +1867,16 @@ impl<'a> Engine<'a> {
 
     /// The first one that the blocks of a `Chain` have defined.
     pub(super) fn defined_in_block(&mut self, member: Kind, chain: u32, global: u32) -> R<Option<u32>> {
-        let Chain { slots, state, .. } = self.ast.chains[chain as usize];
-        let known = if state == NONE { K::Undef } else { self.remembered(state).k() };
-        if let K::Bool(_) = known {
-            return Ok(None);
-        }
-        let slots = self.ast.parts(slots);
-        let value = |&slot: &u32| match self.run.stack[self.place_of(slot & !FOREIGN)].k() {
+        let slots = self.ast.parts(self.ast.chains[chain as usize].slots);
+        let mut found = slots.iter().filter_map(|&slot| match self.run.stack[self.place_of(slot & !FOREIGN)].k() {
             K::Func(id) => Some((id, slot)),
             _ => None,
-        };
-        let mut found = slots.iter().filter_map(value);
-        if let K::Num(_, slot) = known {
-            if let Some((id, _)) = found.clone().find(|f| f.1 as f64 == slot) {
-                return Ok(Some(id));
-            }
+        });
+        let Some((id, slot)) = found.next() else { return Ok(None) };
+        if slot & FOREIGN != 0 && (found.any(|f| f.1 != slot) || self.vars.defined(member, global)) {
+            return unsupported("a function or mixin that an import in a block defines again");
         }
-        let first = found.next();
-        if state != NONE {
-            let global = self.vars.defined(member, global).then_some(V::Bool(true));
-            if let Some(place) = first.map(|f| V::Num(0, f.1 as f64)).or(global) {
-                self.remember(state, place);
-            }
-        } else if let Some((id, slot)) = first {
-            if slot & FOREIGN != 0 && (found.any(|f| f.1 != slot) || self.vars.defined(member, global)) {
-                let name = self.v.text(self.ast.callables[id as usize].name);
-                let name = self.v.intern(&callable_name(member, name));
-                return self.vars.must_remember(self.vars.now, name);
-            }
-        }
-        Ok(first.map(|f| f.0))
+        Ok(Some(id))
     }
 
     /// Whether an expression calls a function of the stylesheet.

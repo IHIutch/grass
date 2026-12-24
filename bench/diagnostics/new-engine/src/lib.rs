@@ -75,17 +75,13 @@ pub struct Failure {
 /// Compiles `entry` to CSS.
 pub fn compile(tree: &FileTree, entry: &str, options: &Options) -> Result<Output, Failure> {
     let host = host::Host::new(options.functions, options.importers);
-    let (mut clash, mut remembered, mut run) = (None, Vec::new(), 0);
+    let (mut clash, mut run) = (None, 0);
     let mut track = if options.source_map { engine::Track::Rules } else { engine::Track::None };
     loop {
         run += 1;
         let bump = values::Bump::default();
-        let mut engine = engine::Engine::new(tree, options, &host, run, track, &remembered, &bump);
+        let mut engine = engine::Engine::new(tree, options, &host, run, track, &bump);
         let result = engine.compile(entry, clash.take());
-        if let Some(variable) = engine.forgotten() {
-            remembered.push(variable);
-            continue;
-        }
         if engine.missed() {
             track = engine::Track::All;
             continue;

@@ -32,7 +32,14 @@ struct Local {
     /// Global slot to fall back on, if the variable may not exist.
     global: u32,
     scope: u32,
+    /// `HID` and `PASSED`.
+    marks: u8,
 }
+
+/// A block had another local variable of that name.
+const HID: u8 = 1;
+/// `!global` set the global one in sight of it.
+const PASSED: u8 = 2;
 
 /// Slots of one callable, or of a file's top-level blocks.
 #[derive(Clone, Default)]
@@ -48,8 +55,6 @@ struct Frame {
     /// Variables read or set inside loops while no local of that name was sure
     /// to exist.
     reads: Vec<u32>,
-    /// Locals that hid another until their scope ended.
-    hid: Vec<u32>,
     /// Whether a block around this point imports a file with `@forward`, so
     /// that names may mean something from there.
     forwarding: bool,
@@ -57,13 +62,8 @@ struct Frame {
     in_mixin: bool,
     /// The slot of the innermost block for `Stmt::DropForwards`, if it does.
     before_forwards: Option<u32>,
-    /// Variables that `!global` set in sight of a local of that name.
-    passed: Vec<u32>,
     /// How many locals existed where the innermost content block starts.
     outside: usize,
-    /// The `Sight::state` of each name that has one here. A content block has
-    /// its own.
-    states: Vec<(u32, u32)>,
     /// Functions and mixins that the open blocks have defined.
     callables: Vec<LocalCallable>,
     /// Whether some block did. From then on no two variables share a slot,
@@ -284,7 +284,6 @@ impl<'e, 'a> Parser<'e, 'a> {
     /// Parses the file. Returns its statements, the slots they need, what to
     /// warn about, and whether it is an imported file that uses modules.
     pub fn file(mut self) -> R<(Block, u32, Vec<Notice>, Option<Own>)> {
-        self.known_states();
         let block = self.whole_file()?;
         Ok((block, self.frame.max, self.notices, self.own))
     }
@@ -311,35 +310,9 @@ impl<'e, 'a> Parser<'e, 'a> {
             // It may have stopped anywhere.
             self.frame = before;
         } else if self.own.is_some() {
-            (self.frame.states, self.frame.outside) = (before.states, before.outside);
+            self.frame.outside = before.outside;
         }
         block
-    }
-
-    fn known_states(&mut self) {
-        self.frame.states.clear();
-        for (module, sym) in self.vars.remembered.clone() {
-            if module != self.module {
-                continue;
-            }
-            if self.depth > 0 {
-                self.frame.next = self.frame.max;
-                let slot = self.new_slot();
-                self.frame.clears.last_mut().unwrap().push(Stmt::Clear(slot));
-                self.frame.states.push((sym, slot));
-                continue;
-            }
-            // No variable has a name like this.
-            let name = match self.own {
-                Some(own) => format!("${}${}", own.env, self.v.text(sym)),
-                None => format!("${}", self.v.text(sym)),
-            };
-            let state = self.vars.slot(module, Member::Var, self.v.intern(&name)) | REMEMBERED;
-            self.frame.states.push((sym, state));
-            if self.own.is_some() {
-                self.add_hidden(Stmt::Forget(state, NONE));
-            }
-        }
     }
 
     /// The file, which is imported, has namespaces of its own.
@@ -351,7 +324,6 @@ impl<'e, 'a> Parser<'e, 'a> {
         self.flow_only = true;
         self.shares_forwards = (self.open.len() > 1).then_some(self.frame.scope);
         self.frame.outside = self.frame.locals.len();
-        self.known_states();
     }
 
     /// At a `@use` or `@forward`.

@@ -20,12 +20,10 @@ use slots::Slots;
 
 #[derive(Default)]
 pub struct Vars {
-    /// Variables, by module and name, for which the program keeps what Dart
-    /// Sass would remember. See `program::REMEMBERED`.
-    pub remembered: Vec<(u32, u32)>,
-    /// One that turns out to be missing there, so everything has to run again.
-    pub forgotten: Option<(u32, u32)>,
     slots: Slots,
+    /// Slots of variables for which an assignment set that of another module.
+    /// Dart Sass remembers from then on that such a name is global.
+    passed_on: Vec<u32>,
     results: Results,
     all: Vec<Module>,
     envs: Vec<Env>,
@@ -102,21 +100,6 @@ impl Vars {
             return self.star_assigned(v, slot);
         }
         Ok(slot)
-    }
-
-    /// Stops the compile, which has to start again with `remembered` for this
-    /// variable.
-    #[cold]
-    pub fn must_remember<T>(&mut self, module: u32, sym: u32) -> R<T> {
-        self.forgotten = Some((module, sym));
-        unsupported("a variable that depends on what Dart Sass remembers")
-    }
-
-    /// The same for the variable of a slot.
-    #[cold]
-    pub fn must_remember_slot<T>(&mut self, slot: u32) -> R<T> {
-        let (module, sym) = self.slots.variable_name(slot);
-        self.must_remember(module, sym)
     }
 
     /// The name of the variable of a slot.

@@ -2,7 +2,7 @@
 
 use crate::values::deprecated::Deprecation;
 use crate::values::{Error, Marks, NONE, Op, Sep, Span, V};
-use crate::vars::{Member, NsRef};
+use crate::vars::NsRef;
 
 /// Text with interpolation: a run of `Ast::extra`. Each part is a string id,
 /// or an expression id with `EXPR` set.
@@ -151,8 +151,6 @@ pub struct Chain {
     pub slots: Tpl,
     /// The slot of the global one.
     pub global: u32,
-    /// Like `Sight::state`, but for one of a block it holds its slot.
-    pub state: u32,
 }
 
 /// Marks the name of a mixin.
@@ -191,9 +189,6 @@ pub struct Callable {
     pub body: Block,
     /// Slots its frame needs. Parameters come first, then the rest list.
     pub slots: u32,
-    /// How many slots before those of a content block are a `Sight::state`,
-    /// which start out empty.
-    pub states: u32,
     /// The environment of its file.
     pub env: u32,
     pub has_content: bool,
@@ -241,29 +236,6 @@ pub struct Sight {
     pub len: u32,
     /// The slot to fall back on, or NONE if one of the others exists.
     pub global: u32,
-    /// Where the engine keeps what Dart Sass remembers about the name, or NONE
-    /// if that makes no difference: see `REMEMBERED`.
-    pub state: u32,
-}
-
-/// Dart Sass remembers in which block it found a name. `!global` makes that the
-/// global one if it had not looked before, and then a local one in sight goes
-/// unnoticed. For such names a slot holds nothing until it looks, then whether
-/// it remembers the global one. With this bit it is a global slot.
-pub const REMEMBERED: u32 = 1 << 31;
-
-/// The name under which it remembers a function or mixin, which no variable has.
-pub fn callable_name(member: Member, name: &str) -> String {
-    format!("{}{name}", if member == Member::Mixin { '@' } else { '(' })
-}
-
-/// The reverse.
-pub fn remembered_callable(name: &str) -> Option<(Member, &str)> {
-    match name.as_bytes()[0] {
-        b'@' => Some((Member::Mixin, &name[1..])),
-        b'(' => Some((Member::Function, &name[1..])),
-        _ => None,
-    }
 }
 
 /// Assignment to a name that may mean several variables.
@@ -324,18 +296,6 @@ pub enum Stmt {
     SetMaybe(u32),
     /// Index into `set_sights`.
     SetSight(u32),
-    /// Dart Sass now remembers the local variable of a name, or the global one
-    /// unless it remembers another: its `Sight::state`.
-    Remember(u32, bool),
-    /// The same for the global one before its `!default` at the top level, which
-    /// does not look if a module used with `as *` has a value: state and slot.
-    RememberDefault(u32, u32),
-    /// A block ends that may have had a variable of that name, in the second
-    /// slot. If so, it is no longer remembered. That is always so without one.
-    Forget(u32, u32),
-    /// Dart Sass remembers where it just defined a function or mixin: index
-    /// into `chains`.
-    LookUp(Member, u32),
     /// Before an assignment with `!global`, if anyone wants to know: warns if
     /// there is no such variable. The slot, the `sights` that a `!default` looks
     /// at first or `NONE`, and whether it is at the top level.

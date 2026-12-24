@@ -31,7 +31,7 @@ impl<'a> Parser<'_, 'a> {
     fn declare(&mut self, sym: u32, global: u32) -> u32 {
         let slot = self.new_slot();
         let scope = self.frame.scope;
-        self.frame.locals.push(Local { sym, slot, global, scope });
+        self.frame.locals.push(Local { sym, slot, global, scope, marks: 0 });
         slot
     }
 
@@ -45,41 +45,28 @@ impl<'a> Parser<'_, 'a> {
         (slot, global)
     }
 
-    /// Where the program keeps what Dart Sass remembers about a name, if that
-    /// matters.
-    pub(super) fn state(&self, sym: u32) -> Option<u32> {
-        self.frame.states.iter().find(|s| s.0 == sym).map(|s| s.1)
+    /// Dart Sass remembers in which block it found a name. `!global` makes that
+    /// the global one if it had not looked before, and then it overlooks a local
+    /// one in sight.
+    #[cold]
+    pub(super) fn depends_on_memory<T>(&self) -> R<T> {
+        self.todo("`!global` where a local variable of that name is in sight")
     }
 
-    /// The same for a function or mixin, whose name no variable has.
-    pub(super) fn callable_state(&mut self, member: Member, sym: u32) -> Option<u32> {
-        if self.frame.states.is_empty() {
-            return None;
-        }
-        let name = self.v.intern(&callable_name(member, self.v.text(sym)));
-        self.state(name)
-    }
-
-    /// A callable or a content block starts, for which Dart Sass remembers
-    /// nothing yet. Returns how many slots that takes.
-    fn forget_all(&mut self) -> u32 {
-        for i in 0..self.vars.remembered.len() {
-            let (module, sym) = self.vars.remembered[i];
-            if module == self.module {
-                let slot = self.new_slot();
-                self.frame.states.push((sym, slot));
+    /// Marks the local variables that a name may mean here. It may have
+    /// forgotten one after a block that had another of that name.
+    fn mark(&mut self, sym: u32, mark: u8) -> R<()> {
+        let outside = self.frame.outside;
+        for (i, l) in self.frame.locals.iter_mut().enumerate().rev().filter(|(_, l)| l.sym == sym) {
+            l.marks |= mark;
+            if l.marks == super::HID | super::PASSED || mark == super::PASSED && i < outside {
+                return self.depends_on_memory();
+            }
+            if l.global == NONE {
+                break;
             }
         }
-        self.frame.states.len() as u32
-    }
-
-    /// It remembers the parameters, which are the variables since `first`.
-    fn remember_params(&mut self, first: usize) {
-        for l in &self.frame.locals[first..] {
-            if let Some(state) = self.state(l.sym) {
-                self.frame.clears.last_mut().unwrap().push(Stmt::Remember(state, false));
-            }
-        }
+        Ok(())
     }
 
     /// Parses `{ ... }` in a new scope.
@@ -183,7 +170,7 @@ impl<'a> Parser<'_, 'a> {
         loop {
             let (mut cond, mut slots) = (NONE, Vec::new());
             let mut more = Vec::new();
-            let (mut body, before, after) = self.scope(true, |p| {
+            let (body, before, after) = self.scope(true, |p| {
                 let (scope, reads) = (p.frame.scope, p.frame.reads.len());
                 for &sym in &carried {
                     p.declare_maybe(sym);
@@ -204,9 +191,6 @@ impl<'a> Parser<'_, 'a> {
                 // The variables live through all rounds: clear them once.
                 before.iter().for_each(|&s| self.add_hidden(s));
                 self.after.extend(after);
-                let known: Vec<Stmt> =
-                    vars.iter().filter_map(|&sym| Some(Stmt::Remember(self.state(sym)?, false))).collect();
-                body = self.wrapped(&known, body, &[]);
                 return Ok((cond, slots, body));
             }
             carried.extend(more);
@@ -236,21 +220,12 @@ impl<'a> Parser<'_, 'a> {
             self.tell_waiting(waiting, mark, callables)?;
         }
         let before = self.frame.clears.pop().unwrap();
-        let mut after = Vec::new();
-        for c in self.frame.callables.split_off(callables) {
-            after.extend(self.callable_state(c.member, c.sym).map(|state| Stmt::Forget(state, c.slot)));
-        }
-        after.extend(self.frame.before_forwards.map(Stmt::DropForwards));
+        self.frame.callables.truncate(callables);
+        let after = Vec::from_iter(self.frame.before_forwards.map(Stmt::DropForwards));
         (self.frame.forwarding, self.frame.before_forwards) = forwarding;
-        for i in mark..self.frame.locals.len() {
-            let Local { sym, slot, .. } = self.frame.locals[i];
-            after.extend(self.state(sym).map(|state| Stmt::Forget(state, slot)));
-            if self.frame.locals[..mark].iter().any(|l| l.sym == sym) {
-                self.frame.hid.push(sym);
-                self.check_hidden(sym)?;
-            }
+        for l in self.frame.locals.split_off(mark) {
+            self.mark(l.sym, super::HID)?;
         }
-        self.frame.locals.truncate(mark);
         self.frame.next = next;
         self.frame.scope -= 1;
         self.depth -= 1;
@@ -270,7 +245,7 @@ impl<'a> Parser<'_, 'a> {
                 match w.what {
                     Name::Variable(_) => w.slots.push(l.slot | OUTER),
                     Name::Variables(_) => add_name(&mut w.all, l.sym, l.slot | OUTER),
-                    Name::Global => return self.vars.must_remember(self.module, l.sym),
+                    Name::Global => return self.depends_on_memory(),
                     _ => continue,
                 }
                 late.push(l.slot);
@@ -307,7 +282,7 @@ impl<'a> Parser<'_, 'a> {
                 let sight = &mut self.ast.sights[id as usize];
                 (sight.slots, sight.len) = (slots.start, slots.len);
             }
-            Name::Callable(_, call) => self.chain(call, &w.slots, NONE),
+            Name::Callable(_, call) => self.chain(call, &w.slots),
             Name::Variables(at) => {
                 let (call, start, len) = self.ast.in_sight[at];
                 let mut names = self.ast.parts(Tpl { start, len }).to_vec();
@@ -317,14 +292,14 @@ impl<'a> Parser<'_, 'a> {
                     }
                     let global = self.vars.slot(self.module, Member::Var, sym);
                     let slots = self.tpl(&slots);
-                    self.ast.sights.push(Sight { slots: slots.start, len: slots.len, global, state: NONE });
+                    self.ast.sights.push(Sight { slots: slots.start, len: slots.len, global });
                     names.extend([sym, self.ast.sights.len() as u32 - 1]);
                 }
                 let names = self.tpl(&names);
                 self.ast.in_sight[at] = (call, names.start, names.len);
             }
             Name::Callables(at) => {
-                let found = self.chains_of(&w.all, false);
+                let found = self.chains_of(&w.all);
                 let call = self.ast.callables_in_sight[at].0;
                 self.ast.callables_in_sight[at] = (call, found.start, found.len);
             }
@@ -822,45 +797,28 @@ impl<'a> Parser<'_, 'a> {
         let module = self.module;
         if global || self.at_top() {
             let g = self.vars.slot(module, Member::Var, sym);
-            if self.in_block && self.state(sym).is_none() {
+            if self.in_block {
                 self.waiting.push(Waiting { what: Name::Global, sym, slots: Vec::new(), all: Vec::new() });
             }
-            if let Some(at) = self.frame.locals.iter().rposition(|l| l.sym == sym) {
-                if self.state(sym).is_none() {
-                    if at < self.frame.outside {
-                        return self.vars.must_remember(module, sym);
-                    }
-                    self.frame.passed.push(sym);
-                    self.check_hidden(sym)?;
-                }
-            }
+            self.mark(sym, super::PASSED)?;
             if global && !self.deep_globals.contains(&sym) {
                 self.deep_globals.push(sym);
             }
             if self.at_top() && default && module != 0 {
                 self.vars.allow_config(self.module, sym);
             }
-            let state = self.state(sym);
             if default {
                 // It looks at the variable in sight, which may be a local one.
                 self.note_read(sym);
             }
-            let sight = if default && (state.is_some() || self.in_block || self.local(sym).is_some()) {
-                self.sight(sym)
-            } else {
-                NONE
-            };
+            let sight = if default && (self.in_block || self.local(sym).is_some()) { self.sight(sym) } else { NONE };
             if global && self.v.tell {
                 self.add_hidden(Stmt::NewGlobal(g, sight, self.at_top()));
             }
             if !default {
-                self.after.extend(state.map(|state| Stmt::Remember(state, true)));
                 return Ok(Stmt::SetGlobal(g, value));
             }
             if sight == NONE || self.at_top() {
-                if let Some(state) = state {
-                    self.add_hidden(Stmt::RememberDefault(state, g));
-                }
                 return Ok(Stmt::DefaultGlobal(g, value, self.at_top()));
             }
             return Ok(self.set_sight(SetSight { sight, own: g, value, default, flow: false, global: true }));
@@ -869,18 +827,16 @@ impl<'a> Parser<'_, 'a> {
         let mut own = None;
         if let Some(l) = self.local(sym) {
             let (slot, global, declared_in) = (l.slot, l.global, l.scope);
-            if self.state(sym).is_none() {
-                if global == NONE {
-                    return Ok(if default { Stmt::DefaultLocal(slot, value) } else { Stmt::SetLocal(slot, value) });
-                }
-                if scope == declared_in
-                    && !self.frame.forwarding
-                    && !self.in_block
-                    && self.frame.locals.iter().filter(|l| l.sym == sym).count() == 1
-                {
-                    self.note_read(sym);
-                    return Ok(self.set_maybe(slot, global, value, default));
-                }
+            if global == NONE {
+                return Ok(if default { Stmt::DefaultLocal(slot, value) } else { Stmt::SetLocal(slot, value) });
+            }
+            if scope == declared_in
+                && !self.frame.forwarding
+                && !self.in_block
+                && self.frame.locals.iter().filter(|l| l.sym == sym).count() == 1
+            {
+                self.note_read(sym);
+                return Ok(self.set_maybe(slot, global, value, default));
             }
             own = (scope == declared_in).then_some(slot);
         }
@@ -892,7 +848,7 @@ impl<'a> Parser<'_, 'a> {
             }
         }
         self.note_read(sym);
-        if self.state(sym).is_none() && self.local(sym).is_none() && !self.frame.forwarding && !self.in_block {
+        if self.local(sym).is_none() && !self.frame.forwarding && !self.in_block {
             if !default && !self.flow_only {
                 let slot = self.declare(sym, NONE);
                 return Ok(Stmt::SetLocal(slot, value));
@@ -921,14 +877,13 @@ impl<'a> Parser<'_, 'a> {
                 break;
             }
         }
-        let state = self.state(sym);
-        let global = if sure && state.is_none() { NONE } else { self.vars.slot(self.module, Member::Var, sym) };
+        let global = if sure { NONE } else { self.vars.slot(self.module, Member::Var, sym) };
         let id = self.ast.sights.len() as u32;
         if self.in_block && !sure {
             self.waiting.push(Waiting { what: Name::Variable(id), sym, slots: slots.clone(), all: Vec::new() });
         }
         let slots = self.tpl_of(slots);
-        self.ast.sights.push(Sight { slots: slots.start, len: slots.len, global, state: state.unwrap_or(NONE) });
+        self.ast.sights.push(Sight { slots: slots.start, len: slots.len, global });
         id
     }
 
@@ -1237,13 +1192,11 @@ impl<'a> Parser<'_, 'a> {
             let mut decl = self.callable(0);
             let mut first = 0;
             let outside = std::mem::replace(&mut self.frame.outside, self.frame.locals.len());
-            let states = std::mem::take(&mut self.frame.states);
             let in_declaration = std::mem::take(&mut self.in_declaration);
             let in_content = std::mem::replace(&mut self.in_content, true);
             let in_mixin = std::mem::take(&mut self.frame.in_mixin);
             let body = self.declaring(true, |p| {
                 p.scoped(false, |p| {
-                    decl.states = p.forget_all();
                     first = p.next_slot();
                     if params.is_some() {
                         p.parameters(&mut decl)?;
@@ -1253,7 +1206,6 @@ impl<'a> Parser<'_, 'a> {
                 })
             })?;
             self.frame.outside = outside;
-            self.frame.states = states;
             self.in_declaration = in_declaration;
             self.in_content = in_content;
             self.frame.in_mixin = in_mixin;
@@ -1463,7 +1415,6 @@ impl<'a> Parser<'_, 'a> {
             rest: false,
             body: Block { start: 0, len: 0 },
             slots: 0,
-            states: 0,
             env: self.env,
             has_content: false,
             taken: false,
@@ -1523,8 +1474,6 @@ impl<'a> Parser<'_, 'a> {
                 };
                 return p.err_from(&message, start);
             }
-            p.forget_all();
-            p.remember_params(0);
             p.ws()?;
             p.frame.in_mixin = mixin;
             p.braces()
@@ -1540,7 +1489,6 @@ impl<'a> Parser<'_, 'a> {
         let id = self.ast.callables.len() as u32 - 1;
         let module = self.module;
         let member = if mixin { Member::Mixin } else { Member::Function };
-        let state = self.callable_state(member, sym);
         if in_block {
             self.frame.unshared = true;
             let scope = self.frame.scope;
@@ -1548,15 +1496,6 @@ impl<'a> Parser<'_, 'a> {
             let slot = self.frame.callables.iter().find(same).map(|c| c.slot);
             let slot = slot.unwrap_or_else(|| self.new_slot());
             self.frame.callables.push(LocalCallable { member, sym, slot, env: self.env, scope });
-            self.after.extend(state.map(|state| Stmt::Forget(state, NONE)));
-        }
-        if let Some(state) = state {
-            let (slots, global) = (self.slots_of(member, sym), self.vars.slot(module, member, sym));
-            let chain = self.push_chain(&slots, global, state);
-            self.after.push(Stmt::LookUp(member, chain));
-        }
-        if in_block {
-            let slot = self.frame.callables.last().unwrap().slot;
             return Ok(Stmt::DefineLocal(slot, id));
         }
         Ok(if mixin {

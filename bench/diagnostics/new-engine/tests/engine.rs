@@ -145,6 +145,17 @@ fn maps_values_to_where_they_were_written() {
 /// What the README lists as unsupported must say so.
 #[test]
 fn refuses_what_it_does_not_support() {
+    // What these names mean in Dart Sass depends on where it found them before.
+    let import = "@mixin x { o: 1 } @if true { .z { @include x } } .a { @import \"m\"; @include x }";
+    for source in [
+        "a { @each $z in a b { @each $z in c { b: $z } $z: 8 !global; c: $z } }",
+        "@mixin m { @content } a { $z: 1; @include m { $z: 2 !global; b: $z } }",
+        "@use 'm' as *; $x: 3; @if true { $x: 2 } b { c: $x }",
+        import,
+    ] {
+        let error = run(&[("a.scss", source), ("m.scss", "@use 'sass:math'; @mixin x { m: 2 } $x: 1;")]).unwrap_err();
+        assert!(error.starts_with("unsupported"), "{source}: {error}");
+    }
     let deep =
         || run(&[("a.scss", "@function f($n) { @return if($n > 0, f($n - 1), 0) } a { b: f(500) }")]).unwrap_err();
     // Without optimization, this needs more than the 2 MB of a test.
@@ -177,14 +188,8 @@ fn finds_files_by_url() {
     }
 }
 
-/// Dart Sass remembers in which block it found a function or mixin, so one that
-/// a file with modules of its own defines closer by may go unnoticed.
 #[test]
 fn finds_what_imports_in_blocks_define() {
-    let uses = "@use \"sass:math\"; @mixin x { m: 2 }";
-    let entry = "@mixin x { o: 1 } @if true { .z { @include x } } .a { @import \"m\"; @include x } .b { @import \"m\"; @include x }";
-    let css = ".z {\n  o: 1;\n}\n\n.a {\n  o: 1;\n}\n\n.b {\n  m: 2;\n}\n";
-    assert_eq!(run(&[("a.scss", entry), ("m.scss", uses)]).as_deref(), Ok(css));
     let forwards = [
         ("a.scss", ".a { @import \"b\"; x: $a f() $b }"),
         ("b.scss", "@use \"sass:math\"; @import \"c\"; $b: $a; @forward \"d\";"),
@@ -440,15 +445,6 @@ fn finds_variables_that_may_not_exist() {
             "$w: 6; a { @each $i in 1 2 { @each $q in a { b: $w; $w: 1 !default } $w: 3 } }",
             "a {\n  b: 6;\n  b: 3;\n}\n",
         ),
-        // Dart Sass goes to the global one if `!global` runs before it looks.
-        (
-            "a { @each $z in a b { @each $z in c { b: $z } $z: 8 !global; c: $z } }",
-            "a {\n  b: c;\n  c: 8;\n  b: c;\n  c: 8;\n}\n",
-        ),
-        (
-            "@mixin m { @content } a { $z: 1; @include m { $z: 2 !global; b: $z } @include m { c: $z; $z: 3 !global; d: $z } }",
-            "a {\n  b: 2;\n  c: 1;\n  d: 1;\n}\n",
-        ),
         // The function may ask for any name.
         (
             "a { $x: 1; b: variable-exists(\"#{x}\") call(get-function(variable-exists), y) call(get-function(global-variable-exists), x); }",
@@ -458,7 +454,6 @@ fn finds_variables_that_may_not_exist() {
     // It makes a variable of the block, unless one of that name was set before.
     let used = |source| run(&[("b.scss", source), ("a.scss", "$x: 1;")]).unwrap();
     assert_eq!(used("@use 'a' as *; @if true { $x: 2 } b { c: $x }"), "b {\n  c: 1;\n}\n");
-    assert_eq!(used("@use 'a' as *; $x: 3; @if true { $x: 2 } b { c: $x }"), "b {\n  c: 2;\n}\n");
 }
 
 /// Equal colors share an id, but keep the way each was written.
