@@ -141,7 +141,8 @@ pub fn long(root: &std::path::Path, filter: &str, kind: &str, mode: Mode, rounds
                 times.push(start.elapsed().as_secs_f64() * 1e3);
                 whole += usize::from(work.whole.is_some());
                 drop(result);
-                if round == 0 || times.len() == rounds / 10 {
+                // Each edit has to be there as often as the others.
+                if round == 0 || times.len() >= rounds / 10 && times.len() % (2 * edits.len()) == 0 {
                     let keeps = (usage().ri_phys_footprint - empty) as f64 / f64::from(1 << 20);
                     println!("  {round:5}: {:.3} ms, keeps {keeps:.1} MiB, {whole} whole", median(&mut times));
                     times.clear();

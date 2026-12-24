@@ -85,6 +85,11 @@ pub struct Work {
 /// Files with their new text, or None if they are gone.
 pub type Edits = Vec<(String, Option<Vec<u8>>)>;
 
+/// How much larger than after the first compile the values and the output get
+/// until `watch` starts from nothing. They never slow it down much, but fill the
+/// memory.
+const LEFTOVERS: usize = 2;
+
 /// Compiles `entry` again and again. `next` gets each result, and returns the
 /// files that were edited since, or None to stop.
 pub fn watch(
@@ -103,6 +108,7 @@ pub fn watch(
         let mut engine = engine::Engine::new(tree, options, &host, track, &bump);
         edits.iter().for_each(|(path, bytes)| engine.edit(path, bytes.as_deref()));
         engine.record();
+        let mut first = None;
         loop {
             let done = engine.compile_again(entry);
             if engine.missed() {
@@ -133,7 +139,14 @@ pub fn watch(
                 edits.retain(|edit| edit.0 != path);
                 edits.push((path, bytes));
             }
-            whole = if differs { Some("an error that only a recorder has") } else { engine.lost() };
+            let size = engine.size() + bump.size();
+            whole = if differs {
+                Some("an error that only a recorder has")
+            } else if size > *first.get_or_insert(size) * LEFTOVERS {
+                Some("what many edits left behind")
+            } else {
+                engine.lost()
+            };
             if whole.is_some() {
                 break;
             }

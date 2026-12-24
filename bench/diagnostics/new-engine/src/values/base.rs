@@ -244,6 +244,11 @@ impl Bump {
         self.alloc(size, align)
     }
 
+    /// How much it took from the system.
+    pub fn size(&self) -> usize {
+        self.chunks.borrow().iter().map(Vec::capacity).sum()
+    }
+
     pub fn bytes(&self, s: &[u8]) -> &[u8] {
         let ptr = self.alloc(s.len(), 1);
         // SAFETY: fresh, large enough and disjoint.

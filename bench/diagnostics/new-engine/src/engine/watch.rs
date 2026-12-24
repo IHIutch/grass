@@ -184,6 +184,12 @@ impl<'a> Engine<'a> {
         self.vars.recorder.lost
     }
 
+    /// How much memory the output takes. Together with that of the values this
+    /// is most of what earlier compiles leave.
+    pub fn size(&self) -> usize {
+        self.sheet.size()
+    }
+
     /// Gives a file another text, or takes it away.
     pub fn edit(&mut self, path: &str, bytes: Option<&[u8]>) {
         self.files.edit(&mut self.v, path, bytes);

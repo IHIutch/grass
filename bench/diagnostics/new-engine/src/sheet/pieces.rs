@@ -46,6 +46,11 @@ impl Sheet {
         self.modules.start_over(self.out.nodes.len() as u32);
     }
 
+    /// How much memory the output takes, with that of earlier compiles.
+    pub fn size(&self) -> usize {
+        size_of_val(&self.out.nodes[..]) + self.out.text.len()
+    }
+
     /// Starts another piece.
     pub fn start_piece(&mut self) -> Before {
         if self.pieces.is_some() {

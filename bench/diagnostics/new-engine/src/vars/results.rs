@@ -66,6 +66,8 @@ impl Results {
     /// No call is running, even if an error ended the last one.
     pub fn start_over(&mut self) {
         self.forget();
+        self.args.clear();
+        self.deps.clear();
         self.reads.clear();
         (self.start, self.running, self.mixins, self.since) = (0, 0, 0, self.impure);
     }
