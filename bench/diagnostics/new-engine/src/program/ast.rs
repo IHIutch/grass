@@ -462,6 +462,7 @@ pub struct Use {
     pub hide: bool,
 }
 
+#[derive(Default)]
 pub struct Ast {
     pub exprs: Vec<Expr>,
     /// Where each expression is, for messages and source maps. Nothing else
@@ -505,40 +506,6 @@ pub struct Ast {
 }
 
 impl Ast {
-    /// Room for a large project, so the columns rarely move as they grow.
-    pub fn new() -> Self {
-        Ast {
-            exprs: Vec::with_capacity(1 << 16),
-            expr_spans: Vec::with_capacity(1 << 16),
-            in_parens: Vec::with_capacity(1 << 10),
-            tight: Vec::new(),
-            own_calculation: false,
-            lits: Vec::with_capacity(1 << 15),
-            extra: Vec::with_capacity(1 << 16),
-            stmts: Vec::with_capacity(1 << 15),
-            stmt_spans: Vec::with_capacity(1 << 15),
-            calls: Vec::with_capacity(1 << 13),
-            ns_refs: Vec::new(),
-            lists: Vec::with_capacity(1 << 12),
-            params: Vec::with_capacity(1 << 10),
-            callables: Vec::with_capacity(1 << 10),
-            eaches: Vec::with_capacity(256),
-            fors: Vec::new(),
-            maybes: Vec::with_capacity(256),
-            sights: Vec::new(),
-            set_sights: Vec::new(),
-            in_sight: Vec::new(),
-            callables_in_sight: Vec::new(),
-            in_mixin: Vec::new(),
-            chains: Vec::new(),
-            comments: Vec::with_capacity(256),
-            decls: Vec::with_capacity(1 << 13),
-            at_rules: Vec::new(),
-            uses: Vec::new(),
-            inlines: Vec::new(),
-        }
-    }
-
     pub fn is_in_parens(&self, e: u32) -> bool {
         self.in_parens.binary_search_by_key(&e, |p| p.0).is_ok()
     }

@@ -167,7 +167,7 @@ impl<'a> Engine<'a> {
             files: Files::new(tree, options.load_paths, host),
             v,
             vars,
-            ast: Ast::new(),
+            ast: Ast::default(),
             form: if options.compressed { Form::Short } else { Form::Css },
             sheet: Sheet::new(options.source_map, options.compressed),
             loops: Loops::default(),

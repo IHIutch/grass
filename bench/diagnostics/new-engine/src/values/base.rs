@@ -415,27 +415,13 @@ impl<'a> Strs<'a> {
     }
 }
 
-/// A growable id-indexed column with a default for ids never written.
-pub struct Col<T: Copy> {
-    v: Vec<T>,
-    default: T,
-}
-
-impl<T: Copy> Col<T> {
-    pub fn new(default: T) -> Self {
-        Col { v: Vec::new(), default }
+/// The number for an id, NONE if it has none yet.
+#[inline]
+pub fn cell(column: &mut Vec<u32>, id: u32) -> &mut u32 {
+    if id as usize >= column.len() {
+        column.resize(id as usize * 2 + 1, NONE);
     }
-    #[inline]
-    pub fn get(&self, i: u32) -> T {
-        self.v.get(i as usize).copied().unwrap_or(self.default)
-    }
-    #[inline]
-    pub fn set(&mut self, i: u32, value: T) {
-        if i as usize >= self.v.len() {
-            self.v.resize((i as usize + 1).next_power_of_two().max(4096), self.default);
-        }
-        self.v[i as usize] = value;
-    }
+    &mut column[id as usize]
 }
 
 /// Bytes that may end or change raw text such as a selector.

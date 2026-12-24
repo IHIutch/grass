@@ -89,14 +89,15 @@ struct Sel {
     rewritten: bool,
 }
 
+#[derive(Default)]
 pub struct Sels {
     simples: Vec<Simple>,
-    by_text: Col<u32>,
+    by_text: Vec<u32>,
     tokens: Vec<u32>,
     complexes: Vec<Complex>,
     lists: Vec<Sel>,
     /// Text id to parsed selector.
-    parsed: Col<u32>,
+    parsed: Vec<u32>,
     /// Where the parts of the list being parsed are, if someone asks.
     places: Option<Vec<Spots>>,
     /// Compound selectors that were read without white space between them: how
@@ -149,19 +150,6 @@ pub enum Written {
 }
 
 impl Sels {
-    pub fn new() -> Self {
-        Sels {
-            simples: Vec::with_capacity(1024),
-            by_text: Col::new(NONE),
-            tokens: Vec::with_capacity(8192),
-            complexes: Vec::with_capacity(4096),
-            lists: Vec::with_capacity(4096),
-            parsed: Col::new(NONE),
-            places: None,
-            adjacent: Vec::new(),
-        }
-    }
-
     /// How many simple selectors and selector lists there are.
     pub fn counts(&self) -> (usize, usize) {
         (self.simples.len(), self.lists.len())
@@ -618,15 +606,13 @@ impl Sels {
     }
 
     fn simple_id(&mut self, text: u32, kind: SimpleKind, inner: u32) -> u32 {
-        let known = self.by_text.get(text);
-        if known != NONE {
-            return known;
+        let known = cell(&mut self.by_text, text);
+        if *known == NONE {
+            *known = self.simples.len() as u32;
+            let hidden = kind == SimpleKind::Placeholder;
+            self.simples.push(Simple { text, kind, inner, same: *known, hidden, bogus: false });
         }
-        let id = self.simples.len() as u32;
-        let hidden = kind == SimpleKind::Placeholder;
-        self.simples.push(Simple { text, kind, inner, same: id, hidden, bogus: false });
-        self.by_text.set(text, id);
-        id
+        *known
     }
 
     pub fn simple_text<'a>(&self, v: &Values<'a>, simple: u32) -> &'a str {
@@ -636,7 +622,7 @@ impl Sels {
     /// Parses selector text. Equal text parses once per compile, unless it is
     /// plain CSS.
     pub fn parse_with(&mut self, v: &mut Values, text: u32, allow: Allow) -> R<u32> {
-        let known = self.parsed.get(text);
+        let known = *cell(&mut self.parsed, text);
         if known != NONE && (allow.parents || !self.lists[known as usize].has_parent) {
             return Ok(known);
         }
@@ -657,7 +643,7 @@ impl Sels {
             }
             sel
         };
-        self.parsed.set(text, sel);
+        self.parsed[text as usize] = sel;
         Ok(sel)
     }
 

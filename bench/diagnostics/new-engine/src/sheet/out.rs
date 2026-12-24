@@ -56,6 +56,7 @@ pub struct Node {
 
 pub const ROOT: u32 = 0;
 
+#[derive(Default)]
 pub struct Out {
     pub text: Vec<u8>,
     pub nodes: Vec<Node>,
@@ -88,16 +89,7 @@ pub struct Origins {
 
 impl Out {
     pub fn new(maps: bool, short: bool) -> Self {
-        let mut out = Out {
-            text: Vec::with_capacity(256 * 1024),
-            nodes: Vec::with_capacity(4096),
-            invalid: Vec::new(),
-            map: maps.then(Origins::default),
-            short,
-            watched: false,
-            first: Vec::new(),
-            plain: Vec::new(),
-        };
+        let mut out = Out { map: maps.then(Origins::default), short, ..Out::default() };
         out.root();
         out
     }

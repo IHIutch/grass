@@ -237,29 +237,9 @@ impl<'a> Parser<'_, 'a> {
     }
 }
 
-/// How many name characters `s` starts with. Works on eight bytes at a time,
-/// because a loop over single bytes ends in a mispredicted branch.
-#[inline]
+/// How many bytes of a name `s` starts with.
 pub fn name_len(s: &[u8]) -> usize {
-    const ONES: u64 = 0x0101_0101_0101_0101;
-    const HIGH: u64 = 0x80 * ONES;
-    // The high bit of each byte that is at least `from`, for bytes below 128.
-    let at_least = |x: u64, from: u8| x + (0x80 - u64::from(from)) * ONES;
-    let mut i = 0;
-    while let Some(word) = s.get(i..i + 8) {
-        let x = u64::from_le_bytes(word.try_into().unwrap());
-        let low = x & !HIGH;
-        let letter = low | (0x20 * ONES);
-        let letters = at_least(letter, b'a') & !at_least(letter, b'z' + 1);
-        let digits = at_least(low, b'0') & !at_least(low, b'9' + 1);
-        let other = |c: u8| !at_least(low ^ (u64::from(c) * ONES), 1);
-        let stop = !(letters | digits | other(b'-') | other(b'_') | x) & HIGH;
-        if stop != 0 {
-            return i + stop.trailing_zeros() as usize / 8;
-        }
-        i += 8;
-    }
-    s[i..].iter().position(|&b| !is_name(b)).map_or(s.len(), |n| i + n)
+    s.iter().take_while(|&&b| is_name(b)).count()
 }
 
 /// How many spaces `s` starts with, up to eight.
@@ -271,22 +251,5 @@ pub fn spaces(s: &[u8]) -> usize {
             x.trailing_zeros() as usize / 8
         }
         None => 0,
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn finds_the_end_of_a_name() {
-        for c in 0..=255u8 {
-            for at in 0..10 {
-                let mut s = *b"aZ09-_\xc3\xa9zz";
-                s[at] = c;
-                let expected = s.iter().position(|&b| !is_name(b)).unwrap_or(s.len());
-                assert_eq!(name_len(&s), expected, "{s:?}");
-            }
-        }
     }
 }

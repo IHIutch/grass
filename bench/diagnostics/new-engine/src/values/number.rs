@@ -76,59 +76,66 @@ fn shortest(n: f64) -> String {
 /// Writes a number as CSS: at most ten decimals, rounding the shortest
 /// decimal that identifies the double.
 pub fn write_f64(out: &mut Vec<u8>, n: f64) {
-    if !n.is_finite() {
-        out.extend_from_slice(if n.is_nan() {
-            b"NaN"
-        } else if n < 0.0 {
-            b"-Infinity"
-        } else {
-            b"Infinity"
-        });
-        return;
-    }
-    if n == 0.0 {
-        out.extend_from_slice(if n.is_sign_negative() { b"-0" } else { b"0" });
-        return;
-    }
-    let start = out.len();
     let a = n.abs();
-    if n < 0.0 {
-        out.push(b'-');
+    if !n.is_finite() {
+        put(out, if a.is_nan() { "NaN" } else { &["Infinity", "-Infinity"][usize::from(n < 0.0)] }.as_bytes());
+        return;
     }
-    let scaled = a * 1e10;
+    if a >= 9_223_372_036_854_775_808.0 {
+        put(out, n.to_string().as_bytes());
+        return;
+    }
+    let whole = (a.fract() == 0.0).then_some((a as u64, 0));
+    let (mut int, mut frac) = whole.or_else(|| rounded(a)).unwrap_or_else(|| rounded_exactly(a));
+    let mut decimals = if frac == 0 { 0 } else { 10 };
+    while decimals > 0 && frac % 10 == 0 {
+        frac /= 10;
+        decimals -= 1;
+    }
+    let negative = n.is_sign_negative() && (n == 0.0 || int + frac > 0);
+    let mut text = [b'.'; 32];
+    let mut at = text.len();
+    for _ in 0..decimals {
+        at -= 1;
+        text[at] = b'0' + (frac % 10) as u8;
+        frac /= 10;
+    }
+    at -= usize::from(decimals > 0);
+    loop {
+        at -= 1;
+        text[at] = b'0' + (int % 10) as u8;
+        int /= 10;
+        if int == 0 {
+            break;
+        }
+    }
+    if negative {
+        at -= 1;
+        text[at] = b'-';
+    }
+    put(out, &text[at..]);
+}
+
+const SCALE: u64 = 10_000_000_000;
+
+/// A positive number before and after the point, with ten decimals. None if it
+/// is too close to a tie to tell.
+fn rounded(a: f64) -> Option<(u64, u64)> {
+    let scaled = a * SCALE as f64;
     let rounded = scaled.round();
     // The shortest decimal, the double and `scaled` differ by at most half
     // a unit in the last place each, so away from a tie all round alike.
-    if ((scaled - rounded).abs() - 0.5).abs() > scaled * 2.3e-16 {
-        let r = rounded as u64;
-        if r == 0 {
-            out.truncate(start);
-            out.push(b'0');
-            return;
-        }
-        let (int, mut frac) = (r / 10_000_000_000, r % 10_000_000_000);
-        write_int(out, int);
-        if frac != 0 {
-            let mut digits = 10;
-            while frac % 100 == 0 {
-                frac /= 100;
-                digits -= 2;
-            }
-            if frac % 10 == 0 {
-                frac /= 10;
-                digits -= 1;
-            }
-            let at = out.len();
-            out.resize(at + 1 + digits, b'.');
-            for i in (1..=digits).rev() {
-                out[at + i] = b'0' + (frac % 10) as u8;
-                frac /= 10;
-            }
-        }
-        return;
-    }
-    out.truncate(start);
-    write_f64_slow(out, n);
+    let clear = ((scaled - rounded).abs() - 0.5).abs() > scaled * 2.3e-16;
+    clear.then_some((rounded as u64 / SCALE, rounded as u64 % SCALE))
+}
+
+/// The same for every number that is not whole.
+fn rounded_exactly(a: f64) -> (u64, u64) {
+    let text = shortest(a);
+    let (int, decimals) = text.split_once('.').expect("it is not whole");
+    let digit = |i| decimals.as_bytes().get(i).map_or(0, |d| u128::from(d - b'0'));
+    let all = (0..10).fold(int.parse().unwrap(), |all: u128, i| all * 10 + digit(i)) + digit(10) / 5;
+    ((all / u128::from(SCALE)) as u64, (all % u128::from(SCALE)) as u64)
 }
 
 /// Writes a number as compressed CSS. Dart Sass takes off the zero before the
@@ -148,21 +155,6 @@ fn write_short(out: &mut Vec<u8>, n: f64) {
     }
 }
 
-fn write_int(out: &mut Vec<u8>, mut n: u64) {
-    if n < 10 {
-        out.push(b'0' + n as u8);
-        return;
-    }
-    let mut buf = [0u8; 20];
-    let mut at = 20;
-    while n > 0 {
-        at -= 1;
-        buf[at] = b'0' + (n % 10) as u8;
-        n /= 10;
-    }
-    out.extend_from_slice(&buf[at..]);
-}
-
 /// Writes a character as an escape, with a space if `next` would join it.
 pub fn write_escape(out: &mut Vec<u8>, c: char, next: Option<&char>) {
     let digits = (32 - (c as u32 | 1).leading_zeros()).div_ceil(4);
@@ -172,43 +164,6 @@ pub fn write_escape(out: &mut Vec<u8>, c: char, next: Option<&char>) {
     }
     if next.is_some_and(|n| n.is_ascii_hexdigit() || matches!(n, ' ' | '\t')) {
         out.push(b' ');
-    }
-}
-
-#[cold]
-fn write_f64_slow(out: &mut Vec<u8>, n: f64) {
-    let a = n.abs();
-    if a.fract() == 0.0 {
-        let text = if a < 9_223_372_036_854_775_808.0 { format!("{a:.0}") } else { format!("{a}") };
-        if n < 0.0 {
-            out.push(b'-');
-        }
-        put(out, text.as_bytes());
-        return;
-    }
-    let text = shortest(a);
-    let (int, frac) = text.split_once('.').unwrap_or((&text, ""));
-    let mut digits: Vec<u8> = std::iter::once(b'0').chain(int.bytes()).chain(frac.bytes().take(10)).collect();
-    let point = 1 + int.len();
-    if frac.len() > 10 && frac.as_bytes()[10] >= b'5' {
-        let mut i = digits.len() - 1;
-        while digits[i] == b'9' {
-            digits[i] = b'0';
-            i -= 1;
-        }
-        digits[i] += 1;
-    }
-    while digits.len() > point && digits.last() == Some(&b'0') {
-        digits.pop();
-    }
-    let from = usize::from(digits[0] == b'0');
-    if n < 0.0 {
-        out.push(b'-');
-    }
-    out.extend_from_slice(&digits[from..point]);
-    if digits.len() > point {
-        out.push(b'.');
-        out.extend_from_slice(&digits[point..]);
     }
 }
 
@@ -229,17 +184,10 @@ pub fn modulo(a: f64, b: f64) -> f64 {
 mod tests {
     use super::*;
 
-    /// The quick way to write a number has to round like the exact one.
+    /// The quick way to round a number has to do it like the exact one.
     #[test]
     fn rounds_the_shortest_decimal() {
-        let (mut fast, mut slow) = (Vec::new(), Vec::new());
-        let mut check = |n: f64| {
-            fast.clear();
-            slow.clear();
-            write_f64(&mut fast, n);
-            write_f64_slow(&mut slow, n);
-            assert_eq!(std::str::from_utf8(&fast), std::str::from_utf8(&slow), "{n:e}");
-        };
+        let check = |n: f64| assert!(n.fract() == 0.0 || rounded(n).is_none_or(|r| r == rounded_exactly(n)), "{n:e}");
         let mut seed = 1_u64;
         for i in 0..150_000 {
             seed = seed.wrapping_mul(0x5851_f42d_4c95_7f2d).wrapping_add(0x1405_7b7e_f767_814f);
@@ -247,7 +195,7 @@ mod tests {
             check(a as f64 / (b + 1) as f64);
             // Ties, and the doubles next to them.
             let tie = (a * 10 + 5) as f64 / 1e11 + (b >> (i % 21)) as f64 / 10.0;
-            for n in [tie, f64::from_bits(tie.to_bits() + 1), -f64::from_bits(tie.to_bits() - 1)] {
+            for n in [tie, f64::from_bits(tie.to_bits() + 1), f64::from_bits(tie.to_bits() - 1)] {
                 check(n);
             }
         }
