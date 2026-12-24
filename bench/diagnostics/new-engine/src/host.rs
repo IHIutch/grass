@@ -6,6 +6,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// A function that stylesheets can call.
 pub trait Function {
@@ -64,7 +65,7 @@ impl Context {
 }
 
 /// A Sass value.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 pub enum Value {
     Null,
     Bool(bool),
@@ -91,14 +92,14 @@ pub enum Value {
     Reference(Reference),
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 pub struct Number {
     pub value: f64,
     pub numerators: Vec<String>,
     pub denominators: Vec<String>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Separator {
     Comma,
     Space,
@@ -112,7 +113,7 @@ pub enum Separator {
 /// from 0 to 100 for a lightness or another percentage, but from 0 to 1 for the
 /// lightness of `oklab` and `oklch`, and degrees for a hue. One that is missing,
 /// which CSS writes as `none`, is None.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 pub struct Color {
     pub space: ColorSpace,
     pub channels: [Option<f64>; 3],
@@ -122,7 +123,7 @@ pub struct Color {
     pub(crate) as_function: bool,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 #[repr(u8)]
 pub enum ColorSpace {
     Rgb,
@@ -158,12 +159,6 @@ pub struct Arguments {
     read: Cell<bool>,
 }
 
-impl PartialEq for Arguments {
-    fn eq(&self, other: &Self) -> bool {
-        (&self.items, self.separator, &self.keywords) == (&other.items, other.separator, &other.keywords)
-    }
-}
-
 impl Arguments {
     pub(crate) fn new(items: Vec<Value>, separator: Separator, keywords: Vec<(String, Value)>) -> Self {
         Arguments { items, separator, keywords, read: Cell::new(false) }
@@ -182,15 +177,14 @@ impl Arguments {
 }
 
 /// A reference to a function, a mixin or a module, which the host can pass on.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 pub struct Reference {
     pub(crate) id: u32,
     pub(crate) of: Referent,
-    /// The run it belongs to.
-    pub(crate) run: u32,
+    pub(crate) compile: usize,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug)]
 pub(crate) enum Referent {
     Function,
     Mixin,
@@ -200,6 +194,8 @@ pub(crate) enum Referent {
 
 /// The parts of the host, and what it answered so far.
 pub(crate) struct Host<'h> {
+    /// Tells apart the compiles of this process.
+    pub compile: usize,
     pub functions: &'h [(&'h str, &'h dyn Function)],
     pub importers: &'h [&'h dyn Importer],
     calls: RefCell<Vec<Call>>,
@@ -222,7 +218,15 @@ type Question = (usize, String, bool, Option<String>);
 
 impl<'h> Host<'h> {
     pub fn new(functions: &'h [(&'h str, &'h dyn Function)], importers: &'h [&'h dyn Importer]) -> Self {
-        Host { functions, importers, calls: Default::default(), found: Default::default(), loaded: Default::default() }
+        static COMPILES: AtomicUsize = AtomicUsize::new(0);
+        Host {
+            compile: COMPILES.fetch_add(1, Ordering::Relaxed),
+            functions,
+            importers,
+            calls: Default::default(),
+            found: Default::default(),
+            loaded: Default::default(),
+        }
     }
 
     /// Calls a function. `number` counts the calls of this run. None if an

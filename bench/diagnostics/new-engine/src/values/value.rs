@@ -6,7 +6,7 @@ use super::deprecated::Deprecation;
 use super::number::*;
 
 /// What a value is, for matching on: see `V::k`.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy)]
 pub enum K {
     /// An unset variable slot. Never the result of an expression.
     Undef,
@@ -119,13 +119,7 @@ impl V {
     }
 }
 
-impl std::fmt::Debug for V {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        self.k().fmt(f)
-    }
-}
-
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
 pub enum Sep {
     Undecided,

@@ -2279,3 +2279,12 @@ a { b: f($a: 1, (a: 2, b: 3)...); }
 a {
   b: 2 3;
 }
+<===> flag-in-a-forward/input.scss
+@forward "m" with ($a: 1 !x);
+<===> flag-in-a-forward/error
+Error: Invalid flag name.
+  ,
+1 | @forward "m" with ($a: 1 !x);
+  |                          ^^
+  '
+  input.scss 1:26  root stylesheet

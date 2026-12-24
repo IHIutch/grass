@@ -1,7 +1,7 @@
 //! What the engine must refuse, and small checks of what it does itself.
 //! Whole projects and sass-spec are compared by the scripts in `gates/`.
 
-use new_engine::host::{ColorSpace, Context, Importer, Loaded, Number, Separator, Value};
+use new_engine::host::{Color, ColorSpace, Context, Importer, Loaded, Number, Separator, Value};
 use new_engine::{FileTree, Messages, Options, Style, compile};
 use std::cell::{Cell, RefCell};
 
@@ -152,6 +152,7 @@ fn maps_values_to_where_they_were_written() {
              @if true { $l: 2; }\n  d: $l;\n}\n",
             "AAGA;EAFsB,GAKlB;EALyB,GAI3B;EAHA;EADoB,GAMpB;EAN2B,GAM3B;EALA;EAQA,GADe",
         ),
+        ("@mixin m { @content; }\na {\n  $l: 1;\n  @include m { $l:\n    2; }\n  b: $l;\n}\n", "AACA;EAIE,GADE"),
         (
             "$m: (y: 1px,\n  z: 2px);\n@mixin m($y, $z) { a: $y; b: $z; }\n.a { @include m($m...); }\n",
             "AAGA;EADmB,GAFf;EAEsB,GAFtB",
@@ -212,7 +213,12 @@ fn finds_files_by_url() {
     for (url, file) in urls {
         assert!(loads(url, file).is_ok(), "{url}");
     }
-    for (url, error) in [("b:c", "Can't find stylesheet to import."), (":b", "Invalid URL: Invalid empty scheme")] {
+    for (url, error) in [
+        ("b:c", "Can't find stylesheet to import."),
+        (":b", "Invalid URL: Invalid empty scheme"),
+        ("1:b", "Invalid URL: Scheme not starting with alphabetic character"),
+        ("b_:c", "Invalid URL: Illegal scheme character"),
+    ] {
         assert_eq!(loads(url, "b.scss").unwrap_err().lines().next().unwrap(), format!("Error: {error}"));
     }
 }
@@ -942,7 +948,7 @@ fn asks_the_host_once() {
             Ok(url.starts_with("host:").then(|| url.to_owned()))
         }
         fn load(&self, url: &str) -> Result<Option<Loaded>, String> {
-            let text = "$main: teal;".to_owned();
+            let text = "$main: teal; a { b: \"é\\\\ %\" }".to_owned();
             Ok((url == "host:colors").then_some(Loaded { text, source_map_url: None }))
         }
     }
@@ -961,10 +967,22 @@ fn asks_the_host_once() {
     };
     let source = "@use \"host:colors\";\n@function twice($x) { @return next() + $x; }\n\
                   .a { color: colors.$main; b: twice(1) twice(1) next(); }";
-    assert_eq!(run(source), (Ok(".a {\n  color: teal;\n  b: 2 3 3;\n}\n".to_owned()), 3.0));
+    assert_eq!(
+        run(source),
+        (
+            Ok("@charset \"UTF-8\";\na {\n  b: \"é\\\\ %\";\n}\n\n.a {\n  color: teal;\n  b: 2 3 3;\n}\n".to_owned()),
+            3.0
+        )
+    );
+    let mut tree = FileTree::default();
+    tree.insert("/a.scss".to_owned(), b"@use \"host:colors\";".to_vec());
+    let options = Options { importers: &[&Colors], source_map: true, ..Options::default() };
+    let map = compile(&tree, "/a.scss", &options).ok().unwrap().map.unwrap();
+    assert_eq!(map.sources, ["data:;charset=utf-8,$main:%20teal;%20a%20%7B%20b:%20%22%C3%A9%5C%5C%20%25%22%20%7D"]);
     // This starts over to find the places of the error.
-    let (error, calls) = run(".a { b: next() next(); @extend .none; }");
-    assert!(error.unwrap_err().contains("The target selector was not found."));
+    let across = "@use \"host:colors\"; .a { b: next() next() } @media print { .b { @extend .a; } }";
+    let (error, calls) = run(across);
+    assert!(error.unwrap_err().contains("You may not @extend selectors across media queries."));
     assert_eq!(calls, 2.0);
     let (error, _) = run("@use \"host:other\";");
     assert!(error.unwrap_err().starts_with("Error: Can't find stylesheet to import."));
@@ -1013,10 +1031,13 @@ fn passes_any_color_to_the_host_and_back() {
 /// Every kind of value stays what it was.
 #[test]
 fn passes_any_value_to_the_host_and_back() {
+    let first = RefCell::new(None);
     let run = |source: &str| {
         let same = |a: &[Value]| Ok(a[0].clone());
+        let kept = |a: &[Value]| Ok(first.borrow_mut().get_or_insert_with(|| a[0].clone()).clone());
+        let made = |_: &[Value]| Ok(Value::Color(Color::new(ColorSpace::Hsl, [Some(1.0), None, Some(2.0)], Some(0.5))));
         let known = |a: &[Value]| {
-            assert!(matches!(&a[0], Value::Arguments(rest) if rest.keywords().len() == 1));
+            assert!(matches!(&a[0], Value::Arguments(rest) if rest.keywords().len() < 2));
             Ok(a[0].clone())
         };
         let read = |a: &[Value]| {
@@ -1035,12 +1056,14 @@ fn passes_any_value_to_the_host_and_back() {
             _ => Ok(Value::List { items: vec![Value::Null; 2], separator: Separator::Undecided, brackets: false }),
         };
         let mut tree = FileTree::default();
-        let start = "@use 'sass:meta'; @use 'sass:math';\n";
+        let start = "@use 'sass:list'; @use 'sass:math'; @use 'sass:meta';\n";
         tree.insert("/a.scss".to_owned(), format!("{start}{source}").into_bytes());
         let functions: &[(&str, &dyn new_engine::host::Function)] = &[
             ("same($value)", &same),
             ("same-rest($values...)", &known),
             ("read($values...)", &read),
+            ("kept($value)", &kept),
+            ("made()", &made),
             ("read-not($values...)", &same),
             ("wrong($value)", &wrong),
         ];
@@ -1066,6 +1089,8 @@ fn passes_any_value_to_the_host_and_back() {
         "(a b)",
         "[a b]",
         "math.div(a, b)",
+        "red",
+        "#ABCDEF",
         "(a: 1, b: (c d))",
         "calc(1px + 2%)",
         "calc((1px + 2%) * var(--a) / (3px - 1em))",
@@ -1073,6 +1098,8 @@ fn passes_any_value_to_the_host_and_back() {
         "max(1px, 2vw)",
         "clamp(1px, 2vw, 3%)",
         "meta.get-function(\"red\")",
+        "meta.get-module(\"math\")",
+        "list.slash(1px, 2px)",
     ];
     for value in values {
         let source = format!("a {{ b: meta.inspect(same({value})) (same({value}) == {value}) }}");
@@ -1085,6 +1112,9 @@ fn passes_any_value_to_the_host_and_back() {
     };
     gives("$x: null; @mixin m { $x: 1 !global } @include meta.apply(same(meta.get-mixin(m)));", "1");
     gives("@function f($a, $b) { @return $b $a } $x: f(same-rest(1, $b: 2)...);", "2 1");
+    gives("@function f($a, $b) { @return $b $a } $x: f(same-rest(1, 2)...);", "2 1");
+    gives("$x: made();", "hsl(1deg none 2% / 0.5)");
+    gives("$x: meta.inspect(kept(meta.get-function(\"red\")));", "get-function(\"red\")");
     gives("$x: meta.inspect(read($b: 2, $c: d));", "(b: 2, c: d)");
     gives("$x: meta.inspect(read(1));", "()");
     let fails =
@@ -1092,6 +1122,12 @@ fn passes_any_value_to_the_host_and_back() {
     fails("same($values: 1)", "Missing argument $value.");
     fails("read-not($b: 1)", "No parameter named $b.");
     fails("wrong(null)", "no value");
+    // The second run gets the answers of the first one.
+    let twice = "a { b: meta.call(same(meta.get-function(\"red\")), red) } @media print { b { @extend a; } }";
+    assert_eq!(run(twice), Err("Error: You may not @extend selectors across media queries.".to_owned()));
+    // It would have to come back as `1/2`.
+    assert!(run("a { b: same((1/2 a)) }").unwrap_err().starts_with("a number that is a division"));
+    fails("kept(1)", "A function or mixin that the host kept does not belong to current compilation.");
     fails("wrong(true)", "min() must have at least one argument.");
     fails("wrong(false)", "\"round\" is not a recognized calculation type.");
     fails("wrong(1)", "A list with more than one element must have an explicit separator.");
@@ -1162,7 +1198,7 @@ fn asks_importers_for_urls_like_dart_sass() {
         error,
         "Error: An importer canonicalized secret:x to secret:x, which uses a scheme declared as non-canonical."
     );
-    assert_eq!(ask("host:a", "host:a").1, "Error: Module loop: this module is already being loaded.");
+    assert_eq!(ask("host:a", "./a").1, "Error: Module loop: this module is already being loaded.");
 }
 
 #[test]

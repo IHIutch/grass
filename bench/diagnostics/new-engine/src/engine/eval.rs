@@ -149,14 +149,7 @@ pub(super) fn global_function(name: u32) -> Option<u32> {
 const MAX_DEPTH: usize = 400;
 
 impl<'a> Engine<'a> {
-    pub fn new(
-        tree: &'a FileTree,
-        options: &'a Options<'a>,
-        host: &'a Host<'a>,
-        run: u32,
-        track: Track,
-        bump: &'a Bump,
-    ) -> Self {
+    pub fn new(tree: &'a FileTree, options: &'a Options<'a>, host: &'a Host<'a>, track: Track, bump: &'a Bump) -> Self {
         let mut v = Values::new(bump, BUILTINS.iter().map(|b| b.name));
         v.tell = options.messages != Messages::None;
         Engine {
@@ -189,7 +182,7 @@ impl<'a> Engine<'a> {
             style: &options.style,
             said: Said::new(options.messages),
             origins: Origins::new(track),
-            hosted: Hosted::new(host, run),
+            hosted: Hosted::new(host),
             clash: None,
         }
     }

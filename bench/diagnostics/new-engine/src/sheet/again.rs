@@ -26,7 +26,8 @@ impl Sheet {
     fn bring(&mut self, v: &mut Values, node: u32) -> R<()> {
         let n = self.out.nodes[node as usize];
         let parent = match n.kind {
-            Kind::Root => unreachable!(),
+            // Dart Sass forgets these.
+            Kind::Root | Kind::Keyframe => return Ok(()),
             Kind::Text | Kind::Comment | Kind::AtLeaf => self.at.parent,
             Kind::Import => {
                 let root = self.modules.root();
@@ -43,8 +44,6 @@ impl Sheet {
                     return Ok(());
                 }
             }
-            // Dart Sass forgets these.
-            Kind::Keyframe => return Ok(()),
             Kind::Media => {
                 let merged = match self.at.media {
                     Some(outer) => self.media.merges(v, outer, n.b),
@@ -60,14 +59,15 @@ impl Sheet {
 
     fn print_combined(&mut self, v: &mut Values, all: Combined, within: bool) -> R<()> {
         for n in all.nodes.iter().map(|&n| self.out.nodes[n as usize]).filter(|_| within) {
-            let what = match n.kind {
-                Kind::Rule => "Style rules",
-                Kind::Media => "Media rules",
-                Kind::Supports => "Supports rules",
-                Kind::At | Kind::AtLeaf => "At-rules",
-                _ => continue,
-            };
-            return error_at(format!("{what} may not be used within nested declarations."), Marks::at(n.span));
+            match n.kind {
+                Kind::Rule => {
+                    return error_at("Style rules may not be used within nested declarations.", Marks::at(n.span));
+                }
+                Kind::Media | Kind::Supports | Kind::At | Kind::AtLeaf => {
+                    return unsupported("at-rules of a module within nested declarations");
+                }
+                _ => {}
+            }
         }
         let mut changed = Changed::default();
         if all.extends {

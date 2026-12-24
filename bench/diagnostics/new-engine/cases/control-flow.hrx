@@ -1318,3 +1318,13 @@ Error: Mixins may not contain function declarations.
   |                     ^^^^^^^^^^^^^
   '
   input.scss 2:21  root stylesheet
+<===> function-of-a-block-that-a-mixin-uses-before/input.scss
+@function f() { @return 1; }
+@if true { @mixin m { x: f(); } a { @include m; } @function f() { @return 2; } b { @include m; } }
+<===> function-of-a-block-that-a-mixin-uses-before/error
+Error: Mixins may not be declared in control directives.
+  ,
+2 | @if true { @mixin m { x: f(); } a { @include m; } @function f() { @return 2; } b { @include m; } }
+  |            ^^^^^^^^^
+  '
+  input.scss 2:12  root stylesheet

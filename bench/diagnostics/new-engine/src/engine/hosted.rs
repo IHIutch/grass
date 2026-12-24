@@ -12,8 +12,6 @@ use crate::values::*;
 /// The functions of the host in a run.
 pub(super) struct Hosted<'a> {
     host: &'a Host<'a>,
-    /// Which run of the compile this is.
-    run: u32,
     /// Their names. They are the first callables, in the same order.
     names: Vec<u32>,
     /// How many calls there were.
@@ -21,8 +19,8 @@ pub(super) struct Hosted<'a> {
 }
 
 impl<'a> Hosted<'a> {
-    pub fn new(host: &'a Host<'a>, run: u32) -> Self {
-        Hosted { host, run, names: Vec::new(), calls: 0 }
+    pub fn new(host: &'a Host<'a>) -> Self {
+        Hosted { host, names: Vec::new(), calls: 0 }
     }
 
     /// The function with this name: a callable.
@@ -95,7 +93,7 @@ impl<'a> Engine<'a> {
                 let names = |ids: &[u32]| ids.iter().map(|&id| self.v.text(id).to_owned()).collect();
                 Value::Number(Number { value, numerators: names(&unit.num), denominators: names(&unit.den) })
             }
-            K::Slash(_) => self.to_host(self.v.unslash(v))?,
+            K::Slash(_) => return unsupported("a number that is a division in what the host gets"),
             K::Str(quoted, id) => Value::String { text: self.v.text(id).to_owned(), quoted },
             K::Color(c) => {
                 let c = self.v.color_at(c);
@@ -147,7 +145,7 @@ impl<'a> Engine<'a> {
     }
 
     fn reference(&self, id: u32, of: Referent) -> Value {
-        Value::Reference(Reference { id, of, run: self.hosted.run })
+        Value::Reference(Reference { id, of, compile: self.hosted.host.compile })
     }
 
     fn sass_value(&mut self, value: &Value) -> R<V> {
@@ -228,7 +226,7 @@ impl<'a> Engine<'a> {
                 let (left, right) = (self.sass_value(left)?, self.sass_value(right)?);
                 self.v.calc_operate(op, left, right, NONE)?
             }
-            Value::Reference(r) if r.run != self.hosted.run => {
+            Value::Reference(r) if r.compile != self.hosted.host.compile => {
                 return error("A function or mixin that the host kept does not belong to current compilation.");
             }
             Value::Reference(r) => match r.of {

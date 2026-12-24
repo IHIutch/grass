@@ -4,7 +4,7 @@ use super::base::*;
 use super::number::*;
 use super::value::*;
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
 pub enum Op {
     Add,

@@ -9,7 +9,7 @@ pub const NONE: u32 = u32::MAX;
 
 /// A piece of source: the offsets of its start and its end in the text of the
 /// whole program.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Span(pub u32, pub u32);
 
 /// What a message points at.

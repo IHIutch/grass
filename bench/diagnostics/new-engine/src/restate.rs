@@ -151,13 +151,8 @@ impl Tree {
                 format!("{name}({})", positional.chain(named).chain(rest).collect::<Vec<_>>().join(", "))
             }
             List(items, between, brackets) => {
-                let parens = |item: &Tree| match item {
-                    Unary("+" | "-", _) => *between == Between::Spaces,
-                    _ => match item.open_list() {
-                        Some(inner) if *between == Between::Commas => inner == Between::Commas,
-                        Some(inner) => inner != Between::Nothing,
-                        None => false,
-                    },
+                let parens = |item: &Tree| {
+                    item.open_list().is_some_and(|inner| *between != Between::Commas || inner == Between::Commas)
                 };
                 let shown: Vec<_> = items.iter().map(|item| item.wrapped(parens(item))).collect();
                 let inside = shown.join(if *between == Between::Commas { ", " } else { " " });

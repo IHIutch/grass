@@ -164,7 +164,7 @@ fn name_of(rgb: u32) -> Option<&'static str> {
     NAMES.iter().find(|n| n.1 == rgb).map(|n| n.0)
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy)]
 pub struct Color {
     pub space: Space,
     /// Which channels are missing, as bits of `MISSING` and `MISSING_ALPHA`.

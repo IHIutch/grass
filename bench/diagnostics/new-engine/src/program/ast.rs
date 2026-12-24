@@ -6,7 +6,7 @@ use crate::vars::NsRef;
 
 /// Text with interpolation: a run of `Ast::extra`. Each part is a string id,
 /// or an expression id with `EXPR` set.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Tpl {
     pub start: u32,
     pub len: u32,
@@ -15,13 +15,13 @@ pub const EXPR: u32 = 1 << 31;
 pub const NO_TPL: Tpl = Tpl { start: 0, len: 0 };
 
 /// A run of `Ast::stmts`.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy)]
 pub struct Block {
     pub start: u32,
     pub len: u32,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy)]
 pub enum Expr {
     /// Index into `lits`.
     Lit(u32),
@@ -67,7 +67,7 @@ pub enum Expr {
 }
 
 /// What the parts of a condition are.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Condition {
     /// `sass(...)` with an expression.
     Sass,

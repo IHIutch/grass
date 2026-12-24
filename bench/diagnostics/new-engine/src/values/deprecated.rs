@@ -8,7 +8,7 @@ use super::sass_modules;
 use super::text::{identifier, resolved};
 use super::value::*;
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Deprecation {
     AbsPercent,
     AdjacentCompounds,

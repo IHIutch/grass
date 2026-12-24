@@ -7,7 +7,7 @@ use super::extend::Changed;
 use super::map::{GOES_ON, Mark};
 use crate::values::*;
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
 pub enum Kind {
     Root,
@@ -236,9 +236,6 @@ impl Out {
             _ => std::mem::replace(&mut self.nodes[before as usize].next, id),
         };
         self.nodes[id as usize].next = next;
-        if next == NONE {
-            self.nodes[parent as usize].last = id;
-        }
     }
 
     // ---- in another place -----------------------------------------------

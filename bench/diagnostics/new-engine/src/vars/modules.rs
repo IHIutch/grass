@@ -205,7 +205,6 @@ pub(super) struct Module {
     /// String id of its path.
     path: u32,
     env: u32,
-    loading: bool,
     /// Whether it is a built-in one, whose variables nobody can set.
     built_in: bool,
     /// `Config::of` when it loaded.
@@ -248,7 +247,7 @@ impl Vars {
     pub fn enter_module(&mut self, path: u32, config: Config) {
         let module = self.all.len() as u32;
         let env = self.new_env(module);
-        self.all.push(Module { path, env, loading: true, config_of: config.of, ..Module::default() });
+        self.all.push(Module { path, env, config_of: config.of, ..Module::default() });
         self.waiting.push(Waiting {
             now: std::mem::replace(&mut self.now, module),
             config: std::mem::replace(&mut self.config, config),
@@ -303,7 +302,6 @@ impl Vars {
                 self.slots.known(self.now, member, sym).filter(|&own| self.slots.defined(member, own) && own != other);
             self.hiding.extend(own.map(|own| (own, other)));
         }
-        self.all[self.now as usize].loading = false;
         let waiting = self.waiting.pop().expect("a module waits");
         (self.now, self.current) = (waiting.now, waiting.current);
         std::mem::replace(&mut self.config, waiting.config)
@@ -314,9 +312,6 @@ impl Vars {
     pub fn loaded(&self, path: u32, config: &Config) -> R<Option<u32>> {
         let Some(at) = self.all.iter().position(|m| m.path == path) else { return Ok(None) };
         let m = &self.all[at];
-        if m.loading {
-            return error("Module loop: this module is already being loaded.");
-        }
         let clash = |c: &Given| self.is_configurable(at as u32, c.sym);
         if !config.implicit && config.of != m.config_of && config.values.iter().any(clash) {
             return error("This module was already loaded, so it can't be configured using \"with\".");

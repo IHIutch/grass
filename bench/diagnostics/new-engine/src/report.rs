@@ -312,7 +312,6 @@ impl Drawing<'_> {
             let part = match column {
                 Some(h) if current == Some(h) && self.highlights[h].start.line == line.number => g.top_left,
                 Some(h) if current == Some(h) => g.bottom_left,
-                None if opened => g.horizontal,
                 None => " ",
                 Some(h) => {
                     let h = &self.highlights[h];
@@ -396,11 +395,7 @@ impl Drawing<'_> {
             if i > 0 {
                 self.margin("", self.glyphs.vertical);
                 self.out.push(' ');
-                for &column in columns {
-                    let other = column.is_some_and(|c| c != h);
-                    self.out.push_str(if other { self.glyphs.vertical } else { " " });
-                }
-                self.out.push_str(&" ".repeat(underline));
+                self.out.push_str(&" ".repeat(columns.len() + underline));
             }
             self.out.push_str(&format!(" {text}\n"));
         }

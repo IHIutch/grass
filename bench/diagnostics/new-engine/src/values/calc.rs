@@ -6,7 +6,7 @@ use super::number::*;
 use super::ops::Op;
 use super::value::*;
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub enum CalcKind {
     Calc,
     Clamp,

@@ -6922,3 +6922,43 @@ a {
   b: get-function("ceil");
   c: true;
 }
+<===> name-that-is-no-identifier/input.scss
+@use "sass:meta";
+@use "sass:math" as m-1;
+a { b: meta.function-exists("a b"); c: meta.function-exists(a\ b); d: meta.function-exists("ceil", "m-\\31"); }
+<===> name-that-is-no-identifier/error
+Error: There is no module with namespace "m-\31".
+  ,
+3 | a { b: meta.function-exists("a b"); c: meta.function-exists(a\ b); d: meta.function-exists("ceil", "m-\\31"); }
+  |                                                                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+  input.scss 3:71  root stylesheet
+<===> name-that-is-no-identifier/warning
+DEPRECATION WARNING [meta-escape]: meta.function-exists() will interpret the
+quoted string "a b" as the semantic value of an identifier
+in Dart Sass 3.0.0. For forwards-compatibility, use an unquoted string instead:
+
+Suggestion: meta.function-exists(a\ b))
+
+More info: https://sass-lang.com/d/meta-escape
+
+  ,
+3 | a { b: meta.function-exists("a b"); c: meta.function-exists(a\ b); d: meta.function-exists("ceil", "m-\\31"); }
+  |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 3:8  root stylesheet
+
+DEPRECATION WARNING [meta-escape]: meta.function-exists() will interpret the
+quoted string "m-\\31" as the semantic value of an identifier
+in Dart Sass 3.0.0. For forwards-compatibility, use an unquoted string instead:
+
+Suggestion: meta.function-exists(..., $module: m-\\31))
+
+More info: https://sass-lang.com/d/meta-escape
+
+  ,
+3 | a { b: meta.function-exists("a b"); c: meta.function-exists(a\ b); d: meta.function-exists("ceil", "m-\\31"); }
+  |                                                                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 3:71  root stylesheet
+
