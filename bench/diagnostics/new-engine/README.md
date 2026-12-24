@@ -283,7 +283,8 @@ read is different ([src/engine/watch.rs](src/engine/watch.rs)). `@extend` and pr
 | Font Awesome | 1.5 ms | 1.6 ms | 0.13 ms | 0.74 ms | 3.9 MiB |
 | Reveal.js | 0.57 ms | 0.58 ms | 0.04 ms | 0.10 ms | 1.2 MiB |
 
-Half a second after the last compile everything takes longer, and a rebuild is 3 to 5 times faster.
+Half a second after the last compile everything takes longer. After an ordinary edit a rebuild is then 3.5 to
+6 times faster on the four larger projects, and after one that many files see 1.5 to 3.6 times.
 
 It starts from nothing after an error, and for an edit of `@use`, `@forward`, `@import` or `!global`, for
 files that a block or a mixin loads, for the indented syntax, for `@import` of a file that uses modules
