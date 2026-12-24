@@ -2073,7 +2073,7 @@ impl<'a> Engine<'a> {
     fn operand(&mut self, e: u32) -> R<V> {
         match self.ast.exprs[e as usize] {
             Expr::Lit(l) => Ok(self.ast.lits[l as usize]),
-            Expr::Local(slot) if !self.local(slot).is_undef() => Ok(self.local(slot)),
+            Expr::Local(slot) => Ok(self.local(slot)),
             _ => self.expr(e),
         }
     }
