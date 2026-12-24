@@ -1817,15 +1817,6 @@ impl Extends {
         Some((selector, parent, implicit))
     }
 
-    /// Whether an `@extend` so far has a target in this selector.
-    pub fn change(&self, sels: &Sels, sel: u32, module: u32) -> bool {
-        let most = self.all.iter().map(|e| sels.simple_at(e.target).same as usize + 1).max().unwrap_or(0);
-        let mut targets = vec![false; most];
-        let own = self.all.iter().filter(|e| e.module == module);
-        own.for_each(|e| targets[sels.simple_at(e.target).same as usize] = true);
-        mentions(sels, sel, &targets, &mut vec![0; sel as usize + 1])
-    }
-
     pub fn add(&mut self, v: &mut Values, sels: &mut Sels, out: &Out, text: u32, optional: bool, site: Site) -> R<()> {
         let Site { node, media, module, span } = site;
         let n = &out.nodes[node as usize];

@@ -128,7 +128,7 @@ pub fn resolve(from: &str, url: &str) -> String {
         end = None;
     }
     // Each `../` takes one directory away, but not the last one.
-    while let (Some(at), Some(shorter)) = (end.filter(|&at| at > 0), rest.strip_prefix("../")) {
+    while let (Some(at), Some(shorter)) = (end, rest.strip_prefix("../")) {
         let Some(before) = base.path[..at].rfind('/') else { break };
         (rest, end) = (shorter, Some(before));
     }

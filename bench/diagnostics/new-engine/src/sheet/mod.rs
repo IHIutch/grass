@@ -193,25 +193,17 @@ impl Sheet {
         (rule != NONE && self.sels.bogus(rule) != Bogus::No).then_some(self.at.rule_node)
     }
 
-    fn is_extended(&self, rule: u32) -> bool {
-        self.extends.change(&self.sels, self.out.nodes[rule as usize].a, self.modules.now())
-    }
-
-    /// Whether an `@extend` may have put such combinators into a rule.
-    pub fn bogus_extender(&self, rule: u32) -> bool {
-        self.extends.bogus && self.is_extended(rule)
+    /// Whether an `@extend` may have put such combinators into rules.
+    pub fn bogus_extender(&self) -> bool {
+        self.extends.bogus
     }
 
     /// The parts of its selector that have combinators in wrong places, after
     /// every `@extend` so far. Nothing if the rule would not be printed anyway.
     pub fn bogus_parts(&mut self, v: &mut Values, rule: u32) -> R<Vec<BogusPart>> {
-        let (mut sel, mut born) = (self.out.nodes[rule as usize].a, Vec::new());
-        if self.is_extended(rule) {
-            let graph = self.modules.so_far();
-            let changed;
-            (changed, born) = self.extends.run(v, &mut self.sels, &self.out, &graph, rule)?;
-            sel = self.out.selector(rule, &changed);
-        }
+        let graph = self.modules.so_far();
+        let (changed, mut born) = self.extends.run(v, &mut self.sels, &self.out, &graph, rule)?;
+        let sel = self.out.selector(rule, &changed);
         if born.is_empty() {
             born = self.extends.born(v, &mut self.sels, &self.out, rule)?;
         }

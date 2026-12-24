@@ -86,11 +86,6 @@ pub fn write_f64(out: &mut String, n: f64) {
     let whole = (a.fract() == 0.0).then_some((a as u64, 0));
     let (mut int, mut frac) = whole.or_else(|| rounded(a)).unwrap_or_else(|| rounded_exactly(a));
     let mut decimals = if frac == 0 { 0 } else { 10 };
-    // Most have few.
-    if frac % 1_000_000 == 0 && frac > 0 {
-        frac /= 1_000_000;
-        decimals = 4;
-    }
     while decimals > 0 && frac % 10 == 0 {
         frac /= 10;
         decimals -= 1;

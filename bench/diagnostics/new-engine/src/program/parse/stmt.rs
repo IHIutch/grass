@@ -1529,17 +1529,15 @@ impl<'a> Parser<'_, 'a> {
             // The program stops there.
             return Ok(());
         }
-        if self.files.mentions(self.v, path, b"@forward") {
-            let mut syms: Vec<u32> = self.frame.locals.iter().map(|l| l.sym).collect();
-            syms.sort_unstable();
-            syms.dedup();
-            let mut visible = Vec::new();
-            for sym in syms {
-                self.note_read(sym);
-                visible.extend([sym, self.sight(sym)]);
-            }
-            file.visible = self.tpl(&visible);
+        let mut syms: Vec<u32> = self.frame.locals.iter().map(|l| l.sym).collect();
+        syms.sort_unstable();
+        syms.dedup();
+        let mut visible = Vec::new();
+        for sym in syms {
+            self.note_read(sym);
+            visible.extend([sym, self.sight(sym)]);
         }
+        file.visible = self.tpl(&visible);
         (file.body, file.notices, file.own) = self.other_file(path)?;
         if file.own.is_some_and(|own| own.forwards) {
             self.block_forwards(file)?;

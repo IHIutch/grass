@@ -1160,7 +1160,7 @@ impl<'a> Engine<'a> {
             self.keep_places(rule);
         }
         self.exec(body)?;
-        if bogus.is_some() || self.sheet.bogus_extender(node) {
+        if bogus.is_some() || self.sheet.bogus_extender() {
             self.say_bogus(bogus.unwrap_or(node))?;
         }
         self.run.rules.pop();
