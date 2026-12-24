@@ -1395,6 +1395,25 @@ fn compiles_again_after_an_edit() {
     for new in [("x/_b.scss", "$a: 2;\nb { c: $a }"), ("_c.import.scss", "i { j: k }"), ("unused.scss", "l { m: n }")] {
         assert_eq!(edited(more, &[(new.0, Some(new.1))]), [None; 2], "{new:?}");
     }
+    // Assignments to a variable of another module.
+    let star: &[(&str, &str)] = &[
+        (
+            "a.scss",
+            "@use 'b' as *;\n$c: 1;\n$size: 4px;\n@if $c == 1 {\n  $size: 5px;\n}\n.a { b: $size; c: size(); }\n",
+        ),
+        ("_b.scss", "$size: 1px;\n@function size() { @return $size; }\n.b { c: $size }"),
+    ];
+    for (file, from, to) in [
+        ("a.scss", "$size: 4px;\n", ""),
+        ("a.scss", "$size: 4px;", "$size: 6px;"),
+        ("a.scss", "$size: 5px", "$size: 7px"),
+        ("a.scss", "$c: 1", "$c: 2"),
+        ("a.scss", "$size: 4px;", "$size: 4px; $new: 3px;"),
+        ("_b.scss", "$size: 1px", "$size: 2px"),
+        ("_b.scss", "$size: 1px;", "$size: 1px; $c: 3;"),
+    ] {
+        assert_eq!(edits(star, file, from, to), [None; 2], "{from} {to}");
+    }
     let indented: &[(&str, &str)] = &[
         (
             "a.sass",

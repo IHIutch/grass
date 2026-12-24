@@ -128,9 +128,8 @@ impl Out {
     }
 
     /// Puts nodes that follow each other last in `parent`: the first and the
-    /// last of them.
+    /// last of them, which has none after it.
     pub fn append_all(&mut self, parent: u32, (first, end): (u32, u32)) {
-        self.nodes[end as usize].next = NONE;
         let p = &mut self.nodes[parent as usize];
         let last = std::mem::replace(&mut p.last, end);
         if last == NONE {

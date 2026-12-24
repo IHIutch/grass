@@ -107,6 +107,9 @@ impl Sheet {
         if let Some(pieces) = &mut self.pieces {
             pieces.push(piece.clone());
         }
+        for &node in loose.iter().chain([&chain.1]).filter(|&&node| node != NONE) {
+            self.out.nodes[node as usize].next = NONE;
+        }
         if loose.is_empty() && chain.0 != NONE {
             self.out.append_all(root, *chain);
         }

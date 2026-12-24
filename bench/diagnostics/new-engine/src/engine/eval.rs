@@ -829,7 +829,7 @@ impl<'a> Engine<'a> {
             }
         }
         // Flow control at the top level sets globals that exist already.
-        if slot.is_none() && set.flow && sight.global != NONE && self.vars.is_global(sight.global)? {
+        if slot.is_none() && set.flow && sight.global != NONE && self.vars.is_global(&self.v, sight.global)? {
             self.note_global(sight.global, set.value);
             self.vars.set(sight.global, v);
             return Ok(());
@@ -1560,7 +1560,8 @@ impl<'a> Engine<'a> {
             if let Used::BuiltIn(_) = self.vars.used_as(&self.v, env, ns)? {
                 return self.include_built_in(&call, builtin_mixin(self.v.text(call.sym)));
             }
-            self.find_named(at, &mut call, Kind::Mixin)?;
+            call.slot = self.named(Keeper::Call(at as u32), call.slot, Kind::Mixin)?;
+            call.whose = Whose::Global;
         }
         let id = self.callee(Kind::Mixin, &call)?;
         if id & MEMBER != 0 {
@@ -1708,7 +1709,8 @@ impl<'a> Engine<'a> {
         }
         let mut call = self.ast.calls[id as usize];
         if call.whose == Whose::Namespace {
-            self.find_named(id as usize, &mut call, Kind::Function)?;
+            call.slot = self.named(Keeper::Call(id), call.slot, Kind::Function)?;
+            call.whose = Whose::Global;
         }
         if call.slot == NONE {
             let name = self.text_of(call.dynamic_name)?;
@@ -1811,16 +1813,20 @@ impl<'a> Engine<'a> {
         Ok(self.callee(Kind::Function, &call)? != NONE)
     }
 
-    /// Finds what the call number `at` of `ns.name` calls.
-    fn find_named(&mut self, at: usize, call: &mut Call, member: Kind) -> R<()> {
-        let number = call.slot;
+    /// The slot of `ns.name`, which has this number. `by` may keep it.
+    fn named(&mut self, by: Keeper, number: u32, member: Kind) -> R<u32> {
         let name = self.ast.ns_refs[number as usize];
-        (call.whose, call.slot) = (Whose::Global, self.vars.named(&self.v, name, member)?);
-        if self.vars.keeps(Keeper::Call(at as u32), number, name, member, call.slot) {
-            let kept = &mut self.ast.calls[at];
-            (kept.whose, kept.slot) = (call.whose, call.slot);
+        let slot = self.vars.named(&self.v, name, member)?;
+        if self.vars.keeps(by, number, name, member, slot) {
+            match by {
+                Keeper::Expr(e) => self.ast.exprs[e as usize] = Expr::Global(slot),
+                Keeper::Call(id) => {
+                    let call = &mut self.ast.calls[id as usize];
+                    (call.whose, call.slot) = (Whose::Global, slot);
+                }
+            }
         }
-        Ok(())
+        Ok(slot)
     }
 
     // ---- built-in functions ---------------------------------------------
@@ -2265,11 +2271,7 @@ impl<'a> Engine<'a> {
                 Ok(V::Str(false, self.v.intern_draft(mark)))
             }
             Expr::NsVar(r) => {
-                let name = self.ast.ns_refs[r as usize];
-                let slot = self.vars.named(&self.v, name, Kind::Var)?;
-                if self.vars.keeps(Keeper::Expr(e), r, name, Kind::Var, slot) {
-                    self.ast.exprs[e as usize] = Expr::Global(slot);
-                }
+                let slot = self.named(Keeper::Expr(e), r, Kind::Var)?;
                 Ok(self.vars.read(slot))
             }
         }

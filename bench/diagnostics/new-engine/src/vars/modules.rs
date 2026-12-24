@@ -259,6 +259,7 @@ impl Vars {
         self.all.iter_mut().for_each(|m| (m.loaded, m.done) = (false, false));
         (self.merged, self.config) = Default::default();
         self.hiding.clear();
+        self.passed_on.clear();
         self.nested.clear();
         self.waiting.clear();
         (self.now, self.current) = (0, Current { env: 0, nested: NONE });
@@ -934,22 +935,22 @@ impl Vars {
             // Dart Sass now remembers that the name is global.
             return unsupported("!global with a variable that a file forwards in a block");
         }
+        // Nobody notes this list.
+        self.recorder.record.vague = true;
         let passed = (slot, self.current.env);
         if !self.passed_on.contains(&passed) {
             self.passed_on.push(passed);
-            if self.links.pass > 1 {
-                self.recorder.lost = Some("the first assignment to a variable of a module used with `as *`");
-            }
         }
         self.settable(found)
     }
 
     /// Whether flow control sets this global variable. If not, it makes a local
     /// one.
-    pub fn is_global(&mut self, slot: u32) -> R<bool> {
+    pub fn is_global(&mut self, v: &Values, slot: u32) -> R<bool> {
         let passed_on = self.passed_on.contains(&(slot, self.current.env));
-        if passed_on {
-            self.recorder.lost = Some("an assignment in flow control to a variable of another module");
+        if self.recorder.on && self.holder(v, slot) != slot {
+            // It is global only after a certain assignment.
+            self.recorder.record.vague = true;
         }
         if passed_on && self.forgets.contains(&self.slots.variable_name(slot)) {
             return unsupported("an assignment in flow control after one to a variable of another module");
