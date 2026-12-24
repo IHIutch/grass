@@ -87,7 +87,7 @@ impl Vars {
     }
 
     /// The value of a variable, which `as *` may supply. Undef if none does.
-    #[inline]
+    #[inline(always)]
     pub fn variable(&mut self, v: &Values, slot: u32) -> R<V> {
         let value = self.read(slot);
         if value.is_undef() && self.any_stars {

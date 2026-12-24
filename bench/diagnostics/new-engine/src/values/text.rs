@@ -468,9 +468,13 @@ pub fn selector_part(list: &str, n: usize) -> (usize, usize, usize) {
 /// None if a line ends there, which nothing can escape.
 pub fn escaped(s: &str, at: usize) -> Option<(char, usize)> {
     let rest = &s[at + 1..];
-    let digits = rest.bytes().take(6).take_while(u8::is_ascii_hexdigit).count();
+    let (mut digits, mut value) = (0, 0);
+    while let Some(digit) = rest.as_bytes().get(digits).and_then(|&c| char::from(c).to_digit(16)).filter(|_| digits < 6)
+    {
+        value = value << 4 | digit;
+        digits += 1;
+    }
     if digits > 0 {
-        let value = u32::from_str_radix(&rest[..digits], 16).unwrap();
         let end = at + 1 + digits;
         let end = end + usize::from(s.as_bytes().get(end).is_some_and(|&c| is_space(c)));
         return Some((char::from_u32(value).filter(|&c| c != '\0').unwrap_or('\u{fffd}'), end));
@@ -491,7 +495,12 @@ pub fn unescape(s: &str, at: usize, starts: bool, text: &mut String) -> Option<u
     if !c.is_ascii() || fits(c as u8) {
         text.push(c);
     } else if c.is_ascii_control() || c.is_ascii_digit() {
-        text.push_str(&format!("\\{:x} ", c as u32));
+        text.push('\\');
+        if c >= '\x10' {
+            text.push(char::from(b'0' + (c as u8 >> 4)));
+        }
+        text.push(char::from_digit(c as u32 & 15, 16).unwrap());
+        text.push(' ');
     } else {
         text.push('\\');
         text.push(c);

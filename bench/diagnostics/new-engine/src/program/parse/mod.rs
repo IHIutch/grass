@@ -234,6 +234,8 @@ pub struct Parser<'e, 'a> {
     /// Variables that `!global` sets.
     deep_globals: Vec<u32>,
     notices: Vec<Notice>,
+    /// Only for `escaped_name`, to use its memory again.
+    name: String,
     /// See `Whole::ends`.
     ends: Option<Vec<End>>,
     /// Where the part of the file ends that is parsed.
@@ -300,6 +302,7 @@ impl<'e, 'a> Parser<'e, 'a> {
             namespaces: uses.into_iter().map(|(ns, module)| (ns, module, Span(0, 0))).collect(),
             deep_globals: Vec::new(),
             notices: Vec::new(),
+            name: String::new(),
             ends: None,
             stop: usize::MAX,
         }

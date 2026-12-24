@@ -118,8 +118,16 @@ impl Recorder {
         }
     }
 
+    #[inline(always)]
     pub fn write(&mut self, slot: u32) {
-        if self.on && first_time(&mut self.written, slot, self.now) {
+        if self.on {
+            self.write_now(slot);
+        }
+    }
+
+    #[inline(never)]
+    fn write_now(&mut self, slot: u32) {
+        if first_time(&mut self.written, slot, self.now) {
             self.writes.push(slot);
             // What it reads from now on is its own.
             first_time(&mut self.noted[0], slot, self.now);

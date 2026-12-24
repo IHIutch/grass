@@ -147,13 +147,16 @@ impl<'a> Parser<'_, 'a> {
 
     /// The rest of a name that has escapes. `starts` if none of it came before.
     pub(super) fn escaped_name(&mut self, starts: bool) -> R<u32> {
-        let mut text = String::new();
+        let mut text = std::mem::take(&mut self.name);
+        text.clear();
         loop {
             let n = name_len(&self.s[self.at..]);
             text.push_str(&self.src[self.at..self.at + n]);
             self.at += n;
             if self.peek() != b'\\' {
-                return Ok(self.v.intern(&text));
+                let id = self.v.intern(&text);
+                self.name = text;
+                return Ok(id);
             }
             let first = starts && text.len() == n && (n == 0 || text == "-");
             self.escape(&mut text, first)?;
@@ -233,8 +236,49 @@ impl<'a> Parser<'_, 'a> {
 }
 
 /// How many bytes of a name `s` starts with.
+#[inline(always)]
 pub fn name_len(s: &[u8]) -> usize {
-    s.iter().take_while(|&&b| is_name(b)).count()
+    match s.get(..8).map(|word| others(u64::from_le_bytes(word.try_into().unwrap()))) {
+        Some(others) if others != 0 => others.trailing_zeros() as usize / 8,
+        Some(_) => 8 + long_name_len(&s[8..]),
+        None => s.iter().take_while(|&&b| is_name(b)).count(),
+    }
+}
+
+#[inline(never)]
+fn long_name_len(s: &[u8]) -> usize {
+    let mut at = 0;
+    while let Some(word) = s.get(at..at + 8) {
+        let others = others(u64::from_le_bytes(word.try_into().unwrap()));
+        if others != 0 {
+            return at + others.trailing_zeros() as usize / 8;
+        }
+        at += 8;
+    }
+    at + s[at..].iter().take_while(|&&b| is_name(b)).count()
+}
+
+/// The highest bit of each of eight bytes for which `is_name` is false.
+fn others(x: u64) -> u64 {
+    const EACH: u64 = 0x0101_0101_0101_0101;
+    let low = x & (0x7f * EACH);
+    // For bytes below 128 the highest bit says whether they are at least `c`.
+    let from = |bytes: u64, c: u8| bytes + (0x80 - u64::from(c)) * EACH;
+    let between = |bytes: u64, first: u8, last: u8| from(bytes, first) & !from(bytes, last + 1);
+    let is = |c: u8| !((low ^ (u64::from(c) * EACH)) + 0x7f * EACH);
+    let letter = between(low | (0x20 * EACH), b'a', b'z');
+    !(x | letter | between(low, b'0', b'9') | is(b'-') | is(b'_')) & (0x80 * EACH)
+}
+
+#[test]
+fn finds_the_end_of_names() {
+    for c in 0..=255 {
+        for at in 0..8 {
+            let mut word = *b"a-Z_0z9A";
+            word[at] = c;
+            assert_eq!(others(u64::from_le_bytes(word)) != 0, !is_name(c), "{c} at {at}");
+        }
+    }
 }
 
 /// How many spaces `s` starts with, up to eight.
