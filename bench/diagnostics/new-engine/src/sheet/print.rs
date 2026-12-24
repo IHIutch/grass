@@ -26,7 +26,7 @@ struct Printer<'e, 'a> {
 
 impl Printer<'_, '_> {
     fn print(mut self) -> R<(String, Option<Map>)> {
-        let mut out = Vec::with_capacity(self.out.text.len() * 3 / 2 + 1024);
+        let mut out = String::with_capacity(self.out.text.len() * 3 / 2 + 1024);
         let mut previous: Option<Node> = None;
         let mut at = self.out.nodes[0].first;
         while at != NONE {
@@ -39,15 +39,15 @@ impl Printer<'_, '_> {
             let trails = previous.is_some_and(|p| self.trails(&node, &p));
             if let Some(p) = previous {
                 if self.takes_semicolon(p.kind) {
-                    out.push(b';');
+                    out.push(';');
                 }
                 if self.short {
                 } else if trails {
-                    out.push(b' ');
+                    out.push(' ');
                 } else {
-                    out.push(b'\n');
+                    out.push('\n');
                     if p.group_end {
-                        out.push(b'\n');
+                        out.push('\n');
                     }
                 }
             }
@@ -56,13 +56,11 @@ impl Printer<'_, '_> {
         }
         if let Some(p) = previous {
             if p.kind.takes_semicolon() && !self.short {
-                out.push(b';');
+                out.push(';');
             }
-            out.push(b'\n');
+            out.push('\n');
         }
-        // SAFETY: everything written came from `str`s, never cut inside a
-        // character.
-        let css = unsafe { String::from_utf8_unchecked(out) };
+        let css = out;
         let ascii = css.is_ascii();
         let (charset, skipped) = match (ascii, self.short) {
             (true, _) => ("", [0, 0]),
@@ -94,7 +92,7 @@ impl Printer<'_, '_> {
                 false
             }
             // Compressed CSS only keeps those that start with `/*!`.
-            Kind::Comment if self.short => self.out.text[n.a as usize..n.b as usize].get(2) == Some(&b'!'),
+            Kind::Comment if self.short => self.out.text[n.a as usize..n.b as usize].starts_with("/*!"),
             _ => true,
         }
     }
@@ -108,7 +106,7 @@ impl Printer<'_, '_> {
 
     /// What is written next comes from the offset `source`.
     #[inline(always)]
-    fn mark(&mut self, out: &[u8], source: u32) {
+    fn mark(&mut self, out: &str, source: u32) {
         if self.from.is_some() {
             self.marks.push(Mark { at: out.len() as u32, source });
         }
@@ -116,7 +114,7 @@ impl Printer<'_, '_> {
 
     /// The same for the declarations or the comment `n`, whose text begins at
     /// `start` here.
-    fn mark_text(&mut self, out: &[u8], id: u32, n: &Node, start: usize) {
+    fn mark_text(&mut self, out: &str, id: u32, n: &Node, start: usize) {
         let Some(from) = self.from else { return };
         if n.kind == Kind::Comment {
             self.marks.push(Mark { at: start as u32, source: n.span.0 });
@@ -129,14 +127,14 @@ impl Printer<'_, '_> {
     }
 
     /// Writes the node `n`, which has this id.
-    fn write_node(&mut self, out: &mut Vec<u8>, id: u32, n: &Node, trails: bool) -> R<()> {
+    fn write_node(&mut self, out: &mut String, id: u32, n: &Node, trails: bool) -> R<()> {
         let start = out.len();
         match n.kind {
             Kind::Text => {
                 if let Some((_, e)) = self.out.invalid.iter().find(|i| n.a < i.0 && i.0 <= n.b) {
                     return error_at(e.message.clone(), e.marks.clone().expect("a place"));
                 }
-                out.extend_from_slice(&self.out.text[n.a as usize..n.b as usize]);
+                out.push_str(&self.out.text[n.a as usize..n.b as usize]);
                 self.mark_text(out, id, n, start);
                 return Ok(());
             }
@@ -145,14 +143,14 @@ impl Printer<'_, '_> {
                 if trails {
                     // On the line of something else, none of its lines is
                     // indented.
-                    for (i, line) in text.split(|&b| b == b'\n').enumerate() {
+                    for (i, line) in text.split('\n').enumerate() {
                         if i > 0 {
-                            out.push(b'\n');
+                            out.push('\n');
                         }
-                        out.extend_from_slice(line.get(n.depth as usize * 2..).unwrap_or_default());
+                        out.push_str(line.get(n.depth as usize * 2..).unwrap_or_default());
                     }
                 } else {
-                    out.extend_from_slice(text);
+                    out.push_str(text);
                 }
                 self.mark_text(out, id, n, start);
                 return Ok(());
@@ -168,31 +166,31 @@ impl Printer<'_, '_> {
                 self.sels.write_selector(self.v, out, n.a, layout);
             }
             Kind::Import if self.short => self.write_short_import(out, self.v.text(n.a))?,
-            Kind::Keyframe if self.short => put(out, self.v.text(n.a).replace(", ", ",").as_bytes()),
+            Kind::Keyframe if self.short => put(out, &self.v.text(n.a).replace(", ", ",")),
             Kind::Media if self.short => {
-                put(out, b"@media");
+                put(out, "@media");
                 self.media.write_short(out, n.b);
             }
             Kind::Media => {
-                put(out, b"@media ");
-                put(out, self.v.text(n.a).as_bytes());
+                put(out, "@media ");
+                put(out, self.v.text(n.a));
             }
             Kind::Supports => {
                 let text = self.v.text(n.a);
-                put(out, if self.short && text.starts_with('(') { b"@supports" } else { b"@supports " });
+                put(out, if self.short && text.starts_with('(') { "@supports" } else { "@supports " });
                 self.mark(out, value);
-                put(out, text.as_bytes());
+                put(out, text);
             }
             Kind::At | Kind::AtLeaf if self.from.is_some() => {
                 let (name, rest) = self.v.text(n.a).split_once(' ').unwrap_or((self.v.text(n.a), ""));
-                put(out, name.as_bytes());
+                put(out, name);
                 if !rest.is_empty() {
-                    out.push(b' ');
+                    out.push(' ');
                     self.mark(out, value);
-                    put(out, rest.as_bytes());
+                    put(out, rest);
                 }
             }
-            _ => put(out, self.v.text(n.a).as_bytes()),
+            _ => put(out, self.v.text(n.a)),
         }
         if self.from.is_some() {
             map::mark_lines(&mut self.marks, out, start);
@@ -200,7 +198,7 @@ impl Printer<'_, '_> {
         if n.kind.takes_semicolon() {
             return Ok(());
         }
-        put(out, if self.short { b"{" } else { b" {" });
+        put(out, if self.short { "{" } else { " {" });
         let mut previous = None::<Node>;
         // Whether all there is so far is a comment on the line of the brace.
         let mut only = false;
@@ -214,10 +212,10 @@ impl Printer<'_, '_> {
             }
             let trails = self.trails(&child, previous.as_ref().unwrap_or(n));
             if previous.is_some_and(|p| self.takes_semicolon(p.kind)) {
-                out.push(b';');
+                out.push(';');
             }
             if !self.short {
-                out.push(if trails { b' ' } else { b'\n' });
+                out.push(if trails { ' ' } else { '\n' });
             }
             self.write_node(out, child_id, &child, trails)?;
             only = trails && previous.is_none();
@@ -225,31 +223,31 @@ impl Printer<'_, '_> {
         }
         if let Some(p) = previous.filter(|_| !self.short) {
             if p.kind.takes_semicolon() {
-                out.push(b';');
+                out.push(';');
             }
             if only {
-                out.push(b' ');
+                out.push(' ');
             } else {
-                out.push(b'\n');
+                out.push('\n');
                 indent(out, n.depth as usize);
             }
         }
-        out.push(b'}');
+        out.push('}');
         Ok(())
     }
 
     /// Writes an `@import` as a string, without the spaces around it.
-    fn write_short_import(&self, out: &mut Vec<u8>, text: &str) -> R<()> {
+    fn write_short_import(&self, out: &mut String, text: &str) -> R<()> {
         let url = text.strip_prefix("@import ").unwrap();
         let end = url_end(url);
-        put(out, b"@import");
+        put(out, "@import");
         match url[..end].strip_prefix("url(").map(|rest| &rest[..rest.len() - 1]) {
-            None => put(out, &url.as_bytes()[..end]),
+            None => put(out, &url[..end]),
             Some("") => return unsupported("an empty URL"),
-            Some(string) if string.starts_with(['"', '\'']) => put(out, string.as_bytes()),
+            Some(string) if string.starts_with(['"', '\'']) => put(out, string),
             Some(bare) => write_quoted(out, bare, Form::Short),
         }
-        put(out, url[end..].trim_start().as_bytes());
+        put(out, url[end..].trim_start());
         Ok(())
     }
 }

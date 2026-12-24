@@ -33,7 +33,7 @@ pub enum Form {
     Inspect,
 }
 
-pub fn write_number(out: &mut Vec<u8>, n: f64, form: Form) {
+pub fn write_number(out: &mut String, n: f64, form: Form) {
     match form {
         Form::Css => write_f64(out, n),
         Form::Short => write_short(out, n),
@@ -42,24 +42,24 @@ pub fn write_number(out: &mut Vec<u8>, n: f64, form: Form) {
 }
 
 /// How a calculation names a number that is not finite.
-pub fn infinite(n: f64) -> &'static [u8] {
+pub fn infinite(n: f64) -> &'static str {
     if n.is_nan() {
-        b"NaN"
+        "NaN"
     } else if n < 0.0 {
-        b"-infinity"
+        "-infinity"
     } else {
-        b"infinity"
+        "infinity"
     }
 }
 
 /// Writes a number as `inspect()` does: with every digit it needs.
-pub fn write_exact(out: &mut Vec<u8>, n: f64) {
+pub fn write_exact(out: &mut String, n: f64) {
     if n == 0.0 {
         write_f64(out, n);
     } else if fuzzy_eq(n, n.round()) {
         write_f64(out, n.round() + 0.0);
     } else {
-        put(out, shortest(n).as_bytes());
+        put(out, &shortest(n));
     }
 }
 
@@ -75,10 +75,10 @@ fn shortest(n: f64) -> String {
 
 /// Writes a number as CSS: at most ten decimals, rounding the shortest
 /// decimal that identifies the double.
-pub fn write_f64(out: &mut Vec<u8>, n: f64) {
+pub fn write_f64(out: &mut String, n: f64) {
     let a = n.abs();
     if a >= 9_223_372_036_854_775_808.0 {
-        put(out, n.to_string().as_bytes());
+        put(out, &n.to_string());
         return;
     }
     let whole = (a.fract() == 0.0).then_some((a as u64, 0));
@@ -109,7 +109,7 @@ pub fn write_f64(out: &mut Vec<u8>, n: f64) {
         at -= 1;
         text[at] = b'-';
     }
-    put(out, &text[at..]);
+    text[at..].iter().for_each(|&b| out.push(b.into()));
 }
 
 const SCALE: u64 = 10_000_000_000;
@@ -137,14 +137,14 @@ fn rounded_exactly(a: f64) -> (u64, u64) {
 /// Writes a number as compressed CSS. Dart Sass takes off the zero before the
 /// point of a positive number with fewer than ten decimals, and of any number
 /// that it had to round.
-fn write_short(out: &mut Vec<u8>, n: f64) {
+fn write_short(out: &mut String, n: f64) {
     let start = out.len();
     write_f64(out, n);
     let sign = usize::from(n < 0.0);
-    if out.get(start + sign..start + sign + 2) != Some(b"0.") {
+    if !out[start + sign..].starts_with("0.") {
         return;
     }
-    let text = std::str::from_utf8(&out[start..]).unwrap();
+    let text = &out[start..];
     let whole = (n < 0.0 || text.len() == 12) && text.parse() == Ok(n);
     if !whole {
         out.remove(start + sign);
@@ -152,14 +152,14 @@ fn write_short(out: &mut Vec<u8>, n: f64) {
 }
 
 /// Writes a character as an escape, with a space if `next` would join it.
-pub fn write_escape(out: &mut Vec<u8>, c: char, next: Option<&char>) {
+pub fn write_escape(out: &mut String, c: char, next: Option<&char>) {
     let digits = (32 - (c as u32 | 1).leading_zeros()).div_ceil(4);
-    out.push(b'\\');
+    out.push('\\');
     for i in (0..digits).rev() {
-        out.push(b"0123456789abcdef"[(c as usize >> (i * 4)) & 15]);
+        out.extend(char::from_digit(c as u32 >> (i * 4) & 15, 16));
     }
     if next.is_some_and(|n| n.is_ascii_hexdigit() || matches!(n, ' ' | '\t')) {
-        out.push(b' ');
+        out.push(' ');
     }
 }
 

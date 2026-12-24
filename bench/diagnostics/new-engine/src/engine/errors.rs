@@ -380,7 +380,7 @@ impl<'a> Engine<'a> {
             return Err(e);
         }
         self.v.cut_draft(name_end);
-        self.print_declaration(mark, name_end, b": ", d.span);
+        self.print_declaration(mark, name_end, ": ", d.span);
         self.sheet.invalidate(e);
         Ok(())
     }

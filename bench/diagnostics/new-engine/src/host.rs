@@ -81,6 +81,7 @@ pub enum Value {
         brackets: bool,
     },
     Arguments(Arguments),
+    /// Its keys are distinct.
     Map(Vec<(Value, Value)>),
     /// A calculation that has no simpler form, such as `min(1px, 2vw)`.
     Calculation {

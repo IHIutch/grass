@@ -18,8 +18,8 @@ pub struct Mark {
 pub const GOES_ON: u32 = NONE;
 
 /// Marks the lines of the piece that starts at `from` and ends here.
-pub fn mark_lines(marks: &mut Vec<Mark>, css: &[u8], from: usize) {
-    for (i, line) in css[from..].windows(2).enumerate() {
+pub fn mark_lines(marks: &mut Vec<Mark>, css: &str, from: usize) {
+    for (i, line) in css.as_bytes()[from..].windows(2).enumerate() {
         // An empty line gets none.
         if line[0] == b'\n' && line[1] != b'\n' {
             marks.push(Mark { at: (from + i + 1) as u32, source: GOES_ON });
@@ -37,8 +37,8 @@ pub struct Map {
 /// Makes the map of `css`, in which `marks` are in order. This many lines and
 /// columns will stand before it.
 pub fn encode(css: &str, marks: &[Mark], sources: &Sources, [skipped, columns]: [usize; 2]) -> Map {
-    let mut to = Encoder { text: Vec::with_capacity(marks.len() * 6 + css.len() / 32), last: [0; 4] };
-    to.text.extend(std::iter::repeat_n(b';', skipped));
+    let mut to = Encoder { text: String::with_capacity(marks.len() * 6 + css.len() / 32), last: [0; 4] };
+    to.text.extend(std::iter::repeat_n(';', skipped));
     let mut placer = Placer::new(sources);
     // The place reached and its column.
     let (mut reached, mut column) = (0, columns as u32);
@@ -49,7 +49,7 @@ pub fn encode(css: &str, marks: &[Mark], sources: &Sources, [skipped, columns]: 
         let at = mark.at as usize;
         let mut piece = &css[reached..at];
         while let Some((_, rest)) = piece.split_at_checked(find_byte(b'\n', piece.as_bytes()) + 1) {
-            to.text.push(b';');
+            to.text.push(';');
             (piece, column, to.last[0], same_line) = (rest, 0, 0, false);
         }
         column += width(piece) as u32;
@@ -65,12 +65,11 @@ pub fn encode(css: &str, marks: &[Mark], sources: &Sources, [skipped, columns]: 
         to.mapping(same_line, [column, source[0], source[1], source[2]]);
         same_line = true;
     }
-    let mappings = String::from_utf8(to.text).expect("ASCII");
-    Map { files: placer.files, mappings }
+    Map { files: placer.files, mappings: to.text }
 }
 
 struct Encoder {
-    text: Vec<u8>,
+    text: String,
     /// Column, file, line and column of the last mapping.
     last: [u32; 4],
 }
@@ -82,10 +81,10 @@ impl Encoder {
     #[inline]
     fn mapping(&mut self, comma: bool, now: [u32; 4]) {
         if comma {
-            self.text.push(b',');
+            self.text.push(',');
         }
         const DIGITS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-        let mut push = |digit: u32| self.text.push(DIGITS[digit as usize & 63]);
+        let mut push = |digit: u32| self.text.push(DIGITS[digit as usize & 63].into());
         for (last, now) in self.last.iter_mut().zip(now) {
             let difference = now as i32 - std::mem::replace(last, now) as i32;
             let mut rest = difference.unsigned_abs() << 1 | u32::from(difference < 0);

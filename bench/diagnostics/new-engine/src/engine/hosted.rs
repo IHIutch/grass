@@ -195,8 +195,7 @@ impl<'a> Engine<'a> {
                     Ok(self.v.entry(key, value))
                 });
                 let entries = entries.collect::<R<Vec<_>>>()?;
-                let K::Map(empty) = self.v.map(&[]).k() else { unreachable!() };
-                self.v.map_merge(self.v.map_at(empty), &entries)
+                self.v.map(&entries)
             }
             Value::Calculation { name, arguments } => {
                 let kind = match &name[..] {

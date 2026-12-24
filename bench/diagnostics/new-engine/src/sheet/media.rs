@@ -221,20 +221,20 @@ impl MediaTable {
     }
 
     /// Writes a list as compressed CSS, from the space after `@media` on.
-    pub fn write_short(&self, out: &mut Vec<u8>, list: u32) {
+    pub fn write_short(&self, out: &mut String, list: u32) {
         for (i, q) in self.lists[list as usize].iter().enumerate() {
             if i > 0 {
-                out.push(b',');
+                out.push(',');
             } else if !q.kind.is_empty() || q.negated() {
-                out.push(b' ');
+                out.push(' ');
             }
             for part in [q.modifier.as_str(), if q.modifier.is_empty() { "" } else { " " }, &q.kind] {
-                put(out, part.as_bytes());
+                put(out, part);
             }
             if !q.kind.is_empty() && !q.conditions.is_empty() {
-                put(out, b" and ");
+                put(out, " and ");
             }
-            put(out, q.joined(["and ", "or "]).as_bytes());
+            put(out, &q.joined(["and ", "or "]));
         }
     }
 

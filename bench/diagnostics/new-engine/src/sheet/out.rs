@@ -58,7 +58,7 @@ pub const ROOT: u32 = 0;
 
 #[derive(Default)]
 pub struct Out {
-    pub text: Vec<u8>,
+    pub text: String,
     pub nodes: Vec<Node>,
     /// Declarations without a valid value: where each ends in the text, and
     /// the error if it is printed.
@@ -282,14 +282,14 @@ impl Out {
     /// Writes the text of a node again as it is at another depth.
     fn indent_again(&mut self, id: u32, depth: u16) {
         let n = self.nodes[id as usize];
-        let old = self.text[n.a as usize..n.b as usize].to_vec();
+        let old = self.text[n.a as usize..n.b as usize].to_owned();
         let start = self.text.len();
         // Where each line starts now, and what that adds to its places.
         let mut moved: Vec<(u32, u32)> = Vec::new();
         let mut at = n.a;
-        for (i, line) in old.split(|&b| b == b'\n').enumerate() {
+        for (i, line) in old.split('\n').enumerate() {
             if i > 0 {
-                self.text.push(b'\n');
+                self.text.push('\n');
             }
             let mut own = line;
             if let Some(rest) = line.get(n.depth as usize * 2..).filter(|_| !line.is_empty()) {
@@ -298,7 +298,7 @@ impl Out {
             }
             let from = at + (line.len() - own.len()) as u32;
             moved.push((at, self.text.len() as u32 - from));
-            self.text.extend_from_slice(own);
+            self.text.push_str(own);
             at += line.len() as u32 + 1;
         }
         let place = |at: u32| at + moved[moved.partition_point(|m| m.0 <= at) - 1].1;
@@ -330,7 +330,7 @@ impl Out {
 
     /// Prints a declaration below `parent`, in the text node before it if
     /// nothing was written since.
-    pub fn declaration(&mut self, parent: u32, name: [&[u8]; 2], colon: &[u8], value: &[u8], span: Span) {
+    pub fn declaration(&mut self, parent: u32, name: [&str; 2], colon: &str, value: &str, span: Span) {
         let last = self.nodes[parent as usize].last;
         let here = self.text.len() as u32;
         let open = |n: &Node| n.kind == Kind::Text && n.b == here;
@@ -350,13 +350,13 @@ impl Out {
         n.span = span;
         let out = &mut self.text;
         if n.a != n.b {
-            out.push(if self.short { b';' } else { b'\n' });
+            out.push(if self.short { ';' } else { '\n' });
         }
         indent(out, n.depth as usize);
         let name_at = out.len() as u32;
         put(out, name[0]);
         put(out, name[1]);
-        put(out, if self.short { b":" } else { colon });
+        put(out, if self.short { ":" } else { colon });
         if let Some(map) = &mut self.map {
             let [name, value] = map.next;
             map.marks.push(Mark { at: name_at, source: name });
@@ -364,22 +364,22 @@ impl Out {
             map.nodes[node as usize][1] += 2;
         }
         // Only custom properties have more lines, without the indentation.
-        let lines = if colon.len() == 1 { value.iter().position(|&b| b == b'\n') } else { None };
+        let lines = if colon.len() == 1 { value.find('\n') } else { None };
         let (first, rest) = value.split_at(lines.unwrap_or(value.len()));
         put(out, first);
-        for line in rest.split(|&b| b == b'\n').skip(1) {
-            out.push(b'\n');
+        for line in rest.strip_prefix('\n').into_iter().flat_map(|rest| rest.split('\n')) {
+            out.push('\n');
             if !line.is_empty() {
                 if let Some(map) = &mut self.map {
                     map.marks.push(Mark { at: out.len() as u32, source: GOES_ON });
                     map.nodes[node as usize][1] += 1;
                 }
                 indent(out, n.depth as usize);
-                out.extend_from_slice(line);
+                out.push_str(line);
             }
         }
         if !self.short {
-            out.push(b';');
+            out.push(';');
         }
         n.b = out.len() as u32;
     }
@@ -393,17 +393,17 @@ impl Out {
         let out = &mut self.text;
         indent(out, depth);
         let mut lines = text.split('\n');
-        put(out, lines.next().unwrap().as_bytes());
+        put(out, lines.next().unwrap());
         let rest: Vec<&str> = lines.collect();
         let blank = |l: &str| l.bytes().all(|b| b == b' ' || b == b'\t');
         let spaces = |l: &&str| l.bytes().take_while(|b| matches!(b, b' ' | b'\t')).count();
         let min = rest.iter().filter(|l| !blank(l)).map(spaces).min();
         let min = min.unwrap_or(0).min(column);
         for line in rest {
-            out.push(b'\n');
+            out.push('\n');
             if !blank(line) {
                 indent(out, depth);
-                out.extend_from_slice(&line.as_bytes()[min..]);
+                out.push_str(&line[min..]);
             }
         }
         n.b = out.len() as u32;

@@ -18,14 +18,14 @@ impl Sels {
                 let text = argument_text(v, a[0], "$selector: ")?;
                 let tokens = self.parse_compound(v, text).map_err(|e| about("$selector: ", e))?;
                 let shown = |&t: &u32| {
-                    let mut text = Vec::new();
+                    let mut text = String::new();
                     let alone = self.build(&[(vec![t], false)]);
                     self.write_selector(v, &mut text, alone, Layout::Shown);
                     // `:not(%a)` says nothing, but a whole selector must.
-                    if text == b"*" && self.simple_at(t).kind != SimpleKind::Universal {
+                    if text == "*" && self.simple_at(t).kind != SimpleKind::Universal {
                         text.clear();
                     }
-                    V::Str(false, v.intern(std::str::from_utf8(&text).unwrap()))
+                    V::Str(false, v.intern(&text))
                 };
                 let simples: Vec<V> = tokens.iter().map(shown).collect();
                 Ok(v.list(&simples, Sep::Comma, false))
@@ -94,9 +94,9 @@ impl Sels {
         for (i, name) in names.iter().enumerate() {
             sels[i] = self.argument(v, a[i], &format!("${name}: "), false)?;
             if self.bogus(sels[i]) != Bogus::No {
-                let mut text = Vec::new();
+                let mut text = String::new();
                 self.write_selector(v, &mut text, sels[i], Layout::Shown);
-                v.say_bogus_argument(name, std::str::from_utf8(&text).unwrap());
+                v.say_bogus_argument(name, &text);
             }
         }
         Ok(sels)
@@ -178,11 +178,11 @@ impl Sels {
             let namespace = || namespace_and_name(self.simple_text(v, first)).0.is_some();
             match kind {
                 _ if kind == SimpleKind::Universal || kind == SimpleKind::Type && namespace() => {
-                    let (mut one, mut other) = (Vec::new(), Vec::new());
+                    let (mut one, mut other) = (String::new(), String::new());
                     let start = self.build(&[(tokens, false)]);
                     self.write_selector(v, &mut one, start, Layout::Shown);
                     self.write_selector(v, &mut other, parent, Layout::Shown);
-                    let [one, other] = [one, other].map(|text| String::from_utf8(text).unwrap());
+                    let [one, other] = [one, other].map(|text| text);
                     return error(format!("Can't append {one} to {other}."));
                 }
                 SimpleKind::Type => {

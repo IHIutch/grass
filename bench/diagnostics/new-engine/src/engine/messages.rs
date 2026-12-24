@@ -59,15 +59,15 @@ impl Engine<'_> {
     /// Notes the message `v` of the `@warn` at `at`.
     #[cold]
     pub(super) fn warn(&mut self, v: V, at: Span) {
-        let mut text = Vec::new();
+        let mut text = String::new();
         match v.k() {
-            K::Str(_, id) => text.extend_from_slice(self.v.text(id).as_bytes()),
+            K::Str(_, id) => text.push_str(self.v.text(id)),
             // It was printed before.
             _ => drop(self.v.write(&mut text, v, Form::Css, true)),
         }
         let trace = self.trace(Some(&Place::Source(at)));
         let trace = self.style.trace(&self.v, &self.files.sources, &trace, "    ");
-        self.said.texts.push(format!("WARNING: {}{trace}\n", String::from_utf8_lossy(&text)));
+        self.said.texts.push(format!("WARNING: {text}{trace}\n"));
     }
 
     /// The same for a `@debug`.
@@ -76,9 +76,9 @@ impl Engine<'_> {
         let text = match v.k() {
             K::Str(_, id) => self.v.text(id).to_owned(),
             _ => {
-                let mut text = Vec::new();
+                let mut text = String::new();
                 let _ = self.v.write(&mut text, v, Form::Inspect, true);
-                String::from_utf8_lossy(&text).into_owned()
+                text
             }
         };
         let line = self.style.line(&self.v, &self.files.sources, at);

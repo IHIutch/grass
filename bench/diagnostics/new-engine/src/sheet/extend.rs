@@ -1994,9 +1994,9 @@ pub fn extend(v: &mut Values, sels: &mut Sels, out: &Out, [sel, targets, by]: [u
     for c in x.sels.complexes_of(targets).to_vec() {
         let tokens = x.sels.tokens_of(c);
         if tokens.iter().any(|&t| is_comb(t)) {
-            let mut text = Vec::new();
+            let mut text = String::new();
             x.sels.write_complex(x.v, &mut text, c, Layout::Shown);
-            return error(format!("Can't extend complex selector {}.", String::from_utf8(text).unwrap()));
+            return error(format!("Can't extend complex selector {text}."));
         }
         let new: Sources = tokens.iter().map(|&t| (x.sels.simple_at(t).same, sources.clone())).collect();
         if let Some(extended) = x.extend_list(&list, &new, NONE)? {

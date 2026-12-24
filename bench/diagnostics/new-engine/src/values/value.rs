@@ -242,7 +242,7 @@ pub struct Values<'a> {
     /// Names of user functions and mixins, by callable id.
     pub(super) callable_names: Vec<u32>,
     /// Text under construction. Users append and cut back to where they began.
-    pub(super) scratch: Vec<u8>,
+    pub(super) scratch: String,
     /// Keyword arguments that something looked at. Others are an error.
     pub keywords_read: Vec<u32>,
     /// What `unique-id()` returned last, as a number.
@@ -270,7 +270,7 @@ impl<'a> Values<'a> {
             calc_ops: Vec::new(),
             units: Vec::new(),
             callable_names: Vec::new(),
-            scratch: Vec::new(),
+            scratch: String::new(),
             keywords_read: Vec::new(),
             last_id: 0,
             tell: false,
@@ -414,29 +414,24 @@ impl<'a> Values<'a> {
 
     /// `map` with every entry of `other` set, in Sass order.
     pub fn map_merge(&mut self, map: Map, other: &[MapEntry]) -> V {
-        let mut out = map;
-        let mut owned = false;
         // Finding the places of all entries only pays off for many of `other`.
-        let mut places = Places::for_len(if other.len() < 8 { 0 } else { map.len as usize + other.len() });
+        let mut places = Places::for_len(if other.len() < 8 { 0 } else { map.len as usize });
         places.add_all(map.entries());
+        let (mut changed, mut new) = (Vec::new(), Vec::new());
         for e in other {
-            match places.find(self, out.entries(), e.key, e.hash) {
-                Some(at) => {
-                    if !owned {
-                        out.ptr = self.grown(std::ptr::NonNull::dangling().as_ptr(), 0, out.entries());
-                        owned = true;
-                    }
-                    // SAFETY: `out` was copied above and is not shared yet.
-                    unsafe { (*out.ptr.add(at)).value = e.value };
-                }
-                None => {
-                    out.ptr = self.grown(out.ptr, out.len, &[*e]);
-                    out.len += 1;
-                    places.add(out.entries());
-                }
+            match places.find(self, map.entries(), e.key, e.hash) {
+                Some(at) => changed.push((at, e.value)),
+                None => new.push(*e),
             }
         }
-        V::Map(store(&mut self.maps, out))
+        if changed.is_empty() {
+            let ptr = self.grown(map.ptr, map.len, &new);
+            return V::Map(store(&mut self.maps, Map { ptr, len: map.len + new.len() as u32 }));
+        }
+        let mut all = map.entries().to_vec();
+        changed.into_iter().for_each(|(at, value)| all[at].value = value);
+        all.append(&mut new);
+        self.map(&all)
     }
 
     pub fn entry(&self, key: V, value: V) -> MapEntry {
@@ -573,11 +568,11 @@ impl<'a> Values<'a> {
     }
 
     /// Writes a simple unit behind a number, whose exponent it must not be.
-    pub fn write_unit(&self, out: &mut Vec<u8>, unit: u32) {
-        let name = self.strs.get(unit).as_bytes();
-        match name {
+    pub fn write_unit(&self, out: &mut String, unit: u32) {
+        let name = self.strs.get(unit);
+        match name.as_bytes() {
             [b'e' | b'E', b'0'..=b'9', ..] | [b'e' | b'E', b'-', b'0'..=b'9', ..] => {
-                put(out, b"\\65 ");
+                put(out, "\\65 ");
                 put(out, &name[1..]);
             }
             _ => put(out, name),

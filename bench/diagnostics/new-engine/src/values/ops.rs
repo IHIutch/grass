@@ -45,10 +45,9 @@ impl<'a> Values<'a> {
             let (open, close) = if op == b'-' { ("(", ")") } else { ("", "") };
             return error(format!("Undefined operation \"{}{open}{}{close}\".", op as char, self.show(v)));
         }
-        let mut out = vec![op];
+        let mut out = char::from(op).to_string();
         self.write(&mut out, v, Form::Css, true)?;
-        let text = String::from_utf8(out).unwrap();
-        Ok(self.str(false, &text))
+        Ok(self.str(false, &out))
     }
 
     /// A map from alternating keys and values.
@@ -158,12 +157,11 @@ impl<'a> Values<'a> {
 
     /// Both values as CSS with a symbol between them.
     fn joined(&mut self, a: V, op: Op, b: V) -> R<V> {
-        let mut out = Vec::new();
+        let mut out = String::new();
         self.write(&mut out, a, Form::Css, true)?;
-        put(&mut out, op.symbol().as_bytes());
+        put(&mut out, op.symbol());
         self.write(&mut out, b, Form::Css, true)?;
-        let text = String::from_utf8(out).unwrap();
-        Ok(self.str(false, &text))
+        Ok(self.str(false, &out))
     }
 
     pub fn add(&mut self, a: V, b: V) -> R<V> {

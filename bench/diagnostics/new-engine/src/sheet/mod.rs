@@ -464,7 +464,7 @@ impl Sheet {
     }
 
     /// Prints a declaration. Its name comes in two parts.
-    pub fn declaration(&mut self, name: [&[u8]; 2], colon: &[u8], value: &[u8], span: Span) {
+    pub fn declaration(&mut self, name: [&str; 2], colon: &str, value: &str, span: Span) {
         self.at.parent = self.out.leaf_parent(self.at.parent);
         self.out.declaration(self.at.parent, name, colon, value, span);
     }

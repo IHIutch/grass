@@ -356,9 +356,9 @@ pub static BUILTINS: &[Builtin] = &[
     // Introspection.
     f("type-of", &["value"], 1, |e, a| Ok(V::Str(false, e.type_name(a[0])))),
     f("inspect", &["value"], 1, |e, a| {
-        let mut out = Vec::new();
+        let mut out = String::new();
         e.write(&mut out, a[0], Form::Inspect, true)?;
-        let text = String::from_utf8(out).unwrap();
+        let text = out;
         Ok(e.str(false, &text))
     }),
     f("keywords", &["args"], 1, |e, a| match a[0].k() {
@@ -848,15 +848,15 @@ pub fn whole_number(n: f64, name: &str, op: fn(f64) -> f64) -> R<f64> {
 
 fn css_call(e: &mut Values, name: &str, args: &[V]) -> R<V> {
     let mark = e.draft();
-    e.draft_bytes(name.as_bytes());
-    e.draft_bytes(b"(");
+    e.draft_str(name);
+    e.draft_str("(");
     for (i, &v) in args.iter().enumerate() {
         if i > 0 {
-            e.draft_bytes(b", ");
+            e.draft_str(", ");
         }
         e.draft_value(v, Form::Css, true)?;
     }
-    e.draft_bytes(b")");
+    e.draft_str(")");
     Ok(V::Str(false, e.intern_draft(mark)))
 }
 

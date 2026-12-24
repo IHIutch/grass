@@ -660,7 +660,7 @@ impl<'a> Engine<'a> {
             Stmt::Warn(e) | Stmt::Debug(e) => {
                 let v = self.operand(e)?;
                 if !matches!(v.k(), K::Str(..)) && matches!(self.ast.stmts[i as usize], Stmt::Warn(_)) {
-                    let mut text = Vec::new();
+                    let mut text = String::new();
                     let written = self.v.write(&mut text, v, Form::Css, true);
                     written.map_err(|error| located(error, self.ast.outer_span(e)))?;
                 }
@@ -982,10 +982,10 @@ impl<'a> Engine<'a> {
             }
             Expr::List(l) => {
                 let l = self.ast.lists[l as usize];
-                let sep: &[u8] = match l.sep {
-                    Sep::Space => b" ",
-                    Sep::Comma if form == Form::Short => b",",
-                    Sep::Comma => b", ",
+                let sep = match l.sep {
+                    Sep::Space => " ",
+                    Sep::Comma if form == Form::Short => ",",
+                    Sep::Comma => ", ",
                     _ => return Ok(None),
                 };
                 if l.brackets || l.len == 0 {
@@ -995,7 +995,7 @@ impl<'a> Engine<'a> {
                 for i in 0..l.len {
                     let at = self.v.draft();
                     if !blank {
-                        self.v.draft_bytes(sep);
+                        self.v.draft_str(sep);
                     }
                     let item = self.ast.extra[(l.start + i) as usize];
                     let empty = match self.append_item(item, form) {
@@ -1050,7 +1050,7 @@ impl<'a> Engine<'a> {
             Ok(true) if !self.prints_blank(mark) => self.v.cut_draft(mark),
             Ok(_) => {
                 self.declaration_from(d.value, i);
-                self.print_declaration(mark, name_end, b": ", d.span);
+                self.print_declaration(mark, name_end, ": ", d.span);
             }
             Err(e) => return self.unprintable(e, d, mark, name_end),
         }
@@ -1061,7 +1061,7 @@ impl<'a> Engine<'a> {
     /// is printed without a value. Only custom properties are.
     #[cold]
     fn prints_blank(&self, mark: usize) -> bool {
-        self.v.drafted(mark..).starts_with(b"--")
+        self.v.drafted(mark..).starts_with("--")
     }
 
     /// Says where the declaration `i` and its value `e` come from.
@@ -1071,10 +1071,10 @@ impl<'a> Engine<'a> {
     }
 
     /// Prints the name and value that sit in the scratch text after `mark`.
-    pub(super) fn print_declaration(&mut self, mark: usize, name_end: usize, colon: &[u8], span: Span) {
+    pub(super) fn print_declaration(&mut self, mark: usize, name_end: usize, colon: &str, span: Span) {
         let text = self.v.drafted(mark..);
         let (name, value) = text.split_at(name_end - mark);
-        self.sheet.declaration([self.run.prefix.as_bytes(), name], colon, value, span);
+        self.sheet.declaration([&self.run.prefix, name], colon, value, span);
         self.v.cut_draft(mark);
     }
 
@@ -1090,8 +1090,7 @@ impl<'a> Engine<'a> {
         let name_end = self.v.draft();
         self.append_template(value, As::Raw)?;
         let text = self.v.drafted(name_end..);
-        if text.contains(&b'\n') {
-            let text = std::str::from_utf8(text).unwrap();
+        if text.contains('\n') {
             let text = if self.form == Form::Short {
                 fold(text)
             } else {
@@ -1099,10 +1098,10 @@ impl<'a> Engine<'a> {
                 unindent(text, self.files.sources.place(start).2.column)
             };
             self.v.cut_draft(name_end);
-            self.v.draft_bytes(text.as_bytes());
+            self.v.draft_str(&text);
         }
         self.declaration_from(d.value, i);
-        self.print_declaration(mark, name_end, b":", d.span);
+        self.print_declaration(mark, name_end, ":", d.span);
         Ok(())
     }
 
@@ -1331,15 +1330,15 @@ impl<'a> Engine<'a> {
             return Ok(V::Null);
         }
         let mark = self.v.draft();
-        let mut before: &[u8] = b"if(";
+        let mut before = "if(";
         for (condition, v) in left {
-            self.v.draft_bytes(before);
+            self.v.draft_str(before);
             self.v.draft_value(condition, Form::Css, false)?;
-            self.v.draft_bytes(b": ");
+            self.v.draft_str(": ");
             self.v.draft_value(v, Form::Css, true)?;
-            before = b"; ";
+            before = "; ";
         }
-        self.v.draft_bytes(b")");
+        self.v.draft_str(")");
         Ok(V::Str(false, self.v.intern_draft(mark)))
     }
 
@@ -1825,10 +1824,10 @@ impl<'a> Engine<'a> {
             return error("Plain CSS functions don't support keyword arguments.");
         }
         self.v.draft_text(name);
-        self.v.draft_bytes(b"(");
+        self.v.draft_str("(");
         for i in 0..args.len {
             if i > 0 {
-                self.v.draft_bytes(b", ");
+                self.v.draft_str(", ");
             }
             let arg = self.ast.extra[(args.start + i) as usize];
             let direct = self.append_direct(arg, Form::Css).map_err(|e| located(e, self.ast.outer_span(arg)))?;
@@ -1840,11 +1839,11 @@ impl<'a> Engine<'a> {
         if args.rest != NONE {
             let rest = self.operand(args.rest)?;
             if args.len > 0 {
-                self.v.draft_bytes(b", ");
+                self.v.draft_str(", ");
             }
             self.print(rest, true, args.rest)?;
         }
-        self.v.draft_bytes(b")");
+        self.v.draft_str(")");
         Ok(())
     }
 
@@ -1864,14 +1863,11 @@ impl<'a> Engine<'a> {
             if !list.named.is_empty() {
                 return error("Plain CSS functions don't support keyword arguments.");
             }
-            let mut buf = self.v.text(f & !PLAIN).as_bytes().to_vec();
-            buf.push(b'(');
+            let mut buf = self.v.text(f & !PLAIN).to_owned() + "(";
             // Dart Sass writes the arguments as a single list.
             let all = self.v.arg_list(&list.pos, list.sep.unwrap_or(Sep::Comma), false, NO_KEYWORDS);
             self.v.write(&mut buf, all, Form::Css, true).map_err(|e| not_plain(e, at))?;
-            buf.push(b')');
-            let text = String::from_utf8(buf).unwrap();
-            return Ok(self.v.str(false, &text));
+            return Ok(self.v.str(false, &(buf + ")")));
         }
         if self.hosted.has(f) {
             return self.call_host(f, list, at);
@@ -2031,15 +2027,15 @@ impl<'a> Engine<'a> {
             }
             return error_at("Missing math operator.", Marks::at(Span(self.ast.outer_span(items[i - 1]).0, at.1)));
         }
-        let mut text = Vec::new();
+        let mut text = String::new();
         for (i, (&v, &e)) in values.iter().zip(&items).enumerate() {
             if i > 0 {
-                text.push(b' ');
+                text.push(' ');
             }
             let parens = matches!(v.k(), K::CalcOp(_)) && matches!(self.ast.exprs[e as usize], Expr::Paren(_));
             self.v.write_parens(&mut text, v, parens, Form::Inspect)?;
         }
-        Ok(self.v.str(false, &String::from_utf8(text).unwrap()))
+        Ok(self.v.str(false, &text))
     }
 
     #[cold]

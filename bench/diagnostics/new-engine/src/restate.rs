@@ -514,7 +514,7 @@ impl<'s> Reader<'s> {
             self.at += 1 + sign;
             digits(self);
         }
-        let mut text = Vec::new();
+        let mut text = String::new();
         write_exact(&mut text, self.source[start..self.at].trim_start_matches('+').parse().unwrap_or(0.0));
         let unit = self.at;
         if self.peek(0) == b'%' {
@@ -526,7 +526,7 @@ impl<'s> Reader<'s> {
                 self.at += 1;
             }
         }
-        Atom(String::from_utf8(text).unwrap() + &self.source[unit..self.at])
+        Atom(text + &self.source[unit..self.at])
     }
 
     /// A color, or a word that starts with `#`.
@@ -544,9 +544,9 @@ impl<'s> Reader<'s> {
         let wide: String =
             if digits.len() == 4 { digits.chars().flat_map(|c| [c, c]).collect() } else { digits.to_owned() };
         let value = u32::from_str_radix(&wide, 16).unwrap();
-        let mut out = Vec::new();
+        let mut out = String::new();
         Color::from_hex(value >> 8, f64::from(value & 255) / 255.0).write(&mut out, Form::Inspect);
-        Atom(String::from_utf8(out).unwrap())
+        Atom(out)
     }
 
     /// A name with interpolation, which started at `start`.

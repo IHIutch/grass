@@ -98,9 +98,9 @@ pub fn adjacent_compounds(apart: &str) -> (Option<Deprecation>, String) {
 }
 
 fn css_number(n: f64) -> String {
-    let mut out = Vec::new();
+    let mut out = String::new();
     write_f64(&mut out, n);
-    String::from_utf8(out).unwrap()
+    out
 }
 
 impl Values<'_> {

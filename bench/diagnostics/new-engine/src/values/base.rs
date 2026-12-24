@@ -233,9 +233,9 @@ impl Bump {
     }
 
     #[inline]
-    pub fn str(&self, s: &[u8]) -> &str {
+    pub fn str(&self, s: &str) -> &str {
         let ptr = self.alloc(s.len(), 1);
-        // SAFETY: fresh, large enough and disjoint; every caller passes UTF-8.
+        // SAFETY: fresh, large enough and disjoint, and a copy of a `str`.
         unsafe {
             std::ptr::copy_nonoverlapping(s.as_ptr(), ptr, s.len());
             std::str::from_utf8_unchecked(std::slice::from_raw_parts(ptr, s.len()))
@@ -317,19 +317,20 @@ impl Hasher for Mixer {
     }
 }
 
-/// Appends bytes without a call if there are few, as there nearly always are.
+/// Appends text without a call if there are few, as there nearly always are.
 #[inline(always)]
-pub fn put(out: &mut Vec<u8>, s: &[u8]) {
+pub fn put(out: &mut String, s: &str) {
     let n = s.len();
     if n > 32 {
-        out.extend_from_slice(s);
+        out.push_str(s);
         return;
     }
     out.reserve(32);
     let (from, len) = (s.as_ptr(), out.len());
-    // SAFETY: 32 bytes are reserved, and each pair of copies stays inside the
-    // first `n` bytes of both.
+    // SAFETY: 32 bytes are reserved, each pair of copies stays inside the first
+    // `n` bytes of both, and together they are the whole of a text.
     unsafe {
+        let out = out.as_mut_vec();
         let to = out.as_mut_ptr().add(len);
         if n >= 16 {
             to.cast::<[u8; 16]>().write_unaligned(from.cast::<[u8; 16]>().read_unaligned());
@@ -351,8 +352,8 @@ pub fn put(out: &mut Vec<u8>, s: &[u8]) {
 
 /// The white space before a line at this depth.
 #[inline]
-pub fn indent(out: &mut Vec<u8>, depth: usize) {
-    out.resize(out.len() + depth * 2, b' ');
+pub fn indent(out: &mut String, depth: usize) {
+    (0..depth).for_each(|_| out.push_str("  "));
 }
 
 /// Interned strings: equal text has an equal id.
@@ -386,7 +387,7 @@ impl<'a> Strs<'a> {
 
     #[inline]
     pub fn intern(&mut self, s: &str) -> u32 {
-        self.intern_with(s, |bump| bump.str(s.as_bytes()))
+        self.intern_with(s, |bump| bump.str(s))
     }
 
     /// Where the text with this hash and id stands, or could.

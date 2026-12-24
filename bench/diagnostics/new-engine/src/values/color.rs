@@ -405,7 +405,7 @@ impl Color {
     }
 
     /// Writes a color that has no source text of its own.
-    pub fn write(&self, out: &mut Vec<u8>, form: Form) {
+    pub fn write(&self, out: &mut String, form: Form) {
         if self.missing != 0 || !self.space.is_legacy() {
             return self.write_modern(out, form);
         }
@@ -417,7 +417,7 @@ impl Color {
             match self.space {
                 Space::Hsl => return self.write_hsl(out, form),
                 Space::Hwb if form == Form::Inspect => {
-                    return self.write_parts(out, b"hwb(", ["", "%", "%"], form);
+                    return self.write_parts(out, "hwb(", ["", "%", "%"], form);
                 }
                 Space::Rgb if self.format == FORMAT_FN => return write_rgb(out, self.ch, self.alpha, form),
                 _ => {}
@@ -437,109 +437,109 @@ impl Color {
         }
         let mark = out.len();
         write_rgb(out, rgb, self.alpha, form);
-        let mut hsl = Vec::new();
+        let mut hsl = String::new();
         Color { space: Space::Rgb, ch: rgb, ..*self }.write_hsl(&mut hsl, form);
         // Two more for the signs after the percentages.
         if out.len() - mark > hsl.len() + 2 {
             out.truncate(mark);
-            out.extend_from_slice(&hsl);
+            out.push_str(&hsl);
         }
     }
 
-    fn write_hsl(&self, out: &mut Vec<u8>, form: Form) {
+    fn write_hsl(&self, out: &mut String, form: Form) {
         let [h, s, l] = self.to(Space::Hsl).ch;
-        out.extend_from_slice(if fuzzy_eq(self.alpha, 1.0) { b"hsl(" } else { b"hsla(" });
+        out.push_str(if fuzzy_eq(self.alpha, 1.0) { "hsl(" } else { "hsla(" });
         write_channel(out, h, "", form);
         for v in [s, l] {
-            out.extend_from_slice(comma(form));
+            out.push_str(comma(form));
             write_channel(out, v, "%", form);
         }
         write_alpha(out, self.alpha, form);
     }
 
     /// Writes a color that old browsers do not know anyway.
-    fn write_modern(&self, out: &mut Vec<u8>, form: Form) {
+    fn write_modern(&self, out: &mut String, form: Form) {
         let name = self.space.name();
         let deg = if form == Form::Short { "" } else { "deg" };
         let hue = if self.space.hue().is_some() { deg } else { "" };
         match self.space {
-            Space::Rgb => self.write_parts(out, b"rgb(", ["", "", ""], form),
-            Space::Hsl | Space::Hwb => self.write_parts(out, format!("{name}(").as_bytes(), [deg, "%", "%"], form),
+            Space::Rgb => self.write_parts(out, "rgb(", ["", "", ""], form),
+            Space::Hsl | Space::Hwb => self.write_parts(out, &format!("{name}("), [deg, "%", "%"], form),
             Space::Lab | Space::Lch | Space::Oklab | Space::Oklch => {
                 let l = self.ch[0];
                 let max = self.space.channels()[0].max;
                 // Browsers clamp the lightness, except in a calculation.
                 if !(fuzzy_le(0.0, l) && fuzzy_le(l, max)) {
                     let comma = comma(form);
-                    out.extend_from_slice(b"color-mix(in ");
-                    out.extend_from_slice(name.as_bytes());
-                    out.extend_from_slice(comma);
+                    out.push_str("color-mix(in ");
+                    out.push_str(name);
+                    out.push_str(comma);
                     self.to(Space::XyzD65).write_modern(out, form);
-                    out.extend_from_slice(if form == Form::Short { b"100%" } else { b" 100%" });
-                    out.extend_from_slice(comma);
-                    out.extend_from_slice(if form == Form::Short { b"red" } else { b"black" });
-                    out.push(b')');
+                    out.push_str(if form == Form::Short { "100%" } else { " 100%" });
+                    out.push_str(comma);
+                    out.push_str(if form == Form::Short { "red" } else { "black" });
+                    out.push(')');
                     return;
                 }
                 let start = format!("{name}(");
                 if form == Form::Short {
-                    return self.write_parts(out, start.as_bytes(), ["", "", ""], form);
+                    return self.write_parts(out, &start, ["", "", ""], form);
                 }
                 let shown = Color { ch: [l * 100.0 / max, self.ch[1], self.ch[2]], ..*self };
-                shown.write_parts(out, start.as_bytes(), ["%", "", hue], form);
+                shown.write_parts(out, &start, ["%", "", hue], form);
             }
-            _ => self.write_parts(out, format!("color({name} ").as_bytes(), ["", "", ""], form),
+            _ => self.write_parts(out, &format!("color({name} "), ["", "", ""], form),
         }
     }
 
     /// Writes the channels with these units after `start`.
-    fn write_parts(&self, out: &mut Vec<u8>, start: &[u8], units: [&str; 3], form: Form) {
-        out.extend_from_slice(start);
+    fn write_parts(&self, out: &mut String, start: &str, units: [&str; 3], form: Form) {
+        out.push_str(start);
         for (i, unit) in units.into_iter().enumerate() {
             if i > 0 {
-                out.push(b' ');
+                out.push(' ');
             }
             if self.is_missing(i) {
-                out.extend_from_slice(b"none");
+                out.push_str("none");
             } else {
                 write_channel(out, self.ch[i], unit, form);
             }
         }
         if !fuzzy_eq(self.alpha, 1.0) {
-            out.extend_from_slice(if form == Form::Short { b"/" } else { b" / " });
+            out.push_str(if form == Form::Short { "/" } else { " / " });
             if self.alpha_missing() {
-                out.extend_from_slice(b"none");
+                out.push_str("none");
             } else {
                 write_number(out, self.alpha, form);
             }
         }
-        out.push(b')');
+        out.push(')');
     }
 }
 
 /// Writes a channel, which only a calculation can do if it is not finite.
-fn write_channel(out: &mut Vec<u8>, n: f64, unit: &str, form: Form) {
+fn write_channel(out: &mut String, n: f64, unit: &str, form: Form) {
     if n.is_finite() {
         write_number(out, n, form);
-        out.extend_from_slice(unit.as_bytes());
+        out.push_str(unit);
         return;
     }
-    out.extend_from_slice(b"calc(");
-    out.extend_from_slice(infinite(n));
+    out.push_str("calc(");
+    out.push_str(infinite(n));
     if !unit.is_empty() {
-        out.extend_from_slice(if form == Form::Short { b"*1" } else { b" * 1" });
-        out.extend_from_slice(unit.as_bytes());
+        out.push_str(if form == Form::Short { "*1" } else { " * 1" });
+        out.push_str(unit);
     }
-    out.push(b')');
+    out.push(')');
 }
 
-fn comma(form: Form) -> &'static [u8] {
-    if form == Form::Short { b"," } else { b", " }
+fn comma(form: Form) -> &'static str {
+    if form == Form::Short { "," } else { ", " }
 }
 
 /// Writes the name of a color or its hexadecimal digits, the shorter one if
 /// `short`. False if it has neither.
-fn write_hex(out: &mut Vec<u8>, rgb: [f64; 3], short: bool) -> bool {
+fn write_hex(out: &mut String, rgb: [f64; 3], short: bool) -> bool {
     let hex = |v: f64| fuzzy_int(v).filter(|i| (0..256).contains(i)).map(|i| i as u32);
     let [Some(r), Some(g), Some(b)] = rgb.map(hex) else { return false };
     let double = short && [r, g, b].iter().all(|v| v % 17 == 0);
@@ -551,25 +551,25 @@ fn write_hex(out: &mut Vec<u8>, rgb: [f64; 3], short: bool) -> bool {
         7
     };
     if let Some(name) = name_of(r << 16 | g << 8 | b).filter(|name| name.len() <= longest) {
-        out.extend_from_slice(name.as_bytes());
+        out.push_str(name);
         return true;
     }
-    out.push(b'#');
+    out.push('#');
     for v in [r, g, b] {
-        let digits = [v >> 4, v & 15].map(|d| b"0123456789abcdef"[d as usize]);
-        out.extend_from_slice(&digits[usize::from(double)..]);
+        let digits = [v >> 4, v & 15].into_iter().skip(double.into());
+        out.extend(digits.filter_map(|d| char::from_digit(d, 16)));
     }
     true
 }
 
 /// Channels that are not all integers are written as percentages, which old
 /// browsers don't round.
-fn write_rgb(out: &mut Vec<u8>, rgb: [f64; 3], alpha: f64, form: Form) {
-    out.extend_from_slice(if fuzzy_eq(alpha, 1.0) { b"rgb(" } else { b"rgba(" });
+fn write_rgb(out: &mut String, rgb: [f64; 3], alpha: f64, form: Form) {
+    out.push_str(if fuzzy_eq(alpha, 1.0) { "rgb(" } else { "rgba(" });
     let integers = rgb.iter().all(|v| *v == v.round());
     for (i, v) in rgb.into_iter().enumerate() {
         if i > 0 {
-            out.extend_from_slice(comma(form));
+            out.push_str(comma(form));
         }
         if integers {
             // Never -0.
@@ -581,10 +581,10 @@ fn write_rgb(out: &mut Vec<u8>, rgb: [f64; 3], alpha: f64, form: Form) {
     write_alpha(out, alpha, form);
 }
 
-fn write_alpha(out: &mut Vec<u8>, alpha: f64, form: Form) {
+fn write_alpha(out: &mut String, alpha: f64, form: Form) {
     if !fuzzy_eq(alpha, 1.0) {
-        out.extend_from_slice(comma(form));
+        out.push_str(comma(form));
         write_number(out, alpha, form);
     }
-    out.push(b')');
+    out.push(')');
 }

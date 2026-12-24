@@ -497,13 +497,13 @@ fn check_present(c: &Color, i: usize) -> R<()> {
     if c.missing & [MISSING[0], MISSING[1], MISSING[2], MISSING_ALPHA][i] == 0 {
         return Ok(());
     }
-    let mut color = Vec::new();
+    let mut color = String::new();
     c.write(&mut color, Form::Css);
     error(format!(
         "${}: Because the CSS working group is still deciding on the best behavior, Sass doesn't currently support \
          modifying missing channels (color: {}).",
         c.space.channels().get(i).unwrap_or(&ALPHA).name,
-        String::from_utf8_lossy(&color)
+        color
     ))
 }
 

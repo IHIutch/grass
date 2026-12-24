@@ -600,10 +600,10 @@ impl Sels {
     pub fn simple_with(&mut self, v: &mut Values, s: u32, inner: u32) -> u32 {
         let simple = self.simples[s as usize];
         let old = v.text(simple.text);
-        let mut text = before_selectors(old).as_bytes().to_vec();
+        let mut text = before_selectors(old).to_owned();
         self.write_selector(v, &mut text, inner, Layout::Whole);
-        text.push(b')');
-        self.simple(v, std::str::from_utf8(&text).unwrap(), simple.kind, inner)
+        text.push(')');
+        self.simple(v, &text, simple.kind, inner)
     }
 
     fn simple_id(&mut self, text: u32, kind: SimpleKind, inner: u32) -> u32 {
@@ -767,9 +767,9 @@ impl Sels {
         let before = tokens.iter().rposition(|&t| t == DESC).unwrap();
         let start = tokens[..before].iter().rposition(|&t| t >= COMB).map_or(0, |at| at + 1);
         let two = self.build(&[(tokens[start..].to_vec(), false)]);
-        let mut text = Vec::new();
+        let mut text = String::new();
         self.write_selector(v, &mut text, two, Layout::Shown);
-        self.adjacent.push((String::from_utf8(text).unwrap(), place));
+        self.adjacent.push((text, place));
     }
 
     fn compound_selector<'a>(&mut self, v: &mut Values<'a>, p: &mut P<'a>, tokens: &mut Vec<u32>) -> R<()> {
@@ -835,8 +835,8 @@ impl Sels {
     fn attribute_selector<'a>(&mut self, v: &mut Values<'a>, p: &mut P<'a>) -> R<u32> {
         p.at += 1;
         p.space();
-        let mut out = b"[".to_vec();
-        out.extend_from_slice(p.qualified_name()?.as_bytes());
+        let mut out = "[".to_owned();
+        out.push_str(&p.qualified_name()?);
         p.space();
         if p.peek() != b']' {
             if p.peek() != b'=' {
@@ -844,10 +844,10 @@ impl Sels {
                     let ended = p.at >= p.s.len();
                     return p.err(if ended { "expected more input." } else { "Expected \"]\"." });
                 }
-                out.push(p.peek());
+                out.push(p.peek().into());
                 p.at += 1;
             }
-            out.push(b'=');
+            out.push('=');
             p.expect(b'=')?;
             p.space();
             let quote = p.peek();
@@ -859,20 +859,20 @@ impl Sels {
                 resolved(&p.text[start..p.at]).expect("it is a name")
             };
             if identifier(&value).as_ref() == Some(&value) && !value.starts_with("--") {
-                put(&mut out, value.as_bytes());
+                put(&mut out, &value);
             } else {
                 write_quoted(&mut out, &value, Form::Css);
             }
             p.space();
             if p.peek().is_ascii_alphabetic() {
-                out.push(b' ');
-                out.push(p.peek());
+                out.push(' ');
+                out.push(p.peek().into());
                 p.at += 1;
             }
         }
         p.expect(b']')?;
-        out.push(b']');
-        let text = String::from_utf8(out).unwrap();
+        out.push(']');
+        let text = out;
         Ok(self.simple(v, &text, SimpleKind::Attr, NONE))
     }
 
@@ -900,9 +900,9 @@ impl Sels {
         let mut inner = NONE;
         if takes_selector(name) {
             inner = self.selector_list(v, p)?;
-            let mut buf = Vec::new();
+            let mut buf = String::new();
             self.write_selector(v, &mut buf, inner, Layout::Whole);
-            text.push_str(std::str::from_utf8(&buf).unwrap());
+            text.push_str(&buf);
         } else if matches!(unvendor(name), "nth-child" | "nth-last-child") {
             p.an_plus_b(&mut text)?;
             p.space();
@@ -910,9 +910,9 @@ impl Sels {
                 p.word("of")?;
                 text.push_str(OF);
                 inner = self.selector_list(v, p)?;
-                let mut buf = Vec::new();
+                let mut buf = String::new();
                 self.write_selector(v, &mut buf, inner, Layout::Whole);
-                text.push_str(std::str::from_utf8(&buf).unwrap());
+                text.push_str(&buf);
             }
         } else {
             p.raw_argument(&mut text)?;
@@ -1020,9 +1020,9 @@ impl Sels {
         parts
             .filter(|(c, _)| c.bogus != Bogus::No)
             .map(|(&c, &born)| {
-                let mut text = Vec::new();
+                let mut text = String::new();
                 self.write_complex(v, &mut text, c, Layout::Shown);
-                BogusPart { text: String::from_utf8(text).unwrap(), kind: c.bogus, born }
+                BogusPart { text, kind: c.bogus, born }
             })
             .collect()
     }
@@ -1076,9 +1076,9 @@ impl Sels {
     /// Fails because the parent `p` ends with a combinator.
     #[cold]
     fn no_parent<T>(&self, v: &Values, child: u32, (parent, p): (usize, Complex)) -> R<T> {
-        let mut text = Vec::new();
+        let mut text = String::new();
         self.write_complex(v, &mut text, p, Layout::Shown);
-        let text = String::from_utf8(text).unwrap();
+        let text = text;
         error(format!("Selector \"{text}\" can't be used as a parent in a compound selector.")).map_err(|e| {
             Box::new(Error {
                 misfit: Some(Misfit { rule: NONE, parent, simple: false, child: self.simple_at(child).text }),
@@ -1124,7 +1124,7 @@ impl Sels {
         self.lists[sel as usize].hidden
     }
 
-    pub fn write_complex<'a>(&self, v: &Values<'a>, out: &mut Vec<u8>, c: Complex, layout: Layout) {
+    pub fn write_complex<'a>(&self, v: &Values<'a>, out: &mut String, c: Complex, layout: Layout) {
         let mut start = out.len();
         let mut spaced = true;
         for (i, &t) in self.tokens_of(c).iter().enumerate() {
@@ -1135,31 +1135,31 @@ impl Sels {
                 if again && layout != Layout::Whole {
                     // `:not(%a)` matches everything.
                     if !(text.starts_with(":not(") && self.lists[s.inner as usize].hidden) {
-                        put(out, before_selectors(text).as_bytes());
+                        put(out, before_selectors(text));
                         self.write_selector(v, out, s.inner, layout);
-                        out.push(b')');
+                        out.push(')');
                     } else if out.len() == start && self.tokens_of(c).get(i + 1).is_none_or(|&t| t >= COMB) {
-                        out.push(b'*');
+                        out.push('*');
                     }
                 } else if layout == Layout::Short && s.kind == SimpleKind::Attr {
                     write_short_attribute(out, text);
                 } else {
-                    put(out, text.as_bytes());
+                    put(out, text);
                 }
                 spaced = false;
                 continue;
             } else if t == DESC {
-                out.push(b' ');
+                out.push(' ');
             } else if layout == Layout::Short {
-                out.push(t as u8);
+                out.push(char::from(t as u8));
             } else {
                 if !spaced {
-                    out.push(b' ');
+                    out.push(' ');
                 }
-                out.push(t as u8);
+                out.push(char::from(t as u8));
                 spaced = i + 1 < c.len as usize;
                 if spaced {
-                    out.push(b' ');
+                    out.push(' ');
                 }
             }
             start = out.len();
@@ -1167,20 +1167,20 @@ impl Sels {
     }
 
     /// Writes a selector list.
-    pub fn write_selector<'a>(&self, v: &Values<'a>, out: &mut Vec<u8>, sel: u32, layout: Layout) {
+    pub fn write_selector<'a>(&self, v: &Values<'a>, out: &mut String, sel: u32, layout: Layout) {
         let mut first = true;
         for &c in self.complexes_of(sel) {
             if matches!(layout, Layout::Printed(_) | Layout::Short) && c.hidden {
                 continue;
             }
             if !first {
-                out.push(b',');
+                out.push(',');
                 if layout == Layout::Short {
                 } else if c.line_break {
-                    out.push(b'\n');
+                    out.push('\n');
                     indent(out, if let Layout::Printed(depth) = layout { depth } else { 0 });
                 } else {
-                    out.push(b' ');
+                    out.push(' ');
                 }
             }
             first = false;
@@ -1202,9 +1202,9 @@ impl Sels {
                     continue;
                 }
                 if at - 1 > from {
-                    let mut text = Vec::new();
+                    let mut text = String::new();
                     self.write_complex(v, &mut text, Complex { start: from, len: at - 1 - from, ..c }, Layout::Shown);
-                    parts.push(v.str(false, std::str::from_utf8(&text).unwrap()));
+                    parts.push(v.str(false, &text));
                 }
                 from = at;
                 if t != DESC {
@@ -1219,24 +1219,24 @@ impl Sels {
 
 /// Writes `[a="b" i]` without the space before the `i`, and characters for
 /// private use as they are.
-fn write_short_attribute(out: &mut Vec<u8>, text: &str) {
+fn write_short_attribute(out: &mut String, text: &str) {
     let start = out.len();
     let (mut rest, mut last) = (text, 0);
     while let Some(at) = rest.find('\\') {
-        put(out, &rest.as_bytes()[..at]);
+        put(out, &rest[..at]);
         let digits = rest[at + 1..].bytes().take_while(u8::is_ascii_hexdigit).count();
         let end = at + 1 + digits.max(1);
         match u32::from_str_radix(&rest[at + 1..at + 1 + digits], 16).ok().and_then(char::from_u32) {
             Some(c) if c >= '\u{e000}' => {
-                put(out, c.encode_utf8(&mut [0; 4]).as_bytes());
+                out.push(c);
                 last = usize::from(rest.as_bytes().get(end) == Some(&b' '));
             }
-            _ => put(out, &rest.as_bytes()[at..end]),
+            _ => put(out, &rest[at..end]),
         }
         rest = &rest[end + std::mem::take(&mut last)..];
     }
-    put(out, rest.as_bytes());
-    if let [.., b'"' | b'\'', b' ', b'a'..=b'z' | b'A'..=b'Z', b']'] = out[start..] {
+    put(out, rest);
+    if let [.., b'"' | b'\'', b' ', b'a'..=b'z' | b'A'..=b'Z', b']'] = out.as_bytes()[start..] {
         out.remove(out.len() - 3);
     }
 }
