@@ -956,7 +956,7 @@ fn asks_the_host_once() {
     let count = Cell::new(0.0);
     let next = |_: &[Value]| {
         count.set(count.get() + 1.0);
-        Ok(Value::Number(Number { value: count.get(), numerators: vec![], denominators: vec![] }))
+        Ok(Value::Number(Number { value: count.get(), numerators: vec![], denominators: vec![], slash: None }))
     };
     let run = |source: &str| {
         count.set(0.0);
@@ -1036,6 +1036,10 @@ fn passes_any_value_to_the_host_and_back() {
     let run = |source: &str| {
         let same = |a: &[Value]| Ok(a[0].clone());
         let kept = |a: &[Value]| Ok(first.borrow_mut().get_or_insert_with(|| a[0].clone()).clone());
+        let first_item = |a: &[Value]| match &a[0] {
+            Value::List { items, .. } => Ok(items[0].clone()),
+            _ => Err("no list".to_owned()),
+        };
         let made = |_: &[Value]| Ok(Value::Color(Color::new(ColorSpace::Hsl, [Some(1.0), None, Some(2.0)], Some(0.5))));
         let known = |a: &[Value]| {
             assert!(matches!(&a[0], Value::Arguments(rest) if rest.keywords().len() < 2));
@@ -1065,6 +1069,7 @@ fn passes_any_value_to_the_host_and_back() {
             ("read($values...)", &read),
             ("kept($value)", &kept),
             ("made()", &made),
+            ("first($x)", &first_item),
             ("read-not($values...)", &same),
             ("wrong($value)", &wrong),
         ];
@@ -1118,6 +1123,10 @@ fn passes_any_value_to_the_host_and_back() {
     gives("$x: meta.inspect(kept(meta.get-function(\"red\")));", "get-function(\"red\")");
     gives("$x: meta.inspect(read($b: 2, $c: d));", "(b: 2, c: d)");
     gives("$x: meta.inspect(read(1));", "()");
+    gives("$x: same(12px/1.5 Arial);", "12px/1.5 Arial");
+    gives("$x: same([1/2/3]);", "[1/2/3]");
+    gives("$x: same(12px/1.5);", "8px");
+    gives("$x: first(12px/1.5 Arial);", "8px");
     let fails =
         |call: &str, message: &str| assert_eq!(run(&format!("a {{ b: {call} }}")), Err(format!("Error: {message}")));
     fails("same($values: 1)", "Missing argument $value.");
@@ -1126,8 +1135,6 @@ fn passes_any_value_to_the_host_and_back() {
     // The second run gets the answers of the first one.
     let twice = "a { b: meta.call(same(meta.get-function(\"red\")), red) } @media print { b { @extend a; } }";
     assert_eq!(run(twice), Err("Error: You may not @extend selectors across media queries.".to_owned()));
-    // It would have to come back as `1/2`.
-    assert!(run("a { b: same((1/2 a)) }").unwrap_err().starts_with("a number that is a division"));
     fails("kept(1)", "A function or mixin that the host kept does not belong to current compilation.");
     fails("wrong(true)", "min() must have at least one argument.");
     fails("wrong(false)", "\"round\" is not a recognized calculation type.");

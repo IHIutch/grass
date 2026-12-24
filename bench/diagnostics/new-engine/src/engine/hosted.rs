@@ -77,7 +77,7 @@ impl<'a> Engine<'a> {
         };
         let v = result.map_err(|e| located(e, at))?;
         self.check_keywords((keywords, before), at, f)?;
-        Ok(v)
+        Ok(self.v.unslash(v))
     }
 
     fn to_host(&self, v: V) -> R<Value> {
@@ -85,12 +85,7 @@ impl<'a> Engine<'a> {
         Ok(match v.k() {
             K::Undef | K::Null => Value::Null,
             K::Bool(b) => Value::Bool(b),
-            K::Num(unit, value) => {
-                let unit = self.v.unit_parts(unit);
-                let names = |ids: &[u32]| ids.iter().map(|&id| self.v.text(id).to_owned()).collect();
-                Value::Number(Number { value, numerators: names(&unit.num), denominators: names(&unit.den) })
-            }
-            K::Slash(_) => return unsupported("a number that is a division in what the host gets"),
+            K::Num(..) | K::Slash(_) => Value::Number(self.number(v)),
             K::Str(quoted, id) => Value::String { text: self.v.text(id).to_owned(), quoted },
             K::Color(c) => {
                 let c = self.v.color_at(c);
@@ -141,19 +136,38 @@ impl<'a> Engine<'a> {
         })
     }
 
+    fn number(&self, v: V) -> Number {
+        let K::Num(unit, value) = self.v.unslash(v).k() else { unreachable!() };
+        let slash = match v.k() {
+            K::Slash(id) => {
+                let (left, right) = self.v.slash_parts(id);
+                Some(Box::new([self.number(left), self.number(right)]))
+            }
+            _ => None,
+        };
+        let unit = self.v.unit_parts(unit);
+        let names = |ids: &[u32]| ids.iter().map(|&id| self.v.text(id).to_owned()).collect();
+        Number { value, numerators: names(&unit.num), denominators: names(&unit.den), slash }
+    }
+
     fn reference(&self, id: u32, of: Referent) -> Value {
         Value::Reference(Reference { id, of, compile: self.hosted.host.compile })
+    }
+
+    fn sass_number(&mut self, n: &Number) -> V {
+        let mut ids = |names: &[String]| names.iter().map(|name| self.v.intern(name)).collect();
+        let unit = ComplexUnit { num: ids(&n.numerators), den: ids(&n.denominators) };
+        let unit = self.v.unit_from(unit);
+        let Some(parts) = &n.slash else { return V::Num(unit, n.value) };
+        let [left, right] = [0, 1].map(|i| self.sass_number(&parts[i]));
+        self.v.slash(SlashNum { unit, n: n.value, left, right })
     }
 
     fn sass_value(&mut self, value: &Value) -> R<V> {
         Ok(match value {
             Value::Null => V::Null,
             &Value::Bool(b) => V::Bool(b),
-            Value::Number(n) => {
-                let mut ids = |names: &[String]| names.iter().map(|name| self.v.intern(name)).collect();
-                let unit = ComplexUnit { num: ids(&n.numerators), den: ids(&n.denominators) };
-                V::Num(self.v.unit_from(unit), n.value)
-            }
+            Value::Number(n) => self.sass_number(n),
             Value::String { text, quoted } => self.v.str(*quoted, text),
             Value::Color(c) => {
                 let format = match &c.format {

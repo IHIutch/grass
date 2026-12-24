@@ -275,8 +275,7 @@ not guess. No case of sass-spec and none of the fifteen projects needs one:
   - a hidden rule after an at-rule next to a file imported like that
 - **A media query of a module inside of nested properties** (`font: { … }`). Dart Sass reports an error.
 - **URLs** with a user, a port that the scheme implies or brackets in the host, and `@import "./b:c"`.
-- **Hosts**: a default value in a function's signature that uses a variable, and a division such as
-  `12px/1.5` inside of a list that a function of the host gets.
+- **Hosts**: a default value in a function's signature that uses a variable.
 
 ## Known differences from Dart Sass
 

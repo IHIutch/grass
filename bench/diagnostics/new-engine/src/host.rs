@@ -98,6 +98,8 @@ pub struct Number {
     pub value: f64,
     pub numerators: Vec<String>,
     pub denominators: Vec<String>,
+    /// What it was divided from, if it stands in a list as in `12px/1.5 Arial`.
+    pub slash: Option<Box<[Number; 2]>>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
