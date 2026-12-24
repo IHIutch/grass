@@ -1570,10 +1570,14 @@ impl<'a> Engine<'a> {
     /// Runs a mixin that gets nothing, or repeats what it printed before. Many
     /// themes are such mixins.
     fn include_alone(&mut self, id: u32, base: usize, at: Span) -> R<()> {
-        if !self.run.prefix.is_empty() || !self.sheet.takes_declarations() || self.sheet.watched() {
+        if !self.run.prefix.is_empty() || self.sheet.watched() {
             return self.run_mixin(id, base, NONE, at);
         }
         match self.vars.enter_mixin(id) {
+            // An error is about where the first one was written.
+            Ok(printed) if !printed.is_empty() && !self.sheet.takes_declarations() => {
+                self.run_mixin(id, base, NONE, at)?;
+            }
             Ok(printed) => {
                 self.sheet.repeat(printed);
                 self.run.frames.pop();

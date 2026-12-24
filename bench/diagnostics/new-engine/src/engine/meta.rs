@@ -97,7 +97,10 @@ impl<'a> Engine<'a> {
                 None => error(format!("Function not found: {}", self.v.show(a[0]))),
             };
         }
-        self.vars.impure();
+        if ask != Ask::Variable || module.is_some() {
+            self.vars.impure();
+        }
+        // Else it reads the variable, which is noted.
         Ok(V::Bool(match ask {
             Ask::Variable => self.variable_exists(sym, module, false)?,
             Ask::LocalVariable => self.variable_exists(sym, module, true)?,

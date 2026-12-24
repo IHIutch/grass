@@ -24,6 +24,12 @@ pub struct Lines {
     pub marks: (u32, u32),
 }
 
+impl Lines {
+    pub fn is_empty(&self) -> bool {
+        self.text.0 == self.text.1
+    }
+}
+
 /// What a message points at.
 #[derive(Clone)]
 pub enum Place {

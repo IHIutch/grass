@@ -1783,6 +1783,122 @@ Error: Declarations may only be used within style rules.
   '
   input.scss 1:16  theme()
   input.scss 3:1   root stylesheet
+<===> mixin-that-prints-the-same-again-asking/input.scss
+@function has($name) { @return global-variable-exists($name); }
+@mixin asks { a: has("late") has("other"); b: global-variable-exists("late"); }
+@mixin checks { @if global-variable-exists("late") { @warn "late is there"; } }
+@mixin prints { @if global-variable-exists("late") { a: $late; } }
+@include checks;
+@include prints;
+.a { @include asks; @include checks; @include prints; }
+@include checks;
+@include prints;
+$late: 1;
+.b { @include asks; @include checks; @include prints; }
+@include checks;
+.c { $other: 1; @include asks; $other: 2 !global; @include asks; }
+<===> mixin-that-prints-the-same-again-asking/output.css
+.a {
+  a: false false;
+  b: false;
+}
+
+.b {
+  a: true false;
+  b: true;
+  a: 1;
+}
+
+.c {
+  a: true false;
+  b: true;
+  a: true true;
+  b: true;
+}
+<===> mixin-that-prints-the-same-again-asking/warning
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use meta.global-variable-exists instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+3 | @mixin checks { @if global-variable-exists("late") { @warn "late is there"; } }
+  |                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 3:21  checks()
+    input.scss 5:1   root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use meta.global-variable-exists instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+4 | @mixin prints { @if global-variable-exists("late") { a: $late; } }
+  |                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 4:21  prints()
+    input.scss 6:1   root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use meta.global-variable-exists instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+1 | @function has($name) { @return global-variable-exists($name); }
+  |                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 1:32  has()
+    input.scss 2:18  asks()
+    input.scss 7:6   root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use meta.global-variable-exists instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+2 | @mixin asks { a: has("late") has("other"); b: global-variable-exists("late"); }
+  |                                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 2:47  asks()
+    input.scss 7:6   root stylesheet
+
+WARNING: late is there
+    input.scss 3:54   checks()
+    input.scss 11:21  root stylesheet
+
+WARNING: late is there
+    input.scss 3:54  checks()
+    input.scss 12:1  root stylesheet
+
+DEPRECATION WARNING [new-global]: As of Dart Sass 2.0.0, !global assignments won't be able to declare new variables.
+
+Recommendation: add `$other: null` at the stylesheet root.
+
+   ,
+13 | .c { $other: 1; @include asks; $other: 2 !global; @include asks; }
+   |                                ^^^^^^^^^^^^^^^^^
+   '
+    input.scss 13:32  root stylesheet
+
+<===> mixin-that-prints-the-same-again-later/input.scss
+@mixin prints { @if $late { a: $late; } }
+$late: null;
+@include prints;
+.a { @include prints; }
+$late: 1;
+.b { @include prints; }
+@include prints;
+<===> mixin-that-prints-the-same-again-later/error
+Error: Declarations may only be used within style rules.
+  ,
+1 | @mixin prints { @if $late { a: $late; } }
+  |                             ^^^^^^^^
+  '
+  input.scss 1:29  prints()
+  input.scss 7:1   root stylesheet
 <===> mixin-that-prints-the-same-again-loading/input.scss
 @use "sass:meta";
 @mixin loads { @include meta.load-css("none", $with: ("a": 1)); b: c; }

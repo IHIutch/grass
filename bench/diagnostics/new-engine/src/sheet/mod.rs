@@ -492,7 +492,7 @@ impl Sheet {
 
     /// Prints them again.
     pub fn repeat(&mut self, lines: Lines) {
-        if lines.text.0 < lines.text.1 {
+        if !lines.is_empty() {
             self.at.parent = self.out.leaf_parent(self.at.parent);
             self.out.repeat_lines(self.at.parent, lines);
         }

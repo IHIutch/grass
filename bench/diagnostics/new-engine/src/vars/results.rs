@@ -29,6 +29,7 @@ pub struct Running {
     args: Range<usize>,
     /// What to go back to.
     start: usize,
+    since: u32,
     impure: u32,
 }
 
@@ -50,6 +51,8 @@ pub struct Results {
     mixins: u32,
     /// Counts events that make a result unsafe to remember.
     impure: u32,
+    /// How many there were when the innermost call began.
+    since: u32,
 }
 
 impl Results {
@@ -64,7 +67,7 @@ impl Results {
 
     /// The calls running now depend on this global.
     pub fn note_read(&mut self, what: u32) {
-        if self.running > 0 && !self.reads[self.start..].contains(&what) {
+        if self.running > 0 && self.impure == self.since && !self.reads[self.start..].contains(&what) {
             self.reads.push(what);
         }
     }
@@ -109,12 +112,20 @@ impl Results {
         self.args.extend_from_slice(args);
         self.running += 1;
         let start = std::mem::replace(&mut self.start, self.reads.len());
-        Err(Running { hash, callable, args: from..self.args.len(), start, impure: self.impure })
+        Err(Running {
+            hash,
+            callable,
+            args: from..self.args.len(),
+            start,
+            since: std::mem::replace(&mut self.since, self.impure),
+            impure: self.impure,
+        })
     }
 
     /// Ends a call and remembers its result, if that is safe.
     pub fn leave(&mut self, slots: &Slots, seen: &Recorder, call: Running, result: V) {
         self.running -= 1;
+        self.since = call.since;
         let reads = std::mem::replace(&mut self.start, call.start);
         if self.impure == call.impure {
             let from = self.deps.len();
@@ -134,7 +145,9 @@ impl Results {
     #[inline(never)]
     fn merge_reads(&mut self, from: usize) {
         let mut end = from;
-        for i in from..self.reads.len() {
+        // Nobody will ask if that did more than read.
+        let known = if self.impure == self.since { self.reads.len() } else { from };
+        for i in from..known {
             let what = self.reads[i];
             if !self.reads[self.start..end].contains(&what) {
                 self.reads[end] = what;
@@ -164,13 +177,21 @@ impl Results {
         self.running += 1;
         self.mixins += 1;
         let start = std::mem::replace(&mut self.start, self.reads.len());
-        Err(Some(Running { hash: 0, callable: mixin, args: 0..0, start, impure: self.impure }))
+        Err(Some(Running {
+            hash: 0,
+            callable: mixin,
+            args: 0..0,
+            start,
+            since: std::mem::replace(&mut self.since, self.impure),
+            impure: self.impure,
+        }))
     }
 
     /// Ends it. `printed` is None if it printed anything but declarations.
     pub fn leave_mixin(&mut self, slots: &Slots, seen: &Recorder, call: Running, printed: Option<Lines>) {
         self.running -= 1;
         self.mixins -= 1;
+        self.since = call.since;
         let reads = std::mem::replace(&mut self.start, call.start);
         let included = printed.filter(|_| self.impure == call.impure).map(|printed| {
             let from = self.deps.len();
