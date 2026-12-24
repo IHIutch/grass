@@ -13,7 +13,7 @@ mod slots;
 
 use crate::values::*;
 pub use modules::{Config, Current, Forward, Given, NsRef, Used, VARIABLE};
-use modules::{Env, Merged, Module, Shown, Waiting};
+use modules::{Env, Merged, Module, Shown, UNKNOWN, Waiting};
 pub use recorder::{Note, Record, Recorder};
 use results::Results;
 pub use results::Running;
@@ -32,6 +32,10 @@ pub struct Vars {
     results: Results,
     pub recorder: Recorder,
     all: Vec<Module>,
+    /// The modules by the string id of their path.
+    by_path: Table<u32, u32>,
+    /// Whether some module has more than one environment.
+    imports_with_modules: bool,
     envs: Vec<Env>,
     /// The environment of the running code.
     pub current: Current,
@@ -51,6 +55,11 @@ pub struct Vars {
     /// Whether anything but namespaces brings members of others in sight.
     any_stars: bool,
     merged: Merged,
+    /// By kind of member and slot of the module that lacks it: the slot that
+    /// others supply, NONE or UNKNOWN, and the stamp of the environment for
+    /// which that is right.
+    found: [Vec<(u32, u32)>; 3],
+    stamps: u32,
     /// The modules that wait while another one loads.
     waiting: Vec<Waiting>,
 }
@@ -79,6 +88,10 @@ impl Vars {
     pub fn variable(&mut self, v: &Values, slot: u32) -> R<V> {
         let value = self.read(slot);
         if value.is_undef() && self.any_stars {
+            let known = self.quick_star(Member::Var, slot);
+            if known < UNKNOWN {
+                return Ok(self.read(known));
+            }
             if let Some(found) = self.star_slot(v, slot)? {
                 return Ok(self.read(found));
             }
@@ -171,7 +184,10 @@ impl Vars {
             self.note_callable(member, sym, slot);
         }
         if id == NONE && self.any_stars {
-            let found = self.star(v, member, sym, slot)?;
+            let found = match self.quick_star(member, slot) {
+                UNKNOWN => self.star(v, member, sym, slot)?,
+                found => Some(found).filter(|&s| s != NONE),
+            };
             if let Some(slot) = found.filter(|_| self.recorder.on) {
                 self.note_callable(member, sym, slot);
             }

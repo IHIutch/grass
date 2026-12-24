@@ -147,7 +147,7 @@ impl Passed {
     }
 }
 
-const UNKNOWN: u32 = NONE - 1;
+pub(super) const UNKNOWN: u32 = NONE - 1;
 
 /// A member that a file forwards, under the name that its users see.
 #[derive(Clone, Copy)]
@@ -177,9 +177,9 @@ pub(super) struct Env {
     imports: bool,
     /// The places of its `@forward`s.
     rules: Vec<Span>,
-    /// Per own slot and kind of member: the slot that others supply, NONE, or
-    /// UNKNOWN.
-    found: [Vec<u32>; 3],
+    /// Tells what `Vars::found` has for this environment. It is another one as
+    /// soon as others may supply other members.
+    stamp: u32,
 }
 
 impl Env {
@@ -246,6 +246,7 @@ impl Vars {
         let module = self.all.len() as u32;
         let env = self.new_env(module);
         self.all.push(Module { path, env, config_of: config.of, ..Module::default() });
+        self.by_path.entry(path).or_insert(module);
         self.waiting.push(Waiting {
             now: std::mem::replace(&mut self.now, module),
             config: std::mem::replace(&mut self.config, config),
@@ -255,7 +256,9 @@ impl Vars {
 
     /// Makes an environment for code of `module`, such as a file it imports.
     pub fn new_env(&mut self, module: u32) -> u32 {
-        store(&mut self.envs, Env { module, ..Env::default() })
+        self.imports_with_modules |= (module as usize) < self.all.len();
+        self.stamps += 1;
+        store(&mut self.envs, Env { module, stamp: self.stamps, ..Env::default() })
     }
 
     pub fn module_of(&self, env: u32) -> u32 {
@@ -304,13 +307,13 @@ impl Vars {
     /// The module of a path, if it was loaded before. That is an error if
     /// `config` asks for something else.
     pub fn loaded(&self, path: u32, config: &Config) -> R<Option<u32>> {
-        let Some(at) = self.all.iter().position(|m| m.path == path) else { return Ok(None) };
-        let m = &self.all[at];
-        let clash = |c: &Given| self.is_configurable(at as u32, c.sym);
+        let Some(&at) = self.by_path.get(&path) else { return Ok(None) };
+        let m = &self.all[at as usize];
+        let clash = |c: &Given| self.is_configurable(at, c.sym);
         if !config.implicit && config.of != m.config_of && config.values.iter().any(clash) {
             return error("This module was already loaded, so it can't be configured using \"with\".");
         }
-        Ok(Some(at as u32))
+        Ok(Some(at))
     }
 
     /// Lets the running module use another one; `ns` is NONE for `as *`.
@@ -340,8 +343,12 @@ impl Vars {
 
     /// Others may supply other members to this module now.
     fn forget_found(&mut self, module: u32) {
-        for env in self.envs.iter_mut().filter(|env| env.module == module) {
-            env.found.iter_mut().for_each(Vec::clear);
+        // Only files that modules import have environments of their own.
+        let own = self.all[module as usize].env as usize;
+        let all = if self.imports_with_modules { 0..self.envs.len() } else { own..own + 1 };
+        for env in self.envs[all].iter_mut().filter(|env| env.module == module) {
+            self.stamps += 1;
+            env.stamp = self.stamps;
         }
     }
 
@@ -379,7 +386,8 @@ impl Vars {
     /// Starts to run such a file, which has the environment `env`.
     pub fn start_import(&mut self, env: u32, config: Option<Config>) -> Importing {
         let module = self.envs[env as usize].module;
-        self.envs[env as usize] = Env { module, ..Env::default() };
+        self.stamps += 1;
+        self.envs[env as usize] = Env { module, stamp: self.stamps, ..Env::default() };
         let nested = self.current.nested;
         Importing {
             config: config.map(|config| std::mem::replace(&mut self.config, config)),
@@ -724,6 +732,21 @@ impl Vars {
         }
     }
 
+    /// What `star` found for the running code, NONE for nothing, or UNKNOWN.
+    #[inline(always)]
+    fn found_before(&self, member: Member, slot: u32) -> u32 {
+        match self.found[member as usize].get(slot as usize) {
+            Some(&(stamp, found)) if stamp == self.envs[self.current.env as usize].stamp => found,
+            _ => UNKNOWN,
+        }
+    }
+
+    /// The same for `star` as a whole, which looks in blocks first.
+    #[inline(always)]
+    pub(super) fn quick_star(&self, member: Member, slot: u32) -> u32 {
+        if self.current.nested == NONE { self.found_before(member, slot) } else { UNKNOWN }
+    }
+
     /// The slot that another module supplies for a name that the running code
     /// can use without a namespace, but which its own module does not define.
     #[cold]
@@ -732,7 +755,7 @@ impl Vars {
             return Ok(Some(found));
         }
         let env = self.current.env as usize;
-        let known = self.envs[env].found[member as usize].get(slot as usize).copied().unwrap_or(UNKNOWN);
+        let known = self.found_before(member, slot);
         if known != UNKNOWN {
             return Ok(Some(known).filter(|&s| s != NONE));
         }
@@ -762,11 +785,11 @@ impl Vars {
         }
         // A variable may still come to exist.
         if found != NONE || member != Member::Var {
-            let table = &mut self.envs[env].found[member as usize];
+            let table = &mut self.found[member as usize];
             if table.len() <= slot as usize {
-                table.resize(slot as usize + 64, UNKNOWN);
+                table.resize(slot as usize * 2 + 64, (0, UNKNOWN));
             }
-            table[slot as usize] = found;
+            table[slot as usize] = (self.envs[env].stamp, found);
         }
         Ok(Some(found).filter(|&s| s != NONE))
     }
