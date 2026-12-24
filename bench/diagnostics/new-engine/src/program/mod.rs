@@ -5,4 +5,4 @@ mod ast;
 mod parse;
 
 pub use ast::*;
-pub use parse::Parser;
+pub use parse::{End, Parser, Whole};

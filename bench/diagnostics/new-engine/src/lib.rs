@@ -72,6 +72,78 @@ pub struct Failure {
     pub messages: Vec<String>,
 }
 
+/// What a compile that `watch` ran did.
+#[derive(Default)]
+pub struct Work {
+    /// Why it started from nothing, or None if it used what the last one did.
+    pub whole: Option<&'static str>,
+    /// The statements at the top level of files, and how many of them ran.
+    pub statements: usize,
+    pub ran: usize,
+}
+
+/// Files with their new text.
+pub type Edits = Vec<(String, Vec<u8>)>;
+
+/// Compiles `entry` again and again. `next` gets each result, and returns the
+/// files that were edited since, or None to stop.
+pub fn watch(
+    tree: &FileTree,
+    entry: &str,
+    options: &Options,
+    next: &mut dyn FnMut(Result<Output, Failure>, Work) -> Option<Edits>,
+) {
+    let mut tree = std::borrow::Cow::Borrowed(tree);
+    let mut whole = "the first compile";
+    let host = host::Host::new(options.functions, options.importers);
+    let mut track = if options.source_map { engine::Track::Rules } else { engine::Track::None };
+    loop {
+        let bump = values::Bump::default();
+        let mut engine = engine::Engine::new(&tree, options, &host, track, &bump);
+        engine.record();
+        let result = engine.compile(entry, None);
+        if engine.missed() {
+            track = engine::Track::All;
+            continue;
+        }
+        let mut edits = Edits::new();
+        match result {
+            Ok(done) => {
+                let mut done = done;
+                let mut lost = Some(whole);
+                loop {
+                    let (statements, ran) = engine.counts();
+                    let messages = engine.messages(true);
+                    let output = Output { css: done.0, map: done.1.map(|map| engine.source_map(map)), messages };
+                    let Some(more) = next(Ok(output), Work { whole: lost, statements, ran }) else { return };
+                    edits.extend(more.iter().cloned());
+                    match engine.again(&more) {
+                        Ok(again) => (done, lost) = (again, None),
+                        Err(reason) => {
+                            whole = reason;
+                            break;
+                        }
+                    }
+                }
+            }
+            Err(_) => {
+                // Only a whole compile without a recorder says what is wrong.
+                let Some(more) =
+                    next(compile(&tree, entry, options), Work { whole: Some("an error"), ..Work::default() })
+                else {
+                    return;
+                };
+                edits.extend(more);
+                whole = "an error";
+            }
+        }
+        drop(engine);
+        for (path, bytes) in edits {
+            tree.to_mut().insert(path, bytes);
+        }
+    }
+}
+
 /// Compiles `entry` to CSS.
 pub fn compile(tree: &FileTree, entry: &str, options: &Options) -> Result<Output, Failure> {
     let host = host::Host::new(options.functions, options.importers);

@@ -1,0 +1,20 @@
+Bootstrap | value | _buttons.scss | display: inline-block; | display: inline-flex;
+Bootstrap | rule | _card.scss | | .card-note {\n  margin: 0 auto;\n}\n
+Bootstrap | shared | _variables.scss | $spacer: 1rem !default; | $spacer: 1.125rem !default;
+Bootstrap | entry | bootstrap.scss | | .site-footer {\n  color: $primary;\n}\n
+Bulma | value | sass/components/card.scss | max-width: 100%; | max-width: 90%;
+Bulma | rule | sass/components/menu.scss | | .menu-note {\n  margin: 0 auto;\n}\n
+Bulma | shared | sass/utilities/initial-variables.scss | $block-spacing: 1.5rem | $block-spacing: 1.25rem
+Bulma | entry | bulma.scss | | .site-footer {\n  color: red;\n}\n
+USWDS | value | packages/usa-card/src/styles/_usa-card.scss | "align-stretch" | "align-start"
+USWDS | rule | packages/usa-tag/src/styles/_usa-tag.scss | | .usa-tag-note {\n  margin: 0 auto;\n}\n
+USWDS | shared | packages/uswds-core/src/styles/settings/_settings-spacing.scss | $theme-site-margins-width: 4 | $theme-site-margins-width: 3
+USWDS | entry | packages/uswds/_index.scss | | .site-footer {\n  color: red;\n}\n
+Font-Awesome | value | scss/_sizing.scss | $i * 1em | $i * 1.1em
+Font-Awesome | rule | scss/_list.scss | | .fa-note {\n  margin: 0 auto;\n}\n
+Font-Awesome | shared | scss/_variables.scss | : fa !default; | : ic !default;
+Font-Awesome | entry | scss/fontawesome.scss | | .site-footer {\n  color: red;\n}\n
+Reveal.js | value | css/layout.scss | margin: auto; | margin: 0 auto;
+Reveal.js | rule | css/layout.scss | | .r-note {\n  margin: 0 auto;\n}\n
+Reveal.js | shared | css/reveal.scss | $controlArrowSize: 3.6em; | $controlArrowSize: 3.5em;
+Reveal.js | entry | css/reveal.scss | | .site-footer {\n  color: red;\n}\n

@@ -193,24 +193,20 @@ impl Out {
         self.nodes[node as usize].last
     }
 
-    /// Gives the first root these children.
-    pub fn arrange(&mut self, order: &[u32]) {
-        let mut next = NONE;
-        for &id in order.iter().rev() {
-            self.nodes[id as usize].next = next;
-            next = id;
-        }
-        self.nodes[ROOT as usize].first = next;
-        self.nodes[ROOT as usize].last = order.last().copied().unwrap_or(NONE);
-    }
-
-    /// Gives rules new selectors.
-    pub fn change(&mut self, changed: &Changed) {
+    /// Gives rules new selectors. Returns those that got another one, with the
+    /// one before that.
+    pub fn change(&mut self, changed: &Changed) -> Vec<(u32, u32)> {
+        let mut before = Vec::new();
         for i in 0..self.nodes.len() {
             if self.nodes[i].kind == Kind::Rule {
-                self.nodes[i].a = self.selector(i as u32, changed);
+                let new = self.selector(i as u32, changed);
+                let old = std::mem::replace(&mut self.nodes[i].a, new);
+                if old != new {
+                    before.push((i as u32, old));
+                }
             }
         }
+        before
     }
 
     /// The selector of a rule after these changes.

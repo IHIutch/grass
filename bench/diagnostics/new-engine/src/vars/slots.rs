@@ -23,8 +23,10 @@ impl Member {
 
 struct Global {
     value: V,
-    /// Goes up when the value changes.
-    version: u32,
+    /// Whether it ever had one.
+    held: bool,
+    /// Where the value was written, for `engine::origins`.
+    origin: u32,
     module: u32,
     name: u32,
 }
@@ -61,7 +63,7 @@ impl Slots {
                 _ => callables.len(),
             } as u32;
             match member {
-                Member::Var => self.globals.push(Global { value: V::Undef, version: 0, module, name }),
+                Member::Var => self.globals.push(Global { value: V::Undef, held: false, origin: NONE, module, name }),
                 _ => callables.push(NONE),
             }
             if self.members.len() <= module as usize {
@@ -144,9 +146,12 @@ impl Slots {
         }
     }
 
-    /// Changes whenever the value of the variable does.
-    pub fn version(&self, slot: u32) -> u32 {
-        self.globals[slot as usize].version
+    pub fn origin(&self, slot: u32) -> u32 {
+        self.globals[slot as usize].origin
+    }
+
+    pub fn set_origin(&mut self, slot: u32, origin: u32) {
+        self.globals[slot as usize].origin = origin;
     }
 
     pub fn value(&self, slot: u32) -> V {
@@ -155,12 +160,9 @@ impl Slots {
 
     pub fn set(&mut self, slot: u32, v: V) {
         let global = &mut self.globals[slot as usize];
-        if global.value != v {
-            if global.version == 0 {
-                self.order.push((Member::Var, slot));
-            }
-            global.value = v;
-            global.version += 1;
+        if !v.is_undef() && !std::mem::replace(&mut global.held, true) {
+            self.order.push((Member::Var, slot));
         }
+        global.value = v;
     }
 }

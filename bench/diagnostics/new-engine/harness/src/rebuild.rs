@@ -1,0 +1,216 @@
+//! Compiles projects again after an edit: how long that takes, and whether it
+//! gives the same as a whole compile.
+
+use std::time::Instant;
+
+use crate::{Input, Mode, edits, projects, usage};
+use new_engine::{Failure, FileTree, Options, Output, Work};
+
+fn same(a: &Result<Output, Failure>, b: &Result<Output, Failure>) -> Result<(), &'static str> {
+    match (a, b) {
+        (Ok(a), Ok(b)) if a.css != b.css => Err("CSS"),
+        (Ok(a), Ok(b)) if a.messages != b.messages => Err("messages"),
+        (Ok(a), Ok(b)) => {
+            let map = |o: &Output| o.map.as_ref().map(|m| (m.sources.clone(), m.mappings.clone()));
+            if map(a) == map(b) { Ok(()) } else { Err("map") }
+        }
+        (Err(a), Err(b)) if (&a.text, &a.messages) == (&b.text, &b.messages) => Ok(()),
+        _ => Err("result"),
+    }
+}
+
+fn median(times: &mut [f64]) -> f64 {
+    times.sort_by(f64::total_cmp);
+    times[times.len() / 2]
+}
+
+/// Prints what a session keeps after the first compile, and what each edit
+/// adds. Only right for the first project of a process.
+fn memory(tree: &FileTree, entry: &str, options: &Options, edit: &edits::Edit, rounds: usize) {
+    let before = usage().ri_phys_footprint;
+    let (mut round, mut first) = (0, 0);
+    new_engine::watch(tree, entry, options, &mut |result, _| {
+        drop(result);
+        let now = usage().ri_phys_footprint;
+        if round == 0 {
+            first = now;
+        }
+        if round == rounds {
+            let kib = |bytes: u64| bytes as f64 / 1024.0;
+            println!(
+                "keeps {:.1} MiB, and {:.0} KiB more for each edit",
+                kib(first - before) / 1024.0,
+                kib(now.saturating_sub(first)) / rounds as f64
+            );
+            return None;
+        }
+        round += 1;
+        let text = if round % 2 == 1 { &edit.after } else { &edit.before };
+        Some(vec![(edit.path.clone(), text.clone().into_bytes())])
+    });
+}
+
+/// Prints a line for each edit: a whole compile, the first one of a session, one
+/// after the edit, and how many of the statements ran in that.
+/// With `pause` each of these comes after half a second in which nothing runs.
+pub fn time(root: &std::path::Path, filter: &str, mode: Mode, rounds: usize, pause: bool) {
+    let wait = || {
+        if pause {
+            std::thread::sleep(std::time::Duration::from_millis(500));
+        }
+    };
+    println!("project edit | whole ms | first ms | again ms | ran of | same");
+    for job in projects::jobs(root, ", expanded").iter().filter(|job| job.name.contains(filter)) {
+        let mut input = Input { mode, ..Input::default() };
+        job.load(&mut input);
+        let edits = edits::of(job);
+        if let Some(edit) = edits.first() {
+            input.with_options(|tree, entry, options| memory(tree, entry, options, edit, rounds));
+        }
+        for edit in edits {
+            input.with_options(|tree, entry, options| {
+                let mut edited = tree.clone();
+                edited.insert(edit.path.clone(), edit.after.clone().into_bytes());
+                let both = [&edit.before, &edit.after].map(|text| vec![(edit.path.clone(), text.clone().into_bytes())]);
+                let (mut whole, mut first) = (Vec::new(), Vec::new());
+                for _ in 0..rounds {
+                    wait();
+                    let start = Instant::now();
+                    std::hint::black_box(new_engine::compile(&edited, entry, options).is_ok());
+                    whole.push(start.elapsed().as_secs_f64() * 1e3);
+                }
+                for _ in 0..rounds {
+                    wait();
+                    let mut start = Instant::now();
+                    new_engine::watch(tree, entry, options, &mut |_, _| {
+                        first.push(start.elapsed().as_secs_f64() * 1e3);
+                        start = Instant::now();
+                        None
+                    });
+                }
+                let truth = [new_engine::compile(tree, entry, options), new_engine::compile(&edited, entry, options)];
+                let (mut again, mut wrong, mut work) = (Vec::new(), None, Work::default());
+                let (mut round, mut start) = (0, Instant::now());
+                new_engine::watch(tree, entry, options, &mut |result, did| {
+                    let time = start.elapsed().as_secs_f64() * 1e3;
+                    if round % 2 == 1 {
+                        again.push(time);
+                        work = did;
+                    }
+                    if let Err(what) = same(&result, &truth[round % 2]) {
+                        wrong.get_or_insert(what);
+                    }
+                    round += 1;
+                    if round > rounds * 2 {
+                        return None;
+                    }
+                    let edits = both[round % 2].clone();
+                    drop(result);
+                    wait();
+                    start = Instant::now();
+                    Some(edits)
+                });
+                println!(
+                    "{:<13} {:<6} | {:7.3} | {:7.3} | {:7.3} | {:4} of {:4} | {}",
+                    job.name.split(',').next().unwrap(),
+                    edit.kind,
+                    median(&mut whole),
+                    median(&mut first),
+                    median(&mut again),
+                    work.ran,
+                    work.statements,
+                    match (wrong, work.whole) {
+                        (Some(what), _) => format!("OTHER {what}"),
+                        (None, Some(why)) => format!("yes, but a whole compile: {why}"),
+                        _ => "yes".to_owned(),
+                    }
+                );
+            });
+        }
+    }
+}
+
+/// How many sessions share the files of a project.
+const SESSIONS: usize = 24;
+
+/// Makes edits in every file of the projects, in a few long sessions, and says
+/// which did not give what a whole compile gives.
+pub fn everywhere(root: &std::path::Path, filter: &str, mode: Mode) -> bool {
+    let jobs: Vec<_> = projects::jobs(root, ", expanded").into_iter().filter(|j| j.name.contains(filter)).collect();
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let done = std::sync::Mutex::new(vec![Vec::new(); jobs.len()]);
+    let work = || loop {
+        let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let Some(job) = jobs.get(i % jobs.len()).filter(|_| i < SESSIONS * jobs.len()) else { return };
+        let mut input = Input { mode, ..Input::default() };
+        job.load(&mut input);
+        let found = input.with_options(|tree, entry, options| check(&input, tree, entry, options, i / jobs.len()));
+        done.lock().unwrap()[i % jobs.len()].push(found);
+    };
+    std::thread::scope(|scope| {
+        for _ in 0..std::thread::available_parallelism().map_or(4, |n| n.get()) {
+            std::thread::Builder::new().stack_size(64 << 20).spawn_scoped(scope, work).unwrap();
+        }
+    });
+    let mut good = true;
+    for (job, sessions) in jobs.iter().zip(done.into_inner().unwrap()) {
+        let mut all = Found::default();
+        for found in sessions {
+            (all.edits, all.rebuilt, all.ran) =
+                (all.edits + found.edits, all.rebuilt + found.rebuilt, all.ran + found.ran);
+            found.whole.into_iter().for_each(|(why, count)| *all.whole.entry(why).or_default() += count);
+            all.wrong += &found.wrong;
+        }
+        let ran = all.ran as f64 / all.rebuilt.max(1) as f64;
+        let name = job.name.split(',').next().unwrap();
+        println!("{name}: {} edits and back, {} rebuilt, {ran:.1} statements ran each", all.edits, all.rebuilt);
+        all.whole.iter().for_each(|(why, count)| println!("  {count} whole: {why}"));
+        print!("{}", all.wrong);
+        good &= all.wrong.is_empty();
+    }
+    good
+}
+
+#[derive(Default, Clone)]
+struct Found {
+    edits: usize,
+    rebuilt: usize,
+    ran: usize,
+    whole: std::collections::BTreeMap<&'static str, usize>,
+    wrong: String,
+}
+
+/// Makes the edits of one session, and takes each back.
+fn check(input: &Input, tree: &FileTree, entry: &str, options: &Options, session: usize) -> Found {
+    let compile = |path: &str, text: &str| {
+        let mut tree = tree.clone();
+        tree.insert(path.to_owned(), text.as_bytes().to_vec());
+        new_engine::compile(&tree, entry, options)
+    };
+    let mut files: Vec<_> = input.grass.files.iter().map(|(path, text)| (path.to_str().unwrap(), &text[..])).collect();
+    files.sort();
+    let mine = files.into_iter().skip(session).step_by(SESSIONS);
+    let used = mine.filter(|(path, _)| path.ends_with(".scss") && compile(path, "}").is_err());
+    let edits = edits::everywhere(used);
+    let original = new_engine::compile(tree, entry, options);
+    let mut found = Found { edits: edits.len(), ..Found::default() };
+    // Even ones have the files as they are, odd ones an edit.
+    let mut number = 0;
+    new_engine::watch(tree, entry, options, &mut |result, work| {
+        let edit = edits.get(number / 2);
+        let truth = edit.filter(|_| number % 2 == 1).map(|e| compile(&e.path, &e.after));
+        if let Err(what) = same(&result, truth.as_ref().unwrap_or(&original)) {
+            let last = &edits[(number - 1) / 2];
+            found.wrong += &format!("  OTHER {what}: {} in {}, {}\n", last.kind, last.path, number % 2);
+        }
+        match work.whole {
+            Some("the first compile") => {}
+            Some(why) => *found.whole.entry(why).or_default() += 1,
+            None => (found.ran, found.rebuilt) = (found.ran + work.ran, found.rebuilt + 1),
+        }
+        let text = if number % 2 == 0 { &edit?.after } else { &edit?.before };
+        number += 1;
+        Some(vec![(edit?.path.clone(), text.clone().into_bytes())])
+    });
+    found
+}

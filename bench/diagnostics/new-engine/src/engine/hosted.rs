@@ -19,6 +19,11 @@ pub(super) struct Hosted<'a> {
 }
 
 impl<'a> Hosted<'a> {
+    /// Whether the host has any functions or importers.
+    pub fn any(&self) -> bool {
+        !self.host.functions.is_empty() || !self.host.importers.is_empty()
+    }
+
     pub fn new(host: &'a Host<'a>) -> Self {
         Hosted { host, names: Vec::new(), calls: 0 }
     }

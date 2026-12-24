@@ -16,6 +16,7 @@ use std::collections::VecDeque;
 
 use super::modules::ModuleGraph;
 use super::out::{Kind, Out};
+use super::pieces::Piece;
 use super::sel::*;
 use crate::values::*;
 
@@ -1875,54 +1876,65 @@ impl Extends {
 
     /// The final selector of every rule that these modules extend. Replays their
     /// `@extend`s and rules. If `asked` is one of these, also returns the same as
-    /// `born` for its new selector.
+    /// `born` for its new selector. With `pieces`, only these count.
     pub fn run(
         &self,
         v: &mut Values,
         sels: &mut Sels,
         out: &Out,
+        pieces: &[Piece],
         modules: &ModuleGraph,
         asked: u32,
     ) -> R<(Changed, Vec<Born>)> {
         let mut takes_part = vec![false; modules.upstream.len()];
         modules.users_first.iter().for_each(|&m| takes_part[m] = true);
-        let extends: Vec<Extend> = self.all.iter().filter(|e| takes_part[e.module as usize]).copied().collect();
+        let whole = [Piece { nodes: 0..out.nodes.len() as u32, extends: 0..self.len() }];
+        let pieces = if pieces.is_empty() { &whole } else { pieces };
         let mut x = Extender::new(v, sels, out, &self.nested, Mode::Normal);
         x.stores = modules.upstream.iter().map(|_| Store::default()).collect();
         // Which selector lists mention a target: 0 not yet known, 1 no, 2 yes.
         let (simples, lists) = x.sels.counts();
         let mut known: Vec<u8> = vec![0; lists];
         x.targets = vec![false; simples];
-        extends.iter().for_each(|e| x.targets[x.sels.simple_at(e.target).same as usize] = true);
-        let mut marks = modules.marks.iter().peekable();
-        let (mut now, mut next) = (0, 0);
+        let of = |piece: &Piece| {
+            let all = self.all[piece.extends.start as usize..piece.extends.end as usize].iter();
+            all.filter(|e| takes_part[e.module as usize])
+        };
+        pieces.iter().flat_map(of).for_each(|e| x.targets[x.sels.simple_at(e.target).same as usize] = true);
         let mut index: Table<u32, u32> = Table::default();
-        let end = out.nodes.len() as u32;
-        for i in 0..=extends.len() {
-            let until = extends.get(i).map_or(end, |e| e.at);
-            while next < until {
-                while let Some(&(_, module)) = marks.next_if(|m| m.0 <= next) {
-                    now = module;
+        for piece in pieces {
+            let mut next = piece.nodes.start;
+            let mark = modules.marks.partition_point(|m| m.0 <= next);
+            let mut now = modules.marks[..mark].last().map_or(0, |m| m.1);
+            let mut marks = modules.marks[mark..].iter().peekable();
+            let mut extends = of(piece);
+            loop {
+                let extend = extends.next();
+                let until = extend.map_or(piece.nodes.end, |e| e.at);
+                while next < until {
+                    while let Some(&(_, module)) = marks.next_if(|m| m.0 <= next) {
+                        now = module;
+                    }
+                    let n = out.nodes[next as usize];
+                    if takes_part[now as usize]
+                        && n.kind == Kind::Rule
+                        && n.b == NONE
+                        && mentions(x.sels, n.a, &x.targets, &mut known)
+                    {
+                        x.switch(now);
+                        index.insert(next, x.store.rules.len() as u32);
+                        x.add_rule(next).or_else(|e| x.done(Err(e)))?;
+                    }
+                    next += 1;
                 }
-                let n = out.nodes[next as usize];
-                if takes_part[now as usize]
-                    && n.kind == Kind::Rule
-                    && n.b == NONE
-                    && mentions(x.sels, n.a, &x.targets, &mut known)
-                {
-                    x.switch(now);
-                    index.insert(next, x.store.rules.len() as u32);
-                    x.add_rule(next).or_else(|e| x.done(Err(e)))?;
-                }
-                next += 1;
+                let Some(&extend) = extend else { break };
+                x.switch(extend.module);
+                let extenders = match index.get(&extend.rule) {
+                    Some(&r) => x.store.rules[r as usize].selector.clone(),
+                    None => x.written_at(extend.rule)?,
+                };
+                x.add_extension(extend, &extenders).or_else(|e| x.done(Err(e)))?;
             }
-            let Some(&extend) = extends.get(i) else { break };
-            x.switch(extend.module);
-            let extenders = match index.get(&extend.rule) {
-                Some(&r) => x.store.rules[r as usize].selector.clone(),
-                None => x.written_at(extend.rule)?,
-            };
-            x.add_extension(extend, &extenders).or_else(|e| x.done(Err(e)))?;
         }
         x.step = None;
         let crossed = x.cross_modules(modules, &self.all);

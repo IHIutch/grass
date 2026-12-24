@@ -132,6 +132,31 @@ enum In {
     Function,
 }
 
+/// A file that was parsed.
+pub struct Whole {
+    pub block: Block,
+    /// How many slots its statements need.
+    pub slots: u32,
+    /// What to warn about.
+    pub notices: Vec<Notice>,
+    /// Set for an imported file that uses modules.
+    pub own: Option<Own>,
+    /// Its top-level statements, if anyone asked.
+    pub ends: Vec<End>,
+}
+
+/// Where a statement at the top level of a file starts and ends in the file,
+/// and how many statements of the tree, notices and variables that `!global`
+/// sets there are up to its end.
+#[derive(Clone, Copy)]
+pub struct End {
+    pub start: u32,
+    pub end: u32,
+    pub stmts: u32,
+    pub notices: u32,
+    pub globals: u32,
+}
+
 pub struct Parser<'e, 'a> {
     v: &'e mut Values<'a>,
     ast: &'e mut Ast,
@@ -209,6 +234,10 @@ pub struct Parser<'e, 'a> {
     /// Variables that `!global` sets.
     deep_globals: Vec<u32>,
     notices: Vec<Notice>,
+    /// See `Whole::ends`.
+    ends: Option<Vec<End>>,
+    /// Where the part of the file ends that is parsed.
+    stop: usize,
 }
 
 impl<'e, 'a> Parser<'e, 'a> {
@@ -271,7 +300,33 @@ impl<'e, 'a> Parser<'e, 'a> {
             namespaces: uses.into_iter().map(|(ns, module)| (ns, module, Span(0, 0))).collect(),
             deep_globals: Vec::new(),
             notices: Vec::new(),
+            ends: None,
+            stop: usize::MAX,
         }
+    }
+
+    /// Also asks for the top-level statements.
+    pub fn with_ends(mut self) -> Self {
+        self.ends = Some(Vec::new());
+        self
+    }
+
+    /// Parses statements at the top level of a file that was parsed before with
+    /// another text here. The next one starts at `stop`. `slots` are taken.
+    pub fn region(mut self, from: usize, stop: usize, slots: u32) -> R<Whole> {
+        (self.at, self.stop, self.seen_non_use) = (from, stop, true);
+        (self.frame.next, self.frame.max) = (slots, slots);
+        self.ends = Some(Vec::new());
+        let block = self.statements(true)?;
+        if self.at != stop.min(self.s.len()) || self.indent.on || self.again || self.frame.unshared {
+            return self.err("");
+        }
+        Ok(self.whole(block))
+    }
+
+    fn whole(self, block: Block) -> Whole {
+        let Parser { notices, own, .. } = self;
+        Whole { block, slots: self.frame.max, notices, own, ends: self.ends.unwrap_or_default() }
     }
 
     /// Notes something about `start..end` to warn about.
@@ -280,11 +335,10 @@ impl<'e, 'a> Parser<'e, 'a> {
         self.notices.push(Notice { kind: kind.into(), marks, what });
     }
 
-    /// Parses the file. Returns its statements, the slots they need, what to
-    /// warn about, and whether it is an imported file that uses modules.
-    pub fn file(mut self) -> R<(Block, u32, Vec<Notice>, Option<Own>)> {
+    /// Parses the file.
+    pub fn file(mut self) -> R<Whole> {
         let block = self.whole_file()?;
-        Ok((block, self.frame.max, self.notices, self.own))
+        Ok(self.whole(block))
     }
 
     fn whole_file(&mut self) -> R<Block> {
@@ -301,6 +355,9 @@ impl<'e, 'a> Parser<'e, 'a> {
             self.tmp_spans.clear();
             self.notices.clear();
             self.deep_globals.clear();
+            if let Some(ends) = &mut self.ends {
+                ends.clear();
+            }
             (self.depth, self.flow_only, self.seen_non_use) = (depth, flow, false);
             self.has_own();
             block = self.statements(true);

@@ -32,15 +32,12 @@ pub(super) struct Origins {
     pub missed: bool,
     /// By place in the stack.
     local: Vec<u32>,
-    /// By slot.
-    global: Vec<u32>,
     places: Vec<Span>,
 }
 
 impl Origins {
     pub fn new(track: Track) -> Self {
-        let (local, global, places) = Default::default();
-        Origins { on: track != Track::None, track, missed: false, local, global, places }
+        Origins { on: track != Track::None, track, missed: false, local: Vec::new(), places: Vec::new() }
     }
 
     /// Leaves the rules for a function. Returns what `on` was.
@@ -48,13 +45,10 @@ impl Origins {
         std::mem::replace(&mut self.on, self.track == Track::All)
     }
 
-    /// The origin of what a place on the stack holds, or of a global variable.
-    /// NONE if these are not tracked.
+    /// The origin of what a place on the stack holds. NONE if these are not
+    /// tracked.
     pub fn of_local(&self, at: usize) -> u32 {
         self.local.get(at).copied().unwrap_or(NONE)
-    }
-    pub fn of_global(&self, slot: u32) -> u32 {
-        self.global.get(slot as usize).copied().unwrap_or(NONE)
     }
 
     pub fn of_place(&mut self, place: Span) -> u32 {
@@ -63,7 +57,10 @@ impl Origins {
 
     /// Notes one for a place in the stack.
     pub fn note(&mut self, at: usize, origin: u32) {
-        put_at(&mut self.local, at, origin);
+        if self.local.len() <= at {
+            self.local.resize(at + 1, NONE);
+        }
+        self.local[at] = origin;
     }
 
     /// Copies those of `count` places in the stack.
@@ -72,13 +69,6 @@ impl Origins {
             self.note(to + i, self.local.get(from + i).copied().unwrap_or(NONE));
         }
     }
-}
-
-fn put_at(list: &mut Vec<u32>, at: usize, origin: u32) {
-    if list.len() <= at {
-        list.resize(at + 1, NONE);
-    }
-    list[at] = origin;
 }
 
 impl Engine<'_> {
@@ -102,9 +92,7 @@ impl Engine<'_> {
 
     pub(super) fn note_global_origin(&mut self, slot: u32, origin: u32) {
         if self.origins.track != Track::None {
-            // A function that repeats its result would not do this again.
-            self.vars.impure();
-            put_at(&mut self.origins.global, slot as usize, origin);
+            self.vars.set_origin(slot, origin);
         }
     }
 
@@ -128,15 +116,15 @@ impl Engine<'_> {
             if !self.origins.on {
                 self.origins.missed = true;
             }
-            self.origins.local.get(at)
+            self.origins.of_local(at)
         } else {
             if self.origins.track == Track::None {
                 self.origins.missed = true;
             }
             let slot = self.vars.holder(&self.v, global);
-            self.origins.global.get(slot as usize)
+            self.vars.origin(slot)
         };
-        found.copied().filter(|&origin| origin != NONE).unwrap_or(e)
+        if found == NONE { e } else { found }
     }
 
     pub(super) fn origin_place(&self, origin: u32) -> Span {

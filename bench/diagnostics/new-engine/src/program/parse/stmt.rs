@@ -2,7 +2,7 @@
 
 use super::cursor::*;
 use super::expr::*;
-use super::{ANY, In, Local, LocalCallable, Name, OpenLoop, Parser, Waiting};
+use super::{ANY, End, In, Local, LocalCallable, Name, OpenLoop, Parser, Waiting};
 use crate::program::ast::*;
 use crate::url;
 use crate::values::deprecated::Deprecation;
@@ -340,6 +340,9 @@ impl<'a> Parser<'_, 'a> {
                 }
             }
             let start = self.at;
+            if top && start >= self.stop {
+                break;
+            }
             match self.peek() {
                 0 if self.at >= self.s.len() => {
                     if !top {
@@ -360,8 +363,23 @@ impl<'a> Parser<'_, 'a> {
                 }
                 _ => self.statement(start)?,
             }
+            if top && self.ends.is_some() {
+                self.ends_here(start, mark);
+            }
         }
         Ok(self.block_since(mark))
+    }
+
+    /// Notes the top-level statement that started at `start`.
+    fn ends_here(&mut self, start: usize, mark: usize) {
+        let end = End {
+            start: start as u32,
+            end: self.at as u32,
+            stmts: (self.tmp.len() - mark) as u32,
+            notices: self.notices.len() as u32,
+            globals: self.deep_globals.len() as u32,
+        };
+        self.ends.as_mut().unwrap().push(end);
     }
 
     /// The statements that were added since there were `mark` of them.

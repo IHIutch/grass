@@ -7,12 +7,14 @@
 //! holds, `modules` knows who sees what, `results` remembers.
 
 mod modules;
+mod recorder;
 mod results;
 mod slots;
 
 use crate::values::*;
 pub use modules::{Config, Current, Forward, Given, NsRef, Used, VARIABLE};
 use modules::{Env, Merged, Module, Shown, Waiting};
+pub use recorder::{Note, Record, Recorder};
 use results::Results;
 pub use results::Running;
 pub use slots::Member;
@@ -28,6 +30,7 @@ pub struct Vars {
     /// The module and the name of variables for which it may forget that.
     pub forgets: Vec<(u32, u32)>,
     results: Results,
+    pub recorder: Recorder,
     all: Vec<Module>,
     envs: Vec<Env>,
     /// The environment of the running code.
@@ -67,6 +70,7 @@ impl Vars {
     /// The value of a slot. The functions running now depend on it.
     pub fn read(&mut self, slot: u32) -> V {
         self.results.note_read(slot);
+        self.recorder.note(&self.slots, slot);
         self.slots.value(slot)
     }
 
@@ -92,7 +96,54 @@ impl Vars {
 
     pub fn set(&mut self, slot: u32, value: V) {
         self.results.impure();
+        self.recorder.write(slot);
         self.slots.set(slot, value);
+    }
+
+    /// The value of a slot for the recorder itself.
+    pub fn value(&self, slot: u32) -> V {
+        self.slots.value(slot)
+    }
+
+    /// Whether a note is still right.
+    pub fn holds(&self, note: &Note) -> bool {
+        self.recorder.holds(&self.slots, note)
+    }
+
+    /// Gives a variable the value that a statement gave it before.
+    pub fn restore(&mut self, slot: u32, value: V, origin: u32) {
+        self.slots.set(slot, value);
+        self.slots.set_origin(slot, origin);
+    }
+
+    /// Takes a variable away, before the program starts again.
+    pub fn reset(&mut self, slot: u32) {
+        self.restore(slot, V::Undef, NONE);
+    }
+
+    /// The same for functions and mixins.
+    pub fn restore_callable(&mut self, member: Member, slot: u32, id: u32) {
+        self.slots.define(member, slot, id);
+        if member == Member::Function {
+            self.results.forget();
+        }
+    }
+
+    /// Whether everything is in one module.
+    pub fn is_simple(&self) -> bool {
+        self.all.len() == 1 && !self.any_stars
+    }
+
+    /// Where the value of a variable was written, if that is tracked.
+    pub fn origin(&self, slot: u32) -> u32 {
+        self.slots.origin(slot)
+    }
+
+    /// Says it for the value that it is about to get.
+    pub fn set_origin(&mut self, slot: u32, origin: u32) {
+        // A function that repeats its result would not do this again.
+        self.results.impure();
+        self.slots.set_origin(slot, origin);
     }
 
     /// The slot that an assignment to a variable sets: that of a module used
@@ -116,15 +167,42 @@ impl Vars {
     #[inline(always)]
     pub fn callable(&mut self, v: &Values, member: Member, sym: u32, slot: u32) -> R<u32> {
         let id = self.slots.callable(member, slot);
+        if self.recorder.on {
+            self.note_callable(member, sym, slot);
+        }
         if id == NONE && self.any_stars {
             let found = self.star(v, member, sym, slot)?;
+            if let Some(slot) = found.filter(|_| self.recorder.on) {
+                self.note_callable(member, sym, slot);
+            }
             return Ok(found.map_or(NONE, |slot| self.slots.callable(member, slot)));
         }
         Ok(id)
     }
 
+    #[inline(never)]
+    fn note_callable(&mut self, member: Member, sym: u32, slot: u32) {
+        let own = crate::values::builtins::BUILTINS.len() as u32 + FIRST_NAME;
+        // An edit of a function with such a name starts from nothing.
+        if member == Member::Function && sym < own {
+            return;
+        }
+        let what = slot | if member == Member::Function { recorder::FUNCTION } else { recorder::MIXIN };
+        self.results.note_read(what);
+        self.recorder.note(&self.slots, what);
+    }
+
+    /// Something was said that repeating the result of the functions running now
+    /// has to say too.
+    pub fn note_said(&mut self, said: u32) {
+        self.results.note_read(said | recorder::SAID);
+    }
+
     pub fn define(&mut self, member: Member, slot: u32, id: u32) -> R<()> {
         self.capture()?;
+        if self.recorder.on {
+            self.recorder.defines.push((member, slot, id));
+        }
         self.slots.define(member, slot, id);
         if member == Member::Function {
             // Results may have used the old one.
@@ -156,11 +234,11 @@ impl Vars {
     /// The result of a call if it is known. Otherwise the call runs until
     /// `leave_function`.
     pub fn enter_function(&mut self, callable: u32, args: &[V]) -> Result<V, Running> {
-        self.results.enter(&self.slots, callable, args)
+        self.results.enter(&self.slots, &mut self.recorder, callable, args)
     }
 
     pub fn leave_function(&mut self, call: Running, result: V) {
-        self.results.leave(&self.slots, call, result);
+        self.results.leave(&self.slots, &self.recorder, call, result);
     }
 
     // ---- modules --------------------------------------------------------

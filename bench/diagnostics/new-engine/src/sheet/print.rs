@@ -7,8 +7,16 @@ use super::sel::{Layout, Sels};
 use crate::files::Sources;
 use crate::values::*;
 
-pub fn print(v: &Values, sels: &Sels, media: &MediaTable, out: &Out, sources: &Sources) -> R<(String, Option<Map>)> {
-    Printer { v, sels, media, out, sources, from: out.map.as_ref(), marks: room(), short: out.short }.print()
+/// Prints the nodes of `order` and what is in them.
+pub fn print(
+    v: &Values,
+    sels: &Sels,
+    media: &MediaTable,
+    out: &Out,
+    order: &[u32],
+    sources: &Sources,
+) -> R<(String, Option<Map>)> {
+    Printer { v, sels, media, out, sources, from: out.map.as_ref(), marks: room(), short: out.short }.print(order)
 }
 
 struct Printer<'e, 'a> {
@@ -25,14 +33,11 @@ struct Printer<'e, 'a> {
 }
 
 impl Printer<'_, '_> {
-    fn print(mut self) -> R<(String, Option<Map>)> {
+    fn print(mut self, order: &[u32]) -> R<(String, Option<Map>)> {
         let mut out = String::with_capacity(self.out.text.len() * 3 / 2 + 1024);
         let mut previous: Option<Node> = None;
-        let mut at = self.out.nodes[0].first;
-        while at != NONE {
-            let id = at;
-            let node = self.out.nodes[at as usize];
-            at = node.next;
+        for &id in order {
+            let node = self.out.nodes[id as usize];
             if !self.visible(&node) {
                 continue;
             }

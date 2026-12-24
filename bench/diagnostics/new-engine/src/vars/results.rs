@@ -1,6 +1,7 @@
 //! The results of function calls, by function and arguments. One is right as
 //! long as the globals that its run read are unchanged.
 
+use super::recorder::Recorder;
 use super::slots::Slots;
 use crate::values::*;
 use std::ops::Range;
@@ -8,7 +9,7 @@ use std::ops::Range;
 struct Entry {
     callable: u32,
     args: Range<usize>,
-    /// The versions of the globals it read.
+    /// The globals it read.
     deps: Range<usize>,
     result: V,
 }
@@ -29,9 +30,9 @@ pub struct Results {
     /// By the hash of function and arguments.
     entries: Table<u64, Entry>,
     args: Vec<V>,
-    /// (global slot, version)
-    deps: Vec<(u32, u32)>,
-    /// Globals read by the functions running now, and where those of the
+    /// Globals and their values. See `Recorder::value`.
+    deps: Vec<(u32, V)>,
+    /// Those read by the functions running now, and where those of the
     /// innermost one start.
     reads: Vec<u32>,
     start: usize,
@@ -52,9 +53,9 @@ impl Results {
     }
 
     /// The functions running now depend on this global.
-    pub fn note_read(&mut self, slot: u32) {
-        if self.running > 0 && !self.reads[self.start..].contains(&slot) {
-            self.reads.push(slot);
+    pub fn note_read(&mut self, what: u32) {
+        if self.running > 0 && !self.reads[self.start..].contains(&what) {
+            self.reads.push(what);
         }
     }
 
@@ -71,17 +72,20 @@ impl Results {
 
     /// The result of a call if it is known. Otherwise the call runs until
     /// `leave`.
-    pub fn enter(&mut self, slots: &Slots, callable: u32, args: &[V]) -> Result<V, Running> {
+    pub fn enter(&mut self, slots: &Slots, seen: &mut Recorder, callable: u32, args: &[V]) -> Result<V, Running> {
         let hash = args.iter().fold(u64::from(callable), |hash, v| mix(hash ^ v.words().0, v.words().1));
         if let Some(entry) = self.entries.get(&hash) {
             let deps = entry.deps.clone();
-            let fresh = |&(slot, version): &(u32, u32)| slots.version(slot) == version;
+            let fresh = |&(what, value): &(u32, V)| seen.value(slots, what) == value;
             if entry.callable == callable
                 && self.args[entry.args.clone()] == *args
                 && self.deps[deps.clone()].iter().all(fresh)
             {
                 let result = entry.result;
-                deps.for_each(|i| self.note_read(self.deps[i].0));
+                for i in deps {
+                    self.note_read(self.deps[i].0);
+                    seen.note(slots, self.deps[i].0);
+                }
                 return Ok(result);
             }
         }
@@ -93,12 +97,12 @@ impl Results {
     }
 
     /// Ends a call and remembers its result, if that is safe.
-    pub fn leave(&mut self, slots: &Slots, call: Running, result: V) {
+    pub fn leave(&mut self, slots: &Slots, seen: &Recorder, call: Running, result: V) {
         self.running -= 1;
         let reads = std::mem::replace(&mut self.start, call.start);
         if self.impure == call.impure {
             let from = self.deps.len();
-            self.deps.extend(self.reads[reads..].iter().map(|&slot| (slot, slots.version(slot))));
+            self.deps.extend(self.reads[reads..].iter().map(|&what| (what, seen.value(slots, what))));
             let entry = Entry { callable: call.callable, args: call.args, deps: from..self.deps.len(), result };
             self.entries.insert(call.hash, entry);
         }

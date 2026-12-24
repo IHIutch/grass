@@ -470,6 +470,27 @@ impl<'a> Values<'a> {
         self.calc_ops[id as usize]
     }
 
+    /// Whether nothing can tell two values apart. False if it is not sure.
+    pub fn identical(&self, a: V, b: V) -> bool {
+        if a == b {
+            return true;
+        }
+        match (a.k(), b.k()) {
+            (K::List(a), K::List(b)) => {
+                let (a, b) = (self.list_at(a), self.list_at(b));
+                (a.len, a.sep, a.brackets, a.keywords) == (b.len, b.sep, b.brackets, b.keywords)
+                    && a.items().iter().zip(b.items()).all(|(&a, &b)| self.identical(a, b))
+            }
+            (K::Map(a), K::Map(b)) => {
+                let (a, b) = (self.map_at(a), self.map_at(b));
+                let same =
+                    |(a, b): (&MapEntry, &MapEntry)| self.identical(a.key, b.key) && self.identical(a.value, b.value);
+                a.len == b.len && a.entries().iter().zip(b.entries()).all(same)
+            }
+            _ => false,
+        }
+    }
+
     // ---- units ----------------------------------------------------------
 
     pub fn unit_parts(&self, unit: u32) -> ComplexUnit {

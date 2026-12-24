@@ -3,23 +3,36 @@
 //! place and the calls that led there.
 
 use super::eval::*;
+use super::watch::Watch;
 use crate::program::*;
 use crate::sheet::{Bogus, BogusPart, Born};
 use crate::values::builtins::Builtin;
 use crate::values::deprecated::{Deprecation, adjacent_compounds, successor, use_instead};
 use crate::values::signatures;
 use crate::values::*;
+use crate::vars::Vars;
 use crate::{Messages, restate};
 
 /// How many warnings of a kind there are before Dart Sass only counts them.
 const LIMIT: u32 = 5;
 
+/// In `Say::number`: it has to be said again.
+const GONE: u32 = NONE - 1;
+
 /// What was said, and what a warning must not say again.
 pub(super) struct Said {
     pub texts: Vec<String>,
-    /// The path, start, length and text of warnings. The same place in two
-    /// copies of a file is one place.
-    seen: Table<(u32, u32, u32, u64), ()>,
+    /// The path, start, length and text of warnings, and a number for each. The
+    /// same place in two copies of a file is one place.
+    seen: Table<(u32, u32, u32, u64), u32>,
+    count: u32,
+    /// What the running statement said, if that is recorded. See `watch`.
+    pub said: Vec<Say>,
+    /// The number of that statement, and that of the last one for each warning.
+    unit: u32,
+    units: Vec<u32>,
+    /// Calls that took a shortcut since because of what they said.
+    spent: Vec<u32>,
     counts: [u32; Deprecation::COUNT],
     limit: u32,
     /// Where the parts of the selectors of some rules were written, by node.
@@ -28,12 +41,92 @@ pub(super) struct Said {
     extenders: Vec<OpenRule>,
 }
 
+/// A message as the statement that said it has to repeat it.
+pub(super) struct Say {
+    /// NONE if it is always repeated.
+    pub number: u32,
+    pub kind: Option<Deprecation>,
+    /// If there was a reason to make one.
+    pub text: Option<String>,
+    /// Whether the result of a function brought it along.
+    pub repeated: bool,
+}
+
 impl Said {
+    /// Another statement starts, which has to say everything itself.
+    pub fn start_unit(&mut self, ast: &mut Ast) {
+        self.unit += 1;
+        for id in self.spent.drain(..) {
+            let call = &mut ast.calls[id as usize];
+            (call.fresh, call.quick) = (true, Quick::No);
+        }
+    }
+
+    pub fn start_again(&mut self, heard: &mut [bool]) {
+        heard.fill(false);
+        self.counts = [0; Deprecation::COUNT];
+        self.texts.clear();
+    }
+
+    /// Whether everything is known that a statement has to say now.
+    pub fn can_repeat(&self, vars: &Vars, said: &[Say]) -> bool {
+        if said.is_empty() {
+            return true;
+        }
+        let mut counts = self.counts;
+        said.iter().all(|say| {
+            if say.number == GONE || say.number != NONE && vars.recorder.heard[say.number as usize] {
+                return say.number != GONE;
+            }
+            let shown = say.kind.is_none_or(|kind| {
+                counts[kind as usize] += 1;
+                counts[kind as usize] <= self.limit
+            });
+            !say.repeated && (say.text.is_some() || !shown)
+        })
+    }
+
+    pub fn repeat(&mut self, heard: &mut [bool], said: &[Say]) {
+        for say in said {
+            if say.number != NONE && std::mem::replace(&mut heard[say.number as usize], true) {
+                continue;
+            }
+            let shown = say.kind.is_none_or(|kind| {
+                self.counts[kind as usize] += 1;
+                self.counts[kind as usize] <= self.limit
+            });
+            if let Some(text) = say.text.as_ref().filter(|_| shown) {
+                self.texts.push(text.clone());
+            }
+        }
+    }
+
+    /// What was said about places in a file that was edited does not count any
+    /// more.
+    pub fn forget(&mut self, shown: &str, path: u32, watch: &mut Option<Box<Watch>>) {
+        let mut gone = vec![false; self.count as usize];
+        self.seen.retain(|key, number| {
+            gone[*number as usize] = key.0 == path;
+            key.0 != path
+        });
+        for say in watch.as_mut().unwrap().said() {
+            let mentions = say.text.as_ref().is_some_and(|text| text.contains(shown));
+            if mentions || say.number < GONE && gone[say.number as usize] {
+                say.number = GONE;
+            }
+        }
+    }
+
     pub fn new(messages: Messages) -> Self {
         let limit = if messages == Messages::All { u32::MAX } else { LIMIT };
         Said {
             texts: Vec::new(),
             seen: Table::default(),
+            count: 0,
+            said: Vec::new(),
+            unit: 0,
+            units: Vec::new(),
+            spent: Vec::new(),
             counts: [0; Deprecation::COUNT],
             limit,
             places: Vec::new(),
@@ -66,7 +159,7 @@ impl Engine<'_> {
         }
         let trace = self.trace(Some(&Place::Source(at)));
         let trace = self.style.trace(&self.v, &self.files.sources, &trace, "    ");
-        self.said.texts.push(format!("WARNING: {text}{trace}\n"));
+        self.say_always(format!("WARNING: {text}{trace}\n"));
     }
 
     /// The same for a `@debug`.
@@ -80,7 +173,14 @@ impl Engine<'_> {
             }
         };
         let line = self.style.line(&self.v, &self.files.sources, at);
-        self.said.texts.push(format!("{line} DEBUG: {text}"));
+        self.say_always(format!("{line} DEBUG: {text}"));
+    }
+
+    fn say_always(&mut self, text: String) {
+        if self.vars.recorder.on {
+            self.said.said.push(Say { number: NONE, kind: None, text: Some(text.clone()), repeated: false });
+        }
+        self.said.texts.push(text);
     }
 
     /// Warns about a place, unless the same was said about it before. `id`
@@ -92,13 +192,34 @@ impl Engine<'_> {
             return;
         };
         let (path, _, start) = self.files.sources.find(span.0);
-        if !self.v.tell || self.said.seen.insert((path, start as u32, span.1 - span.0, id), ()).is_some() {
+        if !self.v.tell {
+            return;
+        }
+        let new = self.said.count;
+        let number = *self.said.seen.entry((path, start as u32, span.1 - span.0, id)).or_insert(new);
+        self.said.count += u32::from(number == new);
+        let mut say = None;
+        if self.vars.recorder.on {
+            self.vars.note_said(number);
+            self.said.units.resize(self.said.count as usize, 0);
+            if std::mem::replace(&mut self.said.units[number as usize], self.said.unit) != self.said.unit {
+                self.said.said.push(Say { number, kind, text: None, repeated: false });
+                say = Some(self.said.said.len() - 1);
+            }
+            self.vars.recorder.heard.resize(self.said.count as usize, false);
+            if std::mem::replace(&mut self.vars.recorder.heard[number as usize], true) {
+                return;
+            }
+        } else if number != new {
             return;
         }
         let Some(title) = self.title(kind) else { return };
         let source = self.style.highlight(&self.v, &self.files.sources, &marks);
         let trace = self.style.trace(&self.v, &self.files.sources, &self.trace(Some(&marks.place)), "    ");
         let text = format!("{title}: {}\n\n{source}{trace}\n", text(self));
+        if let Some(say) = say {
+            self.said.said[say].text = Some(text.clone());
+        }
         self.said.texts.push(text);
     }
 
@@ -115,6 +236,7 @@ impl Engine<'_> {
     /// while it reads, each time and without the calls that led there.
     pub(super) fn say_adjacent(&mut self, text: u32, sel: Tpl, i: u32) {
         for (apart, place) in self.sheet.take_adjacent() {
+            self.vars.recorder.lost = Some("a warning about compound selectors without space");
             let (kind, message) = adjacent_compounds(&apart);
             let Some(title) = self.title(kind) else { continue };
             let span = self.source_of(self.v.text(text), place, sel, i);
@@ -154,12 +276,15 @@ impl Engine<'_> {
         let c = &mut self.ast.calls[id as usize];
         c.fresh = false;
         c.quick = c.then;
+        if self.vars.recorder.on {
+            self.said.spent.push(id);
+        }
         self.say_global(b, count, names, call);
     }
 
     /// Passes on what the parser noticed in a file that is about to run.
-    pub(super) fn say_notices(&mut self, notices: Vec<Notice>) {
-        for Notice { kind, marks, what } in notices {
+    pub(super) fn say_notices(&mut self, notices: &[Notice]) {
+        for &Notice { kind, ref marks, what } in notices {
             self.say(kind, marks.clone(), 2, |engine| {
                 let source = |span: Span| restate::expression(engine.files.sources.text(span));
                 match (what, &marks.place) {
@@ -383,6 +508,7 @@ impl Engine<'_> {
     }
 
     fn say_extender(&mut self, rule: u32, at: Span) -> R<()> {
+        self.vars.recorder.lost = Some("a warning about combinators");
         for BogusPart { text, kind, born } in self.sheet.bogus_extenders(&mut self.v, rule)? {
             let how = if kind == Bogus::Useless { "can't" } else { "shouldn't" };
             let marks = Marks::with(

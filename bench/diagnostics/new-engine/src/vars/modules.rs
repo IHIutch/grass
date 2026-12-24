@@ -410,9 +410,12 @@ impl Vars {
 
     /// The configuration for a file with `@forward`: all variables in sight,
     /// where `locals` come first.
-    pub fn implicit_config(&mut self, mut locals: Vec<Given>, origin: impl Fn(u32) -> u32) -> R<Config> {
+    pub fn implicit_config(&mut self, mut locals: Vec<Given>) -> R<Config> {
         let module = self.now;
-        let given = |sym, slot| Given { sym, value: self.slots.value(slot), at: Span(0, 0), origin: origin(slot) };
+        let given = |sym, slot| {
+            let (value, origin) = (self.slots.value(slot), self.slots.origin(slot));
+            Given { sym, value, at: Span(0, 0), origin }
+        };
         let mut others = Vec::new();
         if let Some(list) = self.nested.get(self.current.nested as usize) {
             others
@@ -503,6 +506,11 @@ impl Vars {
         Config { of: self.configs, passed_from: None, at: Some(at), implicit: false, values }
     }
 
+    /// A statement runs again that took these values.
+    pub fn set_config(&mut self, values: Vec<Given>) {
+        self.config = Config { implicit: true, values, ..Config::default() };
+    }
+
     pub fn allow_config(&mut self, module: u32, sym: u32) {
         self.all[module as usize].configurable.push(sym);
     }
@@ -520,7 +528,11 @@ impl Vars {
     pub fn take_configured(&mut self, slot: u32) -> Option<(V, u32)> {
         let sym = self.slots.variable_name(slot).1;
         let at = self.config.values.iter().position(|c| c.sym == sym)?;
-        let Given { value, origin, .. } = self.config.values.remove(at);
+        let given = self.config.values.remove(at);
+        if self.recorder.on {
+            self.recorder.taken.push(given);
+        }
+        let Given { value, origin, .. } = given;
         (!matches!(value.k(), K::Null)).then_some((value, origin))
     }
 
@@ -774,7 +786,13 @@ impl Vars {
             // Dart Sass now remembers that the name is global.
             return unsupported("!global with a variable that a file forwards in a block");
         }
-        self.passed_on.push((slot, self.current.env));
+        let passed = (slot, self.current.env);
+        if !self.passed_on.contains(&passed) {
+            self.passed_on.push(passed);
+            if self.recorder.again {
+                self.recorder.lost = Some("the first assignment to a variable of a module used with `as *`");
+            }
+        }
         self.settable(found)
     }
 
@@ -782,6 +800,9 @@ impl Vars {
     /// one.
     pub fn is_global(&mut self, slot: u32) -> R<bool> {
         let passed_on = self.passed_on.contains(&(slot, self.current.env));
+        if passed_on {
+            self.recorder.lost = Some("an assignment in flow control to a variable of another module");
+        }
         if passed_on && self.forgets.contains(&self.slots.variable_name(slot)) {
             return unsupported("an assignment in flow control after one to a variable of another module");
         }

@@ -14,9 +14,9 @@ use crate::{Input, Mode, usage};
 /// A directory that gates/expected.mjs wrote.
 pub struct Job {
     directory: PathBuf,
-    name: String,
-    root: PathBuf,
-    entry: PathBuf,
+    pub name: String,
+    pub root: PathBuf,
+    pub entry: PathBuf,
     load: PathBuf,
     compressed: bool,
 }
@@ -36,7 +36,7 @@ impl Job {
         }
     }
 
-    fn file(&self, name: &str) -> String {
+    pub fn file(&self, name: &str) -> String {
         std::fs::read_to_string(self.directory.join(name)).unwrap()
     }
 
@@ -110,7 +110,7 @@ pub fn mappings(map: &str) -> String {
     out
 }
 
-fn jobs(root: &Path, filter: &str) -> Vec<Job> {
+pub fn jobs(root: &Path, filter: &str) -> Vec<Job> {
     let mut jobs: Vec<Job> = std::fs::read_dir(root).unwrap().map(|d| Job::read(d.unwrap().path())).collect();
     jobs.retain(|job| job.name.contains(filter));
     jobs.sort_by(|a, b| a.name.cmp(&b.name));

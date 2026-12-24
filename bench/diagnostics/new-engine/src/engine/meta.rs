@@ -135,6 +135,7 @@ impl<'a> Engine<'a> {
     /// A map of what users of a module see.
     fn members(&mut self, module: V, member: Kind) -> R<V> {
         self.vars.impure();
+        self.vars.recorder.vague = true;
         let module = self.module_of(module, None)?;
         let members = self.vars.members(&mut self.v, module, member);
         let entries: Vec<MapEntry> = members.iter().map(|&(name, v)| self.v.entry(V::Str(true, name), v)).collect();
@@ -334,6 +335,7 @@ impl<'a> Engine<'a> {
 
     /// Loads the module that `caller`, a function or mixin of `sass:meta`, wants.
     fn load_named(&mut self, url: V, with: V, caller: &'static str, at: Span) -> R<u32> {
+        self.vars.recorder.solid = true;
         let (_, url) = string(&self.v, url, "url")?;
         let url = url::normal(self.v.text(url))?;
         let url = self.v.intern(&url);

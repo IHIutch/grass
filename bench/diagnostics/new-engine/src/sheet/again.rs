@@ -12,6 +12,7 @@ impl Sheet {
     /// that is in the braces of `font: { ... }`.
     pub fn print_module(&mut self, v: &mut Values, module: u32, within: bool) -> R<()> {
         let all = self.modules.combined(&self.out, module);
+        self.copied.extend(all.users_first.iter().map(|&m| m as u32));
         self.print_combined(v, all, within)
     }
 
@@ -72,7 +73,7 @@ impl Sheet {
         let mut changed = Changed::default();
         if all.extends {
             let graph = self.modules.graph(all.users_first);
-            changed = self.extends.run(v, &mut self.sels, &self.out, &graph, NONE)?.0;
+            changed = self.extends.run(v, &mut self.sels, &self.out, &[], &graph, NONE)?.0;
         }
         all.nodes.into_iter().try_for_each(|node| self.again(v, node, &changed))
     }

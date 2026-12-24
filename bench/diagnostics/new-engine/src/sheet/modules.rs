@@ -70,6 +70,8 @@ pub struct Modules {
     top: Top,
     /// Modules that wait while another one loads, and their roots.
     waiting: Vec<(u32, Top)>,
+    /// Whether there was an import at a root.
+    imports: bool,
 }
 
 /// CSS that is ready to print: nodes, and the modules they come from as
@@ -83,7 +85,8 @@ pub struct Combined {
 impl Modules {
     /// With the module of the entry file, which is module 0.
     pub fn new() -> Self {
-        Modules { all: vec![Module::new(ROOT)], now: 0, marks: vec![(0, 0)], top: Top::new(ROOT), waiting: Vec::new() }
+        let all = vec![Module::new(ROOT)];
+        Modules { all, now: 0, marks: vec![(0, 0)], top: Top::new(ROOT), waiting: Vec::new(), imports: false }
     }
 
     pub fn now(&self) -> u32 {
@@ -93,6 +96,28 @@ impl Modules {
     /// The root that is being printed to.
     pub fn root(&self) -> u32 {
         self.top.root
+    }
+
+    /// Whether an import waits for its place.
+    pub fn has_late(&self) -> bool {
+        !self.top.late.is_empty()
+    }
+
+    /// Whether there was any import at a root.
+    pub fn has_imports(&self) -> bool {
+        self.imports
+    }
+
+    /// A statement of `module` runs again and prints to `root`.
+    pub fn go_to(&mut self, module: u32, root: u32) {
+        self.now = module;
+        self.top = Top::new(root);
+        self.mark(root, module);
+    }
+
+    /// The module of the entry file ends.
+    pub fn back_to_start(&mut self) {
+        (self.now, self.top) = (0, Top::new(ROOT));
     }
 
     /// Starts the next module, which prints to this root.
@@ -181,6 +206,7 @@ impl Modules {
 
     /// Notes an import at the root. A late one has no place in the tree yet.
     pub fn import(&mut self, node: u32, late: bool) {
+        self.imports = true;
         if late {
             self.top.late.push(node);
         } else {

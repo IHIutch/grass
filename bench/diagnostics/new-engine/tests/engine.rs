@@ -1229,3 +1229,112 @@ fn prints_compressed_css() {
     // A byte order mark takes the place of `@charset`, and one column.
     assert_eq!(run("a { b: \"é\" }"), ("\u{feff}a{b:\"é\"}\n".to_owned(), "CAAA".to_owned()));
 }
+
+/// Makes an edit and takes it back, and compares both with a whole compile.
+/// Returns why one of these started from nothing.
+fn edits(files: &[(&str, &str)], file: &str, from: &str, to: &str) -> Option<&'static str> {
+    let mut tree = FileTree::default();
+    for (path, text) in files {
+        tree.insert(format!("/{path}"), text.as_bytes().to_vec());
+    }
+    let before = files.iter().find(|f| f.0 == file).unwrap().1;
+    assert!(before.contains(from), "{from}");
+    let after = before.replacen(from, to, 1);
+    let mut edited = tree.clone();
+    edited.insert(format!("/{file}"), after.clone().into_bytes());
+    let style = Style { ascii: true, directory: "/".to_owned() };
+    let options = Options { messages: Messages::Some, style, source_map: true, ..Options::default() };
+    let entry = format!("/{}", files[0].0);
+    let show = |result: Result<new_engine::Output, new_engine::Failure>| match result {
+        Ok(o) => (o.css, o.messages, o.map.map(|m| (m.sources, m.mappings))),
+        Err(e) => (e.text, e.messages, None),
+    };
+    let expected = [&tree, &edited].map(|tree| show(compile(tree, &entry, &options)));
+    let (mut round, mut whole) = (0, None);
+    new_engine::watch(&tree, &entry, &options, &mut |result, work| {
+        let result = show(result);
+        assert_eq!(result.0, expected[round % 2].0, "{from:?} -> {to:?} {round}");
+        assert_eq!(result, expected[round % 2], "{from:?} -> {to:?} {round}");
+        if round > 0 {
+            whole = whole.or(work.whole);
+        }
+        round += 1;
+        let text = if round % 2 == 1 { &after } else { before };
+        (round < 5).then(|| vec![(format!("/{file}"), text.as_bytes().to_vec())])
+    });
+    whole
+}
+
+#[test]
+fn compiles_again_after_an_edit() {
+    let modules: &[(&str, &str)] = &[
+        (
+            "a.scss",
+            "@use 'b' with ($size: 3px);\n@use 'c';\n@use 'b' as other;\n.x {\n  width: b.$size;\n  @extend %p;\n}\n\
+             .y { @include c.m; }\n.last { a: b.double(2px); }\n",
+        ),
+        (
+            "_b.scss",
+            "$size: 1px !default;\n$twice: $size * 2;\n@function double($x) {\n  @return $x * 2 + $twice;\n}\n%p {\n  \
+             color: red;\n}\n.b {\n  height: $twice; /* same line */\n}\n",
+        ),
+        (
+            "_c.scss",
+            "@use 'b';\n@use 'sass:map';\n$all: (a: 1, b: b.$size);\n@mixin m($k: b) {\n  z: map.get($all, $k);\n}\n\
+             @each $k, $v in $all {\n  .c-#{$k} {\n    v: $v;\n    w: b.double($v);\n  }\n}\n",
+        ),
+    ];
+    for (file, from, to) in [
+        ("a.scss", "width: b.$size", "width: b.$size + 1"),
+        ("a.scss", "@extend %p;", ""),
+        ("a.scss", ".x {", "/* new */\n.x,\n.z {"),
+        ("a.scss", ".y { @include c.m; }\n", ""),
+        ("a.scss", ".y { @include c.m; }", ".y { @include c.m(a); } @debug 1;"),
+        ("_b.scss", "$size * 2", "$size * 5"),
+        ("_b.scss", "$x * 2", "$x * 7"),
+        ("_b.scss", "color: red", "color: blue"),
+        ("_b.scss", "%p {", ".q %p {"),
+        ("_b.scss", "/* same line */", "\n  /* next line */"),
+        ("_c.scss", "a: 1", "a: 4px"),
+        ("_c.scss", "z: map", "zz: map"),
+        ("_c.scss", ".c-#{$k}", ".d-#{$k}"),
+    ] {
+        assert_eq!(edits(modules, file, from, to), None, "{from} {to}");
+    }
+    let old: &[(&str, &str)] = &[
+        (
+            "a.scss",
+            "$a: 1px;\n@import 'b';\n.x { a: $a; b: $b; }\n$a: 9px;\n.y { a: $a; c: twice($a); }\n@import 'c';\n.z { \
+             @extend .b; }\n",
+        ),
+        (
+            "_b.scss",
+            "$b: $a + 1 !default;\n@function twice($x) {\n  @warn 'twice';\n  @return $x*2/1;\n}\n.b { a: twice($b); }\n\
+             @media (width > $a) {\n  .m { a: b }\n  .n { @extend .m; }\n}\n",
+        ),
+        (
+            "_c.scss",
+            "@if $a == 9px {\n  .nine { d: $b; }\n}\n@mixin m { e: 1 }\n.c { @include m; }\n@mixin m { e: 2 }\n.d { @include m }",
+        ),
+    ];
+    for (file, from, to) in [
+        ("a.scss", "$a: 1px", "$a: 2px"),
+        ("a.scss", "$a: 9px", "$a: 8px"),
+        ("a.scss", "$a: 9px;\n", ""),
+        ("a.scss", ".x {", "$b: 7;\n.x {"),
+        ("a.scss", "@extend .b", "@extend .c"),
+        ("_b.scss", "$x*2", "$x*3"),
+        ("_b.scss", ".b { a", ".b .bb { a"),
+        ("_b.scss", "@warn 'twice';", ""),
+        ("_c.scss", "e: 1", "e: 3"),
+        ("_c.scss", ".d { @include m }", ".d { @include m; }\n"),
+        ("_c.scss", "@mixin m { e: 2 }\n", ""),
+    ] {
+        assert_eq!(edits(old, file, from, to), None, "{from} {to}");
+    }
+    // These start from nothing, and still give the same.
+    edits(old, "_c.scss", ".c {", ".c ");
+    edits(old, "_b.scss", "twice($x)", "abs($x)");
+    edits(modules, "_c.scss", "@use 'b';", "@use 'b' as *;");
+    edits(modules, "a.scss", "$size: 3px", "$size: 4px");
+}

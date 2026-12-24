@@ -7,6 +7,7 @@ use super::hosted::Hosted;
 use super::loops::Loops;
 use super::messages::Said;
 use super::origins::{Origins, Track};
+use super::watch::Watch;
 use crate::files::{FileTree, Files, Syntax};
 use crate::host::Host;
 use crate::program::*;
@@ -107,12 +108,13 @@ pub(super) struct OpenRule {
 /// A file that was parsed in an environment.
 #[derive(Clone, Copy)]
 pub(super) struct Parsed {
-    path: u32,
-    env: u32,
+    pub path: u32,
+    pub env: u32,
     block: Block,
-    slots: u32,
+    pub slots: u32,
     /// Set if it is imported and uses modules.
     own: Option<Own>,
+    pub imported: bool,
 }
 
 pub struct Engine<'a> {
@@ -131,6 +133,8 @@ pub struct Engine<'a> {
     pub(super) hosted: Hosted<'a>,
     /// Set in a run that has to find the places of a clash.
     pub(super) clash: Option<ClashPlaces>,
+    /// Set if another compile may follow.
+    pub(super) watch: Option<Box<Watch>>,
 }
 
 /// The value of a variable, unless it has none.
@@ -183,6 +187,7 @@ impl<'a> Engine<'a> {
             origins: Origins::new(track),
             hosted: Hosted::new(host),
             clash: None,
+            watch: None,
         }
     }
 
@@ -229,22 +234,37 @@ impl<'a> Engine<'a> {
 
     fn run_file(&mut self, id: u32, imported: bool) -> R<()> {
         let env = self.vars.current.env;
-        let known = self.run.parsed.iter().find(|p| p.path == id && p.env == env).copied();
-        let parsed = match known {
-            Some(parsed) => parsed,
+        let known = self.run.parsed.iter().position(|p| p.path == id && p.env == env);
+        let number = match known {
+            Some(number) => number,
             None => {
                 let file = self.files.open(&mut self.v, id)?;
-                let parser =
+                let mut parser =
                     Parser::new(&mut self.v, &mut self.ast, &mut self.vars, &mut self.files, file, env, imported);
-                let (block, slots, notices, own) = parser.file()?;
-                let parsed = Parsed { path: id, env, block, slots, own };
-                self.run.parsed.push(parsed);
-                self.run.notices = notices;
-                parsed
+                if self.watch.is_some() {
+                    parser = parser.with_ends();
+                }
+                let mut whole = parser.file()?;
+                self.run.parsed.push(Parsed {
+                    path: id,
+                    env,
+                    block: whole.block,
+                    slots: whole.slots,
+                    own: whole.own,
+                    imported,
+                });
+                if !self.records() || whole.own.is_some() {
+                    self.run.notices = std::mem::take(&mut whole.notices);
+                }
+                if self.watch.is_some() {
+                    self.note_source(whole);
+                }
+                self.run.parsed.len() - 1
             }
         };
+        let parsed = self.run.parsed[number];
         let notices = std::mem::take(&mut self.run.notices);
-        self.say_notices(notices);
+        self.say_notices(&notices);
         let file = self.switch_file(id);
         let base = self.run.base;
         let new_base = self.run.stack.len();
@@ -252,6 +272,7 @@ impl<'a> Engine<'a> {
         self.run.base = new_base;
         match parsed.own {
             Some(own) => self.import_with_modules(parsed.block, own, None)?,
+            None if self.records() => self.record_file(number)?,
             None => _ = self.exec(parsed.block)?,
         }
         if !self.run.kept.iter().any(|&kept| kept >= new_base) {
@@ -265,7 +286,7 @@ impl<'a> Engine<'a> {
     }
 
     /// Says which file runs now. Returns the one that did.
-    fn switch_file(&mut self, id: u32) -> u32 {
+    pub(super) fn switch_file(&mut self, id: u32) -> u32 {
         self.sheet.plain = id != NONE && self.files.syntax(&self.v, id) == Syntax::Css;
         std::mem::replace(&mut self.run.file, id)
     }
@@ -273,6 +294,7 @@ impl<'a> Engine<'a> {
     /// Runs an imported file that uses modules. `inline` is the `@import` if
     /// that is in a block.
     fn import_with_modules(&mut self, block: Block, own: Own, inline: Option<u32>) -> R<()> {
+        self.vars.recorder.lost = Some("an @import of a file that uses modules");
         let mut config = None;
         if own.forwards {
             let mut locals = Vec::new();
@@ -288,8 +310,7 @@ impl<'a> Engine<'a> {
                     }
                 }
             }
-            let origins = &self.origins;
-            config = Some(self.vars.implicit_config(locals, |slot| origins.of_global(slot))?);
+            config = Some(self.vars.implicit_config(locals)?);
         }
         let before = self.vars.start_import(own.env, config);
         if own.user {
@@ -351,7 +372,11 @@ impl<'a> Engine<'a> {
             return Err(self.at_load(e));
         }
         let notices = std::mem::take(&mut self.ast.inlines[id as usize].notices);
-        self.say_notices(notices);
+        self.say_notices(&notices);
+        if self.watch.is_some() {
+            // Another run has to say them too.
+            self.ast.inlines[id as usize].notices = notices;
+        }
         let file = self.switch_file(path);
         match own {
             Some(own) => self.import_with_modules(body, own, Some(id))?,
@@ -485,7 +510,7 @@ impl<'a> Engine<'a> {
     // ---- statements -----------------------------------------------------
 
     /// Runs statements. True when `@return` ended them.
-    fn exec(&mut self, block: Block) -> R<bool> {
+    pub(super) fn exec(&mut self, block: Block) -> R<bool> {
         for i in block.start..block.start + block.len {
             match self.statement(i) {
                 Ok(false) => {}
@@ -709,6 +734,7 @@ impl<'a> Engine<'a> {
             return unsupported("a callable of a block that runs again, which something refers to or in another place");
         }
         callable.outer = base;
+        self.vars.recorder.lost = Some("a function or mixin in a block");
         self.vars.capture()?;
         self.set_local(slot, V::Func(id));
         Ok(())
@@ -1746,6 +1772,7 @@ impl<'a> Engine<'a> {
             Does::Compute(f) => f(&mut self.v, values),
             Does::Vary(f) => {
                 self.vars.impure();
+                self.vars.recorder.lost = Some("a random value");
                 f(&mut self.v, values)
             }
             Does::Ask(ask) => self.answer(ask, values, at),

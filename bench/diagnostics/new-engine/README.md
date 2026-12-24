@@ -257,6 +257,28 @@ whole compile, a flat syntax tree, numbers for text and selectors, and one buffe
 That was 78% of the gain over Grass on Bootstrap and 63% on Bulma. It is one design, so it cannot be
 copied into Grass in parts.
 
+## Compiling again after an edit
+
+A prototype. `watch` in [src/lib.rs](src/lib.rs) keeps everything that a compile found out. The first
+compile records what each statement at the top level of a file reads, sets, says and prints. After an
+edit only the changed statements are parsed again, and a statement only runs again if something that it
+read is different ([src/engine/watch.rs](src/engine/watch.rs)). `@extend` and printing still do everything.
+
+| CSS only | Whole compile | Recorded | After an edit | After one that many files see | It keeps |
+|---|---:|---:|---:|---:|---:|
+| Bootstrap | 4.3 ms | 4.4 ms | 0.42 ms | 2.3 ms | 4.9 MiB |
+| Bulma | 9.5 ms | 10.0 ms | 0.76 ms | 5.5 ms | 9.6 MiB |
+| USWDS | 22.3 ms | 24.2 ms | 2.2 ms | 3.0 ms | 30.2 MiB |
+| Font Awesome | 1.5 ms | 1.6 ms | 0.12 ms | 0.74 ms | 4.0 MiB |
+| Reveal.js | 0.57 ms | 0.58 ms | 0.04 ms | 0.10 ms | 1.0 MiB |
+
+Half a second after the last compile everything takes longer, and a rebuild is 3 to 5 times faster.
+
+It starts from nothing after an error, and for an edit of `@use`, `@forward`, `@import` or `!global`, for
+files that a block or a mixin loads, for the indented syntax, for `@import` of a file that uses modules
+(four of the fifteen projects), if a module prints something for the first time or no more, and with
+functions or importers of the host. Memory grows by 2 to 300 KiB with each edit.
+
 ## What it leaves out
 
 Nothing is skipped silently. The engine refuses these with an "unsupported" error, so that it does
@@ -323,6 +345,14 @@ gates/bloat.mjs 7 200                          # 200 changes from seed 7; needs 
 ./check.sh && node gates/times.mjs             # the times above (2 min)
 target/release/compare cost --root target/expected   # the instructions above
 ```
+
+```sh
+target/release/compare rebuild --root target/expected             # the edits of gates/edits.txt
+target/release/compare rebuild --root target/expected --edit everywhere --mode map
+```
+
+The second makes 4,900 edits in all files of the projects and takes each back. It compares CSS, warnings and
+source map with those of a whole compile (30 s).
 
 `gates/expected.mjs` asks Dart Sass about the projects in `gates/projects.txt`; `all.sh` runs it the first
 time. `gates/entries` has entry files for two of them. `gates/spec.sh` runs sass-spec alone, and

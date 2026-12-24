@@ -24,7 +24,9 @@
 //!   verbose   the same as messages with all deprecations
 
 mod crash;
+mod edits;
 mod projects;
+mod rebuild;
 mod spec;
 
 use std::{
@@ -152,7 +154,17 @@ impl Input {
         mode: Mode,
         compressed: bool,
     ) -> Result<new_engine::Output, new_engine::Failure> {
-        let options = new_engine::Options {
+        let options = self.options(directory, mode, compressed);
+        new_engine::compile(&self.new, entry.to_str().unwrap(), &options)
+    }
+
+    /// Hands the files, the entry and the options to `f`.
+    fn with_options<T>(&self, f: impl FnOnce(&new_engine::FileTree, &str, &new_engine::Options) -> T) -> T {
+        f(&self.new, &self.entry, &self.options(Path::new(&self.directory), self.mode, self.compressed))
+    }
+
+    fn options(&self, directory: &Path, mode: Mode, compressed: bool) -> new_engine::Options<'_> {
+        new_engine::Options {
             load_paths: &self.load_paths,
             style: new_engine::Style { ascii: true, directory: directory.to_str().unwrap().to_owned() },
             messages: match mode {
@@ -163,8 +175,7 @@ impl Input {
             source_map: mode == Mode::Map,
             compressed,
             ..Default::default()
-        };
-        new_engine::compile(&self.new, entry.to_str().unwrap(), &options)
+        }
     }
 
     fn answer(&self) -> Answer {
@@ -245,6 +256,7 @@ fn main() {
     let what = args.next().expect("mode");
     let (mut a, mut rounds) = ("new".to_owned(), 60usize);
     let (mut root, mut entry, mut job) = (None, String::new(), None);
+    let mut edit = String::new();
     let mut input = Input::default();
     while let Some(flag) = args.next() {
         let value = args.next().expect("value");
@@ -254,6 +266,7 @@ fn main() {
             "--root" => root = Some(value),
             "--entry" => entry = value,
             "--job" => job = Some(value),
+            "--edit" => edit = value,
             "--mode" => {
                 input.mode = match &value[..] {
                     "quiet" => Mode::Quiet,
@@ -269,7 +282,11 @@ fn main() {
         }
     }
     if let Some(job) = job {
-        projects::Job::read(job.into()).load(&mut input);
+        let job = projects::Job::read(job.into());
+        job.load(&mut input);
+        for e in edits::of(&job).iter().filter(|e| e.kind == edit) {
+            input.new.insert(e.path.clone(), e.after.clone().into_bytes());
+        }
     } else {
         let root = std::fs::canonicalize(root.expect("--root")).unwrap();
         if ["spec", "projects"].contains(&&what[..]) {
@@ -280,6 +297,10 @@ fn main() {
             "unpack" => return spec::unpack(&root, Path::new(&entry)),
             "projects" => std::process::exit(i32::from(!projects::run(&root, &entry, a == "first"))),
             "cost" => return projects::cost(&root, &entry),
+            "rebuild" if edit == "everywhere" => {
+                std::process::exit(i32::from(!rebuild::everywhere(&root, &entry, input.mode)))
+            }
+            "rebuild" => return rebuild::time(&root, &entry, input.mode, rounds, a == "pause"),
             "crash" => std::process::exit(i32::from(!crash::run(&root, rounds, entry.parse().expect("a seed")))),
             _ => {}
         }

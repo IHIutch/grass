@@ -15,6 +15,7 @@ mod map;
 mod media;
 mod modules;
 mod out;
+mod pieces;
 mod print;
 mod sel;
 
@@ -29,6 +30,7 @@ pub use map::Map;
 use media::{Media, MediaTable};
 use modules::{Modules, Part};
 use out::{Kind, Out, ROOT};
+pub use pieces::{Before, Chain, Piece, Printed};
 use sel::{Allow, Sels};
 pub use sel::{Bogus, BogusPart, Born, Written, find_name};
 
@@ -67,6 +69,14 @@ pub struct Sheet {
     pub stop: Option<Step>,
     /// Whether the file that runs is plain CSS.
     pub plain: bool,
+    /// All that was printed, or the parts of it that still count.
+    pieces: Vec<Piece>,
+    /// Rules that got another selector at the end, and the one before that.
+    changed: Vec<(u32, u32)>,
+    /// Whether something looked at the `@extend`s so far.
+    pub looked: bool,
+    /// The modules whose CSS a mixin printed again.
+    pub copied: Vec<u32>,
 }
 
 impl Sheet {
@@ -81,6 +91,10 @@ impl Sheet {
             outside: Vec::with_capacity(16),
             stop: None,
             plain: false,
+            pieces: Vec::new(),
+            changed: Vec::new(),
+            looked: false,
+            copied: Vec::new(),
         }
     }
 
@@ -116,11 +130,10 @@ impl Sheet {
         let mut all = self.modules.combined(&self.out, 0);
         if !self.extends.is_empty() {
             let graph = self.modules.graph(std::mem::take(&mut all.users_first));
-            let changed = self.extends.run(v, &mut self.sels, &self.out, &graph, NONE)?.0;
-            self.out.change(&changed);
+            let changed = self.extends.run(v, &mut self.sels, &self.out, &self.pieces, &graph, NONE)?.0;
+            self.changed = self.out.change(&changed);
         }
-        self.out.arrange(&all.nodes);
-        print::print(v, &self.sels, &self.media, &self.out, sources)
+        print::print(v, &self.sels, &self.media, &self.out, &all.nodes, sources)
     }
 
     // ---- blocks ---------------------------------------------------------
@@ -201,8 +214,9 @@ impl Sheet {
     /// The parts of its selector that have combinators in wrong places, after
     /// every `@extend` so far. Nothing if the rule would not be printed anyway.
     pub fn bogus_parts(&mut self, v: &mut Values, rule: u32) -> R<Vec<BogusPart>> {
+        self.looked = true;
         let graph = self.modules.so_far();
-        let (changed, mut born) = self.extends.run(v, &mut self.sels, &self.out, &graph, rule)?;
+        let (changed, mut born) = self.extends.run(v, &mut self.sels, &self.out, &[], &graph, rule)?;
         let sel = self.out.selector(rule, &changed);
         if born.is_empty() {
             born = self.extends.born(v, &mut self.sels, &self.out, rule)?;
@@ -412,8 +426,9 @@ impl Sheet {
             return unsupported("a hidden rule after an at-rule, in or next to an imported file that uses modules");
         }
         // An `@extend` may have revealed a rule by now.
+        self.looked = true;
         let graph = self.modules.so_far();
-        let changed = self.extends.run(v, &mut self.sels, &self.out, &graph, NONE)?.0;
+        let changed = self.extends.run(v, &mut self.sels, &self.out, &[], &graph, NONE)?.0;
         Ok(self.shows_after(node, &|n| !self.sels.sel_invisible(self.out.selector(n, &changed))))
     }
 
@@ -528,7 +543,7 @@ impl Sheet {
     pub fn clash(&mut self, v: &mut Values) -> Option<Box<Error>> {
         (0..self.modules.count()).find_map(|module| {
             let graph = self.modules.graph(vec![module]);
-            self.extends.run(v, &mut self.sels, &self.out, &graph, NONE).err().filter(|e| e.clash.is_some())
+            self.extends.run(v, &mut self.sels, &self.out, &[], &graph, NONE).err().filter(|e| e.clash.is_some())
         })
     }
 

@@ -14,6 +14,7 @@ mod loops;
 mod messages;
 mod meta;
 mod origins;
+mod watch;
 
 pub use eval::Engine;
 pub use origins::Track;
