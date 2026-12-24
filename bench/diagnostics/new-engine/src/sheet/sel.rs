@@ -570,19 +570,9 @@ impl Sels {
             simple.bogus = list.bogus > if text.starts_with(":has(") { Bogus::Leading } else { Bogus::No };
             simple.hidden = if text.starts_with(":not(") { simple.bogus } else { list.hidden };
         }
-        id
-    }
-
-    /// For text that lives as long as the compile. Not for selectors with an
-    /// argument.
-    fn simple_static<'a>(&mut self, v: &mut Values<'a>, text: &'a str, kind: SimpleKind) -> u32 {
-        let id = v.intern_static(text);
-        let id = self.simple_id(id, kind, NONE);
-        if kind == SimpleKind::PseudoElement {
-            // `:before` equals `::before`.
-            if self.simples[id as usize].same == id && !text.starts_with("::") {
-                self.simples[id as usize].same = self.simple(v, &format!(":{text}"), kind, NONE);
-            }
+        // `:before` equals `::before`.
+        if kind == SimpleKind::PseudoElement && self.simples[id as usize].same == id && !text.starts_with("::") {
+            self.simples[id as usize].same = self.simple(v, &format!(":{text}"), kind, inner);
         }
         id
     }
@@ -600,7 +590,7 @@ impl Sels {
         kind: SimpleKind,
     ) -> u32 {
         match name {
-            None => self.simple_static(v, &p.text[start..p.at], kind),
+            None => self.simple(v, &p.text[start..p.at], kind, NONE),
             Some(name) => self.simple(v, &format!("{}{name}", &p.text[start..start + marks]), kind, NONE),
         }
     }

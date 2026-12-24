@@ -756,7 +756,7 @@ fn deep_remove(e: &mut Values, map: Map, keys: &[V]) -> V {
     if keys.len() > 1 {
         let own = at.map_or(V::Null, |at| entries[at].value);
         let changed = match e.as_map(own) {
-            Some(inner) if keys.len() > 2 || e.map_find(inner, keys[1]).is_some() => deep_remove(e, inner, &keys[1..]),
+            Some(inner) => deep_remove(e, inner, &keys[1..]),
             _ => own,
         };
         match at {

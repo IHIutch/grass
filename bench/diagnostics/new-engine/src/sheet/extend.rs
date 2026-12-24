@@ -472,9 +472,10 @@ impl<'e, 'a> Extender<'e, 'a> {
             }
             let bit = 1 << (mix(u64::from(self.key(s)), 0) >> 58);
             facts.has |= bit;
-            let any = self.kind(s) == SimpleKind::Universal
-                || self.kind(s) == SimpleKind::Type && self.qualified(s).0 == Some("*");
-            facts.needs |= if any { 0 } else { bit };
+            // `*` and `*|a` match others too.
+            if !matches!(self.kind(s), SimpleKind::Universal | SimpleKind::Type) {
+                facts.needs |= bit;
+            }
         }
         self.facts.push(facts);
         self.complexes.add(tokens, |t| if is_comb(t) { t } else { self.compounds.same[t as usize] })
@@ -1227,7 +1228,9 @@ impl<'e, 'a> Extender<'e, 'a> {
     /// Applies the extensions in `new`. None if that changes nothing.
     fn extend_complex(&mut self, complex: Cx, new: &Sources, media: u32) -> R<Option<Vec<Cx>>> {
         let tokens = self.complexes.get(complex.id);
-        if self.work > MOST_WORK || !tokens.iter().any(|&t| !is_comb(t) && self.can_change(t, new)) {
+        // A selector can also change in an argument.
+        let changes = |&s: &u32| self.has_argument_list(s) || new.contains_key(&self.key(s));
+        if self.work > MOST_WORK || !self.compounds.simples_in(tokens).any(changes) {
             return Ok(None);
         }
         let tokens = tokens.to_vec();
@@ -1274,10 +1277,8 @@ impl<'e, 'a> Extender<'e, 'a> {
             let (kept, from) = match lone {
                 Some(&(_, _, me)) if me != NONE => (if path.len() == 1 { me } else { NONE }, self.next(me)),
                 // This is the extended selector itself.
-                Some((tokens, ..)) if tokens.len() == 1 && self.compounds.get(tokens[0]).len() == 1 => {
-                    (NONE, self.next_first(complex.me, Extent::FirstAlone))
-                }
-                _ => (NONE, complex.me),
+                Some(_) => (NONE, self.next_first(complex.me, Extent::FirstAlone)),
+                None => (NONE, complex.me),
             };
             for tokens in self.weave(path.into_iter().map(|p| p.0).collect()) {
                 let me = if kept == NONE { self.next(from) } else { kept };
@@ -1293,11 +1294,6 @@ impl<'e, 'a> Extender<'e, 'a> {
         Ok(Some(result))
     }
 
-    /// Whether a compound has an extended selector, or an argument that may.
-    fn can_change(&self, compound: u32, new: &Sources) -> bool {
-        self.compounds.get(compound).iter().any(|&s| self.has_argument_list(s) || new.contains_key(&self.key(s)))
-    }
-
     /// `followed` says whether a combinator comes after the compound.
     fn extend_compound(
         &mut self,
@@ -1307,9 +1303,6 @@ impl<'e, 'a> Extender<'e, 'a> {
         in_original: bool,
         followed: bool,
     ) -> R<Option<Vec<Cx>>> {
-        if !self.can_change(compound, new) {
-            return Ok(None);
-        }
         let simples = self.compounds.get(compound).to_vec();
         let mut options: Vec<Vec<Ext>> = Vec::new();
         let mut used = Vec::new();

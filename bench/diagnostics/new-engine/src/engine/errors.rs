@@ -474,5 +474,5 @@ impl<'a> Engine<'a> {
 
 /// Whether the error is that a value has no CSS, which was found on printing.
 fn is_unprintable(e: &Error) -> bool {
-    e.marks.is_none() && !e.unsupported && e.message.ends_with("isn't a valid CSS value.")
+    e.message.ends_with("isn't a valid CSS value.")
 }

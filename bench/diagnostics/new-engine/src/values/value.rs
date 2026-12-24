@@ -654,16 +654,7 @@ impl<'a> Values<'a> {
         match v.k() {
             K::Str(_, id) => mix(u64::from(id), 1),
             K::Num(0, n) => mix((n * 1e11).round().to_bits(), 2),
-            K::Num(u, n) => match (u < UNIT_COMPLEX).then(|| self.unit_scale(u)).flatten() {
-                Some((d, scale)) => {
-                    // In the unit that Dart Sass takes, since it rounds: in, deg, s, Hz or dpi.
-                    let base = [1.0, 360.0, 1.0, 1000.0, 1.0][d as usize];
-                    mix((n * (base / scale) * 1e11).round().to_bits(), 10 + u64::from(d))
-                }
-                // Complex units compare by value; let equality tell them apart.
-                None if u >= UNIT_COMPLEX => 9,
-                None => mix((n * 1e11).round().to_bits(), 100 + u64::from(u)),
-            },
+            // `1in` equals `96px`, so equality has to tell those with units apart.
             _ => 50,
         }
     }

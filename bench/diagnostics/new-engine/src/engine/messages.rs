@@ -362,11 +362,8 @@ impl Engine<'_> {
     /// The statement whose value or block that is, or the same place if there is
     /// none.
     pub(super) fn statement_at(&self, span: Span) -> Span {
-        let is = |(s, whole): &(&Stmt, &Span)| match s {
-            Stmt::Decl(d) | Stmt::CustomDecl(d) | Stmt::NestedDecl(d, _) => self.ast.decls[*d as usize].span == span,
-            _ => whole.0 <= span.0 && whole.1 == span.1,
-        };
-        self.ast.stmts.iter().zip(&self.ast.stmt_spans).find(is).map_or(span, |(_, &whole)| whole)
+        let is = |whole: &&Span| whole.0 <= span.0 && whole.1 == span.1;
+        self.ast.stmt_spans.iter().find(is).copied().unwrap_or(span)
     }
 
     /// Warns about the selector around the `@extend` at `at` if it cannot
