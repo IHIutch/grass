@@ -24,9 +24,9 @@ needed, and all checks still pass:
 
 Tokens are words, numbers and signs without comments, so that formatting does not count.
 
-Plan 017 added 7% again: 238,236 tokens, 23,204 lines of code and a program of 1,429,128 bytes. Most of that is
-[compiling again after an edit](#compiling-again-after-an-edit), a prototype that only the tests and
-`compare rebuild` run. So 1,614 lines run in no case of sass-spec and in no project.
+Plans 017 and 018 added 10% again: 244,170 tokens, 23,621 lines of code and a program of 1,478,728 bytes. Most of
+that is [compiling again after an edit](#compiling-again-after-an-edit), which only the tests and
+`compare rebuild` run. So 1,788 lines run in no case of sass-spec and in no project.
 
 **Two targets for the size are missed.** The plan wanted 30% fewer tokens, and under 5% for the changes that
 nobody notices. [About half of those](#the-bloat-rate) cannot be noticed at all. The user accepted these
@@ -270,27 +270,64 @@ copied into Grass in parts.
 
 ## Compiling again after an edit
 
-A prototype. `watch` in [src/lib.rs](src/lib.rs) keeps everything that a compile found out. The first
-compile records what each statement at the top level of a file reads, sets, says and prints. After an
-edit only the changed statements are parsed again, and a statement only runs again if something that it
-read is different ([src/engine/watch.rs](src/engine/watch.rs)). `@extend` and printing still do everything.
+`watch` in [src/lib.rs](src/lib.rs) keeps everything that a compile found out, for as long as it runs. The
+first compile records what each statement at the top level of a file reads, sets, says and prints. The
+next one goes through the whole program from the start and loads all files again, but parses only what changed.
+It runs a statement only if that is new or read something that is different now. For all others it repeats
+what they set, said and printed ([src/engine/watch.rs](src/engine/watch.rs)). So an error may stop it
+anywhere, and files may come and go. `@extend` runs again if its rules changed, and the CSS before the first
+and after the last change is copied.
 
-| CSS only | Whole compile | Recorded | After an edit | After one that many files see | It keeps |
-|---|---:|---:|---:|---:|---:|
-| Bootstrap | 4.1 ms | 4.4 ms | 0.39 ms | 2.6 ms | 5.0 MiB |
-| Bulma | 6.8 ms | 7.2 ms | 0.67 ms | 5.5 ms | 9.1 MiB |
-| USWDS | 20.8 ms | 22.6 ms | 2.0 ms | 3.0 ms | 26.7 MiB |
-| Font Awesome | 1.5 ms | 1.6 ms | 0.13 ms | 0.74 ms | 3.9 MiB |
-| Reveal.js | 0.57 ms | 0.58 ms | 0.04 ms | 0.10 ms | 1.2 MiB |
+Milliseconds with warnings. The edits are those of [gates/edits.txt](gates/edits.txt), and each number is the
+average with taking the edit back:
 
-Half a second after the last compile everything takes longer. After an ordinary edit a rebuild is then 3.5 to
-6 times faster on the four larger projects, and after one that many files see 1.5 to 3.6 times.
+| | Whole | Recorded | Value | New rule | Shared variable | New name | Mixin | New load | Error | Its repair | It keeps |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Bootstrap | 4.7 | 5.2 | 0.21 | 0.16 | 3.5 | 0.35 | 0.63 | 0.20 | 2.7 | 0.21 | 5.6 MiB |
+| Bulma | 7.3 | 7.9 | 0.21 | 0.20 | 5.4 | 0.28 | 0.21 | 0.76 | 3.9 | 0.26 | 10.1 MiB |
+| Grafana | 0.97 | 1.06 | 0.18 | 0.12 | 0.08 | 0.19 | 0.20 | 0.15 | 0.09 | 0.18 | 2.3 MiB |
+| Tabler | 8.8 | 9.5 | 0.32 | 0.30 | 6.0 | 0.47 | 0.42 | 0.33 | 7.6 | 0.41 | 11.0 MiB |
+| Font-Awesome | 1.53 | 1.70 | 0.08 | 0.08 | 0.79 | 0.25 | 0.08 | 0.08 | 0.74 | 0.08 | 4.2 MiB |
+| GOV.UK | 2.2 | 2.4 | 0.14 | 0.11 | 0.26 | 0.17 | 0.47 | 0.27 | 2.3 | 0.15 | 3.3 MiB |
+| Mastodon | 3.0 | 3.2 | 0.08 | 0.06 | 0.30 | 0.07 | 0.11 | 0.12 | 2.6 | 0.10 | 4.4 MiB |
+| USWDS | 23 | 25 | 0.92 | 0.90 | 2.1 | 2.0 | 2.2 | 2.5 | 17.6 | 1.18 | 28.2 MiB |
+| Vuetify | 4.6 | 4.8 | 0.05 | 0.06 | 3.7 | 0.07 | 0.05 | 0.06 | 0.88 | 0.05 | 5.3 MiB |
+| Quasar | 4.4 | 4.6 | 0.15 | 0.15 | 0.27 | 0.19 | 0.47 | 0.30 | 0.34 | 0.16 | 5.0 MiB |
+| AdminLTE | 5.6 | 6.3 | 0.24 | 0.21 | 0.21 | 0.22 | 0.22 | 0.59 | 5.2 | 0.28 | 6.7 MiB |
+| Video.js | 0.59 | 0.62 | 0.04 | 0.04 | 0.06 | 0.05 | 0.05 | 0.10 | 0.42 | 0.04 | 1.3 MiB |
+| Reveal.js | 0.60 | 0.62 | 0.06 | 0.06 | 0.12 | 0.06 | 0.12 | 0.49 | 0.28 | 0.08 | 1.3 MiB |
+| Minimal-Mistakes | 2.1 | 2.5 | 0.13 | 0.10 | 0.57 | 0.16 | 0.21 | 0.33 | 1.20 | 0.13 | 3.1 MiB |
+| Just-the-Docs | 0.89 | 0.95 | 0.04 | 0.06 | 0.09 | 0.08 | 0.09 | 0.07 | 0.32 | 0.06 | 2.1 MiB |
 
-It starts from nothing after an error, and for an edit of `@use`, `@forward`, `@import` or `!global`, for
-files that a block or a mixin loads, for the indented syntax, for `@import` of a file that uses modules
-(four of the fifteen projects), if a module prints something for the first time or no more, and with
-functions or importers of the host. Memory grows by up to 300 KiB with each edit, and
-after 1,000 edits a rebuild of Bootstrap takes 0.54 ms. It never starts over by itself.
+`compare rebuild --edit everywhere` changes digits, takes lines away, and adds rules, names, `@use` and files,
+in all files of the projects. It takes each of these 8,285 edits back and compares CSS, warnings and source map with
+those of a whole compile. **It tests rebuilds in all fifteen projects**: 86% of the 16,570 results come from
+a rebuild. The others are 2,085 edits that make an error, and 233 fresh starts to free memory. In Font Awesome,
+Grafana and Reveal.js it is only 48 to 134 rebuilds each, as they have few files that count.
+
+**What still takes a whole compile:**
+
+- **An edit that makes an error.** A rebuild runs until it finds the error, and then a compile without
+  records words it. The edit that repairs it is a normal rebuild.
+- **What many edits left behind.** Old values and old output stay in memory. If they take twice as much as after the
+  first compile, it starts from nothing. On Bootstrap that is one of 12 edits of all kinds, on USWDS one of 90.
+  Over 5,000 edits a rebuild does not get slower. The whole process grows to 3.5 times what the first compile
+  keeps on Bootstrap (20 MiB) and 2.3 times on USWDS (64 MiB), and up to 33 MiB on Bootstrap if only values change.
+- **A message that needs more places than were kept**, once. From then on they are kept.
+- **A function with the name of a built-in one** that an edit brings in sight, replaces or takes away.
+- **An error that a compile without records does not give.** That would be a bug of the rebuild. No check met it.
+
+With these in the program every edit takes a whole compile, since something would have to be known that nobody records:
+
+- functions or importers of the host, as they may answer differently each time
+- `random()` and `unique-id()`, for the same reason
+- a function or mixin in a block, which keeps the variables around it alive
+- `@import` of a file that has `@forward`, and `@import` in a block of a file that uses modules: both copy or hide
+  names of the file that imports, depending on what it has at that moment
+- a variable that a module gets only after it ran, as a name can then mean something else to all who use it
+- a warning about combinators in an `@extend`, which depends on all rules at the end
+
+After an edit, a file that starts with a byte order mark is always parsed as a whole.
 
 ## What it leaves out
 
@@ -364,8 +401,8 @@ target/release/compare rebuild --root target/expected             # the edits of
 target/release/compare rebuild --root target/expected --edit everywhere --mode map
 ```
 
-The second makes 4,900 edits in all files of the projects and takes each back. It compares CSS, warnings and
-source map with those of a whole compile (30 s).
+The second is [described above](#compiling-again-after-an-edit) (30 s). `--a pause` waits half a second before each
+compile, and `--a long --rounds 5000` makes many edits in one go and prints what they take and keep.
 
 `gates/expected.mjs` asks Dart Sass about the projects in `gates/projects.txt`; `all.sh` runs it the first
 time. `gates/entries` has entry files for two of them. `gates/spec.sh` runs sass-spec alone, and
