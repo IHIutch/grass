@@ -235,8 +235,9 @@ impl<'a> Files<'a> {
     /// The syntax that a file is written in.
     pub fn syntax(&self, v: &Values, path: u32) -> Syntax {
         match v.text(path).rsplit_once('.') {
-            Some((_, "sass")) if self.importer_of(path).is_none() => Syntax::Sass,
-            Some((_, "css")) if self.importer_of(path).is_none() => Syntax::Css,
+            _ if self.importer_of(path).is_some() => Syntax::Scss,
+            Some((_, "sass")) => Syntax::Sass,
+            Some((_, "css")) => Syntax::Css,
             _ => Syntax::Scss,
         }
     }

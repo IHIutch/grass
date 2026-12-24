@@ -1042,7 +1042,7 @@ impl<'a> Engine<'a> {
         let done = match self.append_direct(d.value, form) {
             Ok(None) => {
                 let v = self.expr(d.value)?;
-                let blank = self.v.is_blank(v) && self.v.as_map(v).is_none_or(|m| m.len != 0);
+                let blank = self.v.is_blank(v);
                 self.v.draft_value(v, form, true).map(|()| blank)
             }
             Ok(Some(blank)) => Ok(blank),
@@ -2035,7 +2035,7 @@ impl<'a> Engine<'a> {
             if matches!(self.ast.exprs[items[i] as usize], Expr::Lit(l) if matches!(self.ast.lits[l as usize].k(), K::Num(_, n) if n < 0.0))
             {
                 let message = "\"+\" and \"-\" must be surrounded by whitespace in calculations.";
-                return error_at(message, Marks::at(Span(at.0, at.0 + 1)));
+                return error_at(message, Marks::at(Span(at.0, at.0)));
             }
             return error_at("Missing math operator.", Marks::at(Span(self.ast.outer_span(items[i - 1]).0, at.1)));
         }
@@ -2262,10 +2262,7 @@ fn unindent(text: &str, column: usize) -> String {
     let indentation = |line: &&str| line.len() - line.trim_start_matches([' ', '\t']).len();
     let least = lines[1..].iter().filter(|line| !blank(line)).map(indentation).min();
     let Some(least) = least else {
-        // Dart Sass keeps a space that belongs to an escape.
-        let text = lines[0].trim_end_matches([' ', '\t', '\r', '\x0c']);
-        let escaped = text.ends_with('\\') && text.len() < lines[0].len();
-        return format!("{} ", &lines[0][..text.len() + usize::from(escaped)]);
+        return format!("{} ", lines[0].trim_end_matches([' ', '\t', '\r', '\x0c']));
     };
     let mut out = lines[0].to_owned();
     for line in &lines[1..] {

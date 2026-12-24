@@ -172,14 +172,12 @@ impl Engine<'_> {
     /// at `at`.
     pub(super) fn after_name(&mut self, at: u32) -> u32 {
         let rest = self.files.sources.after(at);
-        let (mut i, mut open, mut escaped) = (1, 0, false);
+        let (mut i, mut open) = (1, 0);
         for c in rest.bytes().skip(1) {
-            escaped = c == b'\\' && !escaped;
             match c {
-                _ if escaped || rest.as_bytes()[i - 1] == b'\\' => {}
                 b'{' => open += 1,
                 b'}' => open -= 1,
-                _ if open > 0 || c == b'#' || is_name(c) => {}
+                _ if open > 0 || matches!(c, b'#' | b'\\') || is_name(c) => {}
                 _ => break,
             }
             i += 1;

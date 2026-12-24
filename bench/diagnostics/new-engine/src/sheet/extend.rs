@@ -388,10 +388,6 @@ impl<'e, 'a> Extender<'e, 'a> {
         compound.iter().any(|&other| self.same(other, s))
     }
 
-    fn same_compound(&self, one: u32, two: u32) -> bool {
-        one == two || !is_comb(one | two) && self.compounds.same[one as usize] == self.compounds.same[two as usize]
-    }
-
     fn same_complex(&self, one: Cx, two: Cx) -> bool {
         self.complexes.same[one.id as usize] == self.complexes.same[two.id as usize]
     }
@@ -853,9 +849,6 @@ impl<'e, 'a> Extender<'e, 'a> {
         let mut one = groups(&one);
         let mut two = groups(&two);
         let shared = common(two.make_contiguous(), one.make_contiguous(), |a, b| {
-            if a.len() == b.len() && a.iter().zip(b).all(|(&a, &b)| self.same_compound(a, b)) {
-                return Some(a.clone());
-            }
             if self.parent_super(a, b) {
                 return Some(b.clone());
             }
@@ -1778,7 +1771,7 @@ fn fits(previous: Option<u32>, between: &[u32]) -> bool {
 
 /// Two runs of combinators as one, if one contains the other.
 fn merge_runs(one: &[u32], two: &[u32]) -> Tokens {
-    if common(one, two, |a, b| (a == b).then_some(*a)) == one { two } else { one }.to_vec()
+    if one.is_empty() { two } else { one }.to_vec()
 }
 
 /// Where an `@extend` stands.

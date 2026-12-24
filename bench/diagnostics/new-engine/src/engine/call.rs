@@ -98,7 +98,7 @@ pub fn simple_places<'n>(
         return Some(places);
     }
     let special = matches!(b.name, "rgb" | "rgba" | "hsl" | "hsla" | "saturate" | "color.hwb");
-    if names.len() > 4 || count == 0 || count < b.min || count > b.params.len() || b.rest || special {
+    if names.len() > 4 || count == 0 || count > b.params.len() || b.rest || special {
         return None;
     }
     for (i, name) in names.enumerate() {

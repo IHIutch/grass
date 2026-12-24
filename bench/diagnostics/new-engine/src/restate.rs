@@ -441,11 +441,7 @@ impl<'s> Reader<'s> {
     /// Moves past the characters of a name.
     fn name(&mut self) {
         while is_name(self.peek(0)) || self.peek(0) == b'\\' {
-            let escapes = self.peek(0) == b'\\';
             self.at += 1;
-            if escapes {
-                self.at += self.rest().chars().next().map_or(0, char::len_utf8);
-            }
         }
     }
 

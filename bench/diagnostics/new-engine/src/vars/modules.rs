@@ -118,8 +118,6 @@ impl Config {
         let message = "This variable was not declared with !default in the @used module.";
         match self.values.first().filter(|_| !self.implicit) {
             None => Ok(()),
-            // An implicit one, which has no place.
-            Some(given) if given.at == Span(0, 0) => error(message),
             Some(given) => error_at(message, Marks::at(given.at)),
         }
     }
@@ -272,9 +270,7 @@ impl Vars {
     /// environment. Returns the `current` to go back to when it ends.
     pub fn go_to(&mut self, env: u32) -> Current {
         let before = self.current;
-        if self.envs.len() > 1 {
-            self.current = Current { env, nested: NONE };
-        }
+        self.current = Current { env, nested: NONE };
         before
     }
 

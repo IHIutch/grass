@@ -60,7 +60,7 @@ while (picked.length < Number(count) && all.length) {
 const copy = fs.mkdtempSync(path.join(os.tmpdir(), 'bloat-'))
 process.on('exit', () => fs.rmSync(copy, { recursive: true, force: true }))
 process.on('SIGINT', () => process.exit(1))
-for (const name of ['src', 'tests', 'harness', 'examples', 'Cargo.toml', 'Cargo.lock']) fs.cpSync(path.join(engine, name), path.join(copy, name), { recursive: true })
+for (const name of ['src', 'tests', 'cases', 'harness', 'examples', 'Cargo.toml', 'Cargo.lock']) fs.cpSync(path.join(engine, name), path.join(copy, name), { recursive: true })
 const manifest = path.join(copy, 'harness/Cargo.toml')
 const grass = path.resolve(engine, '../../../crates/compiler')
 fs.writeFileSync(manifest, fs.readFileSync(manifest, 'utf8').replace('../../../../crates/compiler', grass))
@@ -111,8 +111,11 @@ for (;;) {
   for (const l of out.split('\n').filter(Boolean)) {
     const { message } = JSON.parse(l)
     if (message?.level !== 'error') continue
-    const spans = message.spans.filter(s => s.is_primary)
-    for (const s of spans) places.filter(p => p.file === s.file_name && p.start <= s.line_start && s.line_start <= p.end).forEach(p => bad.add(p.id))
+    const spans = message.spans
+    const changedBy = spans => places.filter(p => spans.some(s => p.file === s.file_name && p.start <= s.line_start && s.line_start <= p.end))
+    // Of two bodies that do not fit together, it may point at the one that was there.
+    const at = changedBy(spans.filter(s => s.is_primary))
+    for (const p of at.length ? at : changedBy(spans)) bad.add(p.id)
     if (spans.length && !bad.size) throw message.rendered
   }
   if (!bad.size) break
