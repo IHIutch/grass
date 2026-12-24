@@ -69,7 +69,7 @@ pub struct Vars {
 
 impl Vars {
     pub fn new() -> Self {
-        Vars { results: Results::new(), ..Vars::default() }
+        Vars { slots: Slots::new(), results: Results::new(), ..Vars::default() }
     }
 
     /// The slot of a name at the top level of a module.

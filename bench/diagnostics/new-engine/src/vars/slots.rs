@@ -49,6 +49,11 @@ pub struct Slots {
 }
 
 impl Slots {
+    pub fn new() -> Self {
+        let names = Table::with_capacity_and_hasher(1 << 12, Default::default());
+        Slots { names, globals: room(), order: room(), ..Slots::default() }
+    }
+
     // ---- names ----------------------------------------------------------
 
     /// The slot of a name. A new name gets a new slot.
