@@ -1,7 +1,7 @@
 //! The results of function calls, by function and arguments, and what mixins
 //! printed. One is right as long as the globals that its run read are unchanged.
 
-use super::recorder::Recorder;
+use super::recorder::{Recorder, origin};
 use super::slots::Slots;
 use crate::values::*;
 use std::ops::Range;
@@ -18,6 +18,8 @@ struct Entry {
 /// declarations.
 struct Included {
     deps: Range<usize>,
+    /// Where the values of these were written, which a source map says.
+    origins: Vec<u32>,
     printed: Lines,
 }
 
@@ -162,9 +164,12 @@ impl Results {
     pub fn enter_mixin(&mut self, slots: &Slots, seen: &mut Recorder, mixin: u32) -> Result<Lines, Option<Running>> {
         match self.included.get(&mixin) {
             Some(None) => return Err(None),
-            Some(Some(Included { deps, printed })) => {
+            Some(Some(Included { deps, origins, printed })) => {
                 let (deps, printed) = (deps.clone(), *printed);
-                if self.deps[deps.clone()].iter().all(|&(what, value)| seen.value(slots, what) == value) {
+                let fresh = |(&(what, value), &from): (&(u32, V), &u32)| {
+                    seen.value(slots, what) == value && origin(slots, what) == from
+                };
+                if self.deps[deps.clone()].iter().zip(origins).all(fresh) {
                     for i in deps {
                         self.note_read(self.deps[i].0);
                         seen.note(slots, self.deps[i].0);
@@ -196,7 +201,8 @@ impl Results {
         let included = printed.filter(|_| self.impure == call.impure).map(|printed| {
             let from = self.deps.len();
             self.deps.extend(self.reads[reads..].iter().map(|&what| (what, seen.value(slots, what))));
-            Included { deps: from..self.deps.len(), printed }
+            let origins = self.reads[reads..].iter().map(|&what| origin(slots, what)).collect();
+            Included { deps: from..self.deps.len(), origins, printed }
         });
         self.included.insert(call.callable, included);
         if self.running == 0 {

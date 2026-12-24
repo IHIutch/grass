@@ -287,7 +287,7 @@ impl Out {
         for i in 0..self.invalid.len() {
             let end = self.invalid[i].0;
             if n.a < end && end <= n.b {
-                self.invalid.push((place(end), self.invalid[i].1.clone()));
+                self.invalid.push((place(end).1, self.invalid[i].1.clone()));
             }
         }
         if let (Kind::Text, Some(map)) = (n.kind, &mut self.map) {
@@ -295,7 +295,8 @@ impl Out {
             let from = map.marks.len() as u32;
             for i in first..end {
                 let mark = map.marks[i as usize];
-                map.marks.push(Mark { at: place(mark.at), ..mark });
+                let (line, at) = place(mark.at);
+                map.marks.push(Mark { at: if mark.source == GOES_ON { line } else { at }, ..mark });
             }
             map.nodes[id as usize] = [from, map.marks.len() as u32];
         }
@@ -303,13 +304,15 @@ impl Out {
         (n.a, n.b) = (start as u32, self.text.len() as u32);
     }
 
-    /// Writes lines again that were written at another depth. Returns where a
-    /// place in them is now.
-    fn write_again(&mut self, (a, b): (u32, u32), before: u16, depth: u16) -> impl Fn(u32) -> u32 + use<> {
-        // Where each line starts now, and what that adds to its places.
-        let mut moved: Vec<(u32, u32)> = Vec::new();
-        if before == depth {
-            moved.push((a, self.text.len() as u32 - a));
+    /// Writes lines again that were written at another depth. Returns where the
+    /// line of a place in them starts now, and where the place is.
+    fn write_again(&mut self, (a, b): (u32, u32), before: u16, depth: u16) -> impl Fn(u32) -> (u32, u32) + use<> {
+        // Where each line started and starts now, and what that adds to its
+        // places.
+        let mut moved: Vec<(u32, u32, u32)> = Vec::new();
+        let same = before == depth;
+        if same {
+            moved.push((a, 0, self.text.len() as u32 - a));
             self.text.extend_from_within(a as usize..b as usize);
         } else {
             let old = self.text[a as usize..b as usize].to_owned();
@@ -318,18 +321,22 @@ impl Out {
                 if i > 0 {
                     self.text.push('\n');
                 }
+                let start = self.text.len() as u32;
                 let mut own = line;
                 if let Some(rest) = line.get(before as usize * 2..).filter(|_| !line.is_empty()) {
                     indent(&mut self.text, depth as usize);
                     own = rest;
                 }
                 let from = at + (line.len() - own.len()) as u32;
-                moved.push((at, self.text.len() as u32 - from));
+                moved.push((at, start, self.text.len() as u32 - from));
                 self.text.push_str(own);
                 at += line.len() as u32 + 1;
             }
         }
-        move |at| at + moved[moved.partition_point(|m| m.0 <= at) - 1].1
+        move |at| {
+            let (_, line, by) = moved[moved.partition_point(|m| m.0 <= at) - 1];
+            (if same { at + by } else { line }, at + by)
+        }
     }
 
     /// The declarations at `text` as the last thing in `parent`, if only they
@@ -355,7 +362,8 @@ impl Out {
         if let Some(map) = &mut self.map {
             for i in marks.0..marks.1 {
                 let mark = map.marks[i as usize];
-                map.marks.push(Mark { at: place(mark.at), ..mark });
+                let (line, at) = place(mark.at);
+                map.marks.push(Mark { at: if mark.source == GOES_ON { line } else { at }, ..mark });
             }
             map.nodes[node as usize][1] += marks.1 - marks.0;
         }

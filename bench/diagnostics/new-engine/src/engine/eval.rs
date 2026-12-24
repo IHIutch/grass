@@ -1557,7 +1557,7 @@ impl<'a> Engine<'a> {
         let runs = Member::Callable(self.ast.callables[id as usize].name);
         let (base, _) = self.bind(id, &call.args, call.span, runs)?;
         let Callable { params_len, rest, has_content, outer, .. } = self.ast.callables[id as usize];
-        if params_len == 0 && !rest && !has_content && outer == NONE && !self.origins.on {
+        if params_len == 0 && !rest && !has_content && outer == NONE && self.origins.track != Track::All {
             return self.include_alone(id, base, call.span);
         }
         let mark = self.run.contents.len();

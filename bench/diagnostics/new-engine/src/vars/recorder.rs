@@ -67,6 +67,11 @@ fn first_time(list: &mut Vec<u32>, slot: u32, now: u32) -> bool {
     std::mem::replace(&mut list[slot as usize], now) != now
 }
 
+/// Where the value of a variable was written, if that is tracked.
+pub fn origin(slots: &Slots, what: u32) -> u32 {
+    if what & KIND == 0 { slots.origin(what) } else { NONE }
+}
+
 impl Recorder {
     /// Starts to record another statement. What was recorded so far goes to
     /// the caller, who may give it back.
@@ -113,8 +118,7 @@ impl Recorder {
         if what & KIND == SAID {
             self.said.push(slot);
         } else if first_time(&mut self.noted[(what >> 30) as usize], slot, self.now) {
-            let origin = if what & KIND == 0 { slots.origin(slot) } else { NONE };
-            self.notes.push(Note { what, value: self.value(slots, what), origin });
+            self.notes.push(Note { what, value: self.value(slots, what), origin: origin(slots, what) });
         }
     }
 
@@ -147,6 +151,6 @@ impl Recorder {
 
     /// Whether a note is still right.
     pub fn holds(&self, slots: &Slots, note: &Note) -> bool {
-        self.value(slots, note.what) == note.value && (note.what & KIND != 0 || slots.origin(note.what) == note.origin)
+        self.value(slots, note.what) == note.value && origin(slots, note.what) == note.origin
     }
 }

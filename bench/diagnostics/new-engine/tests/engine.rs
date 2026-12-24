@@ -158,6 +158,15 @@ fn maps_values_to_where_they_were_written() {
             "$m: (y: 1px,\n  z: 2px);\n@mixin m($y, $z) { a: $y; b: $z; }\n.a { @include m($m...); }\n",
             "AAGA;EADmB,GAFf;EAEsB,GAFtB",
         ),
+        // What a mixin printed is repeated.
+        (
+            "$c: red;\n@mixin t { a: $c; b: 1; }\n.a { @include t; }\n$c: red;\n.b { @include t; @include t; }\n@media print { .c { x: y; @include t; } }\n",
+            "AAEA;EADW,GADP;EACc;;;AAGlB;EAHW,GAEP;EAFc;EAAP,GAEP;EAFc;;;AAIlB;EAAe;IAAK;IAJT,GAEP;IAFc",
+        ),
+        (
+            "@mixin t { a: b; --c: {\n  d: e;\n}; }\n.a { @include t; }\n@media print { .b { @include t; } }\n.c { x: y; @include t; z: 1; }\n",
+            "AAGA;EAHW;EAAM;AAAA;AAAA;;;AAIjB;EAAe;IAJJ;IAAM;AAAA;AAAA;;;AAKjB;EAAK;EALM;EAAM;AAAA;AAAA;EAKM",
+        ),
     ];
     for (source, mappings) in sources {
         let map = map(source, true).unwrap();
