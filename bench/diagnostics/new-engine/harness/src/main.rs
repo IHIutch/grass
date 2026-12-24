@@ -69,6 +69,17 @@ fn usage() -> libc::rusage_info_v4 {
     }
 }
 
+/// How often this process touched memory that it did not have yet, and how long
+/// the system has worked for it, in microseconds.
+fn page_faults() -> [i64; 2] {
+    // SAFETY: the struct is plain data that the call fills in.
+    unsafe {
+        let mut info: libc::rusage = std::mem::zeroed();
+        assert_eq!(libc::getrusage(libc::RUSAGE_SELF, &mut info), 0);
+        [info.ru_minflt, info.ru_stime.tv_sec * 1_000_000 + i64::from(info.ru_stime.tv_usec)]
+    }
+}
+
 /// Ends a process that a bug makes take all memory.
 fn takes_too_much() -> bool {
     usage().ri_phys_footprint > 6 << 30
@@ -321,6 +332,31 @@ fn main() {
                     std::process::exit(1);
                 }
             }
+        }
+        // One compile in a fresh process, some right after it, and some that
+        // each come after half a second in which nothing runs.
+        "cold" => {
+            let once = |what: &str, wait: u64, rounds: usize| {
+                let mut all = Vec::new();
+                for _ in 0..rounds {
+                    std::thread::sleep(std::time::Duration::from_millis(wait));
+                    let (before, faults, start) = (usage(), page_faults(), Instant::now());
+                    let result = std::hint::black_box(input.compile(&a).unwrap());
+                    let time = start.elapsed().as_secs_f64() * 1e3;
+                    let after = usage();
+                    let mega = |a: u64, b: u64| (a - b) as f64 / 1e6;
+                    let cycles = mega(after.ri_cycles, before.ri_cycles);
+                    let count = mega(after.ri_instructions, before.ri_instructions);
+                    all.push((time, cycles, count, [page_faults()[0] - faults[0], page_faults()[1] - faults[1]]));
+                    drop(result);
+                }
+                all.sort_by(|a, b| a.0.total_cmp(&b.0));
+                let (time, cycles, count, faults) = all[all.len() / 2];
+                println!("{what} {time:.3} ms {cycles:.1} M cycles {count:.1} M instr {} faults {} us in the system", faults[0], faults[1]);
+            };
+            once("first", 0, 1);
+            once("hot", 0, 40);
+            once("pause", 500, rounds);
         }
         "peak" => {
             let before = usage().ri_lifetime_max_phys_footprint;
