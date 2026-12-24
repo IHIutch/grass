@@ -72,7 +72,7 @@ impl Sheet {
         let mut changed = Changed::default();
         if all.extends {
             let graph = self.modules.graph(all.users_first);
-            changed = self.extends.run(v, &mut self.sels, &self.out, &graph)?;
+            changed = self.extends.run(v, &mut self.sels, &self.out, &graph, NONE)?.0;
         }
         all.nodes.into_iter().try_for_each(|node| self.again(v, node, &changed))
     }

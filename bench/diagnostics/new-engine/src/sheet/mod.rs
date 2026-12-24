@@ -129,7 +129,7 @@ impl Sheet {
         let mut all = self.modules.combined(&self.out, 0);
         if !self.extends.is_empty() {
             let graph = self.modules.graph(std::mem::take(&mut all.users_first));
-            let changed = self.extends.run(v, &mut self.sels, &self.out, &graph)?;
+            let changed = self.extends.run(v, &mut self.sels, &self.out, &graph, NONE)?.0;
             self.out.change(&changed);
         }
         self.out.arrange(&all.nodes);
@@ -224,7 +224,7 @@ impl Sheet {
         if self.is_extended(rule) {
             let graph = self.modules.so_far();
             let changed;
-            (changed, born) = self.extends.run_for(v, &mut self.sels, &self.out, &graph, rule)?;
+            (changed, born) = self.extends.run(v, &mut self.sels, &self.out, &graph, rule)?;
             sel = self.out.selector(rule, &changed);
         }
         if born.is_empty() {
@@ -442,8 +442,8 @@ impl Sheet {
         }
         // An `@extend` may have revealed a rule by now.
         let graph = self.modules.so_far();
-        let changed = match self.extends.run(v, &mut self.sels, &self.out, &graph) {
-            Ok(changed) => changed,
+        let changed = match self.extends.run(v, &mut self.sels, &self.out, &graph, NONE) {
+            Ok((changed, _)) => changed,
             Err(e) if e.unsupported => return Err(e),
             Err(_) => {
                 self.unsure = true;
@@ -567,7 +567,7 @@ impl Sheet {
         let mut found: Option<Box<Error>> = None;
         for module in 0..self.modules.count() {
             let graph = self.modules.graph(vec![module]);
-            let Err(e) = self.extends.run(v, &mut self.sels, &self.out, &graph) else {
+            let Err(e) = self.extends.run(v, &mut self.sels, &self.out, &graph, NONE) else {
                 continue;
             };
             let when = |e: &Error| e.clash.and_then(|clash| clash.at).map(|at| self.extends.when(at));

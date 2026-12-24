@@ -61,7 +61,7 @@ impl Sels {
             }
             OfSelectors::IsSuper => {
                 let [one, other] = self.valid_arguments(v, a, ["super", "sub"])?;
-                Ok(V::Bool(is_super(v, self, out, one, other)?))
+                Ok(V::Bool(is_super(v, self, out, one, other)))
             }
             OfSelectors::Unify => {
                 let [one, other] = self.valid_arguments(v, a, ["selector1", "selector2"])?;
