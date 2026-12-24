@@ -1,6 +1,6 @@
 //! URLs, exactly as Dart reads them.
 
-use crate::values::{R, error, unsupported};
+use crate::values::{R, error, find_byte, unsupported};
 use std::borrow::Cow;
 
 struct Parts<'t> {
@@ -14,8 +14,8 @@ struct Parts<'t> {
 }
 
 fn parts(url: &str) -> Parts<'_> {
-    let (rest, fragment) = url.split_at(url.find('#').unwrap_or(url.len()));
-    let (rest, query) = rest.split_at(rest.find('?').unwrap_or(rest.len()));
+    let (rest, fragment) = url.split_at(find_byte(b'#', url.as_bytes()));
+    let (rest, query) = rest.split_at(find_byte(b'?', rest.as_bytes()));
     let (scheme, rest) = match rest.find([':', '/', '\\']) {
         Some(end) if rest[end..].starts_with(':') => (Some(&rest[..end]), &rest[end + 1..]),
         _ => (None, rest),

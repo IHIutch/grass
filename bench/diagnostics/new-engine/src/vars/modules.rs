@@ -615,7 +615,9 @@ impl Vars {
             return Ok(());
         }
         let mut clash = None;
-        for (member, inner, slot) in self.exports(v, module) {
+        let exports = self.exports(v, module);
+        self.envs[env].names.reserve(exports.len());
+        for (member, inner, slot) in exports {
             let sym = rule.renamed(v, inner);
             if !rule.passes(member, sym) {
                 continue;
@@ -654,7 +656,7 @@ impl Vars {
         let own = members.iter().filter(|m| self.slots.defined(m.0, m.2) && !is_private(v, m.1));
         // Its own members come first.
         let forwarded = self.forwarded(module).forwarded.iter().map(|m| (m.member, m.sym, m.slot));
-        let forwarded = forwarded.filter(|m| self.own(v, module, m.0, m.1).is_none());
+        let forwarded = forwarded.filter(|m| members.is_empty() || self.own(v, module, m.0, m.1).is_none());
         own.copied().chain(forwarded).collect()
     }
 

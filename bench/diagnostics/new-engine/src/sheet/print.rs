@@ -8,7 +8,7 @@ use crate::files::Sources;
 use crate::values::*;
 
 pub fn print(v: &Values, sels: &Sels, media: &MediaTable, out: &Out, sources: &Sources) -> R<(String, Option<Map>)> {
-    Printer { v, sels, media, out, sources, from: out.map.as_ref(), marks: Vec::new(), short: out.short }.print()
+    Printer { v, sels, media, out, sources, from: out.map.as_ref(), marks: room(), short: out.short }.print()
 }
 
 struct Printer<'e, 'a> {
@@ -68,7 +68,7 @@ impl Printer<'_, '_> {
             (false, false) => ("@charset \"UTF-8\";\n", [1, 0]),
         };
         let map = self.from.map(|_| encode(&css, &self.marks, self.sources, skipped));
-        Ok((format!("{charset}{css}"), map))
+        Ok((if ascii { css } else { format!("{charset}{css}") }, map))
     }
 
     /// Whether a semicolon goes between a node and the next one.
@@ -83,7 +83,7 @@ impl Printer<'_, '_> {
                 let mut at = n.first;
                 while at != NONE {
                     let c = &self.out.nodes[at as usize];
-                    if self.visible(c) {
+                    if c.kind == Kind::Text || self.visible(c) {
                         return true;
                     }
                     at = c.next;

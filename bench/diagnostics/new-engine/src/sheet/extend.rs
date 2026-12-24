@@ -166,6 +166,8 @@ struct Extender<'e, 'a> {
     /// By `Cx::me`: where it was written, and the module for whose rules it
     /// was, or NONE. Trimming must keep those.
     born: Vec<(Born, u32)>,
+    /// By node, the selector of the rule as it was written.
+    written: Table<u32, Vec<Cx>>,
     /// Whether a simple selector of the table is extended.
     targets: Vec<bool>,
     /// The rules and extensions of the module at hand, and of the others.
@@ -200,6 +202,8 @@ struct Store {
     extensions: Sources,
     /// The targets, oldest first.
     targets: Vec<u32>,
+    /// Where the extension of a target by an extender is in its list.
+    places: Table<(u32, u32), usize>,
     /// Simple selector to the extensions whose extender contains it.
     by_extender: Table<u32, Vec<(u32, Ext)>>,
     /// The specificity of the first extender that contains the simple selector
@@ -328,6 +332,7 @@ impl<'e, 'a> Extender<'e, 'a> {
             complexes: Lists::default(),
             facts: Vec::new(),
             born: Vec::new(),
+            written: Table::default(),
             targets: Vec::new(),
             module: 0,
             store: Store::default(),
@@ -401,7 +406,8 @@ impl<'e, 'a> Extender<'e, 'a> {
 
     /// The name of a pseudo selector without colons and argument.
     fn name(&self, s: u32) -> &'a str {
-        self.text(s).trim_start_matches(':').split('(').next().unwrap()
+        let name = self.text(s).trim_start_matches(':');
+        &name[..find_byte(b'(', name.as_bytes())]
     }
 
     fn is_host(&self, s: u32) -> bool {
@@ -546,6 +552,9 @@ impl<'e, 'a> Extender<'e, 'a> {
 
     /// The selector of the rule `node` before any `@extend`.
     fn written_at(&mut self, node: u32) -> R<Vec<Cx>> {
+        if let Some(known) = self.written.get(&node) {
+            return Ok(known.clone());
+        }
         let sel = self.out.nodes[node as usize].a;
         let list = match self.nested.binary_search_by_key(&node, |n| n.node) {
             Ok(i) => {
@@ -561,6 +570,7 @@ impl<'e, 'a> Extender<'e, 'a> {
             return unsupported("an @extend in a rule nested like this");
         }
         self.keep(&list);
+        self.written.insert(node, list.clone());
         Ok(list)
     }
 
@@ -1529,18 +1539,18 @@ impl<'e, 'a> Extender<'e, 'a> {
     /// Adds an extension. One of the same target that has this extender already
     /// is merged with it. Also returns whether there was none.
     fn add(&mut self, target: u32, ext: Ext) -> R<(Ext, bool)> {
-        let Some(list) = self.store.extensions.get_mut(&target) else {
-            self.store.targets.push(target);
-            self.store.extensions.insert(target, vec![ext]);
-            return Ok((ext, true));
-        };
-        let same =
-            |e: &Ext| self.complexes.same[e.extender.id as usize] == self.complexes.same[ext.extender.id as usize];
-        let Some(i) = list.iter().position(same) else {
+        let Store { extensions, targets, places, .. } = &mut self.store;
+        let list = extensions.entry(target).or_default();
+        if list.is_empty() {
+            targets.push(target);
+        }
+        let place = (target, self.complexes.same[ext.extender.id as usize]);
+        let i = *places.entry(place).or_insert(list.len());
+        let Some(&known) = list.get(i) else {
             list.push(ext);
             return Ok((ext, true));
         };
-        let merged = self.merge(self.store.extensions[&target][i], ext)?;
+        let merged = self.merge(known, ext)?;
         self.store.extensions.get_mut(&target).unwrap()[i] = merged;
         Ok((merged, false))
     }
@@ -1674,9 +1684,11 @@ impl<'e, 'a> Extender<'e, 'a> {
     // ---- modules --------------------------------------------------------
 
     fn switch(&mut self, module: u32) {
-        std::mem::swap(&mut self.store, &mut self.stores[self.module as usize]);
-        std::mem::swap(&mut self.store, &mut self.stores[module as usize]);
-        self.module = module;
+        if self.module != module {
+            std::mem::swap(&mut self.store, &mut self.stores[self.module as usize]);
+            std::mem::swap(&mut self.store, &mut self.stores[module as usize]);
+            self.module = module;
+        }
     }
 
     /// Adds the extensions of modules that use this one.

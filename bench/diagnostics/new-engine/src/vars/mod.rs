@@ -53,6 +53,10 @@ pub struct Vars {
 }
 
 impl Vars {
+    pub fn new() -> Self {
+        Vars { results: Results::new(), ..Vars::default() }
+    }
+
     /// The slot of a name at the top level of a module.
     pub fn slot(&mut self, module: u32, member: Member, name: u32) -> u32 {
         self.slots.of(module, member, name)
@@ -61,13 +65,13 @@ impl Vars {
     // ---- variables ------------------------------------------------------
 
     /// The value of a slot. The functions running now depend on it.
-    #[inline]
     pub fn read(&mut self, slot: u32) -> V {
         self.results.note_read(slot);
         self.slots.value(slot)
     }
 
     /// The value of a variable, which `as *` may supply. Undef if none does.
+    #[inline]
     pub fn variable(&mut self, v: &Values, slot: u32) -> R<V> {
         let value = self.read(slot);
         if value.is_undef() && self.any_stars {

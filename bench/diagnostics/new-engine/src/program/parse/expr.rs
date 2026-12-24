@@ -595,7 +595,10 @@ impl<'a> Parser<'_, 'a> {
                 return self.err("Expected digit.");
             }
         }
-        let n = self.src[start..self.at].trim_start_matches('+').parse().unwrap();
+        let n = match self.s[start..self.at] {
+            [digit] => f64::from(digit - b'0'),
+            _ => self.src[start..self.at].trim_start_matches('+').parse().unwrap(),
+        };
         let mut unit = 0;
         if self.take(b'%') {
             unit = PERCENT;
@@ -1572,6 +1575,7 @@ impl<'a> Parser<'_, 'a> {
     }
 
     pub(super) fn push_call(&mut self, call: Call) -> u32 {
+        self.ast.last_keys.push(([V::Undef; 2], None));
         store(&mut self.ast.calls, call)
     }
 }
@@ -1595,6 +1599,7 @@ fn quick_for(name: &str, args: &Args) -> Quick {
     }
     match (name, args.len) {
         ("map-get", 2) => Quick::MapGet,
+        ("map-has-key", 2) => Quick::MapHasKey,
         ("type-of", 1) => Quick::TypeOf,
         _ => Quick::No,
     }

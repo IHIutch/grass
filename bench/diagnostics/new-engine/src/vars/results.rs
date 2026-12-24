@@ -42,6 +42,11 @@ pub struct Results {
 }
 
 impl Results {
+    pub fn new() -> Self {
+        let entries = Table::with_capacity_and_hasher(1 << 11, Default::default());
+        Results { entries, args: room(), deps: room(), ..Results::default() }
+    }
+
     pub fn in_function(&self) -> bool {
         self.running > 0
     }

@@ -19,8 +19,10 @@ enum Do {
     Jump,
     // Jump when the comparison holds, or when it does not. NaN makes these
     // differ from the opposites.
-    Lt(bool),
-    Le(bool),
+    Lt,
+    NotLt,
+    Le,
+    NotLe,
 }
 
 #[derive(Clone, Copy)]
@@ -146,13 +148,13 @@ impl Builder<'_> {
         };
         let ((a, one), (b, other)) = (self.value(a)?, self.value(b)?);
         together(one, other)?;
-        Some(vec![match op {
-            Op::Lt => self.emit(Do::Lt(sense), 0, a, b),
-            Op::Gt => self.emit(Do::Lt(sense), 0, b, a),
-            Op::Le => self.emit(Do::Le(sense), 0, a, b),
-            Op::Ge => self.emit(Do::Le(sense), 0, b, a),
+        let (a, b) = if matches!(op, Op::Gt | Op::Ge) { (b, a) } else { (a, b) };
+        let jump = match op {
+            Op::Lt | Op::Gt => [Do::NotLt, Do::Lt],
+            Op::Le | Op::Ge => [Do::NotLe, Do::Le],
             _ => return None,
-        }])
+        };
+        Some(vec![self.emit(jump[usize::from(sense)], 0, a, b)])
     }
 
     fn block(&mut self, b: Block) -> Option<()> {
@@ -167,7 +169,11 @@ impl Builder<'_> {
                     }
                     var.written = true;
                     let to = var.reg;
-                    self.emit(Do::Move, to, from, 0);
+                    match self.steps.last_mut() {
+                        // Its last step may as well set the variable.
+                        Some(last) if matches!(self.ast.exprs[e as usize], Expr::Bin(..)) => last.to = to,
+                        _ => _ = self.emit(Do::Move, to, from, 0),
+                    }
                 }
                 Stmt::While(cond, body) => {
                     self.nested += 1;
@@ -268,8 +274,10 @@ fn run(steps: &[Step], regs: &mut [f64; REGS]) {
             Do::Mul => *to = a * b,
             Do::Move => *to = a,
             Do::Jump => at = target,
-            Do::Lt(sense) if fuzzy_lt(a, b) == sense => at = target,
-            Do::Le(sense) if fuzzy_le(a, b) == sense => at = target,
+            Do::Lt if fuzzy_lt(a, b) => at = target,
+            Do::Le if fuzzy_le(a, b) => at = target,
+            Do::NotLt if !fuzzy_lt(a, b) => at = target,
+            Do::NotLe if !fuzzy_le(a, b) => at = target,
             _ => {}
         }
     }

@@ -1,5 +1,6 @@
 //! Statements, the scopes they open, and at-rules.
 
+use super::cursor::*;
 use super::expr::*;
 use super::{ANY, In, Local, LocalCallable, Name, OpenLoop, Parser, Waiting};
 use crate::program::ast::*;
@@ -331,7 +332,7 @@ impl<'a> Parser<'_, 'a> {
             loop {
                 let c = self.peek();
                 if is_space(c) || c == b';' {
-                    self.at += 1;
+                    self.at += 1 + spaces(&self.s[self.at + 1..]);
                 } else if c == b'/' && self.peek_at(1) == b'/' {
                     self.comment()?;
                 } else {

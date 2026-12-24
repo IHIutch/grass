@@ -72,7 +72,7 @@ pub struct Sheet {
 impl Sheet {
     pub fn new(maps: bool, short: bool) -> Self {
         Sheet {
-            sels: Sels::default(),
+            sels: Sels::new(),
             media: MediaTable::default(),
             out: Out::new(maps, short),
             extends: Extends::default(),

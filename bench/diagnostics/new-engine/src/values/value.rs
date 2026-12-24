@@ -254,8 +254,8 @@ impl<'a> Values<'a> {
         let mut values = Values {
             strs: Strs::new(bump),
             color_names: Table::default(),
-            lists: Vec::new(),
-            maps: Vec::new(),
+            lists: room(),
+            maps: room(),
             colors: Vec::new(),
             color_ids: Table::default(),
             slashes: Vec::new(),

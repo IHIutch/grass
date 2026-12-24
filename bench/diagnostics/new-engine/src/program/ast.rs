@@ -1,7 +1,7 @@
 //! The syntax tree: flat arrays of small `Copy` nodes with 32-bit ids.
 
 use crate::values::deprecated::Deprecation;
-use crate::values::{Error, Marks, NONE, Op, Sep, Span, V};
+use crate::values::{Error, Marks, NONE, Op, Sep, Span, V, room};
 use crate::vars::NsRef;
 
 /// Text with interpolation: a run of `Ast::extra`. Each part is a string id,
@@ -163,6 +163,7 @@ pub const FOREIGN: u32 = 1 << 30;
 pub enum Quick {
     No,
     MapGet,
+    MapHasKey,
     TypeOf,
 }
 
@@ -425,6 +426,9 @@ pub struct Ast {
     pub stmts: Vec<Stmt>,
     pub stmt_spans: Vec<Span>,
     pub calls: Vec<Call>,
+    /// The last map and key of each call to `map-get()` or `map-has-key()`, and
+    /// where the map had it.
+    pub last_keys: Vec<([V; 2], Option<usize>)>,
     pub ns_refs: Vec<NsRef>,
     pub lists: Vec<ListExpr>,
     pub params: Vec<Param>,
@@ -450,6 +454,22 @@ pub struct Ast {
 }
 
 impl Ast {
+    /// Room for a large project, so that these rarely move as they grow.
+    pub fn new() -> Self {
+        Ast {
+            exprs: room(),
+            expr_spans: room(),
+            lits: room(),
+            extra: room(),
+            stmts: room(),
+            stmt_spans: room(),
+            calls: room(),
+            last_keys: room(),
+            decls: room(),
+            ..Ast::default()
+        }
+    }
+
     pub fn is_in_parens(&self, e: u32) -> bool {
         self.in_parens.binary_search_by_key(&e, |p| p.0).is_ok()
     }

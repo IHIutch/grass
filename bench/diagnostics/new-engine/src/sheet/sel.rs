@@ -94,6 +94,8 @@ pub struct Sels {
     simples: Vec<Simple>,
     by_text: Vec<u32>,
     tokens: Vec<u32>,
+    /// Empty lists of tokens, for the next selectors.
+    pool: Vec<Vec<u32>>,
     complexes: Vec<Complex>,
     lists: Vec<Sel>,
     /// Text id to parsed selector.
@@ -150,6 +152,10 @@ pub enum Written {
 }
 
 impl Sels {
+    pub fn new() -> Self {
+        Sels { tokens: room(), complexes: room(), lists: room(), ..Sels::default() }
+    }
+
     /// How many simple selectors and selector lists there are.
     pub fn counts(&self) -> (usize, usize) {
         (self.simples.len(), self.lists.len())
@@ -302,11 +308,14 @@ impl<'s> P<'s> {
     /// `before`. Returns the name if it is not what the text says.
     fn name(&mut self, before: &str) -> R<Option<String>> {
         let start = self.at;
-        while is_name(self.peek()) {
-            self.at += 1;
-        }
-        if self.peek() != b'\\' {
-            return Ok(None);
+        loop {
+            // Most escapes are like that of `md\:flex`, which stays as it is.
+            match self.s[self.at..] {
+                [c, ..] if is_name(c) => self.at += 1,
+                [b'\\', b'!'..=b',' | b'.' | b'/' | b':'..=b'@', ..] => self.at += 2,
+                [b'\\', ..] => break,
+                _ => return Ok(None),
+            }
         }
         self.at = start;
         let mut name = before.to_owned();
@@ -571,7 +580,7 @@ impl Sels {
         let id = self.simple_id(id, kind, NONE);
         if kind == SimpleKind::PseudoElement {
             // `:before` equals `::before`.
-            if !text.starts_with("::") {
+            if self.simples[id as usize].same == id && !text.starts_with("::") {
                 self.simples[id as usize].same = self.simple(v, &format!(":{text}"), kind, NONE);
             }
         }
@@ -700,7 +709,7 @@ impl Sels {
         let start = p.at;
         let first = self.complex_selector(v, p, false)?;
         place(p, start);
-        let mut done = vec![first];
+        let mut others = Vec::new();
         while p.peek() == b',' {
             p.at += 1;
             p.space();
@@ -716,11 +725,12 @@ impl Sels {
             let start = p.at;
             let c = self.complex_selector(v, p, line_break)?;
             place(p, start);
-            done.push(c);
+            others.push(c);
         }
         self.places = places;
         let start = self.complexes.len();
-        self.complexes.extend(done);
+        self.complexes.push(first);
+        self.complexes.extend(others);
         Ok(self.close_list(start))
     }
 
@@ -728,7 +738,7 @@ impl Sels {
     fn complex_selector<'a>(&mut self, v: &mut Values<'a>, p: &mut P<'a>, line_break: bool) -> R<Complex> {
         // Nested selectors in pseudo arguments push tokens too, so collect
         // here and store at the end.
-        let mut tokens = Vec::new();
+        let mut tokens = self.pool.pop().unwrap_or_default();
         loop {
             let (end, last) = (p.at, p.last.0);
             p.space();
@@ -756,7 +766,8 @@ impl Sels {
             return p.err("expected selector.");
         }
         let start = self.tokens.len();
-        self.tokens.extend_from_slice(&tokens);
+        self.tokens.append(&mut tokens);
+        self.pool.push(tokens);
         Ok(self.close_complex(start, line_break))
     }
 

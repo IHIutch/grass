@@ -89,7 +89,13 @@ pub struct Origins {
 
 impl Out {
     pub fn new(maps: bool, short: bool) -> Self {
-        let mut out = Out { map: maps.then(Origins::default), short, ..Out::default() };
+        let mut out = Out {
+            text: String::with_capacity(1 << 18),
+            nodes: room(),
+            map: maps.then(Origins::default),
+            short,
+            ..Out::default()
+        };
         out.root();
         out
     }
@@ -361,10 +367,14 @@ impl Out {
             map.nodes[node as usize][1] += 2;
         }
         // Only custom properties have more lines, without the indentation.
-        let lines = if colon.len() == 1 { value.find('\n') } else { None };
-        let (first, rest) = value.split_at(lines.unwrap_or(value.len()));
-        put(out, first);
-        for line in rest.strip_prefix('\n').into_iter().flat_map(|rest| rest.split('\n')) {
+        let mut rest = value;
+        if colon.len() == 1 {
+            rest = &value[..find_byte(b'\n', value.as_bytes())];
+        }
+        put(out, rest);
+        while rest.len() < value.len() {
+            let line = value[rest.len() + 1..].split('\n').next().unwrap_or("");
+            rest = &value[..rest.len() + 1 + line.len()];
             out.push('\n');
             if !line.is_empty() {
                 if let Some(map) = &mut self.map {

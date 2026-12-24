@@ -254,7 +254,8 @@ pub fn hash_bytes(s: &[u8]) -> u64 {
     } else if let (Some(&a), Some(&b)) = (rest.first_chunk(), rest.last_chunk()) {
         (u32::from_le_bytes(a).into(), u32::from_le_bytes(b).into())
     } else {
-        (rest.iter().fold(0, |word, &b| word << 8 | u64::from(b)), 0)
+        let byte = |i: usize| rest.get(i).map_or(0, |&b| u64::from(b));
+        (byte(0) | byte(1) << 8 | byte(2) << 16, 0)
     };
     mix(h ^ a, b)
 }
@@ -275,11 +276,22 @@ pub fn find_byte(byte: u8, s: &[u8]) -> usize {
 
 /// Equality without a call.
 fn same(a: &[u8], b: &[u8]) -> bool {
-    a.len() == b.len()
-        && match (a.last_chunk::<8>(), b.last_chunk()) {
-            (Some(x), Some(y)) => x == y && a.as_chunks::<8>().0.iter().eq(b.as_chunks().0),
-            _ => a.iter().eq(b),
+    let n = a.len();
+    if n != b.len() {
+        return false;
+    }
+    if n < 8 {
+        return a.iter().zip(b).all(|(x, y)| x == y);
+    }
+    let word = |s: &[u8], i: usize| u64::from_le_bytes(s[i..i + 8].try_into().unwrap());
+    let mut i = 0;
+    while i + 8 < n {
+        if word(a, i) != word(b, i) {
+            return false;
         }
+        i += 8;
+    }
+    word(a, n - 8) == word(b, n - 8)
 }
 
 /// Hash tables whose keys nobody picks to make them slow.
@@ -354,7 +366,7 @@ pub struct Strs<'a> {
 
 impl<'a> Strs<'a> {
     pub fn new(bump: &'a Bump) -> Self {
-        Strs { bump, items: Vec::new(), table: vec![(0, NONE); 1 << 14] }
+        Strs { bump, items: room(), table: vec![(0, NONE); 1 << 14] }
     }
 
     /// Room that lives as long as the texts.
@@ -362,7 +374,6 @@ impl<'a> Strs<'a> {
         self.bump.alloc(size, align)
     }
 
-    #[inline]
     pub fn get(&self, id: u32) -> &'a str {
         self.items[id as usize]
     }
@@ -376,22 +387,25 @@ impl<'a> Strs<'a> {
         self.intern_with(s, |bump| bump.str(s))
     }
 
-    /// Where the text with this hash and id stands, or could.
-    fn place(&self, tag: u32, is: impl Fn(u32) -> bool) -> usize {
+    /// Where the text with this hash stands, or could, and its id.
+    fn place(&self, tag: u32, is: impl Fn(u32) -> bool) -> (usize, u32) {
         let mask = self.table.len() - 1;
         let mut at = tag as usize & mask;
-        while self.table[at].1 != NONE && !(self.table[at].0 == tag && is(self.table[at].1)) {
+        loop {
+            let (other, id) = self.table[at];
+            if id == NONE || other == tag && is(id) {
+                return (at, id);
+            }
             at = (at + 1) & mask;
         }
-        at
     }
 
     /// `make` gives a text that lives as long as the compile.
     fn intern_with(&mut self, s: &str, make: impl FnOnce(&'a Bump) -> &'a str) -> u32 {
         let tag = (hash_bytes(s.as_bytes()) >> 32) as u32;
-        let at = self.place(tag, |id| same(self.items[id as usize].as_bytes(), s.as_bytes()));
-        if self.table[at].1 != NONE {
-            return self.table[at].1;
+        let (at, known) = self.place(tag, |id| same(self.items[id as usize].as_bytes(), s.as_bytes()));
+        if known != NONE {
+            return known;
         }
         let id = self.items.len() as u32;
         self.items.push(make(self.bump));
@@ -399,12 +413,17 @@ impl<'a> Strs<'a> {
         if self.items.len() * 2 > self.table.len() {
             let more = vec![(0, NONE); self.table.len() * 2];
             for (tag, id) in std::mem::replace(&mut self.table, more).into_iter().filter(|old| old.1 != NONE) {
-                let at = self.place(tag, |_| false);
+                let (at, _) = self.place(tag, |_| false);
                 self.table[at] = (tag, id);
             }
         }
         id
     }
+}
+
+/// A column that a large project does not outgrow at once.
+pub fn room<T>() -> Vec<T> {
+    Vec::with_capacity(1 << 15)
 }
 
 /// The number for an id, NONE if it has none yet.

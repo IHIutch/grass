@@ -154,8 +154,8 @@ impl<'a> Engine<'a> {
         Engine {
             files: Files::new(tree, options.load_paths, host),
             v,
-            vars: Vars::default(),
-            ast: Ast::default(),
+            vars: Vars::new(),
+            ast: Ast::new(),
             form: if options.compressed { Form::Short } else { Form::Css },
             sheet: Sheet::new(options.source_map, options.compressed),
             loops: Loops::default(),
@@ -905,6 +905,11 @@ impl<'a> Engine<'a> {
 
     #[inline(always)]
     fn text_as(&mut self, t: Tpl, what: As) -> R<u32> {
+        match self.ast.extra[t.start as usize..(t.start + t.len) as usize] {
+            [] => return Ok(0),
+            [only] if only & EXPR == 0 => return Ok(only),
+            _ => {}
+        }
         let mark = self.v.draft();
         self.append_template(t, what)?;
         Ok(self.v.intern_draft(mark))
@@ -955,6 +960,7 @@ impl<'a> Engine<'a> {
     /// and was not evaluated.
     fn append_direct(&mut self, e: u32, form: Form) -> R<Option<bool>> {
         let mark = self.v.draft();
+        let at = self.ast.expr_spans[e as usize];
         match self.ast.exprs[e as usize] {
             Expr::Text(false, t) => {
                 self.append_template(t, As::Raw)?;
@@ -989,6 +995,21 @@ impl<'a> Engine<'a> {
                     blank &= empty;
                 }
                 Ok(Some(blank))
+            }
+            Expr::Call(c) => {
+                let call = self.ast.calls[c as usize];
+                let own = BUILTINS.len() as u32 + FIRST_NAME;
+                if call.whose != Whose::Global
+                    || call.slot == NONE
+                    || call.sym < own
+                    || self.callee(Kind::Function, &call).map_err(|e| located(e, at))? != NONE
+                    || self.hosted.find(call.sym).is_some()
+                    || self.v.text(call.name).bytes().any(|b| b.is_ascii_uppercase())
+                {
+                    return Ok(None);
+                }
+                self.append_call(call.name, &call.args).map_err(|e| not_plain(e, at))?;
+                Ok(Some(false))
             }
             _ => Ok(None),
         }
@@ -1069,7 +1090,7 @@ impl<'a> Engine<'a> {
         let name_end = self.v.draft();
         self.append_template(value, As::Raw)?;
         let text = self.v.drafted(name_end..);
-        if text.contains('\n') {
+        if text.as_bytes().contains(&b'\n') {
             let text = if self.form == Form::Short {
                 fold(text)
             } else {
@@ -1599,12 +1620,21 @@ impl<'a> Engine<'a> {
             }
             let key = self.stored(self.ast.extra[at + 1])?;
             let map = builtins::the_map(&self.v, v, "map")?;
-            let found = self.v.map_find(map, key);
+            let last = &mut self.ast.last_keys[id as usize];
+            if last.0 != [v, key] {
+                *last = ([v, key], self.v.map_find(map, key));
+            }
+            let found = last.1;
+            if quick == Quick::MapHasKey {
+                return Ok(V::Bool(found.is_some()));
+            }
             return Ok(found.map_or(V::Null, |i| self.returned(map.entries()[i].value, e)));
         }
         let mut call = self.ast.calls[id as usize];
         if call.whose == Whose::Namespace {
             call.slot = self.named(call.slot, Kind::Function)?;
+            self.ast.calls[id as usize].slot = call.slot;
+            self.ast.calls[id as usize].whose = Whose::Global;
             call.whose = Whose::Global;
         }
         if call.slot == NONE {
@@ -1866,6 +1896,16 @@ impl<'a> Engine<'a> {
     /// function of the same name applies instead.
     fn calculate(&mut self, kind: CalcKind, name: u32, args: &Args) -> R<Option<V>> {
         let simple = args.named_len == 0 && args.rest == NONE;
+        if kind == CalcKind::Abs && simple && args.len == 1 && !self.run.keep_calculations {
+            // A number in a variable, by far the commonest argument.
+            if let Expr::Local(slot) = self.ast.exprs[self.ast.extra[args.start as usize] as usize] {
+                if let K::Num(unit, n) = self.local(slot).k() {
+                    if unit != PERCENT {
+                        return Ok(Some(V::Num(unit, n.abs())));
+                    }
+                }
+            }
+        }
         if kind.legacy() {
             let safe =
                 simple && (args.start..args.start + args.len).all(|i| self.calc_safe(self.ast.extra[i as usize]));
@@ -1878,7 +1918,7 @@ impl<'a> Engine<'a> {
         }
         kind.check_count(args.len as usize)?;
         let legacy = if kind.legacy() { name } else { NONE };
-        let mut values = Vec::new();
+        let mut values = Vec::with_capacity(args.len as usize);
         for i in 0..args.len {
             let v = self.calc_operand(self.ast.extra[(args.start + i) as usize], legacy)?;
             let whole = kind == CalcKind::Pow || self.run.keep_calculations;
@@ -1920,7 +1960,7 @@ impl<'a> Engine<'a> {
     }
 
     fn calc_operand(&mut self, e: u32, legacy: u32) -> R<V> {
-        let at = Marks::at(self.ast.expr_spans[e as usize]);
+        let at = self.ast.expr_spans[e as usize];
         let v = match self.ast.exprs[e as usize] {
             Expr::NotCss(inner) => return self.calc_operand(inner, legacy),
             Expr::Paren(inner) => {
@@ -1944,8 +1984,8 @@ impl<'a> Engine<'a> {
                     return Ok(self.v.calc_operation(calc_symbol(op), a, b));
                 }
                 let result = self.v.calc_operate(op, a, b, legacy);
-                self.pass_on(self.ast.expr_spans[e as usize]);
-                return result.map_err(|error| located(error, self.ast.expr_spans[e as usize]));
+                self.pass_on(at);
+                return result.map_err(|error| located(error, at));
             }
             Expr::Lit(l) => match self.ast.lits[l as usize].k() {
                 K::Str(false, id) => match self.v.text(id).to_ascii_lowercase().as_str() {
@@ -1957,7 +1997,7 @@ impl<'a> Engine<'a> {
                     _ => V::Str(false, id),
                 },
                 K::Num(..) => return Ok(self.ast.lits[l as usize]),
-                _ => return error_at("This expression can't be used in a calculation.", at),
+                _ => return error_at("This expression can't be used in a calculation.", Marks::at(at)),
             },
             Expr::Local(_)
             | Expr::Sight(_)
@@ -1975,12 +2015,12 @@ impl<'a> Engine<'a> {
                 // At the operator.
                 return error_at("This operation can't be used in a calculation.", Marks::at(self.operator_of(e)));
             }
-            _ => return error_at("This expression can't be used in a calculation.", at),
+            _ => return error_at("This expression can't be used in a calculation.", Marks::at(at)),
         };
         let v = self.v.unslash(v);
         match v.k() {
             K::Num(..) | K::Calc(_) | K::Str(false, _) | K::CalcOp(_) => Ok(v),
-            _ => error_at(format!("Value {} can't be used in a calculation.", self.v.show(v)), at),
+            _ => error_at(format!("Value {} can't be used in a calculation.", self.v.show(v)), Marks::at(at)),
         }
     }
 
@@ -2168,12 +2208,12 @@ impl<'a> Engine<'a> {
 
     /// A value that is stored or passed on, which ends any slash that still
     /// separates two numbers. It is that of the expression `e`.
-    #[inline(always)]
     fn plain(&mut self, v: V, e: u32) -> V {
         if let K::Slash(_) = v.k() { self.say_slash(v, self.ast.outer_span(e)) } else { v }
     }
 
     /// The same for what the call `e` returns.
+    #[inline(always)]
     fn returned(&mut self, v: V, e: u32) -> V {
         self.plain_at(v, self.ast.expr_spans[e as usize])
     }

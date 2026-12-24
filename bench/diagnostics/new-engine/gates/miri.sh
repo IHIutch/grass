@@ -4,14 +4,16 @@
 # It is slow, so all.sh leaves it out.
 cd "$(dirname "$0")/.." || exit 1
 cargo=$HOME/.cargo/bin/cargo
-export MIRIFLAGS=-Zmiri-disable-isolation
+# Results of functions such as `sin` are the usual ones, not inexact on purpose.
+flags="-Zmiri-disable-isolation -Zmiri-deterministic-floats"
+export flags MIRIFLAGS=$flags
 tests=("$@")
 # Built once, so that the tests below only run.
 out=$("$cargo" +nightly miri test -q --test engine -- --list) || exit 1
 if [ $# = 0 ]; then tests=($(sed -n 's/: test$//p' <<< "$out" | grep -v answers_as) $(cd cases && ls)); fi
 mkdir -p target/miri-log
 one() {
-  export MIRIFLAGS="-Zmiri-disable-isolation $2" CASES=
+  export MIRIFLAGS="$flags $2" CASES=
   test=$1
   if [[ $1 = *.hrx ]]; then CASES=$1 test=answers_as_dart_sass; fi
   log=target/miri-log/$1$2

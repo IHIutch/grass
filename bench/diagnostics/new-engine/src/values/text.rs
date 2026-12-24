@@ -323,8 +323,10 @@ impl<'a> Values<'a> {
 
     /// Turns the text after `mark` into what an unquoted string prints.
     pub fn draft_as_unquoted(&mut self, mark: usize, form: Form) {
-        let text = self.scratch.split_off(mark);
-        write_unquoted(&mut self.scratch, &text, form);
+        if !plain_text(&self.scratch.as_bytes()[mark..]) {
+            let text = self.scratch.split_off(mark);
+            write_unquoted(&mut self.scratch, &text, form);
+        }
     }
 
     pub fn drafted(&self, range: std::ops::RangeFrom<usize>) -> &str {
@@ -345,7 +347,10 @@ impl<'a> Values<'a> {
 
 /// Printable ASCII only, so it can be written as it is.
 pub fn plain_text(s: &[u8]) -> bool {
-    s.iter().all(|b| (b' '..0x80).contains(b))
+    const ONES: u64 = 0x0101_0101_0101_0101;
+    let (words, rest) = s.as_chunks();
+    let plain = |x: u64| (x | x.wrapping_sub(0x20 * ONES)) & (0x80 * ONES) == 0;
+    words.iter().all(|&word| plain(u64::from_le_bytes(word))) && rest.iter().all(|b| (b' '..0x80).contains(b))
 }
 
 pub fn write_unquoted(out: &mut String, s: &str, form: Form) {
@@ -424,6 +429,12 @@ fn is_private_use(c: char) -> bool {
 }
 
 pub fn write_quoted(out: &mut String, s: &str, form: Form) {
+    if s.bytes().all(|b| (b' '..0x7f).contains(&b) && b != b'"' && b != b'\\') {
+        out.push('"');
+        put(out, s);
+        out.push('"');
+        return;
+    }
     let quote = if s.contains('"') && !s.contains('\'') { '\'' } else { '"' };
     out.push(quote);
     let mut chars = s.chars().peekable();
