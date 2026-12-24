@@ -830,14 +830,6 @@ impl<'a> Parser<'_, 'a> {
             if global == NONE {
                 return Ok(if default { Stmt::DefaultLocal(slot, value) } else { Stmt::SetLocal(slot, value) });
             }
-            if scope == declared_in
-                && !self.frame.forwarding
-                && !self.in_block
-                && self.frame.locals.iter().filter(|l| l.sym == sym).count() == 1
-            {
-                self.note_read(sym);
-                return Ok(self.set_maybe(slot, global, value, default));
-            }
             own = (scope == declared_in).then_some(slot);
         }
         // An earlier round's value may have been read further up in this loop.
@@ -848,13 +840,9 @@ impl<'a> Parser<'_, 'a> {
             }
         }
         self.note_read(sym);
-        if self.local(sym).is_none() && !self.frame.forwarding && !self.in_block {
-            if !default && !self.flow_only {
-                let slot = self.declare(sym, NONE);
-                return Ok(Stmt::SetLocal(slot, value));
-            }
-            let (slot, global) = self.declare_maybe(sym);
-            return Ok(self.set_maybe(slot, global, value, default));
+        if !default && !self.flow_only && self.local(sym).is_none() && !self.frame.forwarding && !self.in_block {
+            let slot = self.declare(sym, NONE);
+            return Ok(Stmt::SetLocal(slot, value));
         }
         let own = own.unwrap_or_else(|| self.declare_maybe(sym).0);
         let (sight, flow) = (self.sight(sym), self.flow_only);
@@ -885,12 +873,6 @@ impl<'a> Parser<'_, 'a> {
         let slots = self.tpl_of(slots);
         self.ast.sights.push(Sight { slots: slots.start, len: slots.len, global });
         id
-    }
-
-    fn set_maybe(&mut self, slot: u32, global: u32, value: u32, default: bool) -> Stmt {
-        let flow = self.flow_only;
-        self.ast.maybes.push(SetMaybe { slot, global, value, default, flow });
-        Stmt::SetMaybe(self.ast.maybes.len() as u32 - 1)
     }
 
     // ---- at-rules -------------------------------------------------------
@@ -1394,7 +1376,7 @@ impl<'a> Parser<'_, 'a> {
         let mut decl = self.callable(sym);
         let known = self.ast.exprs.len();
         self.parameters(&mut decl)?;
-        let variable = |e: &Expr| matches!(e, Expr::Local(_) | Expr::Maybe(..) | Expr::Global(_) | Expr::Sight(_));
+        let variable = |e: &Expr| matches!(e, Expr::Local(_) | Expr::Global(_) | Expr::Sight(_));
         if self.ast.exprs[known..].iter().any(variable) {
             // Dart Sass looks for it where the call is.
             return self.todo("a default with a variable in a signature of the host");

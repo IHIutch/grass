@@ -588,16 +588,10 @@ impl<'a> Parser<'_, 'a> {
     fn variable_ref(&mut self, sym: u32) -> R<u32> {
         let found = self.local(sym).map(|l| (l.slot, l.global));
         self.note_read(sym);
-        let several = |p: &Self| p.in_block || p.frame.locals.iter().filter(|l| l.sym == sym).count() > 1;
         let e = match found {
             Some((slot, NONE)) => Expr::Local(slot),
-            Some(_) if several(self) => Expr::Sight(self.sight(sym)),
-            Some((slot, global)) => Expr::Maybe(slot, global),
-            None if self.in_block => Expr::Sight(self.sight(sym)),
-            None => {
-                let module = self.module;
-                Expr::Global(self.vars.slot(module, Member::Var, sym))
-            }
+            None if !self.in_block => Expr::Global(self.vars.slot(self.module, Member::Var, sym)),
+            _ => Expr::Sight(self.sight(sym)),
         };
         Ok(self.push(e))
     }

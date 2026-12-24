@@ -26,8 +26,6 @@ pub enum Expr {
     /// Index into `lits`.
     Lit(u32),
     Local(u32),
-    /// A local that may turn out not to exist: slot, then global.
-    Maybe(u32, u32),
     Global(u32),
     /// Any of several variables, the first that exists: index into `sights`.
     Sight(u32),
@@ -216,18 +214,6 @@ pub struct For {
     pub body: Block,
 }
 
-/// Assignment whose target depends on what exists when it runs.
-#[derive(Clone, Copy)]
-pub struct SetMaybe {
-    pub slot: u32,
-    pub global: u32,
-    pub value: u32,
-    pub default: bool,
-    /// In `@if` and loops outside any rule or callable, an existing global is
-    /// assigned rather than shadowed.
-    pub flow: bool,
-}
-
 /// The variables that a name may mean where it stands.
 #[derive(Clone, Copy)]
 pub struct Sight {
@@ -247,7 +233,8 @@ pub struct SetSight {
     pub own: u32,
     pub value: u32,
     pub default: bool,
-    /// See `SetMaybe`.
+    /// In `@if` and loops outside any rule or callable, an existing global is
+    /// assigned rather than shadowed.
     pub flow: bool,
     /// With `!global`.
     pub global: bool,
@@ -293,7 +280,6 @@ pub enum Stmt {
     SetGlobal(u32, u32),
     /// Whether it is at the top level, where `with` can replace the default.
     DefaultGlobal(u32, u32, bool),
-    SetMaybe(u32),
     /// Index into `set_sights`.
     SetSight(u32),
     /// Before an assignment with `!global`, if anyone wants to know: warns if
@@ -446,7 +432,6 @@ pub struct Ast {
     pub callables: Vec<Callable>,
     pub eaches: Vec<Each>,
     pub fors: Vec<For>,
-    pub maybes: Vec<SetMaybe>,
     pub sights: Vec<Sight>,
     pub set_sights: Vec<SetSight>,
     /// The local variables in sight of a call that may ask for them by name:

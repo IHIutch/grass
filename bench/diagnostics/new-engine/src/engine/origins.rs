@@ -120,7 +120,6 @@ impl Engine<'_> {
     pub(super) fn origin_of(&mut self, e: u32) -> u32 {
         let (local, global) = match self.ast.exprs[e as usize] {
             Expr::Local(slot) => (slot, NONE),
-            Expr::Maybe(slot, global) => (slot, global),
             Expr::Global(slot) => (NONE, slot),
             Expr::Sight(id) => self.found_in_sight(id),
             _ => return e,

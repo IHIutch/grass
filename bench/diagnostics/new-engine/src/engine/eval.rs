@@ -559,7 +559,6 @@ impl<'a> Engine<'a> {
                     self.vars.set(slot, v);
                 }
             }
-            Stmt::SetMaybe(id) => self.set_maybe(id)?,
             Stmt::SetSight(id) => self.set_sight(id)?,
             Stmt::NewGlobal(slot, sight, top) => {
                 let mut at = self.ast.stmt_spans[i as usize + 1];
@@ -774,32 +773,6 @@ impl<'a> Engine<'a> {
     pub(super) fn place_of(&self, slot: u32) -> usize {
         let base = if slot & OUTER == 0 { self.run.base } else { self.run.outer as usize };
         base + (slot & !OUTER) as usize
-    }
-
-    fn set_maybe(&mut self, id: u32) -> R<()> {
-        let m = self.ast.maybes[id as usize];
-        let local = self.local(m.slot);
-        if m.default {
-            let now = if local.is_undef() { self.variable(m.global)? } else { local };
-            if !now.is_unset() {
-                return Ok(());
-            }
-        }
-        let v = self.expr(m.value)?;
-        let v = self.plain(v, m.value);
-        // Flow control at the top level sets globals that exist already.
-        let existed = m.flow && !self.vars.read(m.global).is_undef();
-        if m.flow && !existed {
-            self.vars.may_hide(m.global)?;
-        }
-        if existed && local.is_undef() {
-            self.note_global(m.global, m.value);
-            self.vars.set(m.global, v);
-        } else {
-            self.note_local(m.slot, m.value);
-            self.set_local(m.slot, v);
-        }
-        Ok(())
     }
 
     // ---- variables that may not exist -----------------------------------
@@ -2133,7 +2106,6 @@ impl<'a> Engine<'a> {
             },
             Expr::Text(quoted, _) => !quoted,
             Expr::Local(_)
-            | Expr::Maybe(..)
             | Expr::Sight(_)
             | Expr::Global(_)
             | Expr::NsVar(_)
@@ -2208,7 +2180,6 @@ impl<'a> Engine<'a> {
                 }
             },
             Expr::Local(_)
-            | Expr::Maybe(..)
             | Expr::Sight(_)
             | Expr::Global(_)
             | Expr::NsVar(_)
@@ -2308,13 +2279,6 @@ impl<'a> Engine<'a> {
             Expr::Local(slot) => defined(self.local(slot)),
             Expr::Global(slot) => {
                 let v = self.variable(slot)?;
-                defined(v)
-            }
-            Expr::Maybe(slot, global) => {
-                let mut v = self.local(slot);
-                if v.is_undef() {
-                    v = self.variable(global)?;
-                }
                 defined(v)
             }
             Expr::Sight(id) => {
