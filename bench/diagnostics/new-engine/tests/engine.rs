@@ -56,14 +56,10 @@ fn says_in_full(source: &str, messages: Messages) -> Vec<String> {
 #[test]
 fn answers_as_dart_sass() {
     let mut wrong = String::new();
-    // Miri is slow, so gates/miri.sh runs the archives side by side.
-    let only = std::env::var("CASES").unwrap_or_default();
-    for archive in std::fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/cases")).unwrap() {
-        let archive = archive.unwrap().path();
-        if !archive.to_str().unwrap().ends_with(&only) {
-            continue;
-        }
-        let text = std::fs::read_to_string(archive).unwrap();
+    // Miri is slow, so gates/miri.sh runs parts of them side by side.
+    let cases = std::env::var("CASES").unwrap_or(concat!(env!("CARGO_MANIFEST_DIR"), "/cases").to_owned());
+    for archive in std::fs::read_dir(cases).unwrap() {
+        let text = std::fs::read_to_string(archive.unwrap().path()).unwrap();
         let files: Vec<(&str, &str)> =
             text.split("<===> ").skip(1).map(|file| file.split_once('\n').unwrap()).collect();
         // The files of a case are in a folder of its own, and stand together.
