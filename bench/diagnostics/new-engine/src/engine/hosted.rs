@@ -24,7 +24,6 @@ impl<'a> Hosted<'a> {
     }
 
     /// The function with this name: a callable.
-    #[inline]
     pub fn find(&self, name: u32) -> Option<u32> {
         // The last one counts.
         self.names.iter().rposition(|&n| n == name).map(|i| i as u32)
@@ -52,8 +51,6 @@ impl<'a> Engine<'a> {
     }
 
     /// Calls the function `f` of the host.
-    #[cold]
-    #[inline(never)]
     pub(super) fn call_host(&mut self, f: u32, list: ArgList, at: Span) -> R<V> {
         // It may count calls or read a file.
         self.vars.impure();

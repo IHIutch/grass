@@ -61,7 +61,6 @@ impl<'a> Engine<'a> {
     }
 
     /// Places an error at the last load.
-    #[cold]
     pub(super) fn at_load(&self, mut e: Box<Error>) -> Box<Error> {
         if let (None, None, None, Some(frame)) = (&e.marks, &e.clash, &e.misfit, self.run.frames.last()) {
             e = located(e, frame.at);
@@ -71,7 +70,6 @@ impl<'a> Engine<'a> {
     }
 
     /// The same for a file whose CSS is printed again here.
-    #[cold]
     pub(super) fn at_print(&self, mut e: Box<Error>) -> Box<Error> {
         if let Some(Marks { place: Place::Source(span), .. }) = &mut e.marks {
             *span = self.statement_at(*span);
@@ -80,7 +78,6 @@ impl<'a> Engine<'a> {
     }
 
     /// The same for a clash with an earlier load of the same file.
-    #[cold]
     pub(super) fn at_loads(&self, e: Box<Error>, others: Vec<(Place, String)>) -> Box<Error> {
         let mut e = self.at_load(e);
         if let (false, Some(marks)) = (others.is_empty(), &mut e.marks) {
@@ -92,8 +89,6 @@ impl<'a> Engine<'a> {
 
     /// The selector `text` of the rule that is the statement `i` failed. If a
     /// parent is to blame, only `in_parent` finds the place.
-    #[cold]
-    #[inline(never)]
     pub(super) fn in_selector(&mut self, mut e: Box<Error>, text: u32, sel: Tpl, i: u32) -> Box<Error> {
         let Some(misfit) = &mut e.misfit else { return self.in_template(e, sel, i) };
         misfit.rule = self.sheet.parent_node();
@@ -105,8 +100,6 @@ impl<'a> Engine<'a> {
     }
 
     /// Notes where the last query of the `@media` with this block is.
-    #[cold]
-    #[inline(never)]
     pub(super) fn note_query(&mut self, text: u32, query: Tpl, block: Span, i: u32) {
         let text = self.v.text(text);
         let last = text.rsplit(',').next().unwrap().trim();
@@ -119,8 +112,6 @@ impl<'a> Engine<'a> {
 
     /// Notes where the compound selectors of the rule that was just opened are,
     /// if the clash is about that one.
-    #[cold]
-    #[inline(never)]
     pub(super) fn note_compounds(&mut self, text: u32, sel: Tpl, i: u32) {
         let Against::Rule(node, _) = self.clash.as_ref().unwrap().clash.against else { return };
         if node != self.sheet.rule_node() {
@@ -152,7 +143,6 @@ impl<'a> Engine<'a> {
     }
 
     /// Finds the places of a clash between an `@extend` and what it extends.
-    #[cold]
     pub(super) fn place_clash(&mut self, mut e: Box<Error>) -> Box<Error> {
         let ClashPlaces { clash, queries, compounds } = self.clash.take().unwrap();
         let last_query = |block: Span| queries.iter().rfind(|q| q.0 == block).map_or(Span(0, 0), |q| q.1);
@@ -205,8 +195,6 @@ impl<'a> Engine<'a> {
 
     /// An error reached the rule `node`, which is the statement `i` with this
     /// selector. If that is to blame, this finds out which part.
-    #[cold]
-    #[inline(never)]
     pub(super) fn in_parent(&mut self, mut e: Box<Error>, node: u32, text: u32, sel: Tpl, i: u32) -> Box<Error> {
         let Some(misfit) = e.misfit.as_mut().filter(|misfit| misfit.rule == node) else { return e };
         let (parent, parts) = self.sheet.written_parts(node);
@@ -237,8 +225,6 @@ impl<'a> Engine<'a> {
 
     /// Finds where the text of an error comes from: the template `t` of the
     /// statement `i`. It evaluates the template again, piece by piece.
-    #[cold]
-    #[inline(never)]
     pub(super) fn in_template(&mut self, mut e: Box<Error>, t: Tpl, i: u32) -> Box<Error> {
         let (mut start, mut end) = match &e.marks {
             Some(Marks { place: Place::Text { name: None, start, end, .. }, .. }) => (*start, *end),
@@ -357,8 +343,6 @@ impl<'a> Engine<'a> {
 
     /// An item of a list could not be printed. Dart Sass evaluates the whole
     /// list before it finds that out, so other items may fail first or warn.
-    #[cold]
-    #[inline(never)]
     pub(super) fn evaluate_rest(&mut self, e: Box<Error>, list: ListExpr, from: u32) -> Box<Error> {
         if is_unprintable(&e) {
             for i in from..list.len {
@@ -372,7 +356,6 @@ impl<'a> Engine<'a> {
 
     /// Prints a declaration without the value, which is not valid in CSS. That
     /// only matters if the declaration turns out to be part of the output.
-    #[cold]
     pub(super) fn unprintable(&mut self, e: Box<Error>, d: Decl, mark: usize, name_end: usize) -> R<()> {
         let invalid = is_unprintable(&e);
         let e = located(e, self.ast.outer_span(d.value));
@@ -386,7 +369,6 @@ impl<'a> Engine<'a> {
     }
 
     /// Places the error of an `@error` at the call that led to it.
-    #[cold]
     pub(super) fn thrown_by(&self, mut e: Box<Error>, call: Span) -> Box<Error> {
         if std::mem::take(&mut e.thrown) {
             e.marks = Some(Marks::at(call));
@@ -396,7 +378,6 @@ impl<'a> Engine<'a> {
     }
 
     /// An error about a call that does not fit what it calls.
-    #[cold]
     pub(super) fn misfit<T>(&self, message: impl Into<String>, call: Span, id: u32) -> R<T> {
         let decl = &self.ast.callables[id as usize];
         let (params, whole) = (decl.params_span, self.files.sources.before(decl.params_span));
@@ -412,7 +393,6 @@ impl<'a> Engine<'a> {
     }
 
     /// The name of a parameter as its declaration spells it.
-    #[cold]
     pub(super) fn parameter_name(&self, id: u32, sym: u32) -> &'a str {
         let params = self.files.sources.text(self.ast.callables[id as usize].params_span);
         let end = |p: &str| p.bytes().position(|c| !is_name(c)).unwrap_or(p.len());
@@ -421,7 +401,6 @@ impl<'a> Engine<'a> {
     }
 
     /// Whether a built-in function got a name that it has no use for.
-    #[cold]
     pub(super) fn has_leftover(&self, b: &Builtin, count: usize, names: &[u32]) -> bool {
         let names: Vec<&str> = names.iter().map(|&n| self.v.text(n)).collect();
         signatures::leftover(b.name, count, &names).is_some()
@@ -430,7 +409,6 @@ impl<'a> Engine<'a> {
     /// Places the error of a built-in function at its call. Arguments that do
     /// not fit matter more than what the function found, because Dart Sass
     /// checks them first.
-    #[cold]
     pub(super) fn builtin_failed(
         &self,
         mut e: Box<Error>,
@@ -462,7 +440,6 @@ impl<'a> Engine<'a> {
     }
 
     /// Places an error about numbers that do not go together at those numbers.
-    #[cold]
     pub(super) fn calculation_failed(&self, mut e: Box<Error>, args: &Args, values: &[V]) -> Box<Error> {
         let at = |i: usize| self.ast.outer_span(self.ast.extra[args.start as usize + i]);
         if e.message.ends_with("isn't compatible with CSS calculations.") {

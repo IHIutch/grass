@@ -124,7 +124,6 @@ pub fn error_in<T>(text: &str, start: usize, end: usize, message: impl Into<Stri
 
 /// An error that waits for its place, which gets a label then. If it has one
 /// already, the other one is added to it.
-#[cold]
 pub fn error_with<T>(message: impl Into<String>, label: &'static str, others: Vec<(Place, String)>) -> R<T> {
     Err(Box::new(Error { message: message.into(), others: Some((label, others)), ..Error::default() }))
 }
@@ -154,7 +153,6 @@ pub fn error_at<T>(message: impl Into<String>, marks: Marks) -> R<T> {
     Err(Box::new(Error { message: message.into(), marks: Some(marks), ..Error::default() }))
 }
 
-#[cold]
 pub fn unsupported<T>(what: impl Into<String>) -> R<T> {
     Err(Box::new(Error { message: what.into(), unsupported: true, ..Error::default() }))
 }
@@ -228,7 +226,6 @@ impl Bump {
         self.alloc(size, align)
     }
 
-    #[inline]
     pub fn str(&self, s: &str) -> &str {
         let ptr = self.alloc(s.len(), 1);
         // SAFETY: fresh, large enough and disjoint, and a copy of a `str`.
@@ -239,13 +236,11 @@ impl Bump {
     }
 }
 
-#[inline]
 pub fn mix(a: u64, b: u64) -> u64 {
     let r = u128::from(a ^ 0x9e37_79b9_7f4a_7c15).wrapping_mul(u128::from(b ^ 0xe703_7ed1_a0b4_28db));
     (r as u64) ^ ((r >> 64) as u64)
 }
 
-#[inline]
 pub fn hash_bytes(s: &[u8]) -> u64 {
     let mut h = s.len() as u64;
     let (pairs, rest) = s.as_chunks::<16>();
@@ -265,7 +260,6 @@ pub fn hash_bytes(s: &[u8]) -> u64 {
 }
 
 /// Where the byte is, or the length if it is nowhere.
-#[inline]
 pub fn find_byte(byte: u8, s: &[u8]) -> usize {
     const ONES: u64 = 0x0101_0101_0101_0101;
     let (words, rest) = s.as_chunks();
@@ -280,7 +274,6 @@ pub fn find_byte(byte: u8, s: &[u8]) -> usize {
 }
 
 /// Equality without a call.
-#[inline]
 fn same(a: &[u8], b: &[u8]) -> bool {
     a.len() == b.len()
         && match (a.last_chunk::<8>(), b.last_chunk()) {
@@ -347,7 +340,6 @@ pub fn put(out: &mut String, s: &str) {
 }
 
 /// The white space before a line at this depth.
-#[inline]
 pub fn indent(out: &mut String, depth: usize) {
     (0..depth).for_each(|_| out.push_str("  "));
 }
@@ -376,18 +368,15 @@ impl<'a> Strs<'a> {
     }
 
     /// Interns text that already lives as long as the compile.
-    #[inline]
     pub fn intern_static(&mut self, s: &'a str) -> u32 {
         self.intern_with(s, |_| s)
     }
 
-    #[inline]
     pub fn intern(&mut self, s: &str) -> u32 {
         self.intern_with(s, |bump| bump.str(s))
     }
 
     /// Where the text with this hash and id stands, or could.
-    #[inline]
     fn place(&self, tag: u32, is: impl Fn(u32) -> bool) -> usize {
         let mask = self.table.len() - 1;
         let mut at = tag as usize & mask;
@@ -398,7 +387,6 @@ impl<'a> Strs<'a> {
     }
 
     /// `make` gives a text that lives as long as the compile.
-    #[inline]
     fn intern_with(&mut self, s: &str, make: impl FnOnce(&'a Bump) -> &'a str) -> u32 {
         let tag = (hash_bytes(s.as_bytes()) >> 32) as u32;
         let at = self.place(tag, |id| same(self.items[id as usize].as_bytes(), s.as_bytes()));
@@ -420,7 +408,6 @@ impl<'a> Strs<'a> {
 }
 
 /// The number for an id, NONE if it has none yet.
-#[inline]
 pub fn cell(column: &mut Vec<u32>, id: u32) -> &mut u32 {
     if id as usize >= column.len() {
         column.resize(id as usize * 2 + 1, NONE);
@@ -429,29 +416,23 @@ pub fn cell(column: &mut Vec<u32>, id: u32) -> &mut u32 {
 }
 
 /// Bytes that may end or change raw text such as a selector.
-#[inline]
 pub fn stops_raw(c: u8) -> bool {
     CLASS[c as usize] & 32 != 0
 }
-#[inline]
 pub fn is_name_start(c: u8) -> bool {
     CLASS[c as usize] & 1 != 0
 }
-#[inline]
 pub fn is_name(c: u8) -> bool {
     CLASS[c as usize] & 2 != 0
 }
-#[inline]
 pub fn is_space(c: u8) -> bool {
     CLASS[c as usize] & 4 != 0
 }
-#[inline]
 pub fn is_newline(c: u8) -> bool {
     matches!(c, b'\n' | b'\r' | 0x0c)
 }
 
 /// Whether this always ends a value.
-#[inline]
 pub fn ends_value(c: u8) -> bool {
     CLASS[c as usize] & 16 != 0
 }

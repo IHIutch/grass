@@ -72,7 +72,6 @@ impl Printer<'_, '_> {
     }
 
     /// Whether a semicolon goes between a node and the next one.
-    #[inline(always)]
     fn takes_semicolon(&self, kind: Kind) -> bool {
         kind.takes_semicolon() || self.short && kind == Kind::Text
     }
@@ -105,7 +104,6 @@ impl Printer<'_, '_> {
     }
 
     /// What is written next comes from the offset `source`.
-    #[inline(always)]
     fn mark(&mut self, out: &str, source: u32) {
         if self.from.is_some() {
             self.marks.push(Mark { at: out.len() as u32, source });

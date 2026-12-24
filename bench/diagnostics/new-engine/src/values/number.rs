@@ -2,15 +2,12 @@
 
 use super::base::put;
 
-#[inline]
 pub fn fuzzy_eq(a: f64, b: f64) -> bool {
     a == b || ((a - b).abs() <= 1e-11 && (a * 1e11).round() == (b * 1e11).round())
 }
-#[inline]
 pub fn fuzzy_lt(a: f64, b: f64) -> bool {
     a < b && !fuzzy_eq(a, b)
 }
-#[inline]
 pub fn fuzzy_le(a: f64, b: f64) -> bool {
     a < b || fuzzy_eq(a, b)
 }

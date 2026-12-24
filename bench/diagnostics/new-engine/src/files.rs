@@ -342,7 +342,6 @@ impl<'e, 'a> Placer<'e, 'a> {
     }
 
     /// The number of the file that holds an offset, its line and its column.
-    #[inline]
     pub fn place(&mut self, offset: u32) -> [u32; 3] {
         if !self.now.file.contains(&offset) {
             self.open(offset);
@@ -380,7 +379,6 @@ impl<'e, 'a> Placer<'e, 'a> {
 
 impl Line<'_> {
     /// Goes to the line of the same file that holds an offset.
-    #[inline]
     fn go_to(&mut self, offset: u32) {
         let inside = offset - self.file.start;
         let next = self.lines.partition_point(|&s| s <= inside);

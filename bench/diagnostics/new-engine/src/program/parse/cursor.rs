@@ -4,11 +4,9 @@ use super::Parser;
 use crate::values::*;
 
 impl<'a> Parser<'_, 'a> {
-    #[inline]
     pub(super) fn peek(&self) -> u8 {
         if self.at < self.s.len() { self.s[self.at] } else { 0 }
     }
-    #[inline]
     pub(super) fn peek_at(&self, n: usize) -> u8 {
         self.s.get(self.at + n).copied().unwrap_or(0)
     }
@@ -30,7 +28,6 @@ impl<'a> Parser<'_, 'a> {
         error_at(message, Marks::at(self.span(start, end)))
     }
     /// Fails on what was read since `start`.
-    #[cold]
     pub(super) fn err_from<T>(&self, message: &str, start: usize) -> R<T> {
         self.err_at(message, start, self.at)
     }
@@ -42,7 +39,6 @@ impl<'a> Parser<'_, 'a> {
         unsupported(format!("{message} (line {line})"))
     }
     /// Scans a character.
-    #[inline]
     pub(super) fn take(&mut self, c: u8) -> bool {
         let found = self.peek() == c;
         self.at += usize::from(found);
@@ -53,7 +49,6 @@ impl<'a> Parser<'_, 'a> {
     }
 
     /// Skips whitespace and comments.
-    #[inline]
     pub(super) fn ws(&mut self) -> R<()> {
         loop {
             let c = self.peek();
@@ -121,7 +116,6 @@ impl<'a> Parser<'_, 'a> {
     }
 
     /// Fails because there is no identifier here. A dash could start one.
-    #[cold]
     pub(super) fn no_ident<T>(&mut self) -> R<T> {
         self.err("Expected identifier.")
     }
@@ -137,7 +131,6 @@ impl<'a> Parser<'_, 'a> {
         Ok(self.v.symbol(name))
     }
 
-    #[inline]
     pub(super) fn ident(&mut self) -> R<&'a str> {
         if !self.starts_ident() {
             return self.no_ident();
@@ -153,8 +146,6 @@ impl<'a> Parser<'_, 'a> {
     }
 
     /// The rest of a name that has escapes. `starts` if none of it came before.
-    #[cold]
-    #[inline(never)]
     pub(super) fn escaped_name(&mut self, starts: bool) -> R<u32> {
         let mut text = String::new();
         loop {

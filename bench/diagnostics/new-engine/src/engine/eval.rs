@@ -134,7 +134,6 @@ pub struct Engine<'a> {
 }
 
 /// The value of a variable, unless it has none.
-#[inline(always)]
 fn defined(v: V) -> R<V> {
     if v.is_undef() { error("Undefined variable.") } else { Ok(v) }
 }
@@ -273,8 +272,6 @@ impl<'a> Engine<'a> {
 
     /// Runs an imported file that uses modules. `inline` is the `@import` if
     /// that is in a block.
-    #[cold]
-    #[inline(never)]
     fn import_with_modules(&mut self, block: Block, own: Own, inline: Option<u32>) -> R<()> {
         let mut config = None;
         if own.forwards {
@@ -343,8 +340,6 @@ impl<'a> Engine<'a> {
     }
 
     /// Runs the file of an `@import` in a block, which is a part of that.
-    #[cold]
-    #[inline(never)]
     fn inline(&mut self, id: u32, at: Span) -> R<()> {
         self.enter(at, Member::Import)?;
         let file = &mut self.ast.inlines[id as usize];
@@ -432,7 +427,6 @@ impl<'a> Engine<'a> {
 
     /// A built-in module as one like any other. The parser needs none for its
     /// members with a namespace.
-    #[cold]
     pub(super) fn built_in(&mut self, name: &'static str) -> R<u32> {
         let path = self.v.intern_static(name);
         if let Some(module) = self.vars.loaded(path, &Config::default())? {
@@ -708,8 +702,6 @@ impl<'a> Engine<'a> {
     }
 
     /// Defines a function or mixin in a block.
-    #[cold]
-    #[inline(never)]
     fn define_local(&mut self, slot: u32, id: u32) -> R<()> {
         let base = self.run.base as u32;
         let callable = &mut self.ast.callables[id as usize];
@@ -722,7 +714,6 @@ impl<'a> Engine<'a> {
         Ok(())
     }
 
-    #[inline(always)]
     fn set_global(&mut self, slot: u32, e: u32) -> R<()> {
         let v = self.stored(e)?;
         let slot = self.vars.assigned(&self.v, slot)?;
@@ -731,11 +722,9 @@ impl<'a> Engine<'a> {
         Ok(())
     }
 
-    #[inline]
     fn local(&self, slot: u32) -> V {
         self.run.stack[self.run.base + slot as usize]
     }
-    #[inline]
     fn set_local(&mut self, slot: u32, v: V) {
         self.run.stack[self.run.base + slot as usize] = v;
     }
@@ -756,8 +745,6 @@ impl<'a> Engine<'a> {
 
     /// The local or the global slot of a sight that has the variable now. See
     /// `place_of`.
-    #[cold]
-    #[inline(never)]
     pub(super) fn found_in_sight(&mut self, sight: u32) -> (u32, u32) {
         let sight = self.ast.sights[sight as usize];
         (self.local_in_sight(sight).unwrap_or(NONE), sight.global)
@@ -765,7 +752,6 @@ impl<'a> Engine<'a> {
 
     /// The value of the variable in sight, or Undef.
     #[cold]
-    #[inline(never)]
     pub(super) fn look(&mut self, sight: u32) -> R<V> {
         let sight = self.ast.sights[sight as usize];
         match self.local_in_sight(sight) {
@@ -776,7 +762,6 @@ impl<'a> Engine<'a> {
     }
 
     #[cold]
-    #[inline(never)]
     fn set_sight(&mut self, id: u32) -> R<()> {
         let set = self.ast.set_sights[id as usize];
         if set.default && !self.look(set.sight)?.is_unset() {
@@ -955,7 +940,6 @@ impl<'a> Engine<'a> {
     }
 
     /// Appends an item of a list. Reports whether it is blank.
-    #[inline(always)]
     fn append_item(&mut self, item: u32, form: Form) -> R<bool> {
         if let Some(empty) = self.append_direct(item, form)? {
             return Ok(empty);
@@ -1059,13 +1043,11 @@ impl<'a> Engine<'a> {
 
     /// Whether the declaration whose name sits in the scratch text after `mark`
     /// is printed without a value. Only custom properties are.
-    #[cold]
     fn prints_blank(&self, mark: usize) -> bool {
         self.v.drafted(mark..).starts_with("--")
     }
 
     /// Says where the declaration `i` and its value `e` come from.
-    #[inline(always)]
     fn declaration_from(&mut self, e: u32, i: u32) {
         self.says_from(i, |engine, _| engine.written_at(e).0);
     }
@@ -1433,7 +1415,6 @@ impl<'a> Engine<'a> {
 
     /// The keyword arguments that a call collected in its rest parameter, and
     /// how many were read before.
-    #[inline]
     pub(super) fn keywords(&self, id: u32, base: usize) -> (u32, usize) {
         let decl = &self.ast.callables[id as usize];
         match decl.rest.then(|| self.run.stack[base + decl.params_len as usize].k()) {
@@ -1443,7 +1424,6 @@ impl<'a> Engine<'a> {
     }
 
     /// Fails if a call that ends now did not look at them.
-    #[inline]
     pub(super) fn check_keywords(&self, (keywords, before): (u32, usize), at: Span, id: u32) -> R<()> {
         if keywords == NO_KEYWORDS || self.v.keywords_read[before..].contains(&keywords) {
             return Ok(());
@@ -1536,7 +1516,6 @@ impl<'a> Engine<'a> {
 
     /// Makes a content block ready for the mixin that gets it. Returns its
     /// index in `Run::contents`.
-    #[inline(always)]
     pub(super) fn pass_content(&mut self, block: u32) -> u32 {
         if block == NONE {
             return NONE;
@@ -1546,7 +1525,6 @@ impl<'a> Engine<'a> {
     }
 
     /// Runs a mixin that was entered, whose arguments sit at `base`.
-    #[inline(always)]
     fn run_mixin(&mut self, id: u32, base: usize, content: u32, at: Span) -> R<()> {
         let Callable { env, outer, .. } = self.ast.callables[id as usize];
         let sees = self.vars.go_to(env);
@@ -1722,7 +1700,6 @@ impl<'a> Engine<'a> {
     }
 
     /// Whether an expression calls a function of the stylesheet.
-    #[cold]
     fn is_own_call(&mut self, e: u32) -> R<bool> {
         let Expr::Call(call) = self.ast.exprs[e as usize] else { return Ok(false) };
         let call = self.ast.calls[call as usize];
@@ -1882,7 +1859,6 @@ impl<'a> Engine<'a> {
     }
 
     /// The value of a global, which `as *` may supply. Undef if none does.
-    #[inline]
     fn variable(&mut self, slot: u32) -> R<V> {
         self.vars.variable(&self.v, slot)
     }
@@ -2012,7 +1988,6 @@ impl<'a> Engine<'a> {
     }
 
     /// Values next to each other, which must be text or be next to text.
-    #[cold]
     fn calc_list(&mut self, l: u32, legacy: u32) -> R<V> {
         let l = self.ast.lists[l as usize];
         let items = self.ast.extra[l.start as usize..][..l.len as usize].to_vec();
@@ -2038,7 +2013,6 @@ impl<'a> Engine<'a> {
         Ok(self.v.str(false, &text))
     }
 
-    #[cold]
     fn not_css(&self, e: u32) -> R<V> {
         if let Expr::Paren(_) = self.ast.exprs[e as usize] {
             return error_at("Parentheses aren't allowed in plain CSS.", Marks::at(self.ast.expr_spans[e as usize]));
@@ -2047,7 +2021,6 @@ impl<'a> Engine<'a> {
     }
 
     /// Where the operator of a binary operation is.
-    #[cold]
     fn operator_of(&self, e: u32) -> Span {
         let Expr::Bin(_, a, b) = self.ast.exprs[e as usize] else { unreachable!() };
         let between = Span(self.ast.outer_span(a).1, self.ast.outer_span(b).0);
@@ -2204,12 +2177,10 @@ impl<'a> Engine<'a> {
     }
 
     /// The same for what the call `e` returns.
-    #[inline(always)]
     fn returned(&mut self, v: V, e: u32) -> V {
         self.plain_at(v, self.ast.expr_spans[e as usize])
     }
 
-    #[inline(always)]
     fn plain_at(&mut self, v: V, at: Span) -> V {
         if let K::Slash(_) = v.k() { self.say_slash(v, at) } else { v }
     }

@@ -78,7 +78,6 @@ impl Encoder {
     /// Appends each number as the difference from the last one, in digits of
     /// five bits and the sign in the lowest. A comma goes before it if there is
     /// one on the same line.
-    #[inline]
     fn mapping(&mut self, comma: bool, now: [u32; 4]) {
         if comma {
             self.text.push(',');

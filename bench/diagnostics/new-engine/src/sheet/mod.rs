@@ -99,7 +99,6 @@ impl Sheet {
     }
 
     /// Whether to say where things come from.
-    #[inline(always)]
     pub fn maps(&self) -> bool {
         self.out.map.is_some()
     }
@@ -189,7 +188,6 @@ impl Sheet {
     }
 
     /// The node of the rule being printed. None if its combinators are fine.
-    #[inline(always)]
     pub fn bogus_rule(&self) -> Option<u32> {
         let rule = self.at.rule;
         (rule != NONE && self.sels.bogus(rule) != Bogus::No).then_some(self.at.rule_node)
@@ -206,7 +204,6 @@ impl Sheet {
 
     /// The parts of its selector that have combinators in wrong places, after
     /// every `@extend` so far. Nothing if the rule would not be printed anyway.
-    #[cold]
     pub fn bogus_parts(&mut self, v: &mut Values, rule: u32) -> R<Vec<BogusPart>> {
         let (mut sel, mut born) = (self.out.nodes[rule as usize].a, Vec::new());
         if self.is_extended(rule) {
@@ -225,7 +222,6 @@ impl Sheet {
 
     /// Where the first thing in a rule comes from, or None if it has nothing,
     /// and whether it holds nothing but comments.
-    #[cold]
     pub fn first_in(&self, rule: u32) -> Option<(Span, bool)> {
         let first = self.out.children(rule).next()?;
         let known = self.out.first.iter().find(|f| f.0 == first);
@@ -235,7 +231,6 @@ impl Sheet {
     }
 
     /// The same for an `@extend` in the rule, whether that is printed or not.
-    #[cold]
     pub fn bogus_extenders(&mut self, v: &mut Values, rule: u32) -> R<Vec<BogusPart>> {
         let born = self.extends.born(v, &mut self.sels, &self.out, rule)?;
         Ok(self.sels.bogus_parts(v, self.out.nodes[rule as usize].a, &born))
@@ -263,7 +258,6 @@ impl Sheet {
 
     /// For each part of the selector of a rule, the part that was written for
     /// it: of the rule itself, or of the other one that this returns.
-    #[cold]
     pub fn written_parts(&self, rule: u32) -> (Option<u32>, Vec<Written>) {
         let count = |sel| self.sels.complexes_of(sel).len();
         match self.extends.around(rule) {
@@ -387,7 +381,6 @@ impl Sheet {
 
     /// The node for a new block, which climbs out of the `@media` lists that
     /// `through` names.
-    #[inline(always)]
     fn block_parent(&mut self, v: &mut Values, through: impl Fn(&MediaTable, u32) -> bool) -> R<u32> {
         let mut parent = self.at.parent;
         loop {
@@ -412,7 +405,6 @@ impl Sheet {
     }
 
     /// Whether anything visible follows `node` in its parent.
-    #[inline]
     fn has_following(&mut self, v: &mut Values, node: u32) -> R<bool> {
         if self.out.nodes[node as usize].next == NONE {
             return Ok(false);
@@ -525,7 +517,6 @@ impl Sheet {
     }
 
     /// Calls a function of `sass:selector`.
-    #[cold]
     pub fn selector_function(&mut self, v: &mut Values, function: OfSelectors, a: &[V]) -> R<V> {
         let done = self.sels.call(v, &self.out, function, a);
         self.take_adjacent().iter().for_each(|(apart, _)| v.said.push(adjacent_compounds(apart)));
@@ -542,7 +533,6 @@ impl Sheet {
     }
 
     /// An `@extend` so far that goes wrong across media queries.
-    #[cold]
     pub fn clash(&mut self, v: &mut Values) -> Option<Box<Error>> {
         (0..self.modules.count()).find_map(|module| {
             let graph = self.modules.graph(vec![module]);

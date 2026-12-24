@@ -141,7 +141,6 @@ impl Space {
 
     /// One of those that CSS had first. Sass treats their colors as if they
     /// were all in one space.
-    #[inline]
     pub fn is_legacy(self) -> bool {
         matches!(self, Space::Rgb | Space::Hsl | Space::Hwb)
     }
@@ -152,7 +151,6 @@ impl Space {
     }
 
     /// Which channel is the hue.
-    #[inline]
     pub fn hue(self) -> Option<usize> {
         match self {
             Space::Hsl | Space::Hwb => Some(0),
@@ -163,7 +161,6 @@ impl Space {
 
     /// The linear space it is computed from, and whether each channel is
     /// still to be put on the curve of the space.
-    #[inline]
     fn light(self) -> (Light, bool) {
         match self {
             Space::Rgb | Space::Hsl | Space::Hwb | Space::Srgb => (Light::Srgb, true),
@@ -238,7 +235,6 @@ const NO_A: u8 = 1;
 const NO_B: u8 = 2;
 
 /// `bits` if `is`.
-#[inline]
 fn when(is: bool, bits: u8) -> u8 {
     if is { bits } else { 0 }
 }

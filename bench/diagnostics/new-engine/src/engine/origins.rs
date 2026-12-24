@@ -44,7 +44,6 @@ impl Origins {
     }
 
     /// Leaves the rules for a function. Returns what `on` was.
-    #[inline(always)]
     pub fn enter_function(&mut self) -> bool {
         std::mem::replace(&mut self.on, self.track == Track::All)
     }
@@ -114,7 +113,6 @@ impl Engine<'_> {
     }
 
     /// Where the value of `e`, which was just evaluated, was written.
-    #[inline(never)]
     pub(super) fn origin_of(&mut self, e: u32) -> u32 {
         let (local, global) = match self.ast.exprs[e as usize] {
             Expr::Local(slot) => (slot, NONE),
@@ -149,7 +147,6 @@ impl Engine<'_> {
     }
 
     /// Where a value that comes out of the list `e` was written.
-    #[cold]
     pub(super) fn written_at(&mut self, e: u32) -> Span {
         let origin = self.origin_of(e);
         self.origin_place(origin)
@@ -163,7 +160,6 @@ impl Engine<'_> {
 
     /// Tells the sheet that the next thing it prints is all or part of the
     /// statement `i`. `value` is where its value starts.
-    #[inline(always)]
     pub(super) fn says_from(&mut self, i: u32, value: impl FnOnce(&mut Self, u32) -> u32) {
         if self.sheet.maps() {
             let start = self.ast.stmt_spans[i as usize].0;
@@ -174,7 +170,6 @@ impl Engine<'_> {
 
     /// Where the text after the name of an at-rule starts, which itself starts
     /// at `at`.
-    #[cold]
     pub(super) fn after_name(&mut self, at: u32) -> u32 {
         let rest = self.files.sources.after(at);
         let (mut i, mut open, mut escaped) = (1, 0, false);

@@ -57,7 +57,6 @@ impl Engine<'_> {
     }
 
     /// Notes the message `v` of the `@warn` at `at`.
-    #[cold]
     pub(super) fn warn(&mut self, v: V, at: Span) {
         let mut text = String::new();
         match v.k() {
@@ -71,7 +70,6 @@ impl Engine<'_> {
     }
 
     /// The same for a `@debug`.
-    #[cold]
     pub(super) fn debug(&mut self, v: V, at: Span) {
         let text = match v.k() {
             K::Str(_, id) => self.v.text(id).to_owned(),
@@ -115,7 +113,6 @@ impl Engine<'_> {
     /// Warns about white space missing in the selector `text` that was just
     /// read, from the template `sel` of the statement `i`. Dart Sass says this
     /// while it reads, each time and without the calls that led there.
-    #[cold]
     pub(super) fn say_adjacent(&mut self, text: u32, sel: Tpl, i: u32) {
         for (apart, place) in self.sheet.take_adjacent() {
             let (kind, message) = adjacent_compounds(&apart);
@@ -130,7 +127,6 @@ impl Engine<'_> {
     }
 
     /// Passes on what a built-in function had to say about its call.
-    #[inline]
     pub(super) fn pass_on(&mut self, call: Span) {
         if self.v.said.is_empty() {
             return;
@@ -142,7 +138,6 @@ impl Engine<'_> {
 
     /// Warns that a function was called by its global name, unless it has no
     /// place for these arguments: `count` by position and others by name.
-    #[cold]
     pub(super) fn say_global(&mut self, b: &Builtin, count: usize, names: &[u32], call: Span) {
         let Some((module, name)) = successor(b.name) else { return };
         let names: Vec<&str> = names.iter().map(|&n| self.v.text(n)).collect();
@@ -155,7 +150,6 @@ impl Engine<'_> {
 
     /// The same for the first run of the call `id`. Later ones may take a
     /// shortcut, because this is said only once.
-    #[cold]
     pub(super) fn first_call(&mut self, id: u32, b: &Builtin, count: usize, names: &[u32], call: Span) {
         let c = &mut self.ast.calls[id as usize];
         c.fresh = false;
@@ -164,7 +158,6 @@ impl Engine<'_> {
     }
 
     /// Passes on what the parser noticed in a file that is about to run.
-    #[cold]
     pub(super) fn say_notices(&mut self, notices: Vec<Notice>) {
         for Notice { kind, marks, what } in notices {
             self.say(kind, marks.clone(), 2, |engine| {
@@ -221,7 +214,6 @@ impl Engine<'_> {
     }
 
     /// The division `e` had two numbers.
-    #[cold]
     pub(super) fn say_division(&mut self, e: u32) {
         let span = self.ast.expr_spans[e as usize];
         self.say(Some(Deprecation::SlashDiv), Marks::at(span), 3, |engine| {
@@ -237,7 +229,6 @@ impl Engine<'_> {
     /// The number that `slash` stands for when it leaves the place where a
     /// slash could separate two numbers.
     #[cold]
-    #[inline(never)]
     pub(super) fn say_slash(&mut self, slash: V, at: Span) -> V {
         let text = format!(
             "Using / for division is deprecated and will be removed in Dart Sass 2.0.0.\n\nRecommendation: \
@@ -255,7 +246,6 @@ impl Engine<'_> {
     }
 
     /// Says it for every such number in the list of arguments `e`.
-    #[cold]
     pub(super) fn say_slashes(&mut self, args: V, e: u32) {
         let values = match args.k() {
             K::List(l) => self.v.list_at(l).items().to_vec(),
@@ -269,7 +259,6 @@ impl Engine<'_> {
     }
 
     /// `!global` made a variable.
-    #[cold]
     pub(super) fn say_new_global(&mut self, name: &str, top: bool, at: Span) {
         self.say(Some(Deprecation::NewGlobal), Marks::at(at), 4 + u64::from(top), |_| {
             let start = "As of Dart Sass 2.0.0, !global assignments won't be able to declare new variables.\n\n";
@@ -304,7 +293,6 @@ impl Engine<'_> {
 
     /// Finds out where the parts of the selector of an open rule were written,
     /// for later.
-    #[cold]
     pub(super) fn keep_places(&mut self, rule: u32) {
         self.sheet.watch();
         if self.said.places.iter().any(|p| p.0 == rule) {
@@ -344,7 +332,6 @@ impl Engine<'_> {
 
     /// Warns about combinators in wrong places in the selector of a rule that
     /// ends.
-    #[cold]
     pub(super) fn say_bogus(&mut self, rule: u32) -> R<()> {
         let Some((first, comments)) = self.sheet.first_in(rule) else { return Ok(()) };
         for BogusPart { text, kind, born } in self.sheet.bogus_parts(&mut self.v, rule)? {
@@ -398,7 +385,6 @@ impl Engine<'_> {
         self.sheet.bogus_rule().map_or(Ok(()), |rule| self.say_extender(rule, at))
     }
 
-    #[cold]
     fn say_extender(&mut self, rule: u32, at: Span) -> R<()> {
         for BogusPart { text, kind, born } in self.sheet.bogus_extenders(&mut self.v, rule)? {
             let how = if kind == Bogus::Useless { "can't" } else { "shouldn't" };

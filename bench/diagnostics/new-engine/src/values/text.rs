@@ -299,7 +299,6 @@ impl<'a> Values<'a> {
     // begins, and ends by interning or cutting everything from there on.
 
     /// Where text appended from now on begins.
-    #[inline]
     pub fn draft(&self) -> usize {
         self.scratch.len()
     }
@@ -315,7 +314,6 @@ impl<'a> Values<'a> {
     }
 
     /// Appends a value.
-    #[inline]
     pub fn draft_value(&mut self, v: V, form: Form, quote: bool) -> R<()> {
         let mut out = std::mem::take(&mut self.scratch);
         let written = self.write(&mut out, v, form, quote);
@@ -324,24 +322,20 @@ impl<'a> Values<'a> {
     }
 
     /// Turns the text after `mark` into what an unquoted string prints.
-    #[inline]
     pub fn draft_as_unquoted(&mut self, mark: usize, form: Form) {
         let text = self.scratch.split_off(mark);
         write_unquoted(&mut self.scratch, &text, form);
     }
 
-    #[inline]
     pub fn drafted(&self, range: std::ops::RangeFrom<usize>) -> &str {
         &self.scratch[range]
     }
 
-    #[inline]
     pub fn cut_draft(&mut self, mark: usize) {
         self.scratch.truncate(mark);
     }
 
     /// Interns the text after `mark` and removes it.
-    #[inline]
     pub fn intern_draft(&mut self, mark: usize) -> u32 {
         let id = self.strs.intern(&self.scratch[mark..]);
         self.scratch.truncate(mark);

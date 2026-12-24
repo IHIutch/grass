@@ -270,7 +270,6 @@ impl Vars {
 
     /// The code that runs next belongs to a callable that was written in this
     /// environment. Returns the `current` to go back to when it ends.
-    #[inline(always)]
     pub fn go_to(&mut self, env: u32) -> Current {
         let before = self.current;
         if self.envs.len() > 1 {
@@ -771,7 +770,6 @@ impl Vars {
 
     /// The slot that an assignment sets for a variable that the module itself
     /// does not have.
-    #[cold]
     pub fn star_assigned(&mut self, v: &Values, slot: u32) -> R<u32> {
         let Some(found) = self.star_slot(v, slot)? else { return Ok(slot) };
         if self.in_blocks(Member::Var, self.slots.variable_name(slot).1).is_some() {
@@ -910,7 +908,6 @@ impl Vars {
     }
 
     /// Settles which members a module that ends forwards.
-    #[cold]
     fn settle(&mut self, v: &mut Values) {
         let module = self.now;
         for member in [Member::Var, Member::Function, Member::Mixin] {

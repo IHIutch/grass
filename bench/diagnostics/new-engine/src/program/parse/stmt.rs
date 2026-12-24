@@ -47,7 +47,6 @@ impl<'a> Parser<'_, 'a> {
     /// Dart Sass remembers in which block it found a name. `!global` makes that
     /// the global one if it had not looked before, and then it overlooks a local
     /// one in sight.
-    #[cold]
     pub(super) fn depends_on_memory<T>(&self) -> R<T> {
         self.todo("`!global` where a local variable of that name is in sight")
     }
@@ -234,7 +233,6 @@ impl<'a> Parser<'_, 'a> {
 
     /// A block ends that defined functions or mixins. What these wait for may
     /// be its variables since `locals` or its `callables` since that one.
-    #[cold]
     fn tell_waiting(&mut self, waiting: usize, locals: usize, callables: usize) -> R<()> {
         let mut all = std::mem::take(&mut self.waiting);
         let mut late = Vec::new();
@@ -390,7 +388,6 @@ impl<'a> Parser<'_, 'a> {
     }
 
     /// Any statement but a comment.
-    #[inline]
     pub(super) fn statement(&mut self, start: usize) -> R<()> {
         let s = match self.peek() {
             b'$' => {
@@ -410,7 +407,6 @@ impl<'a> Parser<'_, 'a> {
     }
 
     /// Fails on what a function may not hold, after a look at what it is.
-    #[cold]
     fn not_in_function<T>(&mut self) -> R<T> {
         let start = self.at;
         let variable = self.ident().and_then(|_| self.expect(b'.')).and_then(|_| self.expect(b'$'));
@@ -503,7 +499,6 @@ impl<'a> Parser<'_, 'a> {
     }
 
     /// Fails because what comes next is no selector.
-    #[cold]
     fn no_selector<T>(&mut self) -> R<T> {
         let start = self.at;
         self.raw_value(Raw::AtRule)?;

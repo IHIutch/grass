@@ -356,7 +356,6 @@ fn unit_or_percent(e: &Values, v: V, name: &str, max: f64) -> R<f64> {
 }
 
 /// `rgb()` or `hsl()`, which also take their channels one by one.
-#[inline(always)]
 pub fn legacy(e: &mut Values, a: &[V], function: &str, space: Space) -> R<V> {
     let count = a.iter().position(|v| v.is_undef()).unwrap_or(a.len());
     let a = &a[..count];

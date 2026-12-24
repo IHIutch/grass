@@ -660,7 +660,6 @@ impl Sels {
     }
 
     /// Where each complex selector is in a text that was parsed before.
-    #[cold]
     pub fn places(&mut self, v: &mut Values, text: u32, plain: bool) -> R<Vec<Spots>> {
         self.places = Some(Vec::new());
         let mut p = P::new(v.text(text), Allow { parents: true, plain });
@@ -762,7 +761,6 @@ impl Sels {
     }
 
     /// Notes that no white space is between the last two compound selectors.
-    #[cold]
     fn touches(&mut self, v: &Values, tokens: &[u32], place: (usize, usize)) {
         let before = tokens.iter().rposition(|&t| t == DESC).unwrap();
         let start = tokens[..before].iter().rposition(|&t| t >= COMB).map_or(0, |at| at + 1);
@@ -1074,7 +1072,6 @@ impl Sels {
     }
 
     /// Fails because the parent `p` ends with a combinator.
-    #[cold]
     fn no_parent<T>(&self, v: &Values, child: u32, (parent, p): (usize, Complex)) -> R<T> {
         let mut text = String::new();
         self.write_complex(v, &mut text, p, Layout::Shown);
@@ -1089,7 +1086,6 @@ impl Sels {
 
     /// Joins the suffix of `child`, a `&-suffix`, to the last simple selector of
     /// the parent `p` that was just pushed.
-    #[inline(always)]
     fn apply_suffix(&mut self, v: &mut Values, child: u32, p: (usize, Complex)) -> R<()> {
         if v.text(self.simples[child as usize].text).len() > 1 {
             let last = *self.tokens.last().unwrap();

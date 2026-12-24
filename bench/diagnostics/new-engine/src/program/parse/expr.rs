@@ -206,7 +206,6 @@ impl<'a> Parser<'_, 'a> {
 
     // ---- expressions ----------------------------------------------------
 
-    #[inline]
     pub(super) fn push(&mut self, e: Expr) -> u32 {
         self.ast.exprs.push(e);
         self.ast.expr_spans.push(Span(0, 0));
@@ -214,7 +213,6 @@ impl<'a> Parser<'_, 'a> {
     }
 
     /// Notes where an expression is.
-    #[inline]
     pub(super) fn is_at(&mut self, e: u32, start: usize, end: usize) {
         self.ast.expr_spans[e as usize] = self.span(start, end);
     }
@@ -281,7 +279,6 @@ impl<'a> Parser<'_, 'a> {
     }
 
     /// Fails because a string has no end.
-    #[cold]
     pub(super) fn unclosed<T>(&self, quote: u8) -> R<T> {
         self.err(&format!("Expected {}.", quote as char))
     }
@@ -416,7 +413,6 @@ impl<'a> Parser<'_, 'a> {
     }
 
     /// Whether no expression follows after `n` more characters.
-    #[cold]
     fn nothing_after(&mut self, n: usize) -> R<bool> {
         let back = self.at;
         self.at += n;
@@ -438,7 +434,6 @@ impl<'a> Parser<'_, 'a> {
 
     /// Warns about `left -right`. The left side ends at `left_end` and all of it
     /// starts at `start`.
-    #[cold]
     fn strict_unary(&mut self, op: Op, left: u32, right: u32, left_end: usize, start: usize) {
         if is_space(self.s[left_end]) {
             let (left, right) = (self.ast.outer_span(left), self.ast.outer_span(right));
@@ -889,7 +884,6 @@ impl<'a> Parser<'_, 'a> {
 
     /// The word `\0`, a hack for old browsers that stays, unlike other names
     /// with a zero.
-    #[cold]
     pub(super) fn zero(&mut self, start: usize) -> u32 {
         self.word_literal(if self.src[start..].starts_with("\\0") { "\\0 " } else { "\u{fffd}" })
     }
@@ -1069,7 +1063,6 @@ impl<'a> Parser<'_, 'a> {
     }
 
     /// A function of CSS with a syntax of its own.
-    #[inline]
     pub(super) fn special_function(&mut self, lower: &str, start: usize) -> R<Option<u32>> {
         match unvendor(lower) {
             "url" => return self.plain_url(lower, start),
@@ -1531,7 +1524,6 @@ impl<'a> Parser<'_, 'a> {
     }
 
     /// Warns about an argument after `$rest...`.
-    #[cold]
     fn after_rest(&mut self, text: &'static str, label: &str, span: Span, rest: u32) {
         let rest = Place::Source(self.ast.outer_span(rest));
         let marks = Marks::with(span, label, vec![(rest, "rest argument".to_owned())]);

@@ -65,7 +65,6 @@ impl Vars {
     }
 
     /// The value of a variable, which `as *` may supply. Undef if none does.
-    #[inline]
     pub fn variable(&mut self, v: &Values, slot: u32) -> R<V> {
         let value = self.read(slot);
         if value.is_undef() && self.any_stars {
@@ -84,7 +83,6 @@ impl Vars {
         slot
     }
 
-    #[inline]
     pub fn set(&mut self, slot: u32, value: V) {
         self.results.impure();
         self.slots.set(slot, value);
@@ -92,7 +90,6 @@ impl Vars {
 
     /// The slot that an assignment to a variable sets: that of a module used
     /// with `as *` if this module has none.
-    #[inline]
     pub fn assigned(&mut self, v: &Values, slot: u32) -> R<u32> {
         if self.any_stars && self.read(slot).is_undef() {
             return self.star_assigned(v, slot);
@@ -151,12 +148,10 @@ impl Vars {
 
     /// The result of a call if it is known. Otherwise the call runs until
     /// `leave_function`.
-    #[inline]
     pub fn enter_function(&mut self, callable: u32, args: &[V]) -> Result<V, Running> {
         self.results.enter(&self.slots, callable, args)
     }
 
-    #[inline]
     pub fn leave_function(&mut self, call: Running, result: V) {
         self.results.leave(&self.slots, call, result);
     }

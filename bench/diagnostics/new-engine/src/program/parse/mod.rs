@@ -275,7 +275,6 @@ impl<'e, 'a> Parser<'e, 'a> {
     }
 
     /// Notes something about `start..end` to warn about.
-    #[cold]
     fn notice(&mut self, kind: impl Into<Option<Deprecation>>, start: usize, end: usize, what: What) {
         let marks = Marks::at(self.span(start, end));
         self.notices.push(Notice { kind: kind.into(), marks, what });

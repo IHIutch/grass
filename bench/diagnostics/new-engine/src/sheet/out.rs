@@ -115,7 +115,6 @@ impl Out {
     }
 
     /// Puts a node last in `parent`.
-    #[inline(always)]
     fn append(&mut self, parent: u32, id: u32) {
         let p = &mut self.nodes[parent as usize];
         let last = std::mem::replace(&mut p.last, id);
@@ -137,7 +136,6 @@ impl Out {
         if p.kind == Kind::Root || self.short { 0 } else { p.depth + 1 }
     }
 
-    #[inline(always)]
     fn push(&mut self, kind: Kind, parent: u32, depth: u16, a: u32, b: u32, span: Span) -> u32 {
         let id = self.nodes.len() as u32;
         self.nodes.push(Node {
@@ -323,7 +321,6 @@ impl Out {
 
     /// The node that declarations in `parent` go to, which is a fresh copy
     /// if anything was placed after it, even something that prints nothing.
-    #[inline]
     pub fn leaf_parent(&mut self, parent: u32) -> u32 {
         if self.nodes[parent as usize].next != NONE { self.copy(parent) } else { parent }
     }

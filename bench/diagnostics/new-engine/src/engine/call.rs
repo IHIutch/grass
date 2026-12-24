@@ -72,7 +72,6 @@ impl ArgList {
 
 /// Fails because the arguments do not fit a built-in function. Only the
 /// caller knows enough to say why.
-#[cold]
 pub fn misfit<T>(b: &Builtin) -> R<T> {
     if b.keywords {
         return error("Only one positional argument is allowed. All other arguments must be passed by name.");
@@ -85,7 +84,6 @@ pub const MOST_PLACES: usize = 10;
 
 /// Where the arguments called `names` go: the usual form of the color functions
 /// if there are any. None if the call is not this simple.
-#[inline(always)]
 pub fn simple_places<'n>(
     b: &Builtin,
     args: &Args,

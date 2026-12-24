@@ -1496,7 +1496,6 @@ impl<'e, 'a> Extender<'e, 'a> {
         }
     }
 
-    #[cold]
     fn media_clash<T>(&mut self, ext: Ext) -> R<T> {
         let against = match self.changing {
             Changing::Rule(node) => Against::Rule(node, None),
@@ -1508,7 +1507,6 @@ impl<'e, 'a> Extender<'e, 'a> {
         self.clash("You may not @extend selectors across media queries.", ext.by, against)
     }
 
-    #[cold]
     fn clash<T>(&self, message: &str, about: u32, against: Against) -> R<T> {
         error(message).map_err(|mut e: Box<Error>| {
             e.clash = Some(Clash { at: self.step, about, against });
@@ -1809,7 +1807,6 @@ impl Extends {
     }
 
     /// Notes that the rule `node` is nested in the rule `parent`.
-    #[inline(always)]
     pub fn nested(&mut self, node: u32, selector: u32, parent: u32, implicit: bool) {
         self.nested.push(Nested { node, selector, parent, implicit });
     }

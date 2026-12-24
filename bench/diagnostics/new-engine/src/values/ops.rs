@@ -31,7 +31,6 @@ impl Op {
     }
 }
 
-#[inline]
 pub fn truthy(v: V) -> bool {
     !v.is_falsey()
 }
@@ -83,13 +82,11 @@ impl<'a> Values<'a> {
         }
     }
 
-    #[cold]
     pub fn incompatible<T>(&self, a: V, b: V) -> R<T> {
         error(format!("{} and {} have incompatible units.", self.show(a), self.show(b)))
     }
 
     /// Why a number cannot be converted to `unit`.
-    #[cold]
     pub fn not_convertible<T>(&self, v: V, unit: u32) -> R<T> {
         let kinds = [
             ("a length", &["in", "cm", "pc", "mm", "q", "pt", "px"][..]),

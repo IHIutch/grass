@@ -278,8 +278,6 @@ impl<'a> Engine<'a> {
 
     /// Runs the `@include` of the mixin of a built-in module with this number,
     /// if there is one.
-    #[cold]
-    #[inline(never)]
     pub(super) fn include_built_in(&mut self, call: &Call, mixin: Option<u32>) -> R<()> {
         let Some(mixin) = mixin else { return error("Undefined mixin.") };
         let list = self.arg_list_of(&call.args)?;

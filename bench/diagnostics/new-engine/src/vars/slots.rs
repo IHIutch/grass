@@ -50,7 +50,6 @@ impl Slots {
     // ---- names ----------------------------------------------------------
 
     /// The slot of a name. A new name gets a new slot.
-    #[inline]
     pub fn of(&mut self, module: u32, member: Member, name: u32) -> u32 {
         *self.names.entry(key(module, member, name)).or_insert_with(|| {
             let callables = match member {
@@ -117,7 +116,6 @@ impl Slots {
     }
 
     /// The id of a function or mixin, or NONE.
-    #[inline(always)]
     pub fn callable(&self, member: Member, slot: u32) -> u32 {
         match member {
             Member::Var => unreachable!(),
@@ -147,17 +145,14 @@ impl Slots {
     }
 
     /// Changes whenever the value of the variable does.
-    #[inline]
     pub fn version(&self, slot: u32) -> u32 {
         self.globals[slot as usize].version
     }
 
-    #[inline]
     pub fn value(&self, slot: u32) -> V {
         self.globals[slot as usize].value
     }
 
-    #[inline]
     pub fn set(&mut self, slot: u32, v: V) {
         let global = &mut self.globals[slot as usize];
         if global.value != v {

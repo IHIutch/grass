@@ -47,7 +47,6 @@ impl Results {
     }
 
     /// The functions running now depend on this global.
-    #[inline]
     pub fn note_read(&mut self, slot: u32) {
         if self.running > 0 && !self.reads[self.start..].contains(&slot) {
             self.reads.push(slot);

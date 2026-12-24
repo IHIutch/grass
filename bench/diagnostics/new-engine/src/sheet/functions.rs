@@ -128,7 +128,6 @@ impl Sels {
     /// next argument has behind `&`. `steps` has each argument so far as it was
     /// resolved, and the result. The places are in the texts of the arguments
     /// `a`, but if they are not `nested`, `&` stands for the whole call.
-    #[cold]
     fn misplaced(
         &mut self,
         v: &mut Values,

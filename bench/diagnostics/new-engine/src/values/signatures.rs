@@ -196,7 +196,6 @@ pub fn unknown_names(names: &[&str]) -> String {
 
 /// Why `count` arguments and others called `names` do not fit the built-in
 /// function `function`. None if they do.
-#[cold]
 pub fn misfit(function: &str, count: usize, names: &[&str]) -> Option<Misfit> {
     let &(_, module, declarations) = SIGNATURES.iter().find(|s| s.0 == function)?;
     let mut best: Option<(isize, Misfit)> = None;
@@ -215,7 +214,6 @@ pub fn misfit(function: &str, count: usize, names: &[&str]) -> Option<Misfit> {
 }
 
 /// The same after `function` ran, for names that it had no use for.
-#[cold]
 pub fn leftover(function: &str, count: usize, names: &[&str]) -> Option<Misfit> {
     let &(_, module, declarations) = SIGNATURES.iter().find(|s| s.0 == function)?;
     declarations.iter().find_map(|declaration| {

@@ -54,30 +54,24 @@ impl V {
     pub const Undef: V = V::new(0, false, 0);
     pub const Null: V = V::new(1, false, 0);
 
-    #[inline(always)]
     const fn new(tag: u8, flag: bool, id: u32) -> V {
         V { head: tag as u64 | (flag as u64) << 8 | (id as u64) << 32, bits: 0 }
     }
-    #[inline(always)]
     pub const fn Bool(b: bool) -> V {
         V::new(2, b, 0)
     }
-    #[inline(always)]
     pub fn Num(unit: u32, n: f64) -> V {
         V { bits: n.to_bits(), ..V::new(3, false, unit) }
     }
     ids! { Slash 4 Color 6 List 7 Map 8 Calc 9 CalcOp 10 Func 11 Mixin 12 }
 
-    #[inline(always)]
     pub const fn Str(quoted: bool, id: u32) -> V {
         V::new(5, quoted, id)
     }
-    #[inline(always)]
     pub const fn Module(name: u32, id: u32) -> V {
         V { bits: name as u64, ..V::new(13, false, id) }
     }
 
-    #[inline(always)]
     pub fn k(self) -> K {
         let id = (self.head >> 32) as u32;
         let flag = self.head & 0x100 != 0;
@@ -98,22 +92,18 @@ impl V {
             _ => K::Module(self.bits as u32, id),
         }
     }
-    #[inline(always)]
     pub fn is_undef(self) -> bool {
         self.head == V::Undef.head
     }
     /// Undef or null.
-    #[inline(always)]
     pub fn is_unset(self) -> bool {
         self.head <= V::Null.head
     }
     /// Null or false.
-    #[inline(always)]
     pub fn is_falsey(self) -> bool {
         self.head == V::Null.head || self.head == V::Bool(false).head
     }
     /// The identity of a value: same words, same value.
-    #[inline(always)]
     pub fn words(self) -> (u64, u64) {
         (self.head, self.bits)
     }
@@ -169,21 +159,18 @@ impl List {
         self.keywords != NONE
     }
 
-    #[inline]
     pub fn items<'x>(&self) -> &'x [V] {
         in_arena(self.ptr, self.len)
     }
 }
 
 impl Map {
-    #[inline]
     pub fn entries<'x>(&self) -> &'x [MapEntry] {
         in_arena(self.ptr, self.len)
     }
 }
 
 /// The items of a list or a map.
-#[inline]
 fn in_arena<'x, T>(ptr: *const T, len: u32) -> &'x [T] {
     // SAFETY: both come from `Values::grown`, so there are `len` items in the
     // compile's arena. Neither lists nor maps leave the engine, which outlives
@@ -295,31 +282,26 @@ impl<'a> Values<'a> {
 
     // ---- text -----------------------------------------------------------
 
-    #[inline]
     pub fn text(&self, id: u32) -> &'a str {
         self.strs.get(id)
     }
 
-    #[inline]
     pub fn intern(&mut self, s: &str) -> u32 {
         self.strs.intern(s)
     }
 
     /// Interns text that already lives as long as the compile.
-    #[inline]
     pub fn intern_static(&mut self, s: &'a str) -> u32 {
         self.strs.intern_static(s)
     }
 
     /// The id variables, functions and mixins go by: `_` and `-` are equal.
-    #[inline]
     pub fn symbol(&mut self, name: &'a str) -> u32 {
         let id = self.strs.intern_static(name);
         self.symbol_of(id)
     }
 
     /// `symbol` for a text that has an id.
-    #[inline]
     pub fn symbol_of(&mut self, id: u32) -> u32 {
         let name = self.strs.get(id);
         if find_byte(b'_', name.as_bytes()) < name.len() { self.strs.intern(&name.replace('_', "-")) } else { id }
@@ -344,7 +326,6 @@ impl<'a> Values<'a> {
 
     // ---- lists and maps -------------------------------------------------
 
-    #[inline]
     pub fn list_at(&self, id: u32) -> List {
         self.lists[id as usize]
     }
@@ -353,7 +334,6 @@ impl<'a> Values<'a> {
         self.colors[id as usize]
     }
 
-    #[inline]
     pub fn map_at(&self, id: u32) -> Map {
         self.maps[id as usize]
     }
@@ -407,13 +387,11 @@ impl<'a> Values<'a> {
         V::Map(store(&mut self.maps, Map { ptr, len: entries.len() as u32 }))
     }
 
-    #[inline]
     pub fn map_find(&self, map: Map, key: V) -> Option<usize> {
         let hash = self.hash(key);
         self.map_find_hashed(map, key, hash)
     }
 
-    #[inline]
     fn map_find_hashed(&self, map: Map, key: V, hash: u64) -> Option<usize> {
         map.entries().iter().position(|e| e.hash == hash && self.eq(e.key, key))
     }
@@ -630,7 +608,6 @@ impl<'a> Values<'a> {
 
     // ---- equality -------------------------------------------------------
 
-    #[inline]
     pub fn eq(&self, a: V, b: V) -> bool {
         match (a.k(), b.k()) {
             (K::Str(_, a), K::Str(_, b)) => a == b,
@@ -673,7 +650,6 @@ impl<'a> Values<'a> {
     }
 
     /// Equal values have equal hashes.
-    #[inline]
     pub fn hash(&self, v: V) -> u64 {
         match v.k() {
             K::Str(_, id) => mix(u64::from(id), 1),
@@ -692,7 +668,6 @@ impl<'a> Values<'a> {
         }
     }
 
-    #[inline]
     pub fn unslash(&self, v: V) -> V {
         match v.k() {
             K::Slash(s) => self.unslash_id(s),

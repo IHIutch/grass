@@ -91,7 +91,6 @@ impl Modules {
     }
 
     /// The root that is being printed to.
-    #[inline]
     pub fn root(&self) -> u32 {
         self.top.root
     }
