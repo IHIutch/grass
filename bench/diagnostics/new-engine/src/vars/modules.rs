@@ -330,7 +330,10 @@ impl Vars {
         }
         self.any_stars = true;
         self.results.impure();
-        self.forget_results();
+        if self.imports_with_modules {
+            self.forget_results();
+        }
+        // Else no function of this file exists yet, as `@use` comes first.
         self.forget_found(self.envs[env].module);
         let both = |&(sym, own): &(u32, u32)| {
             self.slots.defined(Member::Var, own) && self.exported(v, module, Member::Var, sym).is_some()

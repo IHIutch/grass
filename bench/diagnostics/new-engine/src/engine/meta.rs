@@ -211,6 +211,10 @@ impl<'a> Engine<'a> {
     /// The function of that name: a tagged id for `V::Func`.
     fn find_any_function(&mut self, sym: u32, module: Option<u32>) -> R<Option<u32>> {
         let found = self.find(Kind::Function, sym, module)?;
+        if found.is_none() {
+            // The stylesheet may define it later.
+            self.vars.impure();
+        }
         let global = || {
             let built_in = global_function(sym).filter(|&f| !calc_only(f));
             built_in.or_else(|| self.hosted.find(sym)).filter(|_| module.is_none())

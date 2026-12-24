@@ -699,8 +699,11 @@ impl<'a> Engine<'a> {
                     e
                 });
             }
-            Stmt::DefineMixin(slot, id) => self.vars.define(Kind::Mixin, slot, id)?,
-            Stmt::DefineFunction(slot, id) => self.vars.define(Kind::Function, slot, id)?,
+            Stmt::DefineMixin(slot, id) => self.vars.define(Kind::Mixin, slot, id, false)?,
+            Stmt::DefineFunction(slot, id) => {
+                let built_in = self.ast.callables[id as usize].name < FIRST_NAME + BUILTINS.len() as u32;
+                self.vars.define(Kind::Function, slot, id, built_in)?;
+            }
             Stmt::DefineLocal(slot, id) => self.define_local(slot, id)?,
             Stmt::SetNs(r, e, default) => {
                 let name = self.ast.ns_refs[r as usize];
@@ -1716,6 +1719,11 @@ impl<'a> Engine<'a> {
         // Calculations and built-in functions, unless the name was defined.
         let index = call.sym.wrapping_sub(FIRST_NAME);
         let builtin = BUILTINS.get(index as usize);
+        if builtin.is_none() {
+            let in_block = call.whose == Whose::Block;
+            let slot = if in_block { self.ast.chains[call.slot as usize].global } else { call.slot };
+            self.vars.asked_in_vain(Kind::Function, slot);
+        }
         let name = self.v.text(call.name);
         let calc = match builtin {
             Some(b) => b.calc,

@@ -2328,3 +2328,351 @@ $contrast: true;
 $total: 5;
 <===> set-by-flow-control-after-the-top-level/_imported.scss
 @if $contrast { $theme: changed; }
+<===> function-defined-after-its-name-was-used/input.scss
+@use "sass:meta";
+@function plain() { @return later(1); }
+@function built() { @return red(#123456); }
+@function upper() { @return MIN(1, 2); }
+@function got() { @return meta.call(meta.get-function("red"), #123456); }
+@function called() { @return call("red", #123456); }
+@function there() { @return meta.function-exists("later"); }
+@function around() { @return plain() built(); }
+@mixin all { a: plain(); b: built(); c: upper(); d: got(); e: called(); f: there(); g: around(); h: later(2); i: red(#123456); }
+.a { @include all; }
+.b { @include all; }
+@function later($x) { @return "mine" $x; }
+.c { @include all; }
+@function red($x) { @return "red" $x; }
+.d { @include all; }
+@function min($a...) { @return "min"; }
+.e { @include all; }
+@function later($x) { @return "again" $x; }
+.f { @include all; }
+@mixin all { j: plain(); }
+.g { @include all; }
+<===> function-defined-after-its-name-was-used/output.css
+.a {
+  a: later(1);
+  b: 18;
+  c: 1;
+  d: 18;
+  e: 18;
+  f: false;
+  g: later(1) 18;
+  h: later(2);
+  i: 18;
+}
+
+.b {
+  a: later(1);
+  b: 18;
+  c: 1;
+  d: 18;
+  e: 18;
+  f: false;
+  g: later(1) 18;
+  h: later(2);
+  i: 18;
+}
+
+.c {
+  a: "mine" 1;
+  b: 18;
+  c: 1;
+  d: 18;
+  e: 18;
+  f: true;
+  g: "mine" 1 18;
+  h: "mine" 2;
+  i: 18;
+}
+
+.d {
+  a: "mine" 1;
+  b: "red" #123456;
+  c: 1;
+  d: "red" #123456;
+  e: "red" #123456;
+  f: true;
+  g: "mine" 1 "red" #123456;
+  h: "mine" 2;
+  i: "red" #123456;
+}
+
+.e {
+  a: "mine" 1;
+  b: "red" #123456;
+  c: 1;
+  d: "red" #123456;
+  e: "red" #123456;
+  f: true;
+  g: "mine" 1 "red" #123456;
+  h: "mine" 2;
+  i: "red" #123456;
+}
+
+.f {
+  a: "again" 1;
+  b: "red" #123456;
+  c: 1;
+  d: "red" #123456;
+  e: "red" #123456;
+  f: true;
+  g: "again" 1 "red" #123456;
+  h: "again" 2;
+  i: "red" #123456;
+}
+
+.g {
+  j: "again" 1;
+}
+<===> function-defined-after-its-name-was-used/warning
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use color.red instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+3 | @function built() { @return red(#123456); }
+  |                             ^^^^^^^^^^^^
+  '
+    input.scss 3:29  built()
+    input.scss 9:29  all()
+    input.scss 10:6  root stylesheet
+
+DEPRECATION WARNING [color-functions]: red() is deprecated. Suggestion:
+
+color.channel($color, "red", $space: rgb)
+
+More info: https://sass-lang.com/d/color-functions
+
+  ,
+3 | @function built() { @return red(#123456); }
+  |                             ^^^^^^^^^^^^
+  '
+    input.scss 3:29  built()
+    input.scss 9:29  all()
+    input.scss 10:6  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use color.red instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+5 | @function got() { @return meta.call(meta.get-function("red"), #123456); }
+  |                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 5:27  got()
+    input.scss 9:53  all()
+    input.scss 10:6  root stylesheet
+
+DEPRECATION WARNING [color-functions]: red() is deprecated. Suggestion:
+
+color.channel($color, "red", $space: rgb)
+
+More info: https://sass-lang.com/d/color-functions
+
+  ,
+5 | @function got() { @return meta.call(meta.get-function("red"), #123456); }
+  |                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 5:27  got()
+    input.scss 9:53  all()
+    input.scss 10:6  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use meta.call instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+6 | @function called() { @return call("red", #123456); }
+  |                              ^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 6:30  called()
+    input.scss 9:63  all()
+    input.scss 10:6  root stylesheet
+
+DEPRECATION WARNING [call-string]: Passing a string to call() is deprecated and will be illegal in Dart Sass 2.0.0.
+
+Recommendation: call(get-function("red"))
+
+  ,
+6 | @function called() { @return call("red", #123456); }
+  |                              ^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 6:30  called()
+    input.scss 9:63  all()
+    input.scss 10:6  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use color.red instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+6 | @function called() { @return call("red", #123456); }
+  |                              ^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 6:30  called()
+    input.scss 9:63  all()
+    input.scss 10:6  root stylesheet
+
+DEPRECATION WARNING [color-functions]: red() is deprecated. Suggestion:
+
+color.channel($color, "red", $space: rgb)
+
+More info: https://sass-lang.com/d/color-functions
+
+  ,
+6 | @function called() { @return call("red", #123456); }
+  |                              ^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 6:30  called()
+    input.scss 9:63  all()
+    input.scss 10:6  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use color.red instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+9 | @mixin all { a: plain(); b: built(); c: upper(); d: got(); e: called(); f: there(); g: around(); h: later(2); i: red(#123456); }
+  |                                                                                                                  ^^^^^^^^^^^^
+  '
+    input.scss 9:114  all()
+    input.scss 10:6   root stylesheet
+
+DEPRECATION WARNING [color-functions]: red() is deprecated. Suggestion:
+
+color.channel($color, "red", $space: rgb)
+
+More info: https://sass-lang.com/d/color-functions
+
+  ,
+9 | @mixin all { a: plain(); b: built(); c: upper(); d: got(); e: called(); f: there(); g: around(); h: later(2); i: red(#123456); }
+  |                                                                                                                  ^^^^^^^^^^^^
+  '
+    input.scss 9:114  all()
+    input.scss 10:6   root stylesheet
+
+<===> function-defined-after-as-star-supplied-it/input.scss
+@use "first" as *;
+@function mine() { @return f() g(); }
+@mixin prints { a: mine(); b: f(); @include m; }
+.a { @include prints; }
+@function f() { @return "own"; }
+.b { @include prints; }
+@mixin m { c: "own"; }
+.c { @include prints; }
+<===> function-defined-after-as-star-supplied-it/output.css
+.a {
+  a: "first" "g" g();
+  b: "first" "g";
+  c: "first" "first" "g";
+}
+
+.b {
+  a: "own" g();
+  b: "own";
+  c: "first" "first" "g";
+}
+
+.c {
+  a: "own" g();
+  b: "own";
+  c: "own";
+}
+<===> function-defined-after-as-star-supplied-it/_first.scss
+@use "second" as *;
+@function f() { @return "first" g(); }
+@mixin m { c: "first" f(); }
+<===> function-defined-after-as-star-supplied-it/_second.scss
+@function f() { @return "second"; }
+@function g() { @return "g"; }
+<===> function-defined-in-a-file-imported-later/input.scss
+@function mine() { @return f() $x; }
+@mixin prints { a: mine(); b: f(); }
+$x: 1;
+.a { @include prints; }
+@import "first";
+.b { @include prints; }
+@import "forwards";
+.c { @include prints; }
+.d { @import "nested"; @include prints; }
+.e { @include prints; }
+<===> function-defined-in-a-file-imported-later/output.css
+.a {
+  a: f() 1;
+  b: f();
+}
+
+.x {
+  a: "used" mine2();
+  b: "used";
+}
+
+.b {
+  a: f() 2;
+  b: f();
+}
+
+.c {
+  a: "used" 2;
+  b: "used";
+}
+
+.d {
+  a: "used" 2;
+  b: "used";
+}
+
+.e {
+  a: "used" 2;
+  b: "used";
+}
+<===> function-defined-in-a-file-imported-later/warning
+DEPRECATION WARNING [import]: Sass @import rules are deprecated and will be removed in Dart Sass 3.0.0.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+5 | @import "first";
+  |         ^^^^^^^
+  '
+    input.scss 5:9  root stylesheet
+
+DEPRECATION WARNING [import]: Sass @import rules are deprecated and will be removed in Dart Sass 3.0.0.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+7 | @import "forwards";
+  |         ^^^^^^^^^^
+  '
+    input.scss 7:9  root stylesheet
+
+DEPRECATION WARNING [import]: Sass @import rules are deprecated and will be removed in Dart Sass 3.0.0.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+9 | .d { @import "nested"; @include prints; }
+  |              ^^^^^^^^
+  '
+    input.scss 9:14  root stylesheet
+
+<===> function-defined-in-a-file-imported-later/_first.scss
+@use "used" as *;
+@function here() { @return f() mine2(); }
+.x { a: here(); b: used(); }
+$x: 2;
+<===> function-defined-in-a-file-imported-later/_forwards.scss
+@forward "used";
+<===> function-defined-in-a-file-imported-later/_used.scss
+@function f() { @return "used"; }
+@function used() { @return f(); }
+<===> function-defined-in-a-file-imported-later/_nested.scss
+$x: 3;

@@ -60,6 +60,9 @@ pub struct Vars {
     /// which that is right.
     found: [Vec<(u32, u32)>; 3],
     stamps: u32,
+    /// By slot of a function or mixin whether something else was used because
+    /// it holds nothing.
+    asked: [Vec<bool>; 2],
     /// The modules that wait while another one loads.
     waiting: Vec<Waiting>,
 }
@@ -196,9 +199,21 @@ impl Vars {
             if let Some(slot) = found.filter(|_| self.recorder.on) {
                 self.note_callable(member, sym, slot);
             }
-            return Ok(found.map_or(NONE, |slot| self.slots.callable(member, slot)));
+            let Some(other) = found else { return Ok(NONE) };
+            self.asked_in_vain(member, slot);
+            return Ok(self.slots.callable(member, other));
         }
         Ok(id)
+    }
+
+    /// Something else was used because this slot holds nothing. For a function
+    /// with the name of a built-in one that is always taken to be so.
+    pub fn asked_in_vain(&mut self, member: Member, slot: u32) {
+        let asked = &mut self.asked[usize::from(member == Member::Mixin)];
+        if asked.len() <= slot as usize {
+            asked.resize(slot as usize * 2 + 64, false);
+        }
+        asked[slot as usize] = true;
     }
 
     #[inline(never)]
@@ -219,15 +234,19 @@ impl Vars {
         self.results.note_read(said | recorder::SAID);
     }
 
-    pub fn define(&mut self, member: Member, slot: u32, id: u32) -> R<()> {
+    /// `built_in` says whether a built-in function has that name.
+    pub fn define(&mut self, member: Member, slot: u32, id: u32, built_in: bool) -> R<()> {
         self.capture()?;
         self.results.impure();
         if self.recorder.on {
             self.recorder.defines.push((member, slot, id));
         }
+        let asked = self.asked[usize::from(member == Member::Mixin)].get(slot as usize).is_some_and(|&asked| asked);
+        if built_in || asked || self.slots.callable(member, slot) != NONE {
+            // Results may have used what it replaces.
+            self.forget_results_with(member);
+        }
         self.slots.define(member, slot, id);
-        // Results may have used the old one.
-        self.forget_results_with(member);
         Ok(())
     }
 
