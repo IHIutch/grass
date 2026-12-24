@@ -1,6 +1,7 @@
 //! Arguments of a call: collected into a list, and put where the parameters of
 //! a built-in function are.
 
+use crate::program::Args;
 use crate::values::builtins::{Builtin, Does};
 use crate::values::signatures::{self, form};
 use crate::values::*;
@@ -79,16 +80,27 @@ pub fn misfit<T>(b: &Builtin) -> R<T> {
     unsupported(format!("these arguments of {}()", b.name))
 }
 
-/// Where the arguments called `names` go, after `count` others: the usual form
-/// of the color functions. None if the call is not this simple.
+/// More parameters than any function with a fixed number has.
+pub const MOST_PLACES: usize = 10;
+
+/// Where the arguments called `names` go: the usual form of the color functions
+/// if there are any. None if the call is not this simple.
+#[inline(always)]
 pub fn simple_places<'n>(
     b: &Builtin,
-    count: usize,
+    args: &Args,
     names: impl ExactSizeIterator<Item = &'n str>,
 ) -> Option<[usize; 4]> {
     let mut places = [0; 4];
+    let count = args.len as usize;
+    if args.rest != NONE || count.max(b.params.len()) > MOST_PLACES || matches!(b.does, Does::Nothing) {
+        return None;
+    }
+    if names.len() == 0 {
+        return Some(places);
+    }
     let special = matches!(b.name, "rgb" | "rgba" | "hsl" | "hsla" | "saturate" | "color.hwb");
-    if names.len() > 4 || count > b.params.len() || b.rest || special || matches!(b.does, Does::Nothing) {
+    if names.len() > 4 || count == 0 || count < b.min || count > b.params.len() || b.rest || special {
         return None;
     }
     for (i, name) in names.enumerate() {

@@ -62,7 +62,7 @@ impl<'a> Engine<'a> {
         let base = self.run.stack.len();
         let (_, count) = self.bind_list(f, base, list, at)?;
         let old_base = std::mem::replace(&mut self.run.base, base);
-        self.defaults(f, base, at)?;
+        self.defaults(f, 0, at)?;
         let (keywords, before) = self.keywords(f, base);
         self.run.base = old_base;
         let values = self.run.stack[base..base + count].to_vec();

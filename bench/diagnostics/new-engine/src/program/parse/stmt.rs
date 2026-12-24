@@ -1398,6 +1398,7 @@ impl<'a> Parser<'_, 'a> {
             body: Block { start: 0, len: 0 },
             slots: 0,
             env: self.env,
+            returns: false,
             has_content: false,
             taken: false,
             outer: NONE,
@@ -1433,7 +1434,7 @@ impl<'a> Parser<'_, 'a> {
         } else {
             self.ws_all()?
         }
-        let mut decl = self.callable(sym);
+        let mut decl = Callable { returns: !mixin, ..self.callable(sym) };
         let in_mixin = self.kind == In::Mixin || self.in_content;
         let in_block = self.depth > 0;
         let in_control = std::mem::take(&mut self.in_control);

@@ -1,7 +1,7 @@
 //! Runs statements and expressions. Local variables live in slots of one
 //! stack.
 
-use super::call::{ArgList, misfit, place, simple_places};
+use super::call::{ArgList, MOST_PLACES, misfit, place, simple_places};
 use super::errors::ClashPlaces;
 use super::hosted::Hosted;
 use super::loops::Loops;
@@ -465,8 +465,7 @@ impl<'a> Engine<'a> {
     /// Evaluates what `extra[at..]` says that a `with` gives.
     fn given(&mut self, at: u32) -> R<Given> {
         let [sym, e, _, start, end] = self.ast.extra[at as usize..][..WITH as usize] else { unreachable!() };
-        let v = self.expr(e)?;
-        let value = self.plain(v, e);
+        let value = self.stored(e)?;
         let origin = self.origin_if_on(e);
         Ok(Given { sym, value, at: Span(start, end), origin })
     }
@@ -523,27 +522,19 @@ impl<'a> Engine<'a> {
         match self.ast.stmts[i as usize] {
             Stmt::Decl(d) => self.declaration(d, i)?,
             Stmt::SetLocal(slot, e) => {
-                let v = self.operand(e)?;
-                let v = self.plain(v, e);
+                let v = self.stored(e)?;
                 self.note_local(slot, e);
                 self.set_local(slot, v);
             }
             Stmt::DefaultLocal(slot, e) => {
                 if self.local(slot).is_unset() {
-                    let v = self.operand(e)?;
-                    let v = self.plain(v, e);
+                    let v = self.stored(e)?;
                     self.note_local(slot, e);
                     self.set_local(slot, v);
                 }
             }
-            Stmt::SetGlobal(mut slot, e) => {
-                let v = self.operand(e)?;
-                let v = self.plain(v, e);
-                slot = self.vars.assigned(&self.v, slot)?;
-                self.note_global(slot, e);
-                self.vars.set(slot, v);
-            }
-            Stmt::DefaultGlobal(mut slot, e, top) => {
+            Stmt::SetGlobal(slot, e) => self.set_global(slot, e)?,
+            Stmt::DefaultGlobal(slot, e, top) => {
                 if let Some((v, origin)) = top.then(|| self.vars.take_configured(slot)).flatten() {
                     let slot = self.vars.assigned(&self.v, slot)?;
                     self.note_global_origin(slot, origin);
@@ -552,11 +543,7 @@ impl<'a> Engine<'a> {
                 }
                 let holder = self.vars.holder(&self.v, slot);
                 if self.vars.read(holder).is_unset() {
-                    let v = self.operand(e)?;
-                    let v = self.plain(v, e);
-                    slot = self.vars.assigned(&self.v, slot)?;
-                    self.note_global(slot, e);
-                    self.vars.set(slot, v);
+                    self.set_global(slot, e)?;
                 }
             }
             Stmt::SetSight(id) => self.set_sight(id)?,
@@ -596,8 +583,7 @@ impl<'a> Engine<'a> {
             }
             Stmt::Include(call) => self.include(call)?,
             Stmt::Return(e) => {
-                let v = self.operand(e)?;
-                self.run.ret = self.plain(v, e);
+                self.run.ret = self.stored(e)?;
                 return Ok(true);
             }
             Stmt::Each(id) => {
@@ -760,6 +746,14 @@ impl<'a> Engine<'a> {
         Ok(())
     }
 
+    fn set_global(&mut self, slot: u32, e: u32) -> R<()> {
+        let v = self.stored(e)?;
+        let slot = self.vars.assigned(&self.v, slot)?;
+        self.note_global(slot, e);
+        self.vars.set(slot, v);
+        Ok(())
+    }
+
     #[inline]
     fn local(&self, slot: u32) -> V {
         self.run.stack[self.run.base + slot as usize]
@@ -811,15 +805,11 @@ impl<'a> Engine<'a> {
         if set.default && !self.look(set.sight)?.is_unset() {
             return Ok(());
         }
-        let v = self.expr(set.value)?;
-        let v = self.plain(v, set.value);
-        let sight = self.ast.sights[set.sight as usize];
         if set.global {
-            let slot = self.vars.assigned(&self.v, set.own)?;
-            self.note_global(slot, set.value);
-            self.vars.set(slot, v);
-            return Ok(());
+            return self.set_global(set.own, set.value);
         }
+        let v = self.stored(set.value)?;
+        let sight = self.ast.sights[set.sight as usize];
         let mut slot = self.local_in_sight(sight);
         if slot.is_none() && sight.global != NONE && self.vars.read(sight.global).is_undef() {
             let sym = self.vars.name_of(sight.global);
@@ -1075,29 +1065,23 @@ impl<'a> Engine<'a> {
         self.append_template(d.name, As::Name)?;
         let name_end = self.v.draft();
         let form = self.form;
-        let direct = match self.append_direct(d.value, form) {
-            Ok(direct) => direct,
-            Err(e) => return self.unprintable(e, d, mark, name_end),
-        };
-        if let Some(blank) = direct {
-            if blank && !self.prints_blank(mark) {
-                self.v.cut_draft(mark);
-                return Ok(());
+        let done = match self.append_direct(d.value, form) {
+            Ok(None) => {
+                let v = self.expr(d.value)?;
+                let blank = self.v.is_blank(v) && self.v.as_map(v).is_none_or(|m| m.len != 0);
+                self.v.draft_value(v, form, true).map(|()| blank)
             }
-            self.declaration_from(d.value, i);
-            self.print_declaration(mark, name_end, b": ", d.span);
-            return Ok(());
+            Ok(Some(blank)) => Ok(blank),
+            Err(e) => Err(e),
+        };
+        match done {
+            Ok(true) if !self.prints_blank(mark) => self.v.cut_draft(mark),
+            Ok(_) => {
+                self.declaration_from(d.value, i);
+                self.print_declaration(mark, name_end, b": ", d.span);
+            }
+            Err(e) => return self.unprintable(e, d, mark, name_end),
         }
-        let v = self.expr(d.value)?;
-        if self.v.is_blank(v) && self.v.as_map(v).is_none_or(|m| m.len != 0) && !self.prints_blank(mark) {
-            self.v.cut_draft(mark);
-            return Ok(());
-        }
-        if let Err(e) = self.v.draft_value(v, form, true) {
-            return self.unprintable(e, d, mark, name_end);
-        }
-        self.declaration_from(d.value, i);
-        self.print_declaration(mark, name_end, b": ", d.span);
         Ok(())
     }
 
@@ -1282,8 +1266,7 @@ impl<'a> Engine<'a> {
         }
         for i in args.start..args.start + args.len {
             let e = self.ast.extra[i as usize];
-            let v = self.operand(e)?;
-            let v = self.plain(v, e);
+            let v = self.stored(e)?;
             if self.origins.on {
                 let origin = self.origin_of(e);
                 self.origins.note(self.run.stack.len(), origin);
@@ -1313,15 +1296,14 @@ impl<'a> Engine<'a> {
         let mut list = ArgList::default();
         for i in args.start..args.start + args.len {
             let e = self.ast.extra[i as usize];
-            let v = self.expr(e)?;
-            list.pos.push(self.plain(v, e));
-            list.origins.push(if self.origins.on { self.origin_of(e) } else { NONE });
+            let v = self.stored(e)?;
+            list.pos.push(v);
+            list.origins.push(self.origin_if_on(e));
         }
         for i in 0..args.named_len {
             let at = (args.named + i * 2) as usize;
             let e = self.ast.extra[at + 1];
-            let v = self.expr(e)?;
-            let v = self.plain(v, e);
+            let v = self.stored(e)?;
             let origin = self.origin_if_on(e);
             list.named.push((self.ast.extra[at], v, origin));
         }
@@ -1353,50 +1335,6 @@ impl<'a> Engine<'a> {
             }
         }
         Ok(())
-    }
-
-    /// `if()` whose arguments are not all in place. Only those it needs are
-    /// evaluated.
-    fn uneven_if(&mut self, call: u32, at: Span) -> R<V> {
-        let args = self.ast.calls[call as usize].args;
-        let mut list = ArgList::default();
-        self.spread_rest(&mut list, &args)?;
-        let given = args.len as usize;
-        let count = given + list.pos.len();
-        let named = args.named as usize..(args.named + args.named_len * 2) as usize;
-        let mut names: Vec<u32> = named.clone().step_by(2).map(|i| self.ast.extra[i]).collect();
-        names.extend(list.named.iter().map(|n| n.0));
-        let mut different = Vec::new();
-        names.retain(|name| {
-            !different.contains(name) && {
-                different.push(*name);
-                true
-            }
-        });
-        let b = BUILTINS.iter().find(|b| b.name == "if").unwrap();
-        let shown: Vec<&str> = names.iter().map(|&name| self.v.text(name)).collect();
-        if signatures::misfit("if", count, &shown).is_some() {
-            return misfit(b).map_err(|e| self.builtin_failed(e, b, count, &names, at));
-        }
-        let mut chosen = V::Null;
-        for i in 0..2 {
-            let i = if i == 1 && !truthy(chosen) { 2 } else { i };
-            let name = |n: u32| self.v.text(n) == b.params[i];
-            let e = if i < given {
-                self.ast.extra[args.start as usize + i]
-            } else if i < count {
-                chosen = list.pos[i - given];
-                continue;
-            } else if let Some(n) = list.named.iter().find(|n| name(n.0)) {
-                chosen = n.1;
-                continue;
-            } else {
-                self.ast.extra[named.clone().step_by(2).find(|&n| name(self.ast.extra[n])).unwrap() + 1]
-            };
-            let v = self.expr(e)?;
-            chosen = self.plain(v, e);
-        }
-        Ok(chosen)
     }
 
     /// `if()` with conditions. What depends on the browser stays.
@@ -1554,22 +1492,47 @@ impl<'a> Engine<'a> {
         self.misfit(unknown_names(&names), at, id)
     }
 
-    /// Fills in defaults for the frame at `base`, which becomes current.
-    pub(super) fn defaults(&mut self, id: u32, base: usize, at: Span) -> R<()> {
+    /// Fills in defaults for the parameters, which are the slots since `first`.
+    pub(super) fn defaults(&mut self, id: u32, first: u32, at: Span) -> R<()> {
         let decl = self.ast.callables[id as usize];
-        self.run.stack.resize(base + decl.slots as usize, V::Undef);
         for i in 0..decl.params_len {
-            if self.run.stack[base + i as usize].is_undef() {
+            if self.local(first + i).is_undef() {
                 let p = self.ast.params[(decl.params + i) as usize];
                 if p.default == NONE {
                     return self.misfit(format!("Missing argument ${}.", self.parameter_name(id, p.sym)), at, id);
                 }
-                let v = self.operand(p.default)?;
-                let v = self.plain(v, p.default);
-                self.note_local(i, p.default);
-                self.set_local(i, v);
+                let v = self.stored(p.default)?;
+                self.note_local(first + i, p.default);
+                self.set_local(first + i, v);
             }
         }
+        Ok(())
+    }
+
+    /// Runs a callable that was entered, whose parameters are the slots since
+    /// `first`. `frame` says what `Run` has as `base`, `outer` and `content` for
+    /// it, and `sees` what can be seen again after it.
+    #[inline(always)]
+    fn run_callable(&mut self, id: u32, at: Span, frame: (usize, u32, u32), first: u32, sees: Current) -> R<()> {
+        let decl = self.ast.callables[id as usize];
+        let before = (self.run.base, self.run.outer, self.run.content);
+        (self.run.base, self.run.outer, self.run.content) = frame;
+        let end = self.run.stack.len().max(frame.0 + decl.slots as usize);
+        self.run.stack.resize(end, V::Undef);
+        self.defaults(id, first, at)?;
+        let keywords = self.keywords(id, frame.0 + first as usize);
+        match self.exec(decl.body) {
+            Ok(false) if decl.returns => {
+                return error_at("Function finished without @return.", Marks::at(decl.span));
+            }
+            Ok(_) => {}
+            // It has no name if it is a content block.
+            Err(e) => return Err(if decl.name == 0 { e } else { self.thrown_by(e, at) }),
+        }
+        self.check_keywords(keywords, at, id)?;
+        (self.run.base, self.run.outer, self.run.content) = before;
+        self.vars.current = sees;
+        self.run.frames.pop();
         Ok(())
     }
 
@@ -1619,22 +1582,9 @@ impl<'a> Engine<'a> {
     #[inline(always)]
     fn run_mixin(&mut self, id: u32, base: usize, content: u32, at: Span) -> R<()> {
         let Callable { env, outer, .. } = self.ast.callables[id as usize];
-        let old_base = std::mem::replace(&mut self.run.base, base);
-        let old_outer = std::mem::replace(&mut self.run.outer, outer);
         let sees = self.vars.go_to(env, id)?;
-        self.defaults(id, base, at)?;
-        let keywords = self.keywords(id, base);
-        let old_content = std::mem::replace(&mut self.run.content, content);
-        if let Err(e) = self.exec(self.ast.callables[id as usize].body) {
-            return Err(self.thrown_by(e, at));
-        }
-        self.check_keywords(keywords, at, id)?;
-        self.run.content = old_content;
-        self.vars.current = sees;
-        self.run.outer = old_outer;
-        self.run.base = old_base;
+        self.run_callable(id, at, (base, outer, content), 0, sees)?;
         self.run.stack.truncate(base);
-        self.run.frames.pop();
         Ok(())
     }
 
@@ -1662,42 +1612,14 @@ impl<'a> Engine<'a> {
         let decl = self.ast.callables[c.block as usize];
         // Its parameters are slots of the frame the block was written in.
         let (base, count) = self.bind(c.block, &args, span, Member::Content)?;
-        for i in 0..count {
-            let v = self.run.stack[base + i];
-            self.run.stack[c.base + decl.slots as usize + i] = v;
-        }
+        let first = c.base + decl.slots as usize;
+        self.run.stack.copy_within(base..base + count, first);
         if self.origins.on {
-            self.origins.copy(base, c.base + decl.slots as usize, count);
+            self.origins.copy(base, first, count);
         }
-        let keywords = self.keywords(c.block, base);
         self.run.stack.truncate(base);
-        let old_base = std::mem::replace(&mut self.run.base, c.base);
-        let sees = self.vars.current;
-        self.vars.current = c.sees;
-        let around = std::mem::replace(&mut self.run.outer, c.around);
-        for i in 0..decl.params_len {
-            let slot = decl.slots + i;
-            if self.local(slot).is_undef() {
-                let p = self.ast.params[(decl.params + i) as usize];
-                if p.default == NONE {
-                    let name = self.parameter_name(c.block, p.sym);
-                    return self.misfit(format!("Missing argument ${name}."), span, c.block);
-                }
-                let v = self.expr(p.default)?;
-                let v = self.plain(v, p.default);
-                self.note_local(slot, p.default);
-                self.set_local(slot, v);
-            }
-        }
-        let old_content = std::mem::replace(&mut self.run.content, c.outer);
-        self.exec(decl.body)?;
-        self.check_keywords(keywords, span, c.block)?;
-        self.vars.current = sees;
-        self.run.outer = around;
-        self.run.content = old_content;
-        self.run.base = old_base;
-        self.run.frames.pop();
-        Ok(())
+        let sees = std::mem::replace(&mut self.vars.current, c.sees);
+        self.run_callable(c.block, span, (c.base, c.around, c.outer), decl.slots, sees)
     }
 
     /// Runs a user function that was entered, whose arguments sit at `base`.
@@ -1716,25 +1638,9 @@ impl<'a> Engine<'a> {
             // What it says or returns depends on more than its arguments.
             self.vars.impure();
         }
-        let old_base = std::mem::replace(&mut self.run.base, base);
-        let old_outer = std::mem::replace(&mut self.run.outer, outer);
         let sees = self.vars.go_to(env, id)?;
-        self.defaults(id, base, at)?;
-        let keywords = self.keywords(id, base);
-        let returned = match self.exec(self.ast.callables[id as usize].body) {
-            Ok(returned) => returned,
-            Err(e) => return Err(self.thrown_by(e, at)),
-        };
-        if !returned {
-            let whole = self.ast.callables[id as usize].span;
-            return error_at("Function finished without @return.", Marks::at(whole));
-        }
-        self.check_keywords(keywords, at, id)?;
-        self.vars.current = sees;
-        self.run.outer = old_outer;
-        self.run.base = old_base;
+        self.run_callable(id, at, (base, outer, self.run.content), 0, sees)?;
         self.run.stack.truncate(base);
-        self.run.frames.pop();
         self.vars.leave_function(call, self.run.ret);
         Ok(self.run.ret)
     }
@@ -1745,16 +1651,11 @@ impl<'a> Engine<'a> {
         let quick = call.quick;
         if quick != Quick::No && self.vars.callable(&self.v, Kind::Function, call.sym, call.slot)? == NONE {
             let at = call.args.start as usize;
-            let e_first = self.ast.extra[at];
-            let v = self.operand(e_first)?;
-            let v = self.plain(v, e_first);
+            let v = self.stored(self.ast.extra[at])?;
             if quick == Quick::TypeOf {
                 return Ok(V::Str(false, self.v.type_name(v)));
             }
-            let key = self.ast.extra[at + 1];
-            let e_key = key;
-            let key = self.operand(e_key)?;
-            let key = self.plain(key, e_key);
+            let key = self.stored(self.ast.extra[at + 1])?;
             let map = builtins::the_map(&self.v, v, "map")?;
             let found = self.v.map_find(map, key);
             return Ok(found.map_or(V::Null, |i| self.returned(map.entries()[i].value, e)));
@@ -1789,33 +1690,36 @@ impl<'a> Engine<'a> {
             return Ok(self.returned(v, e));
         }
         // Calculations and built-in functions, unless the name was defined.
-        let builtin = call.sym.wrapping_sub(FIRST_NAME);
-        if let Some(b) = BUILTINS.get(builtin as usize) {
-            if let Some(kind) = b.calc {
-                if let Some(v) = self.calculation(kind, &call, e)? {
-                    return Ok(v);
-                }
-                if call.dynamic_name.len > 0 {
-                    // Not one of the functions of Sass.
-                    let name = self.text_of(call.dynamic_name)?;
-                    return self.plain_call(name, &call.args, e);
-                }
+        let index = call.sym.wrapping_sub(FIRST_NAME);
+        let builtin = BUILTINS.get(index as usize);
+        let name = self.v.text(call.name);
+        let calc = match builtin {
+            Some(b) => b.calc,
+            None if name.bytes().any(|b| b.is_ascii_uppercase()) => {
+                let lower = name.to_ascii_lowercase();
+                BUILTINS.iter().find(|b| b.name == lower).and_then(|b| b.calc)
             }
-            let v = self.call_builtin(builtin, &call, id, e)?;
+            None => None,
+        };
+        if let Some(kind) = calc {
+            let v = self.calculate(kind, call.name, &call.args);
+            self.pass_on(self.ast.expr_spans[e as usize]);
+            if let Some(v) = v? {
+                return Ok(v);
+            }
+            if call.dynamic_name.len > 0 {
+                // Not one of the functions of Sass.
+                let name = self.text_of(call.dynamic_name)?;
+                return self.plain_call(name, &call.args, e);
+            }
+        }
+        if builtin.is_some() {
+            let v = self.call_builtin(index, &call, id, e)?;
             return Ok(self.returned(v, e));
         }
         if let Some(f) = self.hosted.find(call.sym) {
             let list = self.arg_list_of(&call.args)?;
             return self.call_host(f, list, self.ast.expr_spans[e as usize]);
-        }
-        let name = self.v.text(call.name);
-        if name.bytes().any(|b| b.is_ascii_uppercase()) {
-            let lower = name.to_ascii_lowercase();
-            if let Some(kind) = BUILTINS.iter().find(|b| b.name == lower).and_then(|b| b.calc) {
-                if let Some(v) = self.calculation(kind, &call, e)? {
-                    return Ok(v);
-                }
-            }
         }
         self.plain_call(call.name, &call.args, e)
     }
@@ -1868,14 +1772,14 @@ impl<'a> Engine<'a> {
     // ---- built-in functions ---------------------------------------------
 
     #[inline(always)]
-    fn run_builtin(&mut self, b: &Builtin, values: &[V], at: impl Fn(&Self) -> Span) -> R<V> {
+    fn run_builtin(&mut self, b: &Builtin, values: &[V], at: Span) -> R<V> {
         match b.does {
             Does::Compute(f) => f(&mut self.v, values),
             Does::Vary(f) => {
                 self.vars.impure();
                 f(&mut self.v, values)
             }
-            Does::Ask(ask) => self.answer(ask, values, at(self)),
+            Does::Ask(ask) => self.answer(ask, values, at),
             Does::Nothing => unsupported(format!("{}()", b.name)),
         }
     }
@@ -1885,71 +1789,37 @@ impl<'a> Engine<'a> {
         let b = &BUILTINS[index as usize];
         let args = &call.args;
         let count = args.len as usize;
-        let at = |engine: &Self| engine.ast.expr_spans[e as usize];
-        if args.named_len > 0 && args.rest == NONE && count >= 1 && count >= b.min {
-            match self.call_named(b, call, id, at(self)) {
-                Ok(Some(v)) => return Ok(v),
-                Ok(None) => {}
-                Err(error) => {
-                    let named = args.named as usize;
-                    let names: Vec<u32> = (0..args.named_len as usize).map(|i| self.ast.extra[named + i * 2]).collect();
-                    return Err(self.builtin_failed(error, b, count, &names, at(self)));
-                }
-            }
-        }
-        if args.named_len > 0 || args.rest != NONE || count > 8 || b.params.len() > 8 || matches!(b.does, Does::Nothing)
-        {
+        let at = self.ast.expr_spans[e as usize];
+        let named = (args.named as usize..(args.named + args.named_len * 2) as usize).step_by(2);
+        let Some(places) = simple_places(b, args, named.clone().map(|i| self.v.text(self.ast.extra[i]))) else {
             let list = self.arg_list_of(args)?;
             self.run.caller = id;
-            return self.call_builtin_list(index, list, at(self), call.global, call.fresh);
-        }
-        let mut values = [V::Undef; 8];
+            return self.call_builtin_list(index, list, at, call.global, call.fresh);
+        };
+        let mut values = [V::Undef; MOST_PLACES];
         for i in 0..count {
-            let e = self.ast.extra[args.start as usize + i];
-            let v = self.operand(e)?;
-            values[i] = self.plain(v, e);
+            values[i] = self.stored(self.ast.extra[args.start as usize + i])?;
         }
-        if count > b.params.len() && !b.rest || count < b.min {
-            return misfit(b).map_err(|error| self.builtin_failed(error, b, count, &[], at(self)));
+        for (i, place) in named.clone().zip(places) {
+            values[place] = self.stored(self.ast.extra[i + 1])?;
         }
-        self.run.caller = id;
-        self.v.global = call.global;
-        if call.fresh {
-            self.first_call(id, b, count, &[], at(self));
-        }
-        let result = self.run_builtin(b, &values[..b.params.len().max(count)], at);
-        self.pass_on(at(self));
-        result.map_err(|error| self.builtin_failed(error, b, count, &[], at(self)))
-    }
-
-    /// Every required argument by position and others by name. None, before it
-    /// evaluates anything, if it is not this simple.
-    fn call_named(&mut self, b: &Builtin, call: &Call, id: u32, at: Span) -> R<Option<V>> {
-        let args = &call.args;
-        let named = args.named as usize;
-        let count = args.len as usize;
-        let names = (0..args.named_len as usize).map(|i| self.v.text(self.ast.extra[named + i * 2]));
-        let Some(places) = simple_places(b, count, names) else { return Ok(None) };
-        let mut values = [V::Undef; 10];
-        for i in 0..count {
-            let e = self.ast.extra[args.start as usize + i];
-            let v = self.operand(e)?;
-            values[i] = self.plain(v, e);
-        }
-        for i in 0..args.named_len as usize {
-            let e = self.ast.extra[named + i * 2 + 1];
-            let v = self.operand(e)?;
-            values[places[i]] = self.plain(v, e);
-        }
-        self.run.caller = id;
-        self.v.global = call.global;
-        if call.fresh {
-            let names: Vec<u32> = (0..args.named_len as usize).map(|i| self.ast.extra[named + i * 2]).collect();
-            self.first_call(id, b, count, &names, at);
-        }
-        let result = self.run_builtin(b, &values[..b.params.len()], |_| at);
-        self.pass_on(at);
-        result.map(Some)
+        let result = if count > b.params.len() && !b.rest || count < b.min {
+            misfit(b)
+        } else {
+            self.run.caller = id;
+            self.v.global = call.global;
+            if call.fresh {
+                let names: Vec<u32> = named.clone().map(|i| self.ast.extra[i]).collect();
+                self.first_call(id, b, count, &names, at);
+            }
+            let result = self.run_builtin(b, &values[..b.params.len().max(count)], at);
+            self.pass_on(at);
+            result
+        };
+        result.map_err(|error| {
+            let names: Vec<u32> = named.map(|i| self.ast.extra[i]).collect();
+            self.builtin_failed(error, b, count, &names, at)
+        })
     }
 
     /// The same with collected arguments. `global` if it goes by its global
@@ -1966,7 +1836,7 @@ impl<'a> Engine<'a> {
             if fresh {
                 self.say_global(b, count, &names, at);
             }
-            self.run_builtin(b, &values, |_| at)
+            self.run_builtin(b, &values, at)
         });
         self.pass_on(at);
         // Dart Sass runs the function before it looks at names it has no use for.
@@ -1980,16 +1850,11 @@ impl<'a> Engine<'a> {
     /// A function Sass does not know, passed through as CSS.
     fn plain_call(&mut self, name: u32, args: &Args, e: u32) -> R<V> {
         let mark = self.v.draft();
-        self.append_plain_call(name, args, e)?;
+        self.append_call(name, args).map_err(|error| not_plain(error, self.ast.expr_spans[e as usize]))?;
         Ok(V::Str(false, self.v.intern_draft(mark)))
     }
 
-    /// Appends the call `e` of a function Sass does not know.
-    fn append_plain_call(&mut self, name: u32, args: &Args, e: u32) -> R<()> {
-        self.append_unknown_call(name, args).map_err(|error| not_plain(error, self.ast.expr_spans[e as usize]))
-    }
-
-    fn append_unknown_call(&mut self, name: u32, args: &Args) -> R<()> {
+    fn append_call(&mut self, name: u32, args: &Args) -> R<()> {
         if args.named_len > 0 || args.keyword_rest != NONE {
             return error("Plain CSS functions don't support keyword arguments.");
         }
@@ -2062,14 +1927,8 @@ impl<'a> Engine<'a> {
 
     // ---- calculations ---------------------------------------------------
 
-    /// Evaluates the call `e` of a calculation, or returns `None` if the Sass
+    /// Evaluates the call of a calculation, or returns `None` if the Sass
     /// function of the same name applies instead.
-    fn calculation(&mut self, kind: CalcKind, call: &Call, e: u32) -> R<Option<V>> {
-        let v = self.calculate(kind, call.name, &call.args);
-        self.pass_on(self.ast.expr_spans[e as usize]);
-        v
-    }
-
     fn calculate(&mut self, kind: CalcKind, name: u32, args: &Args) -> R<Option<V>> {
         let simple = args.named_len == 0 && args.rest == NONE;
         if kind.legacy() {
@@ -2111,7 +1970,6 @@ impl<'a> Engine<'a> {
             | Expr::NsVar(_)
             | Expr::Call(_)
             | Expr::If(_)
-            | Expr::UnevenIf(_)
             | Expr::Branches(_) => true,
             Expr::Paren(a) | Expr::NotCss(a) => self.calc_safe(a),
             Expr::Bin(Op::Add | Op::Sub | Op::Mul | Op::Div, a, b) | Expr::Div(a, b) | Expr::Slash(a, b) => {
@@ -2128,6 +1986,7 @@ impl<'a> Engine<'a> {
     }
 
     fn calc_operand(&mut self, e: u32, legacy: u32) -> R<V> {
+        let at = Marks::at(self.ast.expr_spans[e as usize]);
         let v = match self.ast.exprs[e as usize] {
             Expr::NotCss(inner) => return self.calc_operand(inner, legacy),
             Expr::Paren(inner) => {
@@ -2139,11 +1998,12 @@ impl<'a> Engine<'a> {
                     v
                 }
             }
-            Expr::Bin(op @ (Op::Add | Op::Sub | Op::Mul | Op::Div), a, b) => {
+            Expr::Bin(Op::Add | Op::Sub | Op::Mul | Op::Div, a, b) | Expr::Div(a, b) | Expr::Slash(a, b) => {
                 if self.ast.tight.contains(&e) {
                     let message = "\"+\" and \"-\" must be surrounded by whitespace in calculations.";
                     return error_at(message, Marks::at(self.operator_of(e)));
                 }
+                let op = if let Expr::Bin(op, ..) = self.ast.exprs[e as usize] { op } else { Op::Div };
                 let a = self.calc_operand(a, legacy)?;
                 let b = self.calc_operand(b, legacy)?;
                 if self.run.keep_calculations {
@@ -2151,15 +2011,6 @@ impl<'a> Engine<'a> {
                 }
                 let result = self.v.calc_operate(op, a, b, legacy);
                 self.pass_on(self.ast.expr_spans[e as usize]);
-                return result.map_err(|error| located(error, self.ast.expr_spans[e as usize]));
-            }
-            Expr::Div(a, b) | Expr::Slash(a, b) => {
-                let a = self.calc_operand(a, legacy)?;
-                let b = self.calc_operand(b, legacy)?;
-                if self.run.keep_calculations {
-                    return Ok(self.v.calc_operation(b'/', a, b));
-                }
-                let result = self.v.calc_operate(Op::Div, a, b, legacy);
                 return result.map_err(|error| located(error, self.ast.expr_spans[e as usize]));
             }
             Expr::Lit(l) => match self.ast.lits[l as usize].k() {
@@ -2172,12 +2023,7 @@ impl<'a> Engine<'a> {
                     _ => V::Str(false, id),
                 },
                 K::Num(..) => return Ok(self.ast.lits[l as usize]),
-                _ => {
-                    return error_at(
-                        "This expression can't be used in a calculation.",
-                        Marks::at(self.ast.expr_spans[e as usize]),
-                    );
-                }
+                _ => return error_at("This expression can't be used in a calculation.", at),
             },
             Expr::Local(_)
             | Expr::Sight(_)
@@ -2185,8 +2031,7 @@ impl<'a> Engine<'a> {
             | Expr::NsVar(_)
             | Expr::Call(_)
             | Expr::If(_)
-            | Expr::UnevenIf(_) => self.expr(e)?,
-            Expr::Text(false, _) => self.expr(e)?,
+            | Expr::Text(false, _) => self.expr(e)?,
             Expr::List(l)
                 if matches!(self.ast.lists[l as usize], ListExpr { sep: Sep::Space, brackets: false, .. }) =>
             {
@@ -2196,18 +2041,12 @@ impl<'a> Engine<'a> {
                 // At the operator.
                 return error_at("This operation can't be used in a calculation.", Marks::at(self.operator_of(e)));
             }
-            _ => {
-                let at = self.ast.expr_spans[e as usize];
-                return error_at("This expression can't be used in a calculation.", Marks::at(at));
-            }
+            _ => return error_at("This expression can't be used in a calculation.", at),
         };
         let v = self.v.unslash(v);
         match v.k() {
             K::Num(..) | K::Calc(_) | K::Str(false, _) | K::CalcOp(_) => Ok(v),
-            _ => {
-                let at = self.ast.expr_spans[e as usize];
-                error_at(format!("Value {} can't be used in a calculation.", self.v.show(v)), Marks::at(at))
-            }
+            _ => error_at(format!("Value {} can't be used in a calculation.", self.v.show(v)), at),
         }
     }
 
@@ -2295,10 +2134,8 @@ impl<'a> Engine<'a> {
                 let at = parts as usize;
                 let cond = self.operand(self.ast.extra[at])?;
                 let e = self.ast.extra[at + if truthy(cond) { 1 } else { 2 }];
-                let v = self.operand(e)?;
-                Ok(self.plain(v, e))
+                self.stored(e)
             }
-            Expr::UnevenIf(call) => self.uneven_if(call, self.ast.expr_spans[e as usize]),
             Expr::Branches(branches) => self.branches(branches),
             Expr::Condition(kind, of) => self.condition(kind, of),
             Expr::And(a, b) => {
@@ -2331,50 +2168,34 @@ impl<'a> Engine<'a> {
                 }
                 self.v.map_from_pairs(&values).map_err(|e| self.duplicate_key(e, start, &values))
             }
-            Expr::Div(a, b) => {
+            Expr::Div(a, b) | Expr::Slash(a, b) => {
                 let left = self.operand(a)?;
                 let right = self.operand(b)?;
                 let v = self.v.binary(Op::Div, left, right)?;
-                if let (K::Num(..), K::Num(..)) = (self.v.unslash(left).k(), self.v.unslash(right).k()) {
+                let (K::Num(..), K::Num(..), K::Num(unit, n)) =
+                    (self.v.unslash(left).k(), self.v.unslash(right).k(), v.k())
+                else {
+                    return Ok(v);
+                };
+                let divides = matches!(self.ast.exprs[e as usize], Expr::Div(..))
+                    || self.ast.own_calculation && (self.is_own_call(a)? || self.is_own_call(b)?);
+                if divides {
+                    self.ast.exprs[e as usize] = Expr::Div(a, b);
                     self.say_division(e);
-                }
-                Ok(v)
-            }
-            Expr::Slash(a, b) => {
-                let left = self.operand(a)?;
-                let right = self.operand(b)?;
-                let v = self.v.binary(Op::Div, left, right)?;
-                if self.ast.own_calculation && (self.is_own_call(a)? || self.is_own_call(b)?) {
-                    if matches!((self.v.unslash(left).k(), self.v.unslash(right).k()), (K::Num(..), K::Num(..))) {
-                        self.ast.exprs[e as usize] = Expr::Div(a, b);
-                        self.say_division(e);
-                    }
                     return Ok(v);
                 }
-                match (v.k(), self.v.unslash(left).k(), self.v.unslash(right).k()) {
-                    (K::Num(unit, n), K::Num(..), K::Num(..)) => Ok(self.v.slash(SlashNum { unit, n, left, right })),
-                    _ => Ok(v),
-                }
+                Ok(self.v.slash(SlashNum { unit, n, left, right }))
             }
             Expr::Paren(a) => self.operand(a),
             Expr::NotCss(a) => self.not_css(a),
-            Expr::Neg(a) => {
-                let v = self.value_of(a)?;
-                match v.k() {
-                    K::Num(u, n) => Ok(V::Num(u, -n)),
-                    _ => self.v.prefixed(b'-', v),
+            Expr::Sign(sign, a) => {
+                let v = self.expr(a)?;
+                let v = self.v.unslash(v);
+                match (sign, v.k()) {
+                    (b'-', K::Num(u, n)) => Ok(V::Num(u, -n)),
+                    (b'+', K::Num(..)) => Ok(v),
+                    _ => self.v.prefixed(sign, v),
                 }
-            }
-            Expr::Pos(a) => {
-                let v = self.value_of(a)?;
-                match v.k() {
-                    K::Num(..) => Ok(v),
-                    _ => self.v.prefixed(b'+', v),
-                }
-            }
-            Expr::UnaryDiv(a) => {
-                let v = self.value_of(a)?;
-                self.v.prefixed(b'/', v)
             }
             Expr::Parent => {
                 self.vars.impure();
@@ -2407,6 +2228,13 @@ impl<'a> Engine<'a> {
         v
     }
 
+    /// The value of an expression that is stored or passed on.
+    #[inline(always)]
+    fn stored(&mut self, e: u32) -> R<V> {
+        let v = self.operand(e)?;
+        Ok(self.plain(v, e))
+    }
+
     /// A value that is stored or passed on, which ends any slash that still
     /// separates two numbers. It is that of the expression `e`.
     #[inline(always)]
@@ -2423,11 +2251,6 @@ impl<'a> Engine<'a> {
     #[inline(always)]
     fn plain_at(&mut self, v: V, at: Span) -> V {
         if let K::Slash(_) = v.k() { self.say_slash(v, at) } else { v }
-    }
-
-    fn value_of(&mut self, e: u32) -> R<V> {
-        let v = self.expr(e)?;
-        Ok(self.v.unslash(v))
     }
 }
 

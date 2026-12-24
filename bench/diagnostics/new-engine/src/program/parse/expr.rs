@@ -520,11 +520,7 @@ impl<'a> Parser<'_, 'a> {
                 self.at += 1;
                 self.ws_all()?;
                 let e = self.unary()?;
-                Ok(self.push(match c {
-                    b'-' => Expr::Neg(e),
-                    b'+' => Expr::Pos(e),
-                    _ => Expr::UnaryDiv(e),
-                }))
+                Ok(self.push(Expr::Sign(c, e)))
             }
             b'&' => {
                 if self.plain {
@@ -1118,12 +1114,25 @@ impl<'a> Parser<'_, 'a> {
             }
         };
         self.notice(Deprecation::IfFunction, start, self.at, What::If);
-        if args.len != 3 || args.named_len > 0 || args.rest != NONE {
-            let name = self.v.intern_static("if");
-            let call = self.push_call(self.call_to(name, name, NONE, args));
-            return Ok(self.push(Expr::UnevenIf(call)));
+        let given = |i: u32| {
+            if i < args.len {
+                return Some(self.ast.extra[(args.start + i) as usize]);
+            }
+            let name = ["condition", "if-true", "if-false"][i as usize];
+            let named = self.ast.extra[args.named as usize..].chunks(2).take(args.named_len as usize);
+            named.into_iter().find(|n| self.v.text(n[0]) == name).map(|n| n[1])
+        };
+        if args.len + args.named_len == 3 && args.rest == NONE {
+            // Only those it needs are evaluated.
+            if let (Some(condition), Some(yes), Some(no)) = (given(0), given(1), given(2)) {
+                let parts = self.tpl(&[condition, yes, no]);
+                return Ok(self.push(Expr::If(parts.start)));
+            }
         }
-        Ok(self.push(Expr::If(args.start)))
+        let name = self.v.intern_static("if");
+        let slot = self.no_function();
+        let call = self.push_call(Call { global: false, ..self.call_to(name, name, slot, args) });
+        Ok(self.push(Expr::Call(call)))
     }
 
     /// `(condition: value; else: value)`.

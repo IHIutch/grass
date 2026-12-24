@@ -40,13 +40,10 @@ pub enum Expr {
     And(u32, u32),
     Or(u32, u32),
     Not(u32),
-    Neg(u32),
-    Pos(u32),
-    UnaryDiv(u32),
+    /// One of `-`, `+` and `/` before a value.
+    Sign(u8, u32),
     /// `if($condition, $a, $b)`: a run of three in `extra`.
     If(u32),
-    /// The same with arguments that are not all in place: index into `calls`.
-    UnevenIf(u32),
     /// `if(condition: value; ...)`: a run of such pairs. `else` is NONE.
     Branches(Tpl),
     /// A condition of `if()`. It is a boolean, or text for the browser.
@@ -189,6 +186,8 @@ pub struct Callable {
     pub slots: u32,
     /// The environment of its file.
     pub env: u32,
+    /// Whether it is a function.
+    pub returns: bool,
     pub has_content: bool,
     /// Whether some value refers to it. Only for those defined in a block.
     pub taken: bool,
