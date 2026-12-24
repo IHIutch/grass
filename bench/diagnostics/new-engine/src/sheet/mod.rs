@@ -25,13 +25,14 @@ use crate::files::Sources;
 use crate::values::builtins::OfSelectors;
 use crate::values::deprecated::adjacent_compounds;
 use crate::values::*;
-use extend::{Extends, Site};
+use extend::{Changed, Extends, Site};
 pub use map::Map;
 use media::{Media, MediaTable};
 use modules::{Modules, Part};
 use out::{Kind, Out, ROOT};
 use pieces::Piece;
 pub use pieces::Printed;
+use print::{Paper, Printer};
 use sel::{Allow, Sels};
 pub use sel::{Bogus, BogusPart, Born, Written, find_name};
 
@@ -76,6 +77,10 @@ pub struct Sheet {
     since: (u32, u32),
     /// Rules that got another selector at the end, and the one before that.
     changed: Vec<(u32, u32)>,
+    /// What the last replay of `@extend` went by, and the new selector that each
+    /// of its rules got, if any.
+    replayed: (Vec<u32>, Vec<Option<u32>>),
+    paper: Paper,
     /// Whether something looked at what other statements printed or extended.
     pub looked: bool,
 }
@@ -95,6 +100,8 @@ impl Sheet {
             pieces: None,
             since: (0, 0),
             changed: Vec::new(),
+            replayed: Default::default(),
+            paper: Paper::default(),
             looked: false,
         }
     }
@@ -131,11 +138,33 @@ impl Sheet {
         let mut all = self.modules.combined(&self.out, 0);
         if !self.extends.is_empty() {
             let graph = self.modules.graph(std::mem::take(&mut all.users_first));
-            let pieces = self.counting();
-            let changed = self.extends.run(v, &mut self.sels, &self.out, &pieces, &graph, NONE)?.0;
+            let steps = self.steps(&graph);
+            let changed = if self.pieces.is_none() {
+                self.extends.run(v, &mut self.sels, &self.out, steps, &graph, NONE)?.0
+            } else {
+                let rules: Vec<u32> = steps.rules().collect();
+                let key = self.extends.describe(&self.out, &steps, &graph);
+                if key != self.replayed.0 {
+                    let mut changed = self.extends.run(v, &mut self.sels, &self.out, steps, &graph, NONE)?.0;
+                    self.replayed = (key, rules.iter().map(|rule| changed.remove(rule)).collect());
+                }
+                let new = rules.iter().zip(&self.replayed.1).filter_map(|(&rule, new)| Some((rule, (*new)?)));
+                new.collect()
+            };
             self.changed = self.out.change(&changed);
         }
-        print::print(v, &self.sels, &self.media, &self.out, &all.nodes, sources)
+        let printer = Printer::new(v, &self.sels, &self.media, &self.out, sources);
+        if self.pieces.is_none() {
+            return printer.print(&all.nodes, None);
+        }
+        let changed: Changed = self.changed.iter().map(|&(n, _)| (n, self.out.nodes[n as usize].a)).collect();
+        let before = &self.paper.changed;
+        let new = changed.iter().filter(|(rule, sel)| before.get(rule) != Some(sel)).map(|(rule, _)| rule);
+        let old = before.keys().filter(|rule| !changed.contains_key(rule));
+        let other = new.chain(old).map(|&rule| (self.out.outermost(rule), ())).collect();
+        let done = printer.print(&all.nodes, Some((&mut self.paper, other)))?;
+        self.paper.changed = changed;
+        Ok(done)
     }
 
     // ---- blocks ---------------------------------------------------------
@@ -218,8 +247,8 @@ impl Sheet {
     pub fn bogus_parts(&mut self, v: &mut Values, rule: u32) -> R<Vec<BogusPart>> {
         self.looked = true;
         let graph = self.modules.so_far();
-        let pieces = self.counting();
-        let (changed, mut born) = self.extends.run(v, &mut self.sels, &self.out, &pieces, &graph, rule)?;
+        let steps = self.steps(&graph);
+        let (changed, mut born) = self.extends.run(v, &mut self.sels, &self.out, steps, &graph, rule)?;
         let sel = self.out.selector(rule, &changed);
         if born.is_empty() {
             born = self.extends.born(v, &mut self.sels, &self.out, rule)?;
@@ -431,8 +460,8 @@ impl Sheet {
         // An `@extend` may have revealed a rule by now.
         self.looked = true;
         let graph = self.modules.so_far();
-        let pieces = self.counting();
-        let changed = self.extends.run(v, &mut self.sels, &self.out, &pieces, &graph, NONE)?.0;
+        let steps = self.steps(&graph);
+        let changed = self.extends.run(v, &mut self.sels, &self.out, steps, &graph, NONE)?.0;
         Ok(self.shows_after(node, &|n| !self.sels.sel_invisible(self.out.selector(n, &changed))))
     }
 
@@ -572,7 +601,8 @@ impl Sheet {
     pub fn clash(&mut self, v: &mut Values) -> Option<Box<Error>> {
         (0..self.modules.count()).find_map(|module| {
             let graph = self.modules.graph(vec![module]);
-            self.extends.run(v, &mut self.sels, &self.out, &[], &graph, NONE).err().filter(|e| e.clash.is_some())
+            let steps = self.steps(&graph);
+            self.extends.run(v, &mut self.sels, &self.out, steps, &graph, NONE).err().filter(|e| e.clash.is_some())
         })
     }
 

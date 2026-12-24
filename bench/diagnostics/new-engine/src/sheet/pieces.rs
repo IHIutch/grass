@@ -1,6 +1,8 @@
 //! What each statement at the top level of a file printed, so that the next
 //! compile can keep it or put something else in its place.
 
+use super::extend::Steps;
+use super::modules::ModuleGraph;
 use super::out::{Kind, ROOT};
 use super::{Place, Sheet};
 use crate::values::*;
@@ -46,7 +48,9 @@ impl Sheet {
 
     /// Starts another piece.
     pub fn start_piece(&mut self) -> Before {
-        self.since = (self.out.nodes.len() as u32, self.extends.len());
+        if self.pieces.is_some() {
+            self.since = (self.out.nodes.len() as u32, self.extends.len());
+        }
         Before { last: self.out.last_child(self.modules.root()), late: self.modules.late().len() }
     }
 
@@ -57,8 +61,8 @@ impl Sheet {
     /// Ends the piece.
     pub fn end_piece(&mut self) {
         let piece = self.piece();
-        self.since = (piece.nodes.end, piece.extends.end);
         if let Some(pieces) = &mut self.pieces {
+            self.since = (piece.nodes.end, piece.extends.end);
             pieces.push(piece);
         }
     }
@@ -124,9 +128,10 @@ impl Sheet {
         self.modules.import(node, !here);
     }
 
-    /// The nodes and `@extend`s that count now, in the order of the program.
-    /// None if all do.
-    pub(super) fn counting(&self) -> Vec<Piece> {
-        self.pieces.as_ref().map_or(Vec::new(), |pieces| pieces.iter().cloned().chain([self.piece()]).collect())
+    /// See `Extends::steps`. Nodes and `@extend`s of earlier compiles that did
+    /// not come again don't count.
+    pub(super) fn steps(&self, graph: &ModuleGraph) -> Steps {
+        let pieces: Vec<Piece> = self.pieces.iter().flatten().cloned().chain([self.piece()]).collect();
+        self.extends.steps(&self.sels, &self.out, &pieces, graph)
     }
 }

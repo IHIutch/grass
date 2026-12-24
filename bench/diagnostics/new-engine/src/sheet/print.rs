@@ -1,25 +1,15 @@
 //! Turns the finished output nodes into CSS.
 
+use super::extend::Changed;
 use super::map::{self, Map, Mark, encode};
 use super::media::MediaTable;
 use super::out::{Kind, Node, Origins, Out};
 use super::sel::{Layout, Sels};
 use crate::files::Sources;
 use crate::values::*;
+use std::ops::Range;
 
-/// Prints the nodes of `order` and what is in them.
-pub fn print(
-    v: &Values,
-    sels: &Sels,
-    media: &MediaTable,
-    out: &Out,
-    order: &[u32],
-    sources: &Sources,
-) -> R<(String, Option<Map>)> {
-    Printer { v, sels, media, out, sources, from: out.map.as_ref(), marks: room(), short: out.short }.print(order)
-}
-
-struct Printer<'e, 'a> {
+pub struct Printer<'e, 'a> {
     v: &'e Values<'a>,
     sels: &'e Sels,
     media: &'e MediaTable,
@@ -28,36 +18,86 @@ struct Printer<'e, 'a> {
     /// Where the nodes come from, for a source map.
     from: Option<&'e Origins>,
     marks: Vec<Mark>,
+    /// See `Paper`.
+    ends: Vec<End>,
     /// Whether the CSS is compressed.
     short: bool,
 }
 
-impl Printer<'_, '_> {
-    fn print(mut self, order: &[u32]) -> R<(String, Option<Map>)> {
+/// What a compile printed, for the next one.
+#[derive(Default)]
+pub struct Paper {
+    css: String,
+    marks: Vec<Mark>,
+    ends: Vec<End>,
+    /// The rules that `@extend` changed, with their selectors.
+    pub changed: Changed,
+}
+
+/// How long these are after a node.
+#[derive(Clone, Copy, Default)]
+struct End {
+    node: u32,
+    css: u32,
+    marks: u32,
+}
+
+impl Paper {
+    fn before(&self, i: usize) -> End {
+        if i == 0 { End::default() } else { self.ends[i - 1] }
+    }
+
+    /// The first of these nodes that is visible.
+    fn shown(&self, mut nodes: impl Iterator<Item = usize>) -> Option<usize> {
+        nodes.find(|&i| self.ends[i].css > self.before(i).css)
+    }
+}
+
+impl<'e, 'a> Printer<'e, 'a> {
+    pub fn new(
+        v: &'e Values<'a>,
+        sels: &'e Sels,
+        media: &'e MediaTable,
+        out: &'e Out,
+        sources: &'e Sources<'a>,
+    ) -> Self {
+        let (from, short) = (out.map.as_ref(), out.short);
+        Printer { v, sels, media, out, sources, from, marks: room(), ends: Vec::new(), short }
+    }
+
+    /// Prints the nodes of `order` and what is in them. If another compile may
+    /// follow, this gets what the `last` one printed and the nodes that are
+    /// different now.
+    pub fn print(mut self, order: &[u32], mut last: Option<(&mut Paper, Table<u32, ()>)>) -> R<(String, Option<Map>)> {
         let mut out = String::with_capacity(self.out.text.len() * 3 / 2 + 1024);
         let mut previous: Option<Node> = None;
-        for &id in order {
+        // Copies what comes before the first difference, and what comes after
+        // the first node that is visible behind the last one.
+        let (mut start, mut end, mut rest) = (0, order.len(), 0..0);
+        if let Some((last, other)) = &last {
+            let count = last.ends.len();
+            let same = |(new, old): &(&u32, &End)| **new == old.node && !other.contains_key(new);
+            start = order.iter().zip(&last.ends).take_while(same).count();
+            let most = count.min(end) - start;
+            let same = order.iter().rev().zip(last.ends.iter().rev()).take(most).take_while(same).count();
+            if let Some(shown) = last.shown(count - same..count) {
+                rest = shown + 1..count;
+                end -= rest.len();
+            }
+            self.copy(&mut out, last, 0..start, &mut previous);
+        }
+        for &id in &order[start..end] {
             let node = self.out.nodes[id as usize];
-            if !self.visible(&node) {
-                continue;
+            if self.visible(&node) {
+                self.write_next(&mut out, id, node, &mut previous)?;
             }
-            let trails = previous.is_some_and(|p| self.trails(&node, &p));
-            if let Some(p) = previous {
-                if self.takes_semicolon(p.kind) {
-                    out.push(';');
-                }
-                if self.short {
-                } else if trails {
-                    out.push(' ');
-                } else {
-                    out.push('\n');
-                    if p.group_end {
-                        out.push('\n');
-                    }
-                }
+            if last.is_some() {
+                self.ends.push(End { node: id, css: out.len() as u32, marks: self.marks.len() as u32 });
             }
-            self.write_node(&mut out, id, &node, trails)?;
-            previous = Some(node);
+        }
+        if let Some((last, _)) = &mut last {
+            self.copy(&mut out, last, rest, &mut previous);
+            (last.css, last.ends) = (out.clone(), std::mem::take(&mut self.ends));
         }
         if let Some(p) = previous {
             if p.kind.takes_semicolon() && !self.short {
@@ -73,7 +113,46 @@ impl Printer<'_, '_> {
             (false, false) => ("@charset \"UTF-8\";\n", [1, 0]),
         };
         let map = self.from.map(|_| encode(&css, &self.marks, self.sources, skipped));
+        if let Some((last, _)) = last {
+            last.marks = self.marks;
+        }
         Ok((if ascii { css } else { format!("{charset}{css}") }, map))
+    }
+
+    /// Prints these nodes as the last time.
+    fn copy(&mut self, out: &mut String, last: &Paper, nodes: Range<usize>, previous: &mut Option<Node>) {
+        let (from, to) = (last.before(nodes.start), last.before(nodes.end));
+        let (at, mark) = (out.len() as u32, self.marks.len() as u32);
+        out.push_str(&last.css[from.css as usize..to.css as usize]);
+        let marks = last.marks[from.marks as usize..to.marks as usize].iter();
+        self.marks.extend(marks.map(|m| Mark { at: m.at - from.css + at, ..*m }));
+        let ends = last.ends[nodes.clone()].iter();
+        self.ends.extend(ends.map(|e| End { css: e.css - from.css + at, marks: e.marks - from.marks + mark, ..*e }));
+        if let Some(i) = last.shown(nodes.rev()) {
+            *previous = Some(self.out.nodes[last.ends[i].node as usize]);
+        }
+    }
+
+    /// Writes a visible node after the previous one.
+    #[inline(always)]
+    fn write_next(&mut self, out: &mut String, id: u32, node: Node, previous: &mut Option<Node>) -> R<()> {
+        let trails = previous.is_some_and(|p| self.trails(&node, &p));
+        if let Some(p) = previous {
+            if self.takes_semicolon(p.kind) {
+                out.push(';');
+            }
+            if self.short {
+            } else if trails {
+                out.push(' ');
+            } else {
+                out.push('\n');
+                if p.group_end {
+                    out.push('\n');
+                }
+            }
+        }
+        *previous = Some(node);
+        self.write_node(out, id, &node, trails)
     }
 
     /// Whether a semicolon goes between a node and the next one.

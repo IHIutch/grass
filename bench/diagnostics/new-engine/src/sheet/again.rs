@@ -66,8 +66,8 @@ impl Sheet {
         let mut changed = Changed::default();
         if all.extends {
             let graph = self.modules.graph(all.users_first);
-            let pieces = self.counting();
-            changed = self.extends.run(v, &mut self.sels, &self.out, &pieces, &graph, NONE)?.0;
+            let steps = self.steps(&graph);
+            changed = self.extends.run(v, &mut self.sels, &self.out, steps, &graph, NONE)?.0;
         }
         all.nodes.into_iter().try_for_each(|node| self.again(v, node, &changed))
     }

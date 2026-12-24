@@ -145,7 +145,17 @@ pub struct Files<'a> {
     /// changed.
     names: Option<FileTree>,
     pub version: u32,
+    /// Set if another compile may follow.
+    pub known: Option<Known<'a>>,
     pub sources: Sources<'a>,
+}
+
+/// What stays as it is until an edit.
+#[derive(Default)]
+pub struct Known<'a> {
+    /// What `Files::find` returned.
+    found: Table<(u32, u32, bool), u32>,
+    texts: Table<u32, Option<&'a str>>,
 }
 
 /// A file that an importer of the host loaded.
@@ -190,6 +200,7 @@ impl<'a> Files<'a> {
             edited: Table::default(),
             names: None,
             version: 0,
+            known: None,
             sources: Sources::default(),
         }
     }
@@ -205,6 +216,17 @@ impl<'a> Files<'a> {
     /// The path of the file that `@import "url"` or `@use "url"` names in the
     /// file `from`.
     pub fn find(&mut self, v: &mut Values<'a>, from: u32, url: u32, import: bool) -> R<u32> {
+        if let Some(&found) = self.known.as_ref().and_then(|known| known.found.get(&(from, url, import))) {
+            return Ok(found);
+        }
+        let found = self.look_for(v, from, url, import)?;
+        if let Some(known) = &mut self.known {
+            known.found.insert((from, url, import), found);
+        }
+        Ok(found)
+    }
+
+    fn look_for(&mut self, v: &mut Values<'a>, from: u32, url: u32, import: bool) -> R<u32> {
         let text = v.text(url);
         let scheme = url::scheme(text);
         let path = url::path(text);
@@ -287,6 +309,7 @@ impl<'a> Files<'a> {
     pub fn edit(&mut self, v: &mut Values<'a>, path: &str, bytes: Option<&[u8]>) {
         if self.has(path) != bytes.is_some() {
             self.version += 1;
+            self.known.iter_mut().for_each(|known| known.found.clear());
             let names = self.names.get_or_insert_with(|| self.tree.without_text());
             match bytes {
                 Some(_) => names.insert(path.to_owned(), Vec::new()),
@@ -295,7 +318,9 @@ impl<'a> Files<'a> {
         }
         // The same text is in the same place.
         let kept = bytes.map(|bytes| v.keep(bytes));
-        self.edited.insert(v.intern(path), kept);
+        let path = v.intern(path);
+        self.edited.insert(path, kept);
+        self.known.iter_mut().for_each(|known| _ = known.texts.remove(&path));
     }
 
     /// The text that a file has now.
@@ -310,9 +335,13 @@ impl<'a> Files<'a> {
     }
 
     /// The same if it is text.
-    pub fn text(&self, v: &Values, path: u32) -> Option<&'a str> {
-        // The parser looked at the bytes before, or is about to.
-        self.bytes(v, path).and_then(|bytes| std::str::from_utf8(bytes).ok())
+    pub fn text(&mut self, v: &Values, path: u32) -> Option<&'a str> {
+        if let Some(&text) = self.known.as_ref().and_then(|known| known.texts.get(&path)) {
+            return text;
+        }
+        let text = self.bytes(v, path).and_then(|bytes| std::str::from_utf8(bytes).ok());
+        self.known.iter_mut().for_each(|known| _ = known.texts.insert(path, text));
+        text
     }
 
     /// The syntax that a file is written in.

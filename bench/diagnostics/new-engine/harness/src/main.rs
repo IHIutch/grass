@@ -311,6 +311,7 @@ fn main() {
             "rebuild" if edit == "everywhere" => {
                 std::process::exit(i32::from(!rebuild::everywhere(&root, &entry, input.mode)))
             }
+            "rebuild" if a == "long" => return rebuild::long(&root, &entry, &edit, input.mode, rounds),
             "rebuild" => return rebuild::time(&root, &entry, input.mode, rounds, a == "pause"),
             "crash" => std::process::exit(i32::from(!crash::run(&root, rounds, entry.parse().expect("a seed")))),
             _ => {}

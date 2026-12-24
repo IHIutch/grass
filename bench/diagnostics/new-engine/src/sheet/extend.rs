@@ -40,6 +40,23 @@ struct Extend {
     span: Span,
 }
 
+/// What a replay does, and by simple selector whether it is extended.
+pub struct Steps {
+    all: Vec<One>,
+    targets: Vec<bool>,
+}
+
+enum One {
+    Rule { node: u32, module: u32 },
+    Extend(Extend),
+}
+
+impl Steps {
+    pub fn rules(&self) -> impl Iterator<Item = u32> + '_ {
+        self.all.iter().filter_map(|one| if let One::Rule { node, .. } = one { Some(*node) } else { None })
+    }
+}
+
 /// How a rule came to its selector.
 #[derive(Clone, Copy)]
 struct Nested {
@@ -1947,67 +1964,122 @@ impl Extends {
         Ok(written.iter().map(|c| x.born[c.me as usize].0).collect())
     }
 
-    /// The final selector of every rule that these modules extend. Replays their
-    /// `@extend`s and rules. If `asked` is one of these, also returns the same as
-    /// `born` for its new selector. With `pieces`, only these count.
-    pub fn run(
-        &self,
-        v: &mut Values,
-        sels: &mut Sels,
-        out: &Out,
-        pieces: &[Piece],
-        modules: &ModuleGraph,
-        asked: u32,
-    ) -> R<(Changed, Vec<Born>)> {
+    /// The rules that an `@extend` of these modules could change, and these
+    /// `@extend`s, in the order of the program. Only these `pieces` count.
+    pub fn steps(&self, sels: &Sels, out: &Out, pieces: &[Piece], modules: &ModuleGraph) -> Steps {
         let mut takes_part = vec![false; modules.upstream.len()];
         modules.users_first.iter().for_each(|&m| takes_part[m] = true);
-        let whole = [Piece { nodes: 0..out.nodes.len() as u32, extends: 0..self.len() }];
-        let pieces = if pieces.is_empty() { &whole } else { pieces };
-        let mut x = Extender::new(v, sels, out, &self.nested, Mode::Normal);
-        x.stores = modules.upstream.iter().map(|_| Store::default()).collect();
         // Which selector lists mention a target: 0 not yet known, 1 no, 2 yes.
-        let (simples, lists) = x.sels.counts();
+        let (simples, lists) = sels.counts();
         let mut known: Vec<u8> = vec![0; lists];
-        x.targets = vec![false; simples];
+        let mut targets = vec![false; simples];
         let of = |piece: &Piece| {
             let all = self.all[piece.extends.start as usize..piece.extends.end as usize].iter();
             all.filter(|e| takes_part[e.module as usize])
         };
-        pieces.iter().flat_map(of).for_each(|e| x.targets[x.sels.simple_at(e.target).same as usize] = true);
-        let mut index: Table<u32, u32> = Table::default();
+        pieces.iter().flat_map(of).for_each(|e| targets[sels.simple_at(e.target).same as usize] = true);
+        let mut all = Vec::new();
         for piece in pieces {
             let mut next = piece.nodes.start;
             let mark = modules.marks.partition_point(|m| m.0 <= next);
-            let mut now = modules.marks[..mark].last().map_or(0, |m| m.1);
+            let mut module = modules.marks[..mark].last().map_or(0, |m| m.1);
             let mut marks = modules.marks[mark..].iter().peekable();
             let mut extends = of(piece);
             loop {
                 let extend = extends.next();
                 let until = extend.map_or(piece.nodes.end, |e| e.at);
                 while next < until {
-                    while let Some(&(_, module)) = marks.next_if(|m| m.0 <= next) {
-                        now = module;
+                    while let Some(&(_, now)) = marks.next_if(|m| m.0 <= next) {
+                        module = now;
                     }
                     let n = out.nodes[next as usize];
-                    if takes_part[now as usize]
+                    if takes_part[module as usize]
                         && n.kind == Kind::Rule
                         && n.b == NONE
-                        && mentions(x.sels, n.a, &x.targets, &mut known)
+                        && mentions(sels, n.a, &targets, &mut known)
                     {
-                        x.switch(now);
-                        index.insert(next, x.store.rules.len() as u32);
-                        x.add_rule(next).or_else(|e| x.done(Err(e)))?;
+                        all.push(One::Rule { node: next, module });
                     }
                     next += 1;
                 }
                 let Some(&extend) = extend else { break };
-                x.switch(extend.module);
-                let extenders = match index.get(&extend.rule) {
-                    Some(&r) => x.store.rules[r as usize].selector.clone(),
-                    None => x.written_at(extend.rule)?,
-                };
-                x.add_extension(extend, &extenders).or_else(|e| x.done(Err(e)))?;
+                all.push(One::Extend(extend));
             }
+        }
+        Steps { all, targets }
+    }
+
+    /// All that `run` goes by, in numbers that are the same after an edit. Rules
+    /// are numbered in the order in which they come up.
+    pub fn describe(&self, out: &Out, steps: &Steps, modules: &ModuleGraph) -> Vec<u32> {
+        let mut all = Vec::with_capacity(steps.all.len() * 8);
+        for &module in &modules.users_first {
+            all.extend([module as u32, modules.upstream[module].len() as u32]);
+            all.extend(modules.upstream[module]);
+        }
+        let mut numbers: Table<u32, u32> = Table::default();
+        for one in &steps.all {
+            let mut node = match *one {
+                One::Rule { node, module } => {
+                    all.extend([NONE, module, out.media(node).map_or(NONE, |n| n.a)]);
+                    node
+                }
+                One::Extend(Extend { rule, module, target, optional, media, .. }) => {
+                    all.extend([u32::from(optional), module, media.map_or(NONE, |m| m.0), target]);
+                    rule
+                }
+            };
+            loop {
+                let new = numbers.len() as u32;
+                let number = *numbers.entry(node).or_insert(new);
+                all.push(number);
+                if number != new {
+                    break;
+                }
+                let Some((selector, parent, implicit)) = self.around(node) else {
+                    all.extend([out.nodes[node as usize].a, NONE]);
+                    break;
+                };
+                all.extend([selector, u32::from(implicit)]);
+                node = parent;
+            }
+        }
+        all
+    }
+
+    /// The final selector of every rule that these modules extend. Replays their
+    /// `steps`. If `asked` is one of these rules, also returns the same as `born`
+    /// for its new selector.
+    pub fn run(
+        &self,
+        v: &mut Values,
+        sels: &mut Sels,
+        out: &Out,
+        steps: Steps,
+        modules: &ModuleGraph,
+        asked: u32,
+    ) -> R<(Changed, Vec<Born>)> {
+        let mut x = Extender::new(v, sels, out, &self.nested, Mode::Normal);
+        x.stores = modules.upstream.iter().map(|_| Store::default()).collect();
+        x.targets = steps.targets;
+        let mut index: Table<u32, u32> = Table::default();
+        for one in steps.all {
+            let done = match one {
+                One::Rule { node, module } => {
+                    x.switch(module);
+                    index.insert(node, x.store.rules.len() as u32);
+                    x.add_rule(node)
+                }
+                One::Extend(extend) => {
+                    x.switch(extend.module);
+                    let extenders = match index.get(&extend.rule) {
+                        Some(&r) => x.store.rules[r as usize].selector.clone(),
+                        None => x.written_at(extend.rule)?,
+                    };
+                    x.add_extension(extend, &extenders)
+                }
+            };
+            done.or_else(|e| x.done(Err(e)))?;
         }
         x.step = None;
         let crossed = x.cross_modules(modules, &self.all);

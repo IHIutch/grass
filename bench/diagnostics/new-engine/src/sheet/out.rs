@@ -73,6 +73,8 @@ pub struct Out {
     pub first: Vec<(u32, Span)>,
     /// The rules that come from plain CSS, in the order of their nodes.
     pub plain: Vec<u32>,
+    /// The rules that are a copy of another one.
+    copies: Vec<u32>,
 }
 
 /// Offsets in the program.
@@ -151,6 +153,9 @@ impl Out {
 
     fn push(&mut self, kind: Kind, parent: u32, depth: u16, a: u32, b: u32, span: Span) -> u32 {
         let id = self.nodes.len() as u32;
+        if kind == Kind::Rule && b != NONE {
+            self.copies.push(id);
+        }
         self.nodes.push(Node {
             kind,
             depth,
@@ -203,17 +208,10 @@ impl Out {
     /// Gives rules new selectors. Returns those that got another one, with the
     /// one before that.
     pub fn change(&mut self, changed: &Changed) -> Vec<(u32, u32)> {
-        let mut before = Vec::new();
-        for i in 0..self.nodes.len() {
-            if self.nodes[i].kind == Kind::Rule {
-                let new = self.selector(i as u32, changed);
-                let old = std::mem::replace(&mut self.nodes[i].a, new);
-                if old != new {
-                    before.push((i as u32, old));
-                }
-            }
-        }
-        before
+        let copies = self.copies.iter().filter_map(|&copy| Some((copy, *changed.get(&self.nodes[copy as usize].b)?)));
+        let new: Vec<_> = changed.iter().map(|(&rule, &new)| (rule, new)).chain(copies).collect();
+        let set = |(rule, new)| (rule, std::mem::replace(&mut self.nodes[rule as usize].a, new));
+        new.into_iter().map(set).collect()
     }
 
     /// The selector of a rule after these changes.
@@ -225,6 +223,15 @@ impl Out {
     pub fn children(&self, node: u32) -> impl Iterator<Item = u32> + '_ {
         let id = |id: u32| Some(id).filter(|&id| id != NONE);
         std::iter::successors(id(self.nodes[node as usize].first), move |&at| id(self.nodes[at as usize].next))
+    }
+
+    /// The outermost block around a node.
+    pub fn outermost(&self, node: u32) -> u32 {
+        let around = |&at: &u32| Some(self.nodes[at as usize].parent).filter(|&p| p != NONE);
+        std::iter::successors(Some(node), around)
+            .take_while(|&at| self.nodes[at as usize].kind != Kind::Root)
+            .last()
+            .unwrap()
     }
 
     /// Leaves `node` without children.

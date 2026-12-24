@@ -125,6 +125,36 @@ pub fn time(root: &std::path::Path, filter: &str, mode: Mode, rounds: usize, pau
     }
 }
 
+/// Makes this many edits in one session, all of gates/edits.txt in turn or
+/// those of a kind. Prints a few times what one took and what the session keeps.
+pub fn long(root: &std::path::Path, filter: &str, kind: &str, mode: Mode, rounds: usize) {
+    for job in projects::jobs(root, ", expanded").iter().filter(|job| job.name.contains(filter)) {
+        let mut input = Input { mode, ..Input::default() };
+        job.load(&mut input);
+        let mut edits = edits::of(job);
+        edits.retain(|edit| edit.kind != "error" && edit.kind.contains(kind));
+        println!("{}", job.name.split(',').next().unwrap());
+        input.with_options(|tree, entry, options| {
+            let empty = usage().ri_phys_footprint;
+            let (mut times, mut whole, mut round, mut start) = (Vec::new(), 0, 0, Instant::now());
+            new_engine::watch(tree, entry, options, &mut |result, work| {
+                times.push(start.elapsed().as_secs_f64() * 1e3);
+                whole += usize::from(work.whole.is_some());
+                drop(result);
+                if round == 0 || times.len() == rounds / 10 {
+                    let keeps = (usage().ri_phys_footprint - empty) as f64 / f64::from(1 << 20);
+                    println!("  {round:5}: {:.3} ms, keeps {keeps:.1} MiB, {whole} whole", median(&mut times));
+                    times.clear();
+                }
+                let files = (round < rounds).then(|| edits[round / 2 % edits.len()].files(round % 2 == 1))?;
+                round += 1;
+                start = Instant::now();
+                Some(files)
+            });
+        });
+    }
+}
+
 /// How many sessions share the files of a project.
 const SESSIONS: usize = 24;
 

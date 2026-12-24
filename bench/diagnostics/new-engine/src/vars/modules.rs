@@ -51,9 +51,11 @@ pub struct Forward<'x> {
 }
 
 /// The same with the module, for later.
-#[derive(Clone)]
+#[derive(Clone, Default, PartialEq, Eq)]
 pub(super) struct Source {
     pub module: u32,
+    /// `Module::shows` of that.
+    pub shows: u64,
     pub prefix: u32,
     pub names: Vec<u32>,
     pub show: bool,
@@ -177,6 +179,11 @@ pub(super) struct Env {
     imports: bool,
     /// The places of its `@forward`s.
     rules: Vec<Span>,
+    /// How many of `sources` are missing in `forwarded` because they are the
+    /// same as in the `last` compile. See `leave_module`.
+    waits: usize,
+    last: Option<Box<Env>>,
+    done: bool,
     /// Tells what `Vars::found` has for this environment. It is another one as
     /// soon as others may supply other members.
     stamp: u32,
@@ -289,7 +296,11 @@ impl Vars {
     fn clear_env(&mut self, env: u32) {
         self.stamps += 1;
         let env = &mut self.envs[env as usize];
-        *env = Env { module: env.module, stamp: self.stamps, ..Env::default() };
+        let new = Env { module: env.module, stamp: self.stamps, last: env.last.take(), ..Env::default() };
+        let old = std::mem::replace(env, new);
+        if old.done && !old.unsettled {
+            env.last = Some(Box::new(old));
+        }
     }
 
     pub fn module_of(&self, env: u32) -> u32 {
@@ -320,7 +331,11 @@ impl Vars {
 
     /// Ends the running module. Returns the configuration that nothing used.
     pub fn leave_module(&mut self, v: &mut Values) -> Config {
-        if self.envs[self.current.env as usize].unsettled {
+        // These did not clash the last time.
+        let _ = self.show_waiting(v, true);
+        let env = &mut self.envs[self.current.env as usize];
+        env.done = true;
+        if env.unsettled {
             self.settle(v);
         }
         let has_members = !self.slots.members_of(self.now).is_empty();
@@ -679,10 +694,45 @@ impl Vars {
         let unsettled = self.forwarded(module).unsettled || self.replaces(v, module);
         let env = self.current.env as usize;
         let to = &mut self.envs[env];
-        let by = store(&mut to.rules, rule.at);
+        to.rules.push(rule.at);
         to.unsettled |= unsettled;
-        let Forward { prefix, names, show, hide, .. } = rule;
-        to.sources.push(Source { module, prefix, names: names.to_vec(), show, hide });
+        let (Forward { prefix, names, show, hide, .. }, shows) = (rule, self.all[module as usize].shows);
+        let source = Source { module, shows, prefix, names: names.to_vec(), show, hide };
+        let number = to.sources.len();
+        let same = to.waits == number && to.last.as_ref().is_some_and(|last| last.sources.get(number) == Some(&source));
+        to.sources.push(source);
+        if same {
+            to.waits += 1;
+            return Ok(());
+        }
+        self.show_waiting(v, false)?;
+        self.show_members(v, number)
+    }
+
+    /// Does what waits. If this is the `end` of the module and all is the same,
+    /// the members are too.
+    fn show_waiting(&mut self, v: &mut Values, end: bool) -> R<()> {
+        let env = &mut self.envs[self.current.env as usize];
+        let (count, last) = (std::mem::take(&mut env.waits), env.last.take());
+        match last.filter(|last| end && count > 0 && last.sources.len() == count) {
+            Some(last) => (env.forwarded, env.names) = (last.forwarded, last.names),
+            None => (0..count).try_for_each(|number| self.show_members(v, number))?,
+        }
+        Ok(())
+    }
+
+    /// Forwards the members of a module.
+    fn show_members(&mut self, v: &mut Values, number: usize) -> R<()> {
+        let (env, by) = (self.current.env as usize, number as u32);
+        let to = &mut self.envs[env];
+        let source = std::mem::take(&mut to.sources[number]);
+        let done = self.show_all(v, env, by, source.rule(), source.module);
+        self.envs[env].sources[number] = source;
+        done
+    }
+
+    fn show_all(&mut self, v: &mut Values, env: usize, by: u32, rule: Forward, module: u32) -> R<()> {
+        let (to, Forward { prefix, show, hide, .. }) = (&mut self.envs[env], rule);
         if prefix == NONE && !show && !hide && to.forwarded.is_empty() && self.slots.members_of(module).is_empty() {
             // The same names again, which is common for a file that only has
             // `@forward`s, so there is no need to look at each.

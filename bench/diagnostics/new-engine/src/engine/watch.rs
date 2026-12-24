@@ -172,6 +172,7 @@ impl<'a> Engine<'a> {
     /// Records from now on.
     pub fn record(&mut self) {
         self.vars.recorder.on = true;
+        self.files.known = Some(Default::default());
         self.watch = Some(Box::default());
         if self.hosted.any() {
             self.vars.recorder.lost = Some("functions or importers of the host");
@@ -326,12 +327,11 @@ impl<'a> Engine<'a> {
         let text = self.files.text(&self.v, path);
         if let Some(number) = known {
             let source = &self.watch.as_ref().unwrap().sources[number];
-            let is_now = |&(path, text): &(u32, &'a str)| {
-                path == NONE || self.files.text(&self.v, path).is_some_and(|now| std::ptr::eq(now, text))
-            };
             let same = (source.inlined.is_empty() || source.version == self.files.version)
                 && source.outside == outside
-                && source.inlined.iter().all(is_now);
+                && source.inlined.iter().all(|&(path, text)| {
+                    path == NONE || self.files.text(&self.v, path).is_some_and(|now| std::ptr::eq(now, text))
+                });
             if same && text.is_some_and(|text| std::ptr::eq(text, source.text)) {
                 return Ok(number);
             }
