@@ -746,6 +746,7 @@ impl<'a> Engine<'a> {
         Ok(())
     }
 
+    #[inline(always)]
     fn set_global(&mut self, slot: u32, e: u32) -> R<()> {
         let v = self.stored(e)?;
         let slot = self.vars.assigned(&self.v, slot)?;
