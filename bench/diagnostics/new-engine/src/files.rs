@@ -3,7 +3,7 @@
 
 use crate::host::Host;
 use crate::url;
-use crate::values::{Marks, R, Span, Table, Values, error, error_at, find_byte};
+use crate::values::{Marks, R, Span, Table, Values, error, error_at};
 use std::cell::OnceCell;
 use std::ops::Range;
 use std::rc::Rc;
@@ -275,6 +275,32 @@ pub(crate) fn width(text: &str) -> usize {
     if text.is_ascii() { text.len() } else { text.encode_utf16().count() }
 }
 
+/// Where the lines of a text start. It does the same whether or not the next
+/// bytes have a newline, since the CPU could not guess that. This takes about
+/// half the time, which the number of instructions does not show.
+pub(crate) fn line_starts(text: &str) -> Vec<u32> {
+    const LOW: u64 = u64::from_ne_bytes([0x7f; 8]);
+    let (words, rest) = text.as_bytes().as_chunks();
+    let mut last = [0; 8];
+    last[..rest.len()].copy_from_slice(rest);
+    let (mut starts, mut len) = (vec![0; text.len() + 2], 1);
+    for (i, &word) in words.iter().chain([&last]).enumerate() {
+        // Zero where there is a newline, and then one bit for each.
+        let other = u64::from_le_bytes(word) ^ u64::from_ne_bytes([b'\n'; 8]);
+        let mut found = !(((other & LOW) + LOW) | other | LOW);
+        loop {
+            starts[len] = (i * 8) as u32 + found.trailing_zeros() / 8 + 1;
+            len += usize::from(found != 0);
+            found &= found.wrapping_sub(1);
+            if found == 0 {
+                break;
+            }
+        }
+    }
+    starts.truncate(len);
+    starts
+}
+
 /// A text with the places where its lines start.
 #[derive(Clone)]
 pub(crate) struct Lines<'a> {
@@ -284,14 +310,10 @@ pub(crate) struct Lines<'a> {
 
 impl<'a> Lines<'a> {
     pub fn new(text: &'a str) -> Lines<'a> {
-        let (s, mut starts, mut at) = (text.as_bytes(), vec![0], 0);
-        while at < s.len() {
-            at += find_byte(b'\n', &s[at..]) + 1;
-            starts.extend((at <= s.len()).then_some(at as u32));
-        }
+        let mut starts = line_starts(text);
         if starts.len() == 1 {
             // Files from the first Macs, which only have carriage returns.
-            starts.extend((0..s.len()).filter(|&i| s[i] == b'\r').map(|i| i as u32 + 1));
+            starts.extend(text.match_indices('\r').map(|r| r.0 as u32 + 1));
         }
         Lines { text, starts: starts.into() }
     }
@@ -387,7 +409,16 @@ impl Line<'_> {
     /// Goes to the line of the same file that holds an offset.
     fn go_to(&mut self, offset: u32) {
         let inside = offset - self.file.start;
-        let next = self.lines.partition_point(|&s| s <= inside);
+        // It is often one of the next. Trying them saves time, though not instructions.
+        let mut next = self.number as usize + 1;
+        let end = |next: usize| self.lines.get(next).copied().unwrap_or(u32::MAX);
+        if offset >= self.at.start && end(next + 4) > inside {
+            while end(next) <= inside {
+                next += 1;
+            }
+        } else {
+            next = self.lines.partition_point(|&s| s <= inside);
+        }
         self.number = next as u32 - 1;
         let end = self.lines.get(next).map_or(self.file.end, |&end| self.file.start + end);
         self.at = self.file.start + self.lines[next - 1]..end;

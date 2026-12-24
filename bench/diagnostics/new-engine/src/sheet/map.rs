@@ -2,7 +2,7 @@
 //! What gets a mapping, and which mappings are left out as redundant, follows
 //! `SourceMapBuffer` of Dart Sass, so that the maps are the same.
 
-use crate::files::{Placer, Sources, width};
+use crate::files::{Placer, Sources, line_starts, width};
 use crate::values::*;
 
 /// A piece of CSS that starts at `at` comes from the offset `source` of the
@@ -40,6 +40,8 @@ pub fn encode(css: &str, marks: &[Mark], sources: &Sources, [skipped, columns]: 
     let mut to = Encoder { text: Vec::with_capacity(marks.len() * 6 + css.len() / 32), last: [0; 4] };
     to.text.extend(std::iter::repeat_n(b';', skipped));
     let mut placer = Placer::new(sources);
+    let (ascii, starts) = (css.is_ascii(), line_starts(css));
+    let mut starts = starts[1..].iter().peekable();
     // The place reached and its column.
     let (mut reached, mut column) = (0, columns as u32);
     // The file, line and column of the last mapping, and whether it is on the
@@ -47,12 +49,11 @@ pub fn encode(css: &str, marks: &[Mark], sources: &Sources, [skipped, columns]: 
     let (mut source, mut same_line) = ([0; 3], false);
     for &mark in marks {
         let at = mark.at as usize;
-        let mut piece = &css[reached..at];
-        while let Some((_, rest)) = piece.split_at_checked(find_byte(b'\n', piece.as_bytes()) + 1) {
+        while let Some(&start) = starts.next_if(|&&start| start <= mark.at) {
             to.text.push(b';');
-            (piece, column, to.last[0], same_line) = (rest, 0, 0, false);
+            (reached, column, to.last[0], same_line) = (start as usize, 0, 0, false);
         }
-        column += width(piece) as u32;
+        column += if ascii { at - reached } else { width(&css[reached..at]) } as u32;
         reached = at;
         if mark.source != GOES_ON {
             // A second mapping of a line to the same line says nothing new.
