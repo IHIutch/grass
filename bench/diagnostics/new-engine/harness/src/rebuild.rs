@@ -45,13 +45,13 @@ fn memory(tree: &FileTree, entry: &str, options: &Options, edit: &edits::Edit, r
             return None;
         }
         round += 1;
-        let text = if round % 2 == 1 { &edit.after } else { &edit.before };
-        Some(vec![(edit.path.clone(), text.clone().into_bytes())])
+        Some(edit.files(round % 2 == 0))
     });
 }
 
-/// Prints a line for each edit: a whole compile, the first one of a session, one
-/// after the edit, and how many of the statements ran in that.
+/// Prints how long a whole compile of a project takes and the first one of a
+/// session. Then a line for each edit: a compile after it, one after it was
+/// taken back, and for both how many of the statements ran.
 /// With `pause` each of these comes after half a second in which nothing runs.
 pub fn time(root: &std::path::Path, filter: &str, mode: Mode, rounds: usize, pause: bool) {
     let wait = || {
@@ -59,74 +59,70 @@ pub fn time(root: &std::path::Path, filter: &str, mode: Mode, rounds: usize, pau
             std::thread::sleep(std::time::Duration::from_millis(500));
         }
     };
-    println!("project edit | whole ms | first ms | again ms | ran of | same");
+    let since = |start: Instant| start.elapsed().as_secs_f64() * 1e3;
     for job in projects::jobs(root, ", expanded").iter().filter(|job| job.name.contains(filter)) {
         let mut input = Input { mode, ..Input::default() };
         job.load(&mut input);
         let edits = edits::of(job);
-        if let Some(edit) = edits.first() {
-            input.with_options(|tree, entry, options| memory(tree, entry, options, edit, rounds));
-        }
-        for edit in edits {
-            input.with_options(|tree, entry, options| {
+        input.with_options(|tree, entry, options| {
+            print!("{}: ", job.name.split(',').next().unwrap());
+            memory(tree, entry, options, &edits[0], rounds);
+            let (mut whole, mut first) = (Vec::new(), Vec::new());
+            for _ in 0..rounds {
+                wait();
+                let start = Instant::now();
+                std::hint::black_box(new_engine::compile(tree, entry, options).is_ok());
+                whole.push(since(start));
+                wait();
+                let start = Instant::now();
+                new_engine::watch(tree, entry, options, &mut |_, _| {
+                    first.push(since(start));
+                    None
+                });
+            }
+            println!("  whole {:.3} ms, first {:.3} ms", median(&mut whole), median(&mut first));
+            for edit in &edits {
                 let mut edited = tree.clone();
-                edited.insert(edit.path.clone(), edit.after.clone().into_bytes());
-                let both = [&edit.before, &edit.after].map(|text| vec![(edit.path.clone(), text.clone().into_bytes())]);
-                let (mut whole, mut first) = (Vec::new(), Vec::new());
-                for _ in 0..rounds {
-                    wait();
-                    let start = Instant::now();
-                    std::hint::black_box(new_engine::compile(&edited, entry, options).is_ok());
-                    whole.push(start.elapsed().as_secs_f64() * 1e3);
-                }
-                for _ in 0..rounds {
-                    wait();
-                    let mut start = Instant::now();
-                    new_engine::watch(tree, entry, options, &mut |_, _| {
-                        first.push(start.elapsed().as_secs_f64() * 1e3);
-                        start = Instant::now();
-                        None
-                    });
-                }
+                edit.files(false).into_iter().for_each(|(path, text)| edited.insert(path, text));
                 let truth = [new_engine::compile(tree, entry, options), new_engine::compile(&edited, entry, options)];
-                let (mut again, mut wrong, mut work) = (Vec::new(), None, Work::default());
-                let (mut round, mut start) = (0, Instant::now());
-                new_engine::watch(tree, entry, options, &mut |result, did| {
-                    let time = start.elapsed().as_secs_f64() * 1e3;
-                    if round % 2 == 1 {
-                        again.push(time);
-                        work = did;
+                if let (Err(e), true) = (&truth[1], edit.kind != "error") {
+                    panic!("{}: {}", edit.kind, e.text);
+                }
+                let mut times = [Vec::new(), Vec::new()];
+                let mut did = [Work::default(), Work::default()];
+                let (mut wrong, mut round, mut start) = (None, 0, Instant::now());
+                new_engine::watch(tree, entry, options, &mut |result, work| {
+                    let time = since(start);
+                    if round > 0 {
+                        times[round % 2].push(time);
+                        did[round % 2] = work;
                     }
                     if let Err(what) = same(&result, &truth[round % 2]) {
                         wrong.get_or_insert(what);
                     }
                     round += 1;
-                    if round > rounds * 2 {
-                        return None;
-                    }
-                    let edits = both[round % 2].clone();
+                    let files = (round <= rounds * 2).then(|| edit.files(round % 2 == 0))?;
                     drop(result);
                     wait();
                     start = Instant::now();
-                    Some(edits)
+                    Some(files)
                 });
+                let [mut back, mut again] = times;
+                let how = |work: &Work| match work.whole {
+                    Some(why) => format!("whole: {why}"),
+                    None => format!("{} of {}", work.ran, work.statements),
+                };
                 println!(
-                    "{:<13} {:<6} | {:7.3} | {:7.3} | {:7.3} | {:4} of {:4} | {}",
-                    job.name.split(',').next().unwrap(),
+                    "  {:<6} {:7.3} ms ({}), back {:7.3} ms ({}){}",
                     edit.kind,
-                    median(&mut whole),
-                    median(&mut first),
                     median(&mut again),
-                    work.ran,
-                    work.statements,
-                    match (wrong, work.whole) {
-                        (Some(what), _) => format!("OTHER {what}"),
-                        (None, Some(why)) => format!("yes, but a whole compile: {why}"),
-                        _ => "yes".to_owned(),
-                    }
+                    how(&did[1]),
+                    median(&mut back),
+                    how(&did[0]),
+                    wrong.map_or(String::new(), |what| format!(", OTHER {what}"))
                 );
-            });
-        }
+            }
+        });
     }
 }
 
@@ -190,7 +186,7 @@ fn check(input: &Input, tree: &FileTree, entry: &str, options: &Options, session
     let mut files: Vec<_> = input.grass.files.iter().map(|(path, text)| (path.to_str().unwrap(), &text[..])).collect();
     files.sort();
     let mine = files.into_iter().skip(session).step_by(SESSIONS);
-    let used = mine.filter(|(path, _)| path.ends_with(".scss") && compile(path, "}").is_err());
+    let used = mine.filter(|(path, _)| compile(path, "}").is_err());
     let edits = edits::everywhere(used);
     let original = new_engine::compile(tree, entry, options);
     let mut found = Found { edits: edits.len(), ..Found::default() };
@@ -198,19 +194,18 @@ fn check(input: &Input, tree: &FileTree, entry: &str, options: &Options, session
     let mut number = 0;
     new_engine::watch(tree, entry, options, &mut |result, work| {
         let edit = edits.get(number / 2);
-        let truth = edit.filter(|_| number % 2 == 1).map(|e| compile(&e.path, &e.after));
+        let truth = edit.filter(|_| number % 2 == 1).map(|e| compile(&e.changes[0].path, &e.changes[0].after));
         if let Err(what) = same(&result, truth.as_ref().unwrap_or(&original)) {
             let last = &edits[(number - 1) / 2];
-            found.wrong += &format!("  OTHER {what}: {} in {}, {}\n", last.kind, last.path, number % 2);
+            found.wrong += &format!("  OTHER {what}: {} in {}, {}\n", last.kind, last.changes[0].path, number % 2);
         }
         match work.whole {
             Some("the first compile") => {}
             Some(why) => *found.whole.entry(why).or_default() += 1,
             None => (found.ran, found.rebuilt) = (found.ran + work.ran, found.rebuilt + 1),
         }
-        let text = if number % 2 == 0 { &edit?.after } else { &edit?.before };
         number += 1;
-        Some(vec![(edit?.path.clone(), text.clone().into_bytes())])
+        Some(edit?.files(number % 2 == 0))
     });
     found
 }

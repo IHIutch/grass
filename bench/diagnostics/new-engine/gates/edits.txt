@@ -1,20 +1,119 @@
 Bootstrap | value | _buttons.scss | display: inline-block; | display: inline-flex;
 Bootstrap | rule | _card.scss | | .card-note {\n  margin: 0 auto;\n}\n
 Bootstrap | shared | _variables.scss | $spacer: 1rem !default; | $spacer: 1.125rem !default;
-Bootstrap | entry | bootstrap.scss | | .site-footer {\n  color: $primary;\n}\n
+Bootstrap | name | _variables.scss | $spacer: 1rem !default; | $spacer: 1rem !default;\n$note-gap: 2px !default;
+Bootstrap | name | _card.scss | | .card-note {\n  margin: $note-gap;\n}\n
+Bootstrap | mixin | mixins/_border-radius.scss | border-radius: valid-radius($radius); | border-radius: valid-radius($radius) !important;
+Bootstrap | load | bootstrap.scss | @import "helpers"; | @import "helpers";\n@import "helpers/clearfix";
+Bootstrap | error | _card.scss | position: relative; | position: relative
 Bulma | value | sass/components/card.scss | max-width: 100%; | max-width: 90%;
 Bulma | rule | sass/components/menu.scss | | .menu-note {\n  margin: 0 auto;\n}\n
 Bulma | shared | sass/utilities/initial-variables.scss | $block-spacing: 1.5rem | $block-spacing: 1.25rem
-Bulma | entry | bulma.scss | | .site-footer {\n  color: red;\n}\n
-USWDS | value | packages/usa-card/src/styles/_usa-card.scss | "align-stretch" | "align-start"
-USWDS | rule | packages/usa-tag/src/styles/_usa-tag.scss | | .usa-tag-note {\n  margin: 0 auto;\n}\n
-USWDS | shared | packages/uswds-core/src/styles/settings/_settings-spacing.scss | $theme-site-margins-width: 4 | $theme-site-margins-width: 3
-USWDS | entry | packages/uswds/_index.scss | | .site-footer {\n  color: red;\n}\n
+Bulma | name | sass/utilities/initial-variables.scss | $block-spacing: 1.5rem | $note-gap: 2px !default;\n$block-spacing: 1.5rem
+Bulma | name | sass/components/card.scss | max-width: 100%; | max-width: 100%;\n  margin: iv.$note-gap;
+Bulma | mixin | sass/utilities/mixins.scss | content: " "; | content: "";
+Bulma | load | sass/components/card.scss | @use "../utilities/extends"; | @use "../utilities/extends";\n@use "../utilities/controls";
+Bulma | error | sass/components/card.scss | max-width: 100%; | max-width: 100% {
+Grafana | value | public/sass/_grafana.scss | margin: 0; | margin: 1px;
+Grafana | rule | public/sass/_grafana.scss | | .grafana-note {\n  margin: 0 auto;\n}\n
+Grafana | shared | public/sass/_variables.dark.generated.scss | $gray-2: #8e8e8e; | $gray-2: #8f8e8e;
+Grafana | name | public/sass/_variables.generated.scss | $font-size-base: | $note-gap: 2px;\n$font-size-base:
+Grafana | name | public/sass/_grafana.scss | margin: 0; | margin: $note-gap;
+Grafana | mixin | public/sass/_angular.scss | background-repeat: repeat-x; | background-repeat: repeat-y;
+Grafana | load | public/sass/_grafana.scss | @import 'angular'; | @import 'angular';\n@import 'base/font_awesome';
+Grafana | error | public/sass/_grafana.scss | margin: 0; | margin: $none;
+Tabler | value | core/scss/ui/_ribbons.scss | position: absolute; | position: fixed;
+Tabler | rule | core/scss/ui/_cards.scss | | .card-note {\n  margin: 0 auto;\n}\n
+Tabler | shared | core/scss/_variables.scss | $spacer-1: 0.25rem !default; | $spacer-1: 0.3rem !default;
+Tabler | name | core/scss/_variables.scss | $spacer-1: 0.25rem !default; | $spacer-1: 0.25rem !default;\n$note-gap: 2px !default;
+Tabler | name | core/scss/ui/_cards.scss | | .card-note {\n  margin: $note-gap;\n}\n
+Tabler | mixin | core/scss/mixins/_mixins.scss | letter-spacing: 0.04em; | letter-spacing: 0.05em;
+Tabler | load | core/scss/_core.scss | @import 'ui/close'; | @import 'ui/close';\n@import 'ui/ribbons';
+Tabler | error | core/scss/ui/_ribbons.scss | position: absolute; | position: absolute; }
 Font-Awesome | value | scss/_sizing.scss | $i * 1em | $i * 1.1em
 Font-Awesome | rule | scss/_list.scss | | .fa-note {\n  margin: 0 auto;\n}\n
 Font-Awesome | shared | scss/_variables.scss | : fa !default; | : ic !default;
-Font-Awesome | entry | scss/fontawesome.scss | | .site-footer {\n  color: red;\n}\n
+Font-Awesome | name | scss/_variables.scss | $css-prefix | $note-gap: 2px !default;\n$css-prefix
+Font-Awesome | name | scss/_list.scss | list-style-type: none; | list-style-type: none;\n  margin: v.$note-gap;
+Font-Awesome | mixin | scss/_mixins.scss | line-height: calc(1 / #{$font-size} * 1em); | line-height: calc(2 / #{$font-size} * 1em);
+Font-Awesome | load | scss/_list.scss | @use 'variables' as v; | @use 'variables' as v;\n@use 'mixins' as m;
+Font-Awesome | error | scss/_list.scss | position: absolute; | position: v.$none;
+GOV.UK | value | packages/govuk-frontend/src/govuk/components/tag/_mixin.scss | display: inline-block; | display: inline-flex;
+GOV.UK | rule | packages/govuk-frontend/src/govuk/components/tag/_index.scss | | .govuk-tag-note {\n  margin: 0 auto;\n}\n
+GOV.UK | shared | packages/govuk-frontend/src/govuk/settings/_measurements.scss | $govuk-border-width: 5px !default; | $govuk-border-width: 6px !default;
+GOV.UK | name | packages/govuk-frontend/src/govuk/settings/_measurements.scss | $govuk-border-width: 5px !default; | $govuk-border-width: 5px !default;\n$note-gap: 2px !default;
+GOV.UK | name | packages/govuk-frontend/src/govuk/components/tag/_mixin.scss | display: inline-block; | display: inline-block;\n    margin: base.$note-gap;
+GOV.UK | mixin | packages/govuk-frontend/src/govuk/helpers/_focused.scss | text-decoration: none; | text-decoration: underline;
+GOV.UK | load | packages/govuk-frontend/src/govuk/components/tag/_index.scss | @use "mixin"; | @use "mixin";\n@use "../panel/mixin" as panel;
+GOV.UK | error | packages/govuk-frontend/src/govuk/components/tag/_mixin.scss | display: inline-block; | display: ;
+Mastodon | value | app/javascript/styles/mastodon/tables.scss | max-width: 100%; | max-width: 90%;
+Mastodon | rule | app/javascript/styles/mastodon/tables.scss | | .table-note {\n  margin: 0 auto;\n}\n
+Mastodon | shared | app/javascript/styles/mastodon/_variables.scss | $mobile-breakpoint: 630px; | $mobile-breakpoint: 640px;
+Mastodon | name | app/javascript/styles/mastodon/_variables.scss | $mobile-breakpoint: 630px; | $mobile-breakpoint: 630px;\n$note-gap: 2px;
+Mastodon | name | app/javascript/styles/mastodon/tables.scss | | .table-note {\n  margin: $note-gap;\n}\n
+Mastodon | mixin | app/javascript/styles/mastodon/_mixins.scss | font-size: 17px; | font-size: 18px;
+Mastodon | load | app/javascript/styles/mastodon/tables.scss | @use 'variables' as *; | @use 'variables' as *;\n@use 'mixins' as *;
+Mastodon | error | app/javascript/styles/mastodon/tables.scss | max-width: 100%; | max-width: $none;
+USWDS | value | packages/usa-card/src/styles/_usa-card.scss | "align-stretch" | "align-start"
+USWDS | rule | packages/usa-tag/src/styles/_usa-tag.scss | | .usa-tag-note {\n  margin: 0 auto;\n}\n
+USWDS | shared | packages/uswds-core/src/styles/settings/_settings-spacing.scss | $theme-site-margins-width: 4 | $theme-site-margins-width: 3
+USWDS | name | packages/uswds-core/src/styles/settings/_settings-spacing.scss | $theme-site-margins-width: 4 | $note-gap: 2px !default;\n$theme-site-margins-width: 4
+USWDS | name | packages/usa-tag/src/styles/_usa-tag.scss | | .usa-tag-note {\n  margin: $note-gap;\n}\n
+USWDS | mixin | packages/uswds-core/src/styles/mixins/helpers/set-text-and-bg.scss | background-color: | background:
+USWDS | load | packages/usa-tag/src/styles/_usa-tag.scss | @use "uswds-core" as *; | @use "uswds-core" as *;\n@use "usa-icon/src/styles" as icons;
+USWDS | error | packages/usa-tag/src/styles/_usa-tag.scss | margin-right: 0; | margin-right: units(;
+Vuetify | value | packages/vuetify/src/styles/elements/_global.sass | overflow-x: hidden | overflow-x: clip
+Vuetify | rule | packages/vuetify/src/styles/utilities/_screenreaders.sass | | \n.d-note\n  margin: 0 auto\n
+Vuetify | shared | packages/vuetify/src/styles/settings/_variables.scss | $border-radius-root: 4px !default; | $border-radius-root: 5px !default;
+Vuetify | name | packages/vuetify/src/styles/settings/_variables.scss | $border-radius-root: 4px !default; | $border-radius-root: 4px !default;\n$note-gap: 2px !default;
+Vuetify | name | packages/vuetify/src/styles/elements/_blockquote.sass | margin: 0 | margin: settings.$note-gap
+Vuetify | mixin | packages/vuetify/src/styles/tools/_elevation.sass | color-mix(in srgb, | color-mix(in oklab,
+Vuetify | load | packages/vuetify/src/styles/elements/_blockquote.sass | @use '../tools' | @use '../tools'\n@use '../utilities/elevation'
+Vuetify | error | packages/vuetify/src/styles/elements/_blockquote.sass | margin: 0 | margin: 0)
+Quasar | value | ui/src/components/badge/QBadge.sass | padding: 2px 6px | padding: 2px 7px
+Quasar | rule | ui/src/components/badge/QBadge.sass | | \n.q-badge-note\n  margin: 0 auto\n
+Quasar | shared | ui/src/css/variables.sass | $space-base   : 16px !default | $space-base   : 17px !default
+Quasar | name | ui/src/css/variables.sass | $space-base   : 16px !default | $space-base   : 16px !default\n$note-gap : 2px !default
+Quasar | name | ui/src/components/badge/QBadge.sass | padding: 2px 6px | padding: $note-gap 6px
+Quasar | mixin | ui/src/css/helpers/string.sass | $start + $replace + $end | $start + $replace + '' + $end
+Quasar | load | ui/src/css/index.sass | @import './variables.sass' | @import './variables.sass'\n@import './core/size.sass'
+Quasar | error | ui/src/components/badge/QBadge.sass | padding: 2px 6px | padding: $none
+AdminLTE | value | src/scss/_cards.scss | position: fixed; | position: absolute;
+AdminLTE | rule | src/scss/_cards.scss | | .card-note {\n  margin: 0 auto;\n}\n
+AdminLTE | shared | src/scss/_variables.scss | 250px !default; | 260px !default;
+AdminLTE | name | src/scss/_variables.scss | $lte-sidebar-width: | $note-gap: 2px !default;\n$lte-sidebar-width:
+AdminLTE | name | src/scss/_callouts.scss | | .callout-note {\n  margin: $note-gap;\n}\n
+AdminLTE | mixin | src/scss/mixins/_scrollbar.scss | scrollbar-width: thin; | scrollbar-width: auto;
+AdminLTE | load | src/scss/parts/_components.scss | @import "../cards"; | @import "../cards";\n@import "../docs";
+AdminLTE | error | src/scss/_callouts.scss | padding: 1.25rem; | padding: 1.25rem
+Video.js | value | src/css/components/_poster.scss | object-fit: contain; | object-fit: cover;
+Video.js | rule | src/css/components/_loading.scss | | .vjs-note {\n  margin: 0 auto;\n}\n
+Video.js | shared | src/css/_private-variables.scss | $primary-foreground-color: #fff !default; | $primary-foreground-color: #eee !default;
+Video.js | name | src/css/_private-variables.scss | $primary-foreground-color: | $note-gap: 2px !default;\n$primary-foreground-color:
+Video.js | name | src/css/components/_loading.scss | opacity: 0.85; | opacity: 0.85;\n  margin: $note-gap;
+Video.js | mixin | src/css/_utilities.scss | align-items: $alignment; | align-items: $alignment !important;
+Video.js | load | src/css/video-js.scss | @import "components/loading"; | @import "components/loading";\n@import "components/poster";
+Video.js | error | src/css/components/_loading.scss | opacity: 0.85; | opacity: 0.85; }
 Reveal.js | value | css/layout.scss | margin: auto; | margin: 0 auto;
 Reveal.js | rule | css/layout.scss | | .r-note {\n  margin: 0 auto;\n}\n
 Reveal.js | shared | css/reveal.scss | $controlArrowSize: 3.6em; | $controlArrowSize: 3.5em;
-Reveal.js | entry | css/reveal.scss | | .site-footer {\n  color: red;\n}\n
+Reveal.js | name | css/layout.scss | | $note-gap: 2px;\n.r-note {\n  margin: $note-gap;\n}\n
+Reveal.js | mixin | css/reveal.scss | @mixin controlsArrowTransform($angle) { | @mixin controlsArrowTransform($angle) {\n  color: red;
+Reveal.js | load | css/reveal.scss | @use 'layout'; | @use 'layout';\n@use 'theme/white';
+Reveal.js | error | css/layout.scss | margin: auto; | margin: $none;
+Minimal-Mistakes | value | _sass/minimal-mistakes/_footer.scss | width: 100%; | width: 90%;
+Minimal-Mistakes | rule | _sass/minimal-mistakes/_footer.scss | | .page__note {\n  margin: 0 auto;\n}\n
+Minimal-Mistakes | shared | _sass/minimal-mistakes/_variables.scss | $type-size-6: 0.75em !default; | $type-size-6: 0.8em !default;
+Minimal-Mistakes | name | _sass/minimal-mistakes/_variables.scss | $type-size-6: 0.75em !default; | $type-size-6: 0.75em !default;\n$note-gap: 2px !default;
+Minimal-Mistakes | name | _sass/minimal-mistakes/_footer.scss | width: 100%; | width: 100%;\n  padding: $note-gap;
+Minimal-Mistakes | mixin | _sass/minimal-mistakes/_mixins.scss | content: ""; | content: " ";
+Minimal-Mistakes | load | _sass/minimal-mistakes.scss | @import "minimal-mistakes/footer"; | @import "minimal-mistakes/footer";\n@import "minimal-mistakes/tables";
+Minimal-Mistakes | error | _sass/minimal-mistakes/_footer.scss | width: 100%; | width: 100%
+Just-the-Docs | value | _sass/labels.scss | padding: 0.16em 0.56em; | padding: 0.16em 0.6em;
+Just-the-Docs | rule | _sass/buttons.scss | | .btn-note {\n  margin: 0 auto;\n}\n
+Just-the-Docs | shared | _sass/support/_variables.scss | $body-line-height: 1.4 !default; | $body-line-height: 1.5 !default;
+Just-the-Docs | name | _sass/support/_variables.scss | $body-line-height: 1.4 !default; | $body-line-height: 1.4 !default;\n$note-gap: 2px !default;
+Just-the-Docs | name | _sass/buttons.scss | | .btn-note {\n  margin: $note-gap;\n}\n
+Just-the-Docs | mixin | _sass/support/mixins/_typography.scss | font-size: $font-size-3 !important; | font-size: $font-size-4 !important;
+Just-the-Docs | load | _sass/modules.scss | @import "./buttons"; | @import "./buttons";\n@import "./labels";
+Just-the-Docs | error | _sass/buttons.scss | margin: 0; | margin: 0; }

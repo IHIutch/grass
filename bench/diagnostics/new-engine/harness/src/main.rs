@@ -296,7 +296,7 @@ fn main() {
         let job = projects::Job::read(job.into());
         job.load(&mut input);
         for e in edits::of(&job).iter().filter(|e| e.kind == edit) {
-            input.new.insert(e.path.clone(), e.after.clone().into_bytes());
+            e.files(false).into_iter().for_each(|(path, text)| input.new.insert(path, text));
         }
     } else {
         let root = std::fs::canonicalize(root.expect("--root")).unwrap();
