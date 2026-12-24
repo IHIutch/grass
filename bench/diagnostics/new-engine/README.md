@@ -24,6 +24,10 @@ needed, and all checks still pass:
 
 Tokens are words, numbers and signs without comments, so that formatting does not count.
 
+Plan 017 added 7% again: 238,236 tokens, 23,204 lines of code and a program of 1,429,128 bytes. Most of that is
+[compiling again after an edit](#compiling-again-after-an-edit), a prototype that only the tests and
+`compare rebuild` run. So 1,614 lines run in no case of sass-spec and in no project.
+
 **Two targets for the size are missed.** The plan wanted 30% fewer tokens, and under 5% for the changes that
 nobody notices. [About half of those](#the-bloat-rate) cannot be noticed at all. The user accepted these
 misses on 2026-12-24, and those of the speed below.
@@ -58,40 +62,48 @@ repeat each other. Nearly every branch is one rule of Sass that some case of sas
 
 Times as fast as Grass, without profile-guided builds on either side:
 
-| | CSS only | with warnings | | with warnings and map | |
-|---|---:|---:|---:|---:|---:|
-| | now | before | now | before | now |
-| Bootstrap | 3.98× | 3.98× | 3.81× | 3.91× | 3.77× |
-| Bulma | 4.31× | 4.35× | 4.30× | 4.48× | 4.50× |
-| Grafana | 3.30× | 3.30× | 3.17× | 3.01× | **2.96×** |
-| Tabler | 3.55× | 3.53× | 3.49× | 3.46× | 3.44× |
-| Font Awesome | 3.25× | 3.16× | 3.22× | 3.00× | 3.01× |
-| GOV.UK | 4.01× | 4.08× | 4.01× | 3.91× | 3.90× |
-| Mastodon | 3.46× | 3.48× | 3.43× | 3.26× | 3.22× |
-| USWDS | 3.09× | 3.04× | 3.07× | 3.23× | 3.25× |
-| Vuetify | 4.30× | 4.36× | 4.31× | 4.18× | 4.13× |
-| Quasar | 3.58× | 3.55× | 3.57× | 3.59× | 3.62× |
-| AdminLTE | 3.98× | 3.99× | 3.83× | 3.91× | 3.77× |
-| Video.js | 3.10× | 3.02× | **2.93×** | **2.95×** | **2.87×** |
-| Reveal.js | 3.11× | 3.16× | 3.06× | 3.00× | **2.89×** |
-| Minimal Mistakes | 3.23× | **2.98×** | **2.90×** | 3.01× | **2.89×** |
-| Just the Docs | 3.92× | 3.88× | 3.66× | 3.46× | 3.27× |
-| **median** | **3.55×** | **3.53×** | **3.49×** | **3.46×** | **3.27×** |
+| | CSS only | with warnings | with warnings and map |
+|---|---:|---:|---:|
+| Bootstrap | 4.05× | 3.86× | 3.77× |
+| Bulma | 5.97× | 5.92× | 6.07× |
+| Grafana | 3.34× | 3.21× | **2.99×** |
+| Tabler | 3.59× | 3.52× | 3.44× |
+| Font Awesome | 3.35× | 3.30× | 3.10× |
+| GOV.UK | 4.35× | 4.32× | 4.16× |
+| Mastodon | 3.54× | 3.49× | 3.25× |
+| USWDS | 3.25× | 3.23× | 3.41× |
+| Vuetify | 4.36× | 4.36× | 4.20× |
+| Quasar | 3.69× | 3.66× | 3.71× |
+| AdminLTE | 4.05× | 3.91× | 3.79× |
+| Video.js | 3.34× | 3.14× | 3.04× |
+| Reveal.js | 3.16× | 3.14× | **2.95×** |
+| Minimal Mistakes | 3.47× | 3.09× | 3.11× |
+| Just the Docs | 3.97× | 3.74× | 3.37× |
+| **median** | **3.59×** | **3.52×** | **3.41×** |
 
-The targets were 3× for each project and 3.5× for the median. So both medians miss it: just barely with warnings,
-and by 7% with a source map. Video.js and Minimal Mistakes are 2 to 4% below 3×, where they were close
-to it before plan 015. Reveal.js and Grafana only are with a map.
+The targets were 3× for each project and 3.5× for the median. With a source map the
+median misses it by 3%, Reveal.js by 2% and Grafana by a hair. Everything else meets them.
 
-With warnings, seven projects became 3 to 6% slower through plan 015, and the others changed by less than
-2%. CSS only became up to 7% slower. Each number is the median of three runs, old and new in turns.
-Where the compiler happens to place the code changes the time by up to 4% too.
+Plan 017 looked for more speed. With warnings, Bulma compiles 27% faster than before it, Video.js and
+GOV.UK 7 to 8%, USWDS 6% and Minimal Mistakes 5%. The others changed by up to 3%, and none became over
+1% slower. What helped:
 
-Millions of instructions, which are steadier than time. The target was at most 3% more than before
-plan 015:
+| | Most for | Time |
+|---|---|---:|
+| Repeat what a mixin without parameters printed, if all that it read is still the same | Bulma | −27% |
+| Remember mixins that print nothing too | Minimal Mistakes | −4 to −8% |
+| Find files by an index of their names | GOV.UK | −6% |
+| Extend selectors with fewer allocations | Video.js | −5% |
+| Keep results of functions when another one is defined | Video.js | −3% |
+| Keep one table of what modules used with `as *` supply | Vuetify | −3% |
+| Read names 8 bytes at a time | most projects | −1% |
+
+Plan 015, which made the engine smaller, made seven projects 3 to 6% slower with warnings. Its target was
+at most 3% more instructions, which are steadier than time. In millions, before and after plan 015:
 
 | | with warnings | | | with map | | |
 |---|---:|---:|---:|---:|---:|---:|
-| | before | now | | before | now | |
+| | before | after | | before | after | |
 | Bootstrap | 56.4 | 58.2 | **+3.2%** | 64.9 | 66.3 | +2.2% |
 | Bulma | 138.1 | 140.2 | +1.5% | 156.5 | 158.3 | +1.2% |
 | Grafana | 13.9 | 14.0 | +0.9% | 16.7 | 16.7 | +0.2% |
@@ -111,15 +123,14 @@ plan 015:
 Bootstrap misses it by 0.2 points with warnings.
 
 Instructions do not show everything. Three deleted routes saved few or none and still a lot of time,
-since the CPU cannot guess where a line or a name ends. Two of them are back: finding lines 8 bytes at
-a time, and trying the next lines first in a source map. Without them Mastodon takes 9% longer with a
-map. The third is not: reading names 8 bytes at a time makes most projects about 1% quicker, but Font
-Awesome 1.3 to 1.5% slower with warnings.
+since the CPU cannot guess where a line or a name ends. All of them are back: finding lines 8 bytes at
+a time, trying the next lines first in a source map, and reading names 8 bytes at a time. Without the
+first two Mastodon takes 9% longer with a map.
 
 ## Special routes
 
-Code that only exists for speed. Each row says what happens without it on the project that needs
-it most. "Tokens" are roughly what the route takes.
+Code that only exists for speed, as measured after plan 015 and without what plan 017 added. Each row says
+what happens without it on the project that needs it most. "Tokens" are roughly what the route takes.
 
 **Needed by themselves**: without one, some project needs at least 2% more instructions.
 
@@ -225,7 +236,7 @@ shortcuts that are only needed together. About ten of the 22 cannot be noticed, 
 limit, a random number or how much memory is taken at once, or since `|` and `^` do the same there. About
 nine are in code for rare input that no check covers. So the target of 5% is missed.
 
-829 lines run in no case of sass-spec and in no project. The tests run all but 101 of them:
+After plan 015, 829 lines ran in no case of sass-spec and in no project. The tests ran all but 101 of them:
 
 - 38 run while the engine is built: they make its tables of functions and color channels.
 - About 20 refuse what the engine does not support, or stop at a limit.
@@ -266,18 +277,19 @@ read is different ([src/engine/watch.rs](src/engine/watch.rs)). `@extend` and pr
 
 | CSS only | Whole compile | Recorded | After an edit | After one that many files see | It keeps |
 |---|---:|---:|---:|---:|---:|
-| Bootstrap | 4.3 ms | 4.4 ms | 0.42 ms | 2.3 ms | 4.9 MiB |
-| Bulma | 9.5 ms | 10.0 ms | 0.76 ms | 5.5 ms | 9.6 MiB |
-| USWDS | 22.3 ms | 24.2 ms | 2.2 ms | 3.0 ms | 30.2 MiB |
-| Font Awesome | 1.5 ms | 1.6 ms | 0.12 ms | 0.74 ms | 4.0 MiB |
-| Reveal.js | 0.57 ms | 0.58 ms | 0.04 ms | 0.10 ms | 1.0 MiB |
+| Bootstrap | 4.1 ms | 4.4 ms | 0.39 ms | 2.6 ms | 5.0 MiB |
+| Bulma | 6.8 ms | 7.2 ms | 0.67 ms | 5.5 ms | 9.1 MiB |
+| USWDS | 20.8 ms | 22.6 ms | 2.0 ms | 3.0 ms | 26.7 MiB |
+| Font Awesome | 1.5 ms | 1.6 ms | 0.13 ms | 0.74 ms | 3.9 MiB |
+| Reveal.js | 0.57 ms | 0.58 ms | 0.04 ms | 0.10 ms | 1.2 MiB |
 
 Half a second after the last compile everything takes longer, and a rebuild is 3 to 5 times faster.
 
 It starts from nothing after an error, and for an edit of `@use`, `@forward`, `@import` or `!global`, for
 files that a block or a mixin loads, for the indented syntax, for `@import` of a file that uses modules
 (four of the fifteen projects), if a module prints something for the first time or no more, and with
-functions or importers of the host. Memory grows by 2 to 300 KiB with each edit.
+functions or importers of the host. Memory grows by up to 300 KiB with each edit, and
+after 1,000 edits a rebuild of Bootstrap takes 0.54 ms. It never starts over by itself.
 
 ## What it leaves out
 
@@ -325,7 +337,7 @@ Every check compares with Dart Sass 1.109.0.
 - **sass-spec**: 11,923 cases with the expected CSS and 2,574 with the expected error, and their warnings.
 - **The fifteen projects**: CSS, messages and source maps, printed normally and compressed, and loaded in
   ten ways, such as with `@use`, with `@import` in a rule and with `meta.load-css()`: 295 in all.
-- **`cases/`**: 1,015 stylesheets of our own with the answers of Dart Sass, for what sass-spec does not cover.
+- **`cases/`**: 1,027 stylesheets of our own with the answers of Dart Sass, for what sass-spec does not cover.
 - **The 500 most used stylesheets of npm packages**, once: the same CSS for all of them. They come from 75
   packages. 271 give no CSS by themselves, as they only define variables and mixins.
 
