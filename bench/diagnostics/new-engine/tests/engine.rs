@@ -56,18 +56,23 @@ fn says_in_full(source: &str, messages: Messages) -> Vec<String> {
 #[test]
 fn answers_as_dart_sass() {
     let mut wrong = String::new();
+    // Miri is slow, so gates/miri.sh runs the archives side by side.
+    let only = std::env::var("CASES").unwrap_or_default();
     for archive in std::fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/cases")).unwrap() {
-        let text = std::fs::read_to_string(archive.unwrap().path()).unwrap();
+        let archive = archive.unwrap().path();
+        if !archive.to_str().unwrap().ends_with(&only) {
+            continue;
+        }
+        let text = std::fs::read_to_string(archive).unwrap();
         let files: Vec<(&str, &str)> =
             text.split("<===> ").skip(1).map(|file| file.split_once('\n').unwrap()).collect();
-        for ((path, _), windows) in files.iter().flat_map(|file| [(file, false), (file, true)]) {
-            let (folder, name) = path.rsplit_once('/').unwrap();
-            if !name.starts_with("input.") {
-                continue;
-            }
+        // The files of a case are in a folder of its own, and stand together.
+        let cases = files.chunk_by(|a, b| a.0.split('/').next() == b.0.split('/').next());
+        for (case, windows) in cases.flat_map(|case| [(case, false), (case, true)]) {
+            let folder = case[0].0.split('/').next().unwrap();
+            let inside = case.iter().map(|(path, text)| (&path[folder.len() + 1..], *text));
+            let name = inside.clone().find(|f| f.0.starts_with("input.")).unwrap().0;
             let mut tree = FileTree::default();
-            let inside =
-                files.iter().filter_map(|(path, text)| Some((path.strip_prefix(folder)?.strip_prefix('/')?, *text)));
             for (path, text) in inside.clone() {
                 let text = if windows && !text.contains('\r') { text.replace('\n', "\r\n") } else { text.to_owned() };
                 tree.insert(format!("/{path}"), text.into_bytes());
@@ -91,7 +96,7 @@ fn answers_as_dart_sass() {
                     let line = expected.lines().zip(got.lines()).take_while(|(a, b)| a == b).count();
                     let at = |text: &str| text.lines().skip(line).take(4).collect::<Vec<_>>().join("\n    ");
                     wrong += &format!(
-                        "{path}, {what}, {windows}:\n  wanted\n    {}\n  got\n    {}\n",
+                        "{folder}/{name}, {what}, {windows}:\n  wanted\n    {}\n  got\n    {}\n",
                         at(&expected),
                         at(&got)
                     );

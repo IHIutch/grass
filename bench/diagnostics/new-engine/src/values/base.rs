@@ -209,12 +209,9 @@ impl Bump {
         let ptr = self.ptr.get();
         let pad = (ptr as usize).wrapping_neg() & (align - 1);
         if size + pad <= self.end.get() as usize - ptr as usize {
-            // SAFETY: the range was just checked to lie inside the chunk.
-            unsafe {
-                let start = ptr.add(pad);
-                self.ptr.set(start.add(size));
-                start
-            }
+            let start = ptr.wrapping_add(pad);
+            self.ptr.set(start.wrapping_add(size));
+            start
         } else {
             self.grow(size, align)
         }
@@ -227,8 +224,7 @@ impl Bump {
         let len = chunk.capacity();
         self.chunks.borrow_mut().push(chunk);
         self.ptr.set(ptr);
-        // SAFETY: one past the end of the chunk.
-        self.end.set(unsafe { ptr.add(len) });
+        self.end.set(ptr.wrapping_add(len));
         self.alloc(size, align)
     }
 

@@ -171,18 +171,24 @@ impl List {
 
     #[inline]
     pub fn items<'x>(&self) -> &'x [V] {
-        // SAFETY: `ptr` points at `len` initialised items in the compile's
-        // arena. Lists never leave the engine, which outlives every use.
-        unsafe { std::slice::from_raw_parts(self.ptr, self.len as usize) }
+        in_arena(self.ptr, self.len)
     }
 }
 
 impl Map {
     #[inline]
     pub fn entries<'x>(&self) -> &'x [MapEntry] {
-        // SAFETY: as for `List::items`.
-        unsafe { std::slice::from_raw_parts(self.ptr, self.len as usize) }
+        in_arena(self.ptr, self.len)
     }
+}
+
+/// The items of a list or a map.
+#[inline]
+fn in_arena<'x, T>(ptr: *const T, len: u32) -> &'x [T] {
+    // SAFETY: both come from `Values::grown`, so there are `len` items in the
+    // compile's arena. Neither lists nor maps leave the engine, which outlives
+    // every use.
+    unsafe { std::slice::from_raw_parts(ptr, len as usize) }
 }
 
 pub struct SlashNum {

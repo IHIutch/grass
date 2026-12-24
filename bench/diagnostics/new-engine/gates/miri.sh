@@ -8,12 +8,14 @@ export MIRIFLAGS=-Zmiri-disable-isolation
 tests=("$@")
 # Built once, so that the tests below only run.
 out=$("$cargo" +nightly miri test -q --test engine -- --list) || exit 1
-if [ $# = 0 ]; then tests=($(sed -n 's/: test$//p' <<< "$out")); fi
+if [ $# = 0 ]; then tests=($(sed -n 's/: test$//p' <<< "$out" | grep -v answers_as) $(cd cases && ls)); fi
 mkdir -p target/miri-log
 one() {
-  export MIRIFLAGS="-Zmiri-disable-isolation $2"
+  export MIRIFLAGS="-Zmiri-disable-isolation $2" CASES=
+  test=$1
+  if [[ $1 = *.hrx ]]; then CASES=$1 test=answers_as_dart_sass; fi
   log=target/miri-log/$1$2
-  if "$HOME/.cargo/bin/cargo" +nightly miri test -q --test engine -- --exact "$1" > "$log" 2>&1; then exit 0; fi
+  if "$HOME/.cargo/bin/cargo" +nightly miri test -q --test engine -- --exact "$test" > "$log" 2>&1; then exit 0; fi
   echo "FAILS $1 $2"
   grep -m3 -A6 '^error\|panicked' "$log"
   exit 1

@@ -849,9 +849,9 @@ a {
 a {
   m: n;
 }
-<===> selector-like-properties/error-colon/input.scss
+<===> selector-like-properties-error-colon/input.scss
 a { .x: 4; }
-<===> selector-like-properties/error-colon/output.css
+<===> selector-like-properties-error-colon/output.css
 a {
   .x: 4;
 }
