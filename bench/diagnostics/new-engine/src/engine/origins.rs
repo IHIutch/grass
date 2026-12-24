@@ -10,6 +10,7 @@ use crate::SourceMap;
 use crate::program::*;
 use crate::sheet::Map;
 use crate::values::*;
+use crate::vars::Member as Kind;
 
 /// Marks an origin that is a place in `Origins::places`. Others are
 /// expressions.
@@ -105,6 +106,10 @@ impl Engine<'_> {
         let (local, global) = match self.ast.exprs[e as usize] {
             Expr::Local(slot) => (slot, NONE),
             Expr::Global(slot) => (NONE, slot),
+            Expr::NsVar(r) => match self.vars.named(&self.v, self.ast.ns_refs[r as usize], Kind::Var) {
+                Ok(slot) => (NONE, slot),
+                Err(_) => return e,
+            },
             Expr::Sight(id) => self.found_in_sight(id),
             _ => return e,
         };

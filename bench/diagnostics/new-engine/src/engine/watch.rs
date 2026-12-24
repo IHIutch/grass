@@ -235,8 +235,8 @@ impl<'a> Engine<'a> {
             if i == links {
                 self.settle();
             }
-            done = if recorded && group.loads == Loads::Nothing {
-                self.step(group.stmts, unit)
+            done = if group.loads == Loads::Nothing {
+                if recorded { self.step(group.stmts, unit) } else { self.exec(group.stmts).map(drop) }
             } else {
                 let settled = std::mem::take(&mut self.vars.links.settled);
                 let done = self.exec(group.stmts).map(drop);

@@ -1249,6 +1249,11 @@ fn edits(files: &[(&str, &str)], file: &str, from: &str, to: &str) -> [Option<&'
 
 /// The same for files with their new text, or None if they are gone then.
 fn edited(files: &[(&str, &str)], new: &[(&str, Option<&str>)]) -> [Option<&'static str>; 2] {
+    edited_as(true, files, new);
+    edited_as(false, files, new)
+}
+
+fn edited_as(compressed: bool, files: &[(&str, &str)], new: &[(&str, Option<&str>)]) -> [Option<&'static str>; 2] {
     let old = |path: &str| files.iter().find(|f| f.0 == path).map(|f| f.1);
     let tree = |after: bool| {
         let mut tree = FileTree::default();
@@ -1261,7 +1266,7 @@ fn edited(files: &[(&str, &str)], new: &[(&str, Option<&str>)]) -> [Option<&'sta
         tree
     };
     let style = Style { ascii: true, directory: "/".to_owned() };
-    let options = Options { messages: Messages::Some, style, source_map: true, ..Options::default() };
+    let options = Options { messages: Messages::Some, style, source_map: true, compressed, ..Options::default() };
     let entry = format!("/{}", files[0].0);
     let show = |result: Result<new_engine::Output, new_engine::Failure>| match result {
         Ok(o) => (o.css, o.messages, o.map.map(|m| (m.sources, m.mappings))),
@@ -1413,6 +1418,93 @@ fn compiles_again_after_an_edit() {
         ("_b.scss", "$size: 1px;", "$size: 1px; $c: 3;"),
     ] {
         assert_eq!(edits(star, file, from, to), [None; 2], "{from} {to}");
+    }
+    // What a block loads, what is passed to a mixin, and what hides a built-in
+    // function.
+    let blocks: &[(&str, &str)] = &[
+        (
+            "a.scss",
+            "@use 'sass:meta';\n@use 'm';\n@use 'n' as *;\n.a { @import 'i'; }\n.b { @include meta.load-css('l'); }\n\
+             .c { @include m.pass { d: m.$x; } }\n.d { e: abs(-1); f: m.f(); }\n@media print { .e { @include m.pass { @extend .n; } } }\n",
+        ),
+        ("_i.scss", "$i: 1;\n.i { j: $i; }\n@import 'k';\n"),
+        ("_k.scss", "/* k */\n.k { l: $i }"),
+        ("_l.scss", "@use 'm';\n@import 'o.css';\n.l { m: m.$x }\n"),
+        ("_m.scss", "$x: 1;\n@mixin pass { $x: 5 !global; g: $x; @content; }\n@function f() { @return $x; }\n"),
+        ("_n.scss", "@function abs($x) { @return 'mine' $x; }\n@media print { .n { o: p } }\n"),
+    ];
+    for (file, from, to) in [
+        ("_i.scss", "$i: 1", "$i: 2"),
+        ("_i.scss", "@import 'k';\n", ""),
+        ("_k.scss", "/* k */\n", ""),
+        ("_l.scss", "@import 'o.css';\n", ""),
+        ("_l.scss", ".l {", ".l, .ll {"),
+        ("_m.scss", "$x: 5 !global;", ""),
+        ("_m.scss", "$x: 1;", "$x: 2;"),
+        ("_n.scss", "'mine'", "'yours'"),
+        ("_n.scss", "@function abs($x) { @return 'mine' $x; }\n", ""),
+        ("_n.scss", ".n {", ".n, .nn {"),
+        ("a.scss", "@use 'n' as *;\n", "@use 'n' as *;\n@function abs($x) { @return 3; }\n"),
+        ("a.scss", ".a { @import 'i'; }\n", ""),
+        ("a.scss", "d: m.$x;", "d: m.$x; @at-root .dd { a: b }"),
+        ("a.scss", "@use 'sass:meta';", "\u{feff}@use 'sass:meta';"),
+    ] {
+        assert_eq!(edits(blocks, file, from, to), [None; 2], "{from} {to}");
+    }
+    for (file, from, to) in [("_m.scss", "$x: 1;", "@use 'a';\n$x: 1;"), ("_k.scss", ".k {", "@import 'i'; .k {")] {
+        assert_eq!(edits(blocks, file, from, to), [Some("an error"), None], "{from} {to}");
+    }
+    for file in ["_i.scss", "_k.scss", "_l.scss", "_n.scss"] {
+        for text in ["", "\n", "// a", ".x { y: z }"] {
+            let whole = edited(blocks, &[(file, Some(text))]);
+            assert_eq!(whole[1], None, "{file} {text}");
+        }
+    }
+    let two =
+        [("_m.scss", Some("$x: 7;\n@mixin pass { @content; }\n@function f() { @return 1; }")), ("_k.scss", Some(""))];
+    assert_eq!(edited(blocks, &two), [None; 2]);
+    // What a module passes on to others, and extends of several modules.
+    let chain: &[(&str, &str)] = &[
+        (
+            "a.scss",
+            "@use 'v';\n@use 'f' with ($p-one: v.$x, $two: 9);\n@use 'g';\n.a { @extend .g; b: f.$p-one f.$two f.p-fn(); }\n",
+        ),
+        ("_v.scss", "$x: 1;"),
+        (
+            "_f.scss",
+            "@forward 'one' as p-*;\n@forward 'two' show $two, $three;\n@forward 'g';\n.f { @extend .g !optional; }\n",
+        ),
+        (
+            "_one.scss",
+            "$one: 3 !default;\n@function fn() { @return $one; }\n.one { @extend %p; c: $one; }\n%p { q: r }\n",
+        ),
+        ("_two.scss", "$two: 4 !default;\n$three: 5;\n$four: 6;\n.two { d: $two $three; }\n"),
+        ("_g.scss", ".g { h: i; &:hover { j: k; } }\n.x .g > .y { l: m }\n"),
+    ];
+    for (file, from, to) in [
+        ("_v.scss", "1", "2"),
+        ("a.scss", "$two: 9", "$three: 9"),
+        ("a.scss", "$two: 9", "$two: v.$x"),
+        ("a.scss", ".g; b", ".y; b"),
+        ("_f.scss", "@forward 'g';\n", ""),
+        ("_f.scss", ", $three", ", $four"),
+        (
+            "_f.scss",
+            "@forward 'one' as p-*;\n@forward 'two'",
+            "@forward 'g' as g-*;\n@forward 'one' as p-*;\n@forward 'two'",
+        ),
+        ("_f.scss", " as p-*", " as q-*"),
+        ("_one.scss", "@return $one", "@return $one + 1"),
+        ("_one.scss", "%p; c: $one;", "%p; c: $one + 1;"),
+        ("_one.scss", "$one: 3 !default;", "$one: 3 !default; $new: 4;"),
+        ("_two.scss", "$four: 6;", ""),
+        ("_two.scss", "$two: 4 !default;", "$two: 4;"),
+        ("_g.scss", "h: i;", "h: j;"),
+        ("_g.scss", "&:hover", "&:focus"),
+        ("_g.scss", ".x .g", ".g .g"),
+        ("_g.scss", ".g { h: i;", "/* c */ .g { h: i;"),
+    ] {
+        assert_eq!(edits(chain, file, from, to)[1], None, "{from} {to}");
     }
     let indented: &[(&str, &str)] = &[
         (
