@@ -1,7 +1,7 @@
 //! What each statement at the top level of a file printed, so that the next
 //! compile can keep it or put something else in its place.
 
-use super::out::Kind;
+use super::out::{Kind, ROOT};
 use super::{Place, Sheet};
 use crate::values::*;
 use std::ops::Range;
@@ -14,123 +14,119 @@ pub struct Piece {
 }
 
 /// What one statement printed.
-#[derive(Clone, Default)]
+#[derive(Default)]
 pub struct Printed {
-    pub piece: Piece,
+    piece: Piece,
     /// The first and the last of the nodes that are in no block, or NONE.
-    pub chain: (u32, u32),
-    /// Whether one of these is a comment or an `@import`, whose place depends on
+    chain: (u32, u32),
+    /// All of them if one is a comment or an `@import`, whose place depends on
     /// what else there is.
-    pub loose: bool,
+    loose: Vec<u32>,
 }
 
 /// Where the sheet is before a statement runs.
 pub struct Before {
-    nodes: u32,
-    extends: u32,
-    root: u32,
     last: u32,
-}
-
-/// The nodes of a root that is being put together.
-pub struct Chain {
-    root: u32,
-    last: u32,
+    late: usize,
 }
 
 impl Sheet {
-    pub fn before(&self) -> Before {
-        let root = self.modules.root();
-        Before {
-            nodes: self.out.nodes.len() as u32,
-            extends: self.extends.len(),
-            root,
-            last: self.out.last_child(root),
-        }
-    }
-
-    pub fn printed_since(&self, before: Before) -> Printed {
-        let Before { nodes, extends, root, last } = before;
-        let piece = Piece { nodes: nodes..self.out.nodes.len() as u32, extends: extends..self.extends.len() };
-        let end = self.out.last_child(root);
-        if end == last {
-            return Printed { piece, chain: (NONE, NONE), loose: self.modules.has_late() };
-        }
-        let first = match last {
-            NONE => self.out.nodes[root as usize].first,
-            _ => self.out.nodes[last as usize].next,
-        };
-        let mut loose = self.modules.has_late();
-        let mut at = first;
-        while at != NONE {
-            let n = &self.out.nodes[at as usize];
-            loose |= matches!(n.kind, Kind::Comment | Kind::Import);
-            at = n.next;
-        }
-        Printed { piece, chain: (first, end), loose }
-    }
-
-    /// The module that is running and its root.
-    pub fn here(&self) -> (u32, u32) {
-        (self.modules.now(), self.modules.root())
-    }
-
-    /// Goes to a new root for a statement of a module that runs again.
-    pub fn run_again_in(&mut self, module: u32) {
-        let root = self.out.root();
-        self.modules.go_to(module, root);
-        self.at = Place::at(root);
-    }
-
-    /// Goes back to before the end of the last compile.
-    pub fn reopen(&mut self) {
+    /// Before the program runs again.
+    pub fn start_over(&mut self) {
+        // Goes back to before the end of the last compile.
         for (node, sel) in std::mem::take(&mut self.changed) {
             self.out.nodes[node as usize].a = sel;
         }
+        self.pieces = Some(Vec::new());
+        (self.at, self.plain, self.looked) = (Place::at(ROOT), false, false);
+        self.outside.clear();
+        self.out.take_children(ROOT);
+        self.modules.start_over(self.out.nodes.len() as u32);
     }
 
-    pub fn start_chain(&mut self, root: u32) -> Chain {
-        Chain { root, last: NONE }
+    /// Starts another piece.
+    pub fn start_piece(&mut self) -> Before {
+        self.since = (self.out.nodes.len() as u32, self.extends.len());
+        Before { last: self.out.last_child(self.modules.root()), late: self.modules.late().len() }
     }
 
-    /// Whether the running module or file has printed nothing yet.
-    pub fn is_empty_root(&self) -> bool {
-        self.out.nodes[self.modules.root() as usize].first == NONE
+    fn piece(&self) -> Piece {
+        Piece { nodes: self.since.0..self.out.nodes.len() as u32, extends: self.since.1..self.extends.len() }
     }
 
-    pub fn link(&mut self, chain: &mut Chain, printed: &Printed) {
-        let (first, last) = printed.chain;
-        if first == NONE {
-            return;
+    /// Ends the piece.
+    pub fn end_piece(&mut self) {
+        let piece = self.piece();
+        self.since = (piece.nodes.end, piece.extends.end);
+        if let Some(pieces) = &mut self.pieces {
+            pieces.push(piece);
         }
-        match chain.last {
-            NONE => self.out.nodes[chain.root as usize].first = first,
-            before => self.out.nodes[before as usize].next = first,
-        }
-        chain.last = last;
     }
 
-    /// Returns whether the root has anything.
-    pub fn end_chain(&mut self, chain: Chain) -> bool {
-        match chain.last {
-            NONE => self.out.nodes[chain.root as usize].first = NONE,
-            last => self.out.nodes[last as usize].next = NONE,
+    /// Ends the piece of a statement and returns that.
+    pub fn printed_since(&mut self, before: &Before) -> Printed {
+        let piece = self.piece();
+        self.end_piece();
+        let root = self.modules.root();
+        let late = &self.modules.late()[before.late..];
+        let mut printed = Printed { piece, chain: (NONE, NONE), loose: Vec::new() };
+        let end = self.out.last_child(root);
+        if end != before.last {
+            let first = match before.last {
+                NONE => self.out.nodes[root as usize].first,
+                last => self.out.nodes[last as usize].next,
+            };
+            printed.chain = (first, end);
         }
-        self.out.nodes[chain.root as usize].last = chain.last;
-        chain.last != NONE
+        let next = |&at: &u32| Some(self.out.nodes[at as usize].next).filter(|&next| next != NONE);
+        let all = || std::iter::successors(Some(printed.chain.0).filter(|&first| first != NONE), next);
+        if !late.is_empty() || all().any(|n| matches!(self.out.nodes[n as usize].kind, Kind::Comment | Kind::Import)) {
+            printed.loose = all().chain(late.iter().copied()).collect();
+            printed.loose.sort_unstable();
+        }
+        printed
     }
 
-    /// Whether anything happened that the next compile could not repeat.
-    pub fn entangled(&self) -> Option<&'static str> {
-        if !self.out.invalid.is_empty() {
-            return Some("a declaration without a valid value");
+    /// Puts what a statement printed in an earlier compile where the running
+    /// module prints now.
+    pub fn keep(&mut self, printed: &Printed) {
+        let root = self.modules.root();
+        let Printed { piece, chain, loose } = printed;
+        if !piece.extends.is_empty() {
+            self.modules.extends();
         }
-        self.modules.has_imports().then_some("an @import of CSS at the top level")
+        if let Some(pieces) = &mut self.pieces {
+            pieces.push(piece.clone());
+        }
+        if loose.is_empty() && chain.0 != NONE {
+            self.out.append_all(root, *chain);
+        }
+        for &node in loose {
+            match self.out.nodes[node as usize].kind {
+                Kind::Import => self.place_import(root, node),
+                kind => {
+                    let before = self.out.last_child(root);
+                    self.out.append_all(root, (node, node));
+                    if kind == Kind::Comment {
+                        self.modules.comment(node, before);
+                    }
+                }
+            }
+        }
+    }
+
+    /// Puts an `@import` that has no place yet into the root.
+    pub(super) fn place_import(&mut self, root: u32, node: u32) {
+        let here = self.modules.takes_import(self.out.last_child(root));
+        if here {
+            self.out.append_all(root, (node, node));
+        }
+        self.modules.import(node, !here);
     }
 
     /// The nodes and `@extend`s that count now, in the order of the program.
-    pub fn set_pieces(&mut self, pieces: Vec<Piece>) {
-        self.modules.back_to_start();
-        self.pieces = pieces;
+    /// None if all do.
+    pub(super) fn counting(&self) -> Vec<Piece> {
+        self.pieces.as_ref().map_or(Vec::new(), |pieces| pieces.iter().cloned().chain([self.piece()]).collect())
     }
 }

@@ -122,12 +122,19 @@ impl Out {
 
     /// Puts a node last in `parent`.
     fn append(&mut self, parent: u32, id: u32) {
+        self.append_all(parent, (id, id));
+    }
+
+    /// Puts nodes that follow each other last in `parent`: the first and the
+    /// last of them.
+    pub fn append_all(&mut self, parent: u32, (first, end): (u32, u32)) {
+        self.nodes[end as usize].next = NONE;
         let p = &mut self.nodes[parent as usize];
-        let last = std::mem::replace(&mut p.last, id);
+        let last = std::mem::replace(&mut p.last, end);
         if last == NONE {
-            p.first = id;
+            p.first = first;
         } else {
-            self.nodes[last as usize].next = id;
+            self.nodes[last as usize].next = first;
         }
     }
 
@@ -220,12 +227,10 @@ impl Out {
         std::iter::successors(id(self.nodes[node as usize].first), move |&at| id(self.nodes[at as usize].next))
     }
 
-    /// Leaves `node` without children and returns those it had.
-    pub fn take_children(&mut self, node: u32) -> Vec<u32> {
-        let children = self.children(node).collect();
+    /// Leaves `node` without children.
+    pub fn take_children(&mut self, node: u32) {
         let n = &mut self.nodes[node as usize];
         (n.first, n.last) = (NONE, NONE);
-        children
     }
 
     /// Gives a node without a place one in `parent` after the child `before`,
@@ -247,12 +252,6 @@ impl Out {
         self.nodes[id as usize].parent = parent;
         self.append(parent, id);
         self.set_depth(id, depth);
-    }
-
-    /// Takes a node out of its place, to get one below `root` later.
-    pub fn set_aside(&mut self, root: u32, id: u32) {
-        let n = &mut self.nodes[id as usize];
-        (n.next, n.parent) = (NONE, root);
     }
 
     fn set_depth(&mut self, id: u32, depth: u16) {

@@ -112,6 +112,7 @@ impl<'a> Engine<'a> {
     /// The module that an argument called `$module` stands for. `caller` is the
     /// function that got it, unless that is about modules anyway.
     fn module_of(&mut self, v: V, caller: Option<&str>) -> R<u32> {
+        self.vars.recorder.record.vague = true;
         let id = match v.k() {
             K::Module(_, id) => return Ok(id),
             K::Str(_, id) => id,
@@ -138,7 +139,6 @@ impl<'a> Engine<'a> {
     /// A map of what users of a module see.
     fn members(&mut self, module: V, member: Kind) -> R<V> {
         self.vars.impure();
-        self.vars.recorder.vague = true;
         let module = self.module_of(module, None)?;
         let members = self.vars.members(&mut self.v, module, member);
         let entries: Vec<MapEntry> = members.iter().map(|&(name, v)| self.v.entry(V::Str(true, name), v)).collect();
@@ -342,7 +342,7 @@ impl<'a> Engine<'a> {
 
     /// Loads the module that `caller`, a function or mixin of `sass:meta`, wants.
     fn load_named(&mut self, url: V, with: V, caller: &'static str, at: Span) -> R<u32> {
-        self.vars.recorder.solid = true;
+        self.vars.recorder.record.vague = true;
         self.vars.impure();
         let (_, url) = string(&self.v, url, "url")?;
         let url = url::normal(self.v.text(url))?;

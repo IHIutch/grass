@@ -82,8 +82,7 @@ pub fn time(root: &std::path::Path, filter: &str, mode: Mode, rounds: usize, pau
             }
             println!("  whole {:.3} ms, first {:.3} ms", median(&mut whole), median(&mut first));
             for edit in &edits {
-                let mut edited = tree.clone();
-                edit.files(false).into_iter().for_each(|(path, text)| edited.insert(path, text));
+                let edited = edit.tree(tree);
                 let truth = [new_engine::compile(tree, entry, options), new_engine::compile(&edited, entry, options)];
                 if let (Err(e), true) = (&truth[1], edit.kind != "error") {
                     panic!("{}: {}", edit.kind, e.text);
@@ -178,15 +177,15 @@ struct Found {
 
 /// Makes the edits of one session, and takes each back.
 fn check(input: &Input, tree: &FileTree, entry: &str, options: &Options, session: usize) -> Found {
-    let compile = |path: &str, text: &str| {
+    let is_used = |path: &str| {
         let mut tree = tree.clone();
-        tree.insert(path.to_owned(), text.as_bytes().to_vec());
-        new_engine::compile(&tree, entry, options)
+        tree.insert(path.to_owned(), b"}".to_vec());
+        new_engine::compile(&tree, entry, options).is_err()
     };
     let mut files: Vec<_> = input.grass.files.iter().map(|(path, text)| (path.to_str().unwrap(), &text[..])).collect();
     files.sort();
     let mine = files.into_iter().skip(session).step_by(SESSIONS);
-    let used = mine.filter(|(path, _)| compile(path, "}").is_err());
+    let used = mine.filter(|(path, _)| is_used(path));
     let edits = edits::everywhere(used);
     let original = new_engine::compile(tree, entry, options);
     let mut found = Found { edits: edits.len(), ..Found::default() };
@@ -194,7 +193,7 @@ fn check(input: &Input, tree: &FileTree, entry: &str, options: &Options, session
     let mut number = 0;
     new_engine::watch(tree, entry, options, &mut |result, work| {
         let edit = edits.get(number / 2);
-        let truth = edit.filter(|_| number % 2 == 1).map(|e| compile(&e.changes[0].path, &e.changes[0].after));
+        let truth = edit.filter(|_| number % 2 == 1).map(|e| new_engine::compile(&e.tree(tree), entry, options));
         if let Err(what) = same(&result, truth.as_ref().unwrap_or(&original)) {
             let last = &edits[(number - 1) / 2];
             found.wrong += &format!("  OTHER {what}: {} in {}, {}\n", last.kind, last.changes[0].path, number % 2);

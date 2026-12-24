@@ -244,13 +244,18 @@ impl Bump {
         self.alloc(size, align)
     }
 
-    pub fn str(&self, s: &str) -> &str {
+    pub fn bytes(&self, s: &[u8]) -> &[u8] {
         let ptr = self.alloc(s.len(), 1);
-        // SAFETY: fresh, large enough and disjoint, and a copy of a `str`.
+        // SAFETY: fresh, large enough and disjoint.
         unsafe {
             std::ptr::copy_nonoverlapping(s.as_ptr(), ptr, s.len());
-            std::str::from_utf8_unchecked(std::slice::from_raw_parts(ptr, s.len()))
+            std::slice::from_raw_parts(ptr, s.len())
         }
+    }
+
+    pub fn str(&self, s: &str) -> &str {
+        // SAFETY: a copy of a `str`.
+        unsafe { std::str::from_utf8_unchecked(self.bytes(s.as_bytes())) }
     }
 }
 
@@ -390,6 +395,11 @@ impl<'a> Strs<'a> {
     /// Room that lives as long as the texts.
     pub fn alloc(&self, size: usize, align: usize) -> *mut u8 {
         self.bump.alloc(size, align)
+    }
+
+    /// Room for bytes that are not text.
+    pub fn bytes(&self, bytes: &[u8]) -> &'a [u8] {
+        self.bump.bytes(bytes)
     }
 
     pub fn get(&self, id: u32) -> &'a str {

@@ -18,7 +18,7 @@ use super::ast::*;
 use crate::files::{File, Files, Syntax};
 use crate::values::deprecated::Deprecation;
 use crate::values::*;
-use crate::vars::{Member, Vars};
+use crate::vars::{Member, Namespaces, Vars};
 use indented::Indent;
 
 /// How deep blocks and expressions may be nested. This many take less than the
@@ -133,7 +133,7 @@ enum In {
 }
 
 /// A file that was parsed.
-pub struct Whole {
+pub struct Whole<'a> {
     pub block: Block,
     /// How many slots its statements need.
     pub slots: u32,
@@ -143,6 +143,25 @@ pub struct Whole {
     pub own: Option<Own>,
     /// Its top-level statements, if anyone asked.
     pub ends: Vec<End>,
+    /// All that are in sight at its end.
+    pub namespaces: Namespaces,
+    /// The files that its blocks import, with their text. The path is NONE for
+    /// one that was not found.
+    pub inlined: Vec<(u32, &'a str)>,
+    /// Whether it is indented with spaces, if that is known.
+    pub spaces: Option<bool>,
+}
+
+/// A part of a file whose text is another one than when that was parsed.
+pub struct Part<'w> {
+    pub from: usize,
+    /// Where the next statement starts.
+    pub stop: usize,
+    /// How many are taken.
+    pub slots: u32,
+    /// See `Whole`.
+    pub namespaces: &'w Namespaces,
+    pub spaces: Option<bool>,
 }
 
 /// Where a statement at the top level of a file starts and ends in the file,
@@ -236,8 +255,9 @@ pub struct Parser<'e, 'a> {
     notices: Vec<Notice>,
     /// Only for `escaped_name`, to use its memory again.
     name: String,
-    /// See `Whole::ends`.
+    /// See `Whole`.
     ends: Option<Vec<End>>,
+    inlined: Vec<(u32, &'a str)>,
     /// Where the part of the file ends that is parsed.
     stop: usize,
 }
@@ -304,6 +324,7 @@ impl<'e, 'a> Parser<'e, 'a> {
             notices: Vec::new(),
             name: String::new(),
             ends: None,
+            inlined: Vec::new(),
             stop: usize::MAX,
         }
     }
@@ -314,22 +335,25 @@ impl<'e, 'a> Parser<'e, 'a> {
         self
     }
 
-    /// Parses statements at the top level of a file that was parsed before with
-    /// another text here. The next one starts at `stop`. `slots` are taken.
-    pub fn region(mut self, from: usize, stop: usize, slots: u32) -> R<Whole> {
-        (self.at, self.stop, self.seen_non_use) = (from, stop, true);
-        (self.frame.next, self.frame.max) = (slots, slots);
+    /// Parses the statements in a part of the file.
+    pub fn region(mut self, part: Part) -> R<Whole<'a>> {
+        (self.at, self.stop, self.seen_non_use) = (part.from, part.stop, true);
+        (self.frame.next, self.frame.max) = (part.slots, part.slots);
+        self.namespaces = part.namespaces.iter().map(|&(ns, module)| (ns, module, Span(0, 0))).collect();
+        self.indent.spaces = part.spaces;
         self.ends = Some(Vec::new());
         let block = self.statements(true)?;
-        if self.at != stop.min(self.s.len()) || self.indent.on || self.again || self.frame.unshared {
+        if self.at != part.stop.min(self.s.len()) || self.again || self.frame.unshared {
             return self.err("");
         }
         Ok(self.whole(block))
     }
 
-    fn whole(self, block: Block) -> Whole {
-        let Parser { notices, own, .. } = self;
-        Whole { block, slots: self.frame.max, notices, own, ends: self.ends.unwrap_or_default() }
+    fn whole(self, block: Block) -> Whole<'a> {
+        let Parser { notices, own, inlined, .. } = self;
+        let namespaces = self.namespaces.iter().map(|n| (n.0, n.1)).collect();
+        let (slots, spaces) = (self.frame.max, self.indent.spaces);
+        Whole { block, slots, notices, own, ends: self.ends.unwrap_or_default(), namespaces, inlined, spaces }
     }
 
     /// Notes something about `start..end` to warn about.
@@ -339,7 +363,7 @@ impl<'e, 'a> Parser<'e, 'a> {
     }
 
     /// Parses the file.
-    pub fn file(mut self) -> R<Whole> {
+    pub fn file(mut self) -> R<Whole<'a>> {
         let block = self.whole_file()?;
         Ok(self.whole(block))
     }
@@ -401,6 +425,7 @@ impl<'e, 'a> Parser<'e, 'a> {
     /// Parses another file as a part of the block that is being parsed.
     fn other_file(&mut self, path: u32) -> R<(Block, Vec<Notice>, Option<Own>)> {
         let file = self.files.open(self.v, path)?;
+        self.inlined.push((path, file.text));
         let mut other = Parser::new(self.v, self.ast, self.vars, self.files, file, self.env, true);
         std::mem::swap(&mut other.frame, &mut self.frame);
         std::mem::swap(&mut other.waiting, &mut self.waiting);
@@ -415,6 +440,8 @@ impl<'e, 'a> Parser<'e, 'a> {
         }
         std::mem::swap(&mut other.frame, &mut self.frame);
         std::mem::swap(&mut other.waiting, &mut self.waiting);
-        Ok((block?, other.notices, other.own))
+        let Parser { notices, own, mut inlined, .. } = other;
+        self.inlined.append(&mut inlined);
+        Ok((block?, notices, own))
     }
 }

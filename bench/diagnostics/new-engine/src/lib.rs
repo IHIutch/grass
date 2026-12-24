@@ -82,8 +82,8 @@ pub struct Work {
     pub ran: usize,
 }
 
-/// Files with their new text.
-pub type Edits = Vec<(String, Vec<u8>)>;
+/// Files with their new text, or None if they are gone.
+pub type Edits = Vec<(String, Option<Vec<u8>>)>;
 
 /// Compiles `entry` again and again. `next` gets each result, and returns the
 /// files that were edited since, or None to stop.
@@ -93,65 +93,67 @@ pub fn watch(
     options: &Options,
     next: &mut dyn FnMut(Result<Output, Failure>, Work) -> Option<Edits>,
 ) {
-    let mut tree = std::borrow::Cow::Borrowed(tree);
-    let mut whole = "the first compile";
     let host = host::Host::new(options.functions, options.importers);
     let mut track = if options.source_map { engine::Track::Rules } else { engine::Track::None };
+    // All that changed since the start.
+    let mut edits = Edits::new();
+    let mut whole = Some("the first compile");
     loop {
         let bump = values::Bump::default();
-        let mut engine = engine::Engine::new(&tree, options, &host, track, &bump);
+        let mut engine = engine::Engine::new(tree, options, &host, track, &bump);
+        edits.iter().for_each(|(path, bytes)| engine.edit(path, bytes.as_deref()));
         engine.record();
-        let result = engine.compile(entry, None);
-        if engine.missed() {
-            track = engine::Track::All;
-            continue;
-        }
-        let mut edits = Edits::new();
-        match result {
-            Ok(done) => {
-                let mut done = done;
-                let mut lost = Some(whole);
-                loop {
-                    let (statements, ran) = engine.counts();
+        loop {
+            let done = engine.compile_again(entry);
+            if engine.missed() {
+                track = engine::Track::All;
+                whole = whole.or(Some("a message that needs more places"));
+                break;
+            }
+            if whole.is_none() && engine.lost().is_some() {
+                whole = engine.lost();
+                break;
+            }
+            let result = match done {
+                Ok((css, map)) => {
                     let messages = engine.messages(true);
-                    let output = Output { css: done.0, map: done.1.map(|map| engine.source_map(map)), messages };
-                    let Some(more) = next(Ok(output), Work { whole: lost, statements, ran }) else { return };
-                    edits.extend(more.iter().cloned());
-                    match engine.again(&more) {
-                        Ok(again) => (done, lost) = (again, None),
-                        Err(reason) => {
-                            whole = reason;
-                            break;
-                        }
-                    }
+                    Ok(Output { css, map: map.map(|map| engine.source_map(map)), messages })
                 }
+                // Only a compile without a recorder says what is wrong.
+                Err(_) => {
+                    whole = Some("an error");
+                    compile_edited(tree, &edits, entry, options)
+                }
+            };
+            let differs = whole == Some("an error") && result.is_ok();
+            let (statements, ran) = engine.counts();
+            let Some(more) = next(result, Work { whole, statements, ran }) else { return };
+            for (path, bytes) in more {
+                engine.edit(&path, bytes.as_deref());
+                edits.retain(|edit| edit.0 != path);
+                edits.push((path, bytes));
             }
-            Err(_) => {
-                // Only a whole compile without a recorder says what is wrong.
-                let Some(more) =
-                    next(compile(&tree, entry, options), Work { whole: Some("an error"), ..Work::default() })
-                else {
-                    return;
-                };
-                edits.extend(more);
-                whole = "an error";
+            whole = if differs { Some("an error that only a recorder has") } else { engine.lost() };
+            if whole.is_some() {
+                break;
             }
-        }
-        drop(engine);
-        for (path, bytes) in edits {
-            tree.to_mut().insert(path, bytes);
         }
     }
 }
 
 /// Compiles `entry` to CSS.
 pub fn compile(tree: &FileTree, entry: &str, options: &Options) -> Result<Output, Failure> {
+    compile_edited(tree, &Edits::new(), entry, options)
+}
+
+fn compile_edited(tree: &FileTree, edits: &Edits, entry: &str, options: &Options) -> Result<Output, Failure> {
     let host = host::Host::new(options.functions, options.importers);
     let mut clash = None;
     let mut track = if options.source_map { engine::Track::Rules } else { engine::Track::None };
     loop {
         let bump = values::Bump::default();
         let mut engine = engine::Engine::new(tree, options, &host, track, &bump);
+        edits.iter().for_each(|(path, bytes)| engine.edit(path, bytes.as_deref()));
         let result = engine.compile(entry, clash.take());
         if engine.missed() {
             track = engine::Track::All;

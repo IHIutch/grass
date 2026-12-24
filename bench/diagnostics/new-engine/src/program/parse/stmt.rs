@@ -371,7 +371,7 @@ impl<'a> Parser<'_, 'a> {
     }
 
     /// Notes the top-level statement that started at `start`.
-    fn ends_here(&mut self, start: usize, mark: usize) {
+    pub(super) fn ends_here(&mut self, start: usize, mark: usize) {
         let end = End {
             start: start as u32,
             end: self.at as u32,
@@ -1544,7 +1544,11 @@ impl<'a> Parser<'_, 'a> {
 
     fn inline_file(&mut self, url: u32, file: &mut Inline) -> R<()> {
         let here = *self.open.last().unwrap();
-        let path = self.files.find(self.v, here, url, true)?;
+        let found = self.files.find(self.v, here, url, true);
+        if found.is_err() {
+            self.inlined.push((NONE, ""));
+        }
+        let path = found?;
         file.path = path;
         if self.open.contains(&path) {
             // The program stops there.

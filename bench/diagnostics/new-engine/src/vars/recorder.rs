@@ -21,6 +21,24 @@ pub struct Note {
     pub origin: u32,
 }
 
+/// What a statement did with names.
+#[derive(Default)]
+pub struct Record {
+    pub notes: Vec<Note>,
+    /// The variables that it set, with the values that they have after it, and
+    /// the origins of these.
+    pub writes: Vec<(u32, V, u32)>,
+    /// The functions and mixins that it defined.
+    pub defines: Vec<(Member, u32, u32)>,
+    /// What came from a `with`.
+    pub taken: Vec<Given>,
+    /// Whether it has to run again in any case.
+    pub vague: bool,
+    /// `Links::hides` before it, and `Links::pass` when it was last right.
+    pub hides: u64,
+    pub pass: u32,
+}
+
 #[derive(Default)]
 pub struct Recorder {
     pub on: bool,
@@ -29,35 +47,13 @@ pub struct Recorder {
     now: u32,
     noted: [Vec<u32>; 3],
     written: Vec<u32>,
-    pub notes: Vec<Note>,
-    pub writes: Vec<u32>,
-    /// The functions and mixins that it defined.
-    pub defines: Vec<(Member, u32, u32)>,
+    pub record: Record,
     /// What was repeated together with the result of a function.
     pub said: Vec<u32>,
-    /// What came from a `with`.
-    pub taken: Vec<Given>,
     /// What was said in this compile, by number.
     pub heard: Vec<bool>,
     /// Why the next compile has to start from nothing.
     pub lost: Option<&'static str>,
-    /// Whether the statement has to run again in any case.
-    pub vague: bool,
-    /// Whether it cannot run again by itself, because it loaded a module.
-    pub solid: bool,
-    /// Whether this is not the first compile.
-    pub again: bool,
-}
-
-/// What a statement leaves in a `Recorder`.
-pub struct Record {
-    pub notes: Vec<Note>,
-    pub writes: Vec<u32>,
-    pub defines: Vec<(Member, u32, u32)>,
-    pub said: Vec<u32>,
-    pub taken: Vec<Given>,
-    pub vague: bool,
-    pub solid: bool,
 }
 
 fn first_time(list: &mut Vec<u32>, slot: u32, now: u32) -> bool {
@@ -73,36 +69,11 @@ pub fn origin(slots: &Slots, what: u32) -> u32 {
 }
 
 impl Recorder {
-    /// Starts to record another statement. What was recorded so far goes to
-    /// the caller, who may give it back.
-    pub fn start(&mut self) -> Record {
+    /// Starts to record another statement.
+    pub fn start(&mut self, hides: u64, pass: u32) {
         self.now += 1;
-        self.take()
-    }
-
-    pub fn take(&mut self) -> Record {
-        Record {
-            notes: std::mem::take(&mut self.notes),
-            writes: std::mem::take(&mut self.writes),
-            defines: std::mem::take(&mut self.defines),
-            said: std::mem::take(&mut self.said),
-            taken: std::mem::take(&mut self.taken),
-            vague: std::mem::take(&mut self.vague),
-            solid: std::mem::take(&mut self.solid),
-        }
-    }
-
-    pub fn give_back(&mut self, record: Record) {
-        self.now += 1;
-        Record {
-            notes: self.notes,
-            writes: self.writes,
-            defines: self.defines,
-            said: self.said,
-            taken: self.taken,
-            vague: self.vague,
-            solid: self.solid,
-        } = record;
+        self.record = Record { hides, pass, ..Record::default() };
+        self.said.clear();
     }
 
     #[inline(always)]
@@ -118,21 +89,15 @@ impl Recorder {
         if what & KIND == SAID {
             self.said.push(slot);
         } else if first_time(&mut self.noted[(what >> 30) as usize], slot, self.now) {
-            self.notes.push(Note { what, value: self.value(slots, what), origin: origin(slots, what) });
+            self.record.notes.push(Note { what, value: self.value(slots, what), origin: origin(slots, what) });
         }
     }
 
-    #[inline(always)]
-    pub fn write(&mut self, slot: u32) {
-        if self.on {
-            self.write_now(slot);
-        }
-    }
-
+    /// The variable is about to get a value.
     #[inline(never)]
-    fn write_now(&mut self, slot: u32) {
+    pub fn write(&mut self, slot: u32) {
         if first_time(&mut self.written, slot, self.now) {
-            self.writes.push(slot);
+            self.record.writes.push((slot, V::Undef, NONE));
             // What it reads from now on is its own.
             first_time(&mut self.noted[0], slot, self.now);
         }

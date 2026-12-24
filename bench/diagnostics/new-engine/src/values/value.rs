@@ -290,6 +290,17 @@ impl<'a> Values<'a> {
         self.strs.intern(s)
     }
 
+    /// Keeps bytes. The same text is always in the same place.
+    pub fn keep(&mut self, bytes: &[u8]) -> &'a [u8] {
+        match std::str::from_utf8(bytes) {
+            Ok(text) => {
+                let id = self.intern(text);
+                self.text(id).as_bytes()
+            }
+            Err(_) => self.strs.bytes(bytes),
+        }
+    }
+
     /// Interns text that already lives as long as the compile.
     pub fn intern_static(&mut self, s: &'a str) -> u32 {
         self.strs.intern_static(s)

@@ -35,6 +35,8 @@ pub(super) struct Said {
     spent: Vec<u32>,
     counts: [u32; Deprecation::COUNT],
     limit: u32,
+    /// Whether anyone wants to know.
+    pub wanted: bool,
     /// Where the parts of the selectors of some rules were written, by node.
     places: Vec<(u32, Vec<[Span; 3]>)>,
     /// The rules with an `@extend`, and those around them.
@@ -56,13 +58,25 @@ impl Said {
     /// Another statement starts, which has to say everything itself.
     pub fn start_unit(&mut self, ast: &mut Ast) {
         self.unit += 1;
+        self.said.clear();
         for id in self.spent.drain(..) {
             let call = &mut ast.calls[id as usize];
             (call.fresh, call.quick) = (true, Quick::No);
         }
     }
 
-    pub fn start_again(&mut self, heard: &mut [bool]) {
+    /// What it said, where `repeated` came with the results of functions.
+    pub fn end_unit(&mut self, repeated: &mut Vec<u32>) -> Vec<Say> {
+        let mut said = std::mem::take(&mut self.said);
+        for number in repeated.drain(..) {
+            if !said.iter().any(|s| s.number == number) {
+                said.push(Say { number, kind: None, text: None, repeated: true });
+            }
+        }
+        said
+    }
+
+    pub fn start_over(&mut self, heard: &mut [bool]) {
         heard.fill(false);
         self.counts = [0; Deprecation::COUNT];
         self.texts.clear();
@@ -109,7 +123,7 @@ impl Said {
             gone[*number as usize] = key.0 == path;
             key.0 != path
         });
-        for say in watch.as_mut().unwrap().said() {
+        for say in watch.iter_mut().flat_map(|w| w.said()) {
             let mentions = say.text.as_ref().is_some_and(|text| text.contains(shown));
             if mentions || say.number < GONE && gone[say.number as usize] {
                 say.number = GONE;
@@ -129,6 +143,7 @@ impl Said {
             spent: Vec::new(),
             counts: [0; Deprecation::COUNT],
             limit,
+            wanted: messages != Messages::None,
             places: Vec::new(),
             extenders: Vec::new(),
         }
@@ -236,15 +251,18 @@ impl Engine<'_> {
     /// while it reads, each time and without the calls that led there.
     pub(super) fn say_adjacent(&mut self, text: u32, sel: Tpl, i: u32) {
         for (apart, place) in self.sheet.take_adjacent() {
-            self.vars.recorder.lost = Some("a warning about compound selectors without space");
             let (kind, message) = adjacent_compounds(&apart);
-            let Some(title) = self.title(kind) else { continue };
+            let title = self.title(kind);
+            self.said.said.push(Say { number: NONE, kind, text: None, repeated: false });
+            let Some(title) = title else { continue };
             let span = self.source_of(self.v.text(text), place, sel, i);
             let source = self.style.highlight(&self.v, &self.files.sources, &Marks::at(span));
             let (path, _, at) = self.files.sources.place(span.0);
             let path = self.style.path(self.v.text(path));
             let (line, column) = (at.line + 1, at.column + 1);
-            self.said.texts.push(format!("{title} on line {line}, column {column} of {path}: \n{message}\n{source}\n"));
+            let text = format!("{title} on line {line}, column {column} of {path}: \n{message}\n{source}\n");
+            self.said.said.last_mut().unwrap().text = Some(text.clone());
+            self.said.texts.push(text);
         }
     }
 

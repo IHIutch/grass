@@ -30,21 +30,33 @@ fn split_name(path: &str) -> (&str, &str) {
 impl FileTree {
     pub fn insert(&mut self, path: String, bytes: Vec<u8>) {
         self.import_only |= path.contains(".import.");
-        let (dir, name) = split_name(&path);
+        self.each_stem(&path, |names, bit| *names |= bit);
+        self.files.insert(path, bytes);
+    }
+
+    /// Does something for each name without an ending that means this file.
+    fn each_stem(&mut self, path: &str, change: impl Fn(&mut u8, u8)) {
+        let (dir, name) = split_name(path);
         for (i, (prefix, end)) in ENDINGS.iter().enumerate() {
             if let Some(stem) = name.strip_prefix(prefix).and_then(|name| name.strip_suffix(end)) {
-                *self.stems.entry([dir, stem].concat()).or_default() |= 1 << i;
+                change(self.stems.entry([dir, stem].concat()).or_default(), 1 << i);
             }
         }
-        self.files.insert(path, bytes);
     }
 
     pub(crate) fn has(&self, path: &str) -> bool {
         self.files.contains_key(path)
     }
 
-    pub(crate) fn get(&self, path: &str) -> &[u8] {
-        &self.files[path]
+    pub fn remove(&mut self, path: &str) {
+        self.files.remove(path);
+        self.each_stem(path, |names, bit| *names &= !bit);
+    }
+
+    /// The same files without what they contain.
+    fn without_text(&self) -> FileTree {
+        let files = self.files.keys().map(|path| (path.clone(), Vec::new())).collect();
+        FileTree { files, stems: self.stems.clone(), import_only: self.import_only }
     }
 
     /// The file that `@import "url"` or `@use "url"` names, seen from a
@@ -127,8 +139,12 @@ pub struct Files<'a> {
     from: (u32, String),
     host: &'a Host<'a>,
     hosted: Vec<Hosted<'a>>,
-    /// Files that were edited since, by path.
-    edited: Vec<(u32, &'a str)>,
+    /// Files that got another text since or are gone, by path.
+    edited: Table<u32, Option<&'a [u8]>>,
+    /// The names of all files if some are new or gone, and how often that
+    /// changed.
+    names: Option<FileTree>,
+    pub version: u32,
     pub sources: Sources<'a>,
 }
 
@@ -165,11 +181,25 @@ impl<'a> Files<'a> {
     pub fn new(tree: &'a FileTree, load_paths: &'a [String], host: &'a Host<'a>) -> Self {
         let load_paths = load_paths.iter().map(|path| normal(path)).collect();
         let from = (u32::MAX, String::new());
-        Files { tree, load_paths, from, host, hosted: Vec::new(), edited: Vec::new(), sources: Sources::default() }
+        Files {
+            tree,
+            load_paths,
+            from,
+            host,
+            hosted: Vec::new(),
+            edited: Table::default(),
+            names: None,
+            version: 0,
+            sources: Sources::default(),
+        }
     }
 
     pub fn has(&self, path: &str) -> bool {
-        self.tree.has(path)
+        self.names().has(path)
+    }
+
+    fn names(&self) -> &FileTree {
+        self.names.as_ref().unwrap_or(self.tree)
     }
 
     /// The path of the file that `@import "url"` or `@use "url"` names in the
@@ -193,9 +223,9 @@ impl<'a> Files<'a> {
             }
             // An empty URL is that of the file itself.
             let found = if path.is_empty() {
-                self.tree.resolve_partial(file, import)
+                self.names().resolve_partial(file, import)
             } else {
-                self.tree.resolve_in(&self.from.1, &path, import)
+                self.names().resolve_in(&self.from.1, &path, import)
             };
             if let Some(found) = found? {
                 return Ok(v.intern(&found));
@@ -207,7 +237,7 @@ impl<'a> Files<'a> {
             }
         }
         for dir in self.load_paths.iter().filter(|_| matches!(scheme, None | Some("file"))) {
-            if let Some(found) = self.tree.resolve_in(dir, &path, import)? {
+            if let Some(found) = self.names().resolve_in(dir, &path, import)? {
                 return Ok(v.intern(&found));
             }
         }
@@ -253,21 +283,36 @@ impl<'a> Files<'a> {
         }
     }
 
-    /// Gives a file another text.
-    pub fn edit(&mut self, path: u32, text: &'a str) {
-        self.edited.retain(|e| e.0 != path);
-        self.edited.push((path, text));
+    /// Gives a file another text, or takes it away.
+    pub fn edit(&mut self, v: &mut Values<'a>, path: &str, bytes: Option<&[u8]>) {
+        if self.has(path) != bytes.is_some() {
+            self.version += 1;
+            let names = self.names.get_or_insert_with(|| self.tree.without_text());
+            match bytes {
+                Some(_) => names.insert(path.to_owned(), Vec::new()),
+                None => names.remove(path),
+            }
+        }
+        // The same text is in the same place.
+        let kept = bytes.map(|bytes| v.keep(bytes));
+        self.edited.insert(v.intern(path), kept);
     }
 
     /// The text that a file has now.
-    pub fn bytes(&self, v: &Values, path: u32) -> &'a [u8] {
-        if let Some(edited) = self.edited.iter().find(|e| e.0 == path) {
-            return edited.1.as_bytes();
+    fn bytes(&self, v: &Values, path: u32) -> Option<&'a [u8]> {
+        if let Some(&edited) = self.edited.get(&path) {
+            return edited;
         }
         match self.hosted.iter().find(|h| h.path == path) {
-            Some(hosted) => hosted.text.as_bytes(),
-            None => self.tree.get(v.text(path)),
+            Some(hosted) => Some(hosted.text.as_bytes()),
+            None => self.tree.files.get(v.text(path)).map(|bytes| &bytes[..]),
         }
+    }
+
+    /// The same if it is text.
+    pub fn text(&self, v: &Values, path: u32) -> Option<&'a str> {
+        // The parser looked at the bytes before, or is about to.
+        self.bytes(v, path).and_then(|bytes| std::str::from_utf8(bytes).ok())
     }
 
     /// The syntax that a file is written in.
@@ -283,7 +328,7 @@ impl<'a> Files<'a> {
     /// Loads a file that exists. Each module and each `@import` in a block gets
     /// a copy of its own.
     pub fn open(&mut self, v: &mut Values<'a>, path: u32) -> R<File<'a>> {
-        let bytes = self.bytes(v, path);
+        let bytes = self.bytes(v, path).expect("a file that was found");
         match std::str::from_utf8(bytes) {
             Ok(text) => Ok(File { path, text, base: self.sources.add(path, text), syntax: self.syntax(v, path) }),
             Err(e) => {
@@ -519,14 +564,21 @@ impl<'a> Sources<'a> {
         self.texts.iter().any(|t| t.path == path)
     }
 
-    /// The copies of a file.
-    pub(crate) fn copies(&self, path: u32) -> Vec<u32> {
-        (0..self.texts.len() as u32).filter(|&i| self.texts[i as usize].path == path).collect()
+    /// The copy of a file that was added last.
+    pub(crate) fn last_copy(&self) -> u32 {
+        self.texts.len() as u32 - 1
+    }
+
+    /// Makes room for this much new text. Returns the offset where it starts.
+    pub(crate) fn reserve(&mut self, len: u32) -> u32 {
+        let start = self.end;
+        self.end += len + 1;
+        start
     }
 
     /// Gives a copy of a file another text, in which the bytes `old` became
-    /// `new`. Returns what to add to an offset in the new part.
-    pub(crate) fn replace(&mut self, copy: u32, text: &'a str, old: Range<u32>, new: Range<u32>) -> u32 {
+    /// `new`. These have room at `start`.
+    pub(crate) fn replace(&mut self, copy: u32, text: &'a str, old: Range<u32>, new: Range<u32>, start: u32) {
         let path = self.texts[copy as usize].path;
         self.texts[copy as usize] = Text::new(path, text);
         let pieces: Vec<Source> = self.all.iter().filter(|s| s.text == copy).copied().collect();
@@ -542,12 +594,8 @@ impl<'a> Sources<'a> {
                 self.all.push(Source { start, len: end - from, text: copy, from: from + new.end - old.end });
             }
         }
-        let start = self.end;
-        let len = new.end - new.start;
-        self.all.push(Source { start, len, text: copy, from: new.start });
-        self.end = start + len + 1;
+        self.all.push(Source { start, len: new.end - new.start, text: copy, from: new.start });
         self.all.sort_unstable_by_key(|s| s.start);
-        start - new.start
     }
 
     /// The piece that holds an offset.

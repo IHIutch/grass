@@ -11,7 +11,7 @@
 
 use std::rc::Rc;
 
-use super::{Member, Vars};
+use super::{Member, Record, Vars};
 use crate::values::sass_modules::{builtin_functions, builtin_mixins, builtin_variables};
 use crate::values::*;
 
@@ -52,12 +52,12 @@ pub struct Forward<'x> {
 
 /// The same with the module, for later.
 #[derive(Clone)]
-struct Source {
-    module: u32,
-    prefix: u32,
-    names: Vec<u32>,
-    show: bool,
-    hide: bool,
+pub(super) struct Source {
+    pub module: u32,
+    pub prefix: u32,
+    pub names: Vec<u32>,
+    pub show: bool,
+    pub hide: bool,
 }
 
 impl Source {
@@ -164,13 +164,13 @@ pub(super) struct Shown {
 pub(super) struct Env {
     module: u32,
     /// Namespaces and the modules they stand for.
-    uses: Vec<(u32, Used)>,
+    pub(super) uses: Vec<(u32, Used)>,
     /// Modules used with `as *`, and the rules that do.
-    stars: Vec<(u32, Span)>,
+    pub(super) stars: Vec<(u32, Span)>,
     forwarded: Vec<Shown>,
     /// Their places by name.
     names: Table<(Member, u32), usize>,
-    sources: Vec<Source>,
+    pub(super) sources: Vec<Source>,
     /// Whether one of these replaces a member that it forwards: see `Merged`.
     unsettled: bool,
     /// Whether files that it imports forward something.
@@ -207,6 +207,12 @@ pub(super) struct Module {
     built_in: bool,
     /// `Config::of` when it loaded.
     config_of: u32,
+    /// Whether it started to run, and whether it ended.
+    loaded: bool,
+    done: bool,
+    /// See `note_shown`.
+    pub(super) shows: u64,
+    pub(super) hides: u64,
     /// Variables that `with` can set.
     configurable: Vec<u32>,
     /// Members that files it imports forward, which its own code sees too.
@@ -241,12 +247,30 @@ pub struct Importing {
 impl Vars {
     // ---- loading --------------------------------------------------------
 
-    /// Runs the next module until `leave_module`.
+    /// Before the first module runs again.
+    pub(super) fn unload(&mut self) {
+        self.all.iter_mut().for_each(|m| (m.loaded, m.done) = (false, false));
+        (self.merged, self.config) = Default::default();
+        self.hiding.clear();
+        self.nested.clear();
+        self.waiting.clear();
+        (self.now, self.current) = (0, Current { env: 0, nested: NONE });
+    }
+
+    /// Runs the next module until `leave_module`. In all compiles that follow
+    /// each other it has the same number.
     pub fn enter_module(&mut self, path: u32, config: Config) {
-        let module = self.all.len() as u32;
-        let env = self.new_env(module);
-        self.all.push(Module { path, env, config_of: config.of, ..Module::default() });
-        self.by_path.entry(path).or_insert(module);
+        let module = self.by_path.get(&path).copied().unwrap_or(self.all.len() as u32);
+        if module as usize == self.all.len() {
+            let env = self.new_env(module);
+            self.all.push(Module { path, env, ..Module::default() });
+            self.by_path.insert(path, module);
+        }
+        let m = &mut self.all[module as usize];
+        (m.config_of, m.loaded) = (config.of, true);
+        m.imported.clear();
+        let env = m.env;
+        self.clear_env(env);
         self.waiting.push(Waiting {
             now: std::mem::replace(&mut self.now, module),
             config: std::mem::replace(&mut self.config, config),
@@ -259,6 +283,13 @@ impl Vars {
         self.imports_with_modules |= (module as usize) < self.all.len();
         self.stamps += 1;
         store(&mut self.envs, Env { module, stamp: self.stamps, ..Env::default() })
+    }
+
+    /// Forgets what its code saw of others.
+    fn clear_env(&mut self, env: u32) {
+        self.stamps += 1;
+        let env = &mut self.envs[env as usize];
+        *env = Env { module: env.module, stamp: self.stamps, ..Env::default() };
     }
 
     pub fn module_of(&self, env: u32) -> u32 {
@@ -299,6 +330,10 @@ impl Vars {
                 self.slots.known(self.now, member, sym).filter(|&own| self.slots.defined(member, own) && own != other);
             self.hiding.extend(own.map(|own| (own, other)));
         }
+        if self.recorder.on {
+            self.note_shown();
+            self.all[self.now as usize].done = true;
+        }
         let waiting = self.waiting.pop().expect("a module waits");
         (self.now, self.current) = (waiting.now, waiting.current);
         std::mem::replace(&mut self.config, waiting.config)
@@ -309,6 +344,9 @@ impl Vars {
     pub fn loaded(&self, path: u32, config: &Config) -> R<Option<u32>> {
         let Some(&at) = self.by_path.get(&path) else { return Ok(None) };
         let m = &self.all[at as usize];
+        if !m.loaded {
+            return Ok(None);
+        }
         let clash = |c: &Given| self.is_configurable(at, c.sym);
         if !config.implicit && config.of != m.config_of && config.values.iter().any(clash) {
             return error("This module was already loaded, so it can't be configured using \"with\".");
@@ -330,6 +368,10 @@ impl Vars {
         }
         self.any_stars = true;
         self.results.impure();
+        let hides = self.all[module as usize].hides;
+        if hides != 0 {
+            self.links.hides = mix(mix(self.links.hides, env as u64), hides);
+        }
         if self.imports_with_modules {
             self.forget_results();
         }
@@ -388,9 +430,7 @@ impl Vars {
 
     /// Starts to run such a file, which has the environment `env`.
     pub fn start_import(&mut self, env: u32, config: Option<Config>) -> Importing {
-        let module = self.envs[env as usize].module;
-        self.stamps += 1;
-        self.envs[env as usize] = Env { module, stamp: self.stamps, ..Env::default() };
+        self.clear_env(env);
         let nested = self.current.nested;
         Importing {
             config: config.map(|config| std::mem::replace(&mut self.config, config)),
@@ -517,9 +557,27 @@ impl Vars {
         Config { of: self.configs, passed_from: None, at: Some(at), implicit: false, values }
     }
 
-    /// A statement runs again that took these values.
-    pub fn set_config(&mut self, values: Vec<Given>) {
-        self.config = Config { implicit: true, values, ..Config::default() };
+    /// Whether a statement that made this record would get the same from a
+    /// `with` now.
+    pub(super) fn gives_same(&self, v: &Values, record: &Record) -> bool {
+        let values = &self.config.values;
+        let looked =
+            |slot: u32| record.notes.iter().any(|n| n.what == slot) || record.writes.iter().any(|w| w.0 == slot);
+        let same = |a: &Given, b: &Given| (a.sym, a.origin) == (b.sym, b.origin) && v.identical(a.value, b.value);
+        record.taken.iter().all(|taken| values.iter().any(|given| same(given, taken)))
+            && values
+                .iter()
+                .filter(|given| !record.taken.iter().any(|taken| taken.sym == given.sym))
+                .all(|given| self.slots.known(self.now, Member::Var, given.sym).is_none_or(|slot| !looked(slot)))
+    }
+
+    /// Takes what it took.
+    pub(super) fn take_again(&mut self, taken: &[Given]) {
+        self.config.values.retain(|given| !taken.iter().any(|taken| taken.sym == given.sym));
+    }
+
+    pub(super) fn has_config(&self) -> bool {
+        !self.config.values.is_empty()
     }
 
     pub fn allow_config(&mut self, module: u32, sym: u32) {
@@ -541,7 +599,7 @@ impl Vars {
         let at = self.config.values.iter().position(|c| c.sym == sym)?;
         let given = self.config.values.remove(at);
         if self.recorder.on {
-            self.recorder.taken.push(given);
+            self.recorder.record.taken.push(given);
         }
         let Given { value, origin, .. } = given;
         (!matches!(value.k(), K::Null)).then_some((value, origin))
@@ -762,7 +820,24 @@ impl Vars {
         if known != UNKNOWN {
             return Ok(Some(known).filter(|&s| s != NONE));
         }
-        let Env { module, stars, .. } = &self.envs[env];
+        let found = self.look(v, env as u32, member, sym)?;
+        if found != NONE && self.recorder.on {
+            self.links.star(env as u32, member, slot, self.star_and_set(member, found));
+        }
+        // A variable may still come to exist.
+        if found != NONE || member != Member::Var {
+            let table = &mut self.found[member as usize];
+            if table.len() <= slot as usize {
+                table.resize(slot as usize * 2 + 64, (0, UNKNOWN));
+            }
+            table[slot as usize] = (self.envs[env].stamp, found);
+        }
+        Ok(Some(found).filter(|&s| s != NONE))
+    }
+
+    /// What others supply to an environment under a name, or NONE.
+    pub(super) fn look(&self, v: &Values, env: u32, member: Member, sym: u32) -> R<u32> {
+        let Env { module, stars, .. } = &self.envs[env as usize];
         let mut found = NONE;
         if let Some(imported) =
             self.slots.known(IMPORTED | module, member, sym).filter(|&s| self.slots.defined(member, s))
@@ -786,15 +861,12 @@ impl Vars {
                 }
             }
         }
-        // A variable may still come to exist.
-        if found != NONE || member != Member::Var {
-            let table = &mut self.found[member as usize];
-            if table.len() <= slot as usize {
-                table.resize(slot as usize * 2 + 64, (0, UNKNOWN));
-            }
-            table[slot as usize] = (self.envs[env].stamp, found);
-        }
-        Ok(Some(found).filter(|&s| s != NONE))
+        Ok(found)
+    }
+
+    /// Whether the module that has a variable ended.
+    pub(super) fn is_done(&self, slot: u32) -> bool {
+        self.all[self.slots.variable_name(slot).0 as usize].done
     }
 
     /// `star` for a variable known only by its own slot.
@@ -815,7 +887,7 @@ impl Vars {
         let passed = (slot, self.current.env);
         if !self.passed_on.contains(&passed) {
             self.passed_on.push(passed);
-            if self.recorder.again {
+            if self.links.pass > 1 {
                 self.recorder.lost = Some("the first assignment to a variable of a module used with `as *`");
             }
         }
@@ -836,7 +908,7 @@ impl Vars {
     }
 
     /// The variable that one of another module hides, or itself.
-    fn hidden(&self, slot: u32) -> u32 {
+    pub(super) fn hidden(&self, slot: u32) -> u32 {
         std::iter::successors(Some(slot), |&slot| self.hides(slot)).last().unwrap_or(slot)
     }
 

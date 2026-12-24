@@ -18,7 +18,7 @@ use crate::values::calc::{CalcKind, calc_symbol};
 use crate::values::sass_modules::{behaves_as, builtin_mixin, builtin_mixin_name, builtin_module};
 use crate::values::signatures::{too_many, unknown_names};
 use crate::values::*;
-use crate::vars::{Config, Current, Forward, Given, Member as Kind, NsRef, Used, Vars};
+use crate::vars::{Config, Current, Forward, Given, Keeper, Member as Kind, NsRef, Used, Vars};
 use crate::{Messages, Options};
 
 /// A content block with the frame it was written in.
@@ -110,11 +110,10 @@ pub(super) struct OpenRule {
 pub(super) struct Parsed {
     pub path: u32,
     pub env: u32,
-    block: Block,
+    pub block: Block,
     pub slots: u32,
     /// Set if it is imported and uses modules.
-    own: Option<Own>,
-    pub imported: bool,
+    pub own: Option<Own>,
 }
 
 pub struct Engine<'a> {
@@ -134,7 +133,7 @@ pub struct Engine<'a> {
     /// Set in a run that has to find the places of a clash.
     pub(super) clash: Option<ClashPlaces>,
     /// Set if another compile may follow.
-    pub(super) watch: Option<Box<Watch>>,
+    pub(super) watch: Option<Box<Watch<'a>>>,
 }
 
 /// The value of a variable, unless it has none.
@@ -210,7 +209,7 @@ impl<'a> Engine<'a> {
         }
     }
 
-    fn run(&mut self, entry: &str) -> R<(String, Option<Map>)> {
+    pub(super) fn run(&mut self, entry: &str) -> R<(String, Option<Map>)> {
         if !self.files.has(entry) {
             return error(format!("no such file: {entry}"));
         }
@@ -220,6 +219,25 @@ impl<'a> Engine<'a> {
         self.run.loading.push((path, None));
         self.run_file(path, false)?;
         self.sheet.finish(&mut self.v, &self.files.sources)
+    }
+
+    /// Before the program runs again. An error may have stopped it anywhere.
+    pub(super) fn start_run(&mut self) {
+        let run = &mut self.run;
+        run.stack.clear();
+        run.contents.clear();
+        run.prefix.clear();
+        run.frames.clear();
+        run.loading.clear();
+        run.loads.clear();
+        run.kept.clear();
+        run.rules.clear();
+        (run.base, run.outer, run.content, run.file) = (0, NONE, NONE, NONE);
+        run.keep_calculations = false;
+        self.v.cut_draft(0);
+        self.v.said.clear();
+        self.v.tell = self.said.wanted;
+        self.origins.on = self.origins.track != Track::None;
     }
 
     /// Notes that a file starts to load, unless it is loading already.
@@ -234,33 +252,18 @@ impl<'a> Engine<'a> {
 
     fn run_file(&mut self, id: u32, imported: bool) -> R<()> {
         let env = self.vars.current.env;
-        let known = self.run.parsed.iter().position(|p| p.path == id && p.env == env);
-        let number = match known {
-            Some(number) => number,
-            None => {
-                let file = self.files.open(&mut self.v, id)?;
-                let mut parser =
-                    Parser::new(&mut self.v, &mut self.ast, &mut self.vars, &mut self.files, file, env, imported);
-                if self.watch.is_some() {
-                    parser = parser.with_ends();
-                }
-                let mut whole = parser.file()?;
-                self.run.parsed.push(Parsed {
-                    path: id,
-                    env,
-                    block: whole.block,
-                    slots: whole.slots,
-                    own: whole.own,
-                    imported,
-                });
-                if !self.records() || whole.own.is_some() {
-                    self.run.notices = std::mem::take(&mut whole.notices);
-                }
-                if self.watch.is_some() {
-                    self.note_source(whole);
-                }
-                self.run.parsed.len() - 1
-            }
+        let known = || self.run.parsed.iter().position(|p| p.path == id && p.env == env);
+        let number = if self.watch.is_some() {
+            self.parsed_again(id, imported)?
+        } else if let Some(number) = known() {
+            number
+        } else {
+            let file = self.files.open(&mut self.v, id)?;
+            let parser = Parser::new(&mut self.v, &mut self.ast, &mut self.vars, &mut self.files, file, env, imported);
+            let Whole { block, slots, own, notices, .. } = parser.file()?;
+            self.run.parsed.push(Parsed { path: id, env, block, slots, own });
+            self.run.notices = notices;
+            self.run.parsed.len() - 1
         };
         let parsed = self.run.parsed[number];
         let notices = std::mem::take(&mut self.run.notices);
@@ -271,9 +274,8 @@ impl<'a> Engine<'a> {
         self.run.stack.resize(new_base + parsed.slots as usize, V::Undef);
         self.run.base = new_base;
         match parsed.own {
-            Some(own) => self.import_with_modules(parsed.block, own, None)?,
-            None if self.records() => self.record_file(number)?,
-            None => _ = self.exec(parsed.block)?,
+            Some(own) => self.import_with_modules(number, parsed.block, own, None)?,
+            None => self.statements_of(number, parsed.block)?,
         }
         if !self.run.kept.iter().any(|&kept| kept >= new_base) {
             self.run.stack.truncate(new_base);
@@ -285,6 +287,11 @@ impl<'a> Engine<'a> {
         Ok(())
     }
 
+    /// Runs those of a file that is `parsed`.
+    fn statements_of(&mut self, number: usize, block: Block) -> R<()> {
+        if self.watch.is_some() { self.play(number) } else { self.exec(block).map(drop) }
+    }
+
     /// Says which file runs now. Returns the one that did.
     pub(super) fn switch_file(&mut self, id: u32) -> u32 {
         self.sheet.plain = id != NONE && self.files.syntax(&self.v, id) == Syntax::Css;
@@ -292,11 +299,14 @@ impl<'a> Engine<'a> {
     }
 
     /// Runs an imported file that uses modules. `inline` is the `@import` if
-    /// that is in a block.
-    fn import_with_modules(&mut self, block: Block, own: Own, inline: Option<u32>) -> R<()> {
-        self.vars.recorder.lost = Some("an @import of a file that uses modules");
+    /// that is in a block. Otherwise the file has a number in `Run::parsed`.
+    fn import_with_modules(&mut self, number: usize, block: Block, own: Own, inline: Option<u32>) -> R<()> {
+        if own.user && inline.is_some() {
+            self.vars.recorder.lost = Some("an @import in a block of a file that uses modules");
+        }
         let mut config = None;
         if own.forwards {
+            self.vars.recorder.lost = Some("an @import of a file with @forward");
             let mut locals = Vec::new();
             if let Some(id) = inline {
                 let visible = self.ast.inlines[id as usize].visible;
@@ -316,7 +326,10 @@ impl<'a> Engine<'a> {
         if own.user {
             self.sheet.start_part();
         }
-        self.exec(block)?;
+        match inline {
+            Some(_) => _ = self.exec(block)?,
+            None => self.statements_of(number, block)?,
+        }
         let part = own.user.then(|| self.sheet.end_part());
         let forwarded = self.vars.end_import(own.env, before, inline.is_some());
         if let (Some((count, names)), Some(id)) = (forwarded, inline) {
@@ -348,7 +361,10 @@ impl<'a> Engine<'a> {
         }
         match part {
             Some(part) => {
-                self.sheet.print_part(&mut self.v, part, !self.run.prefix.is_empty()).map_err(|e| self.at_print(e))
+                self.sheet.start_piece();
+                let done = self.sheet.print_part(&mut self.v, part, !self.run.prefix.is_empty());
+                self.sheet.end_piece();
+                done.map_err(|e| self.at_print(e))
             }
             None => Ok(()),
         }
@@ -379,7 +395,7 @@ impl<'a> Engine<'a> {
         }
         let file = self.switch_file(path);
         match own {
-            Some(own) => self.import_with_modules(body, own, Some(id))?,
+            Some(own) => self.import_with_modules(0, body, own, Some(id))?,
             None => _ = self.exec(body)?,
         }
         self.switch_file(file);
@@ -458,8 +474,8 @@ impl<'a> Engine<'a> {
             return Ok(module);
         }
         self.vars.enter_module(path, Config::default());
-        self.sheet.enter_module();
         let module = self.vars.now;
+        self.sheet.enter_module(module);
         self.vars.fill_built_in(&mut self.v, name);
         self.ast.own_calculation = true;
         self.sheet.leave_module();
@@ -498,8 +514,8 @@ impl<'a> Engine<'a> {
             return Ok((module, config, false));
         }
         self.vars.enter_module(id, config);
-        self.sheet.enter_module();
         let module = self.vars.now;
+        self.sheet.enter_module(module);
         self.run_file(id, false)?;
         self.sheet.leave_module();
         self.run.loading.pop();
@@ -707,6 +723,8 @@ impl<'a> Engine<'a> {
             Stmt::DefineLocal(slot, id) => self.define_local(slot, id)?,
             Stmt::SetNs(r, e, default) => {
                 let name = self.ast.ns_refs[r as usize];
+                // Nobody notes what the name stands for.
+                self.vars.recorder.record.vague = true;
                 if default && !matches!(self.vars.read(self.vars.named(&self.v, name, Kind::Var)?).k(), K::Null) {
                     return Ok(false);
                 }
@@ -1542,10 +1560,7 @@ impl<'a> Engine<'a> {
             if let Used::BuiltIn(_) = self.vars.used_as(&self.v, env, ns)? {
                 return self.include_built_in(&call, builtin_mixin(self.v.text(call.sym)));
             }
-            call.slot = self.named(call.slot, Kind::Mixin)?;
-            self.ast.calls[at].slot = call.slot;
-            self.ast.calls[at].whose = Whose::Global;
-            call.whose = Whose::Global;
+            self.find_named(at, &mut call, Kind::Mixin)?;
         }
         let id = self.callee(Kind::Mixin, &call)?;
         if id & MEMBER != 0 {
@@ -1693,10 +1708,7 @@ impl<'a> Engine<'a> {
         }
         let mut call = self.ast.calls[id as usize];
         if call.whose == Whose::Namespace {
-            call.slot = self.named(call.slot, Kind::Function)?;
-            self.ast.calls[id as usize].slot = call.slot;
-            self.ast.calls[id as usize].whose = Whose::Global;
-            call.whose = Whose::Global;
+            self.find_named(id as usize, &mut call, Kind::Function)?;
         }
         if call.slot == NONE {
             let name = self.text_of(call.dynamic_name)?;
@@ -1799,9 +1811,16 @@ impl<'a> Engine<'a> {
         Ok(self.callee(Kind::Function, &call)? != NONE)
     }
 
-    /// The slot of `ns.name`.
-    fn named(&self, r: u32, member: Kind) -> R<u32> {
-        self.vars.named(&self.v, self.ast.ns_refs[r as usize], member)
+    /// Finds what the call number `at` of `ns.name` calls.
+    fn find_named(&mut self, at: usize, call: &mut Call, member: Kind) -> R<()> {
+        let number = call.slot;
+        let name = self.ast.ns_refs[number as usize];
+        (call.whose, call.slot) = (Whose::Global, self.vars.named(&self.v, name, member)?);
+        if self.vars.keeps(Keeper::Call(at as u32), number, name, member, call.slot) {
+            let kept = &mut self.ast.calls[at];
+            (kept.whose, kept.slot) = (call.whose, call.slot);
+        }
+        Ok(())
     }
 
     // ---- built-in functions ---------------------------------------------
@@ -2246,8 +2265,11 @@ impl<'a> Engine<'a> {
                 Ok(V::Str(false, self.v.intern_draft(mark)))
             }
             Expr::NsVar(r) => {
-                let slot = self.named(r, Kind::Var)?;
-                self.ast.exprs[e as usize] = Expr::Global(slot);
+                let name = self.ast.ns_refs[r as usize];
+                let slot = self.vars.named(&self.v, name, Kind::Var)?;
+                if self.vars.keeps(Keeper::Expr(e), r, name, Kind::Var, slot) {
+                    self.ast.exprs[e as usize] = Expr::Global(slot);
+                }
                 Ok(self.vars.read(slot))
             }
         }

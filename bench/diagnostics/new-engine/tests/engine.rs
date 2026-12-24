@@ -1239,18 +1239,27 @@ fn prints_compressed_css() {
     assert_eq!(run("a { b: \"é\" }"), ("\u{feff}a{b:\"é\"}\n".to_owned(), "CAAA".to_owned()));
 }
 
-/// Makes an edit and takes it back, and compares both with a whole compile.
-/// Returns why one of these started from nothing.
-fn edits(files: &[(&str, &str)], file: &str, from: &str, to: &str) -> Option<&'static str> {
-    let mut tree = FileTree::default();
-    for (path, text) in files {
-        tree.insert(format!("/{path}"), text.as_bytes().to_vec());
-    }
+/// Makes an edit and takes it back twice, and compares each time with a whole
+/// compile. Returns why these started from nothing.
+fn edits(files: &[(&str, &str)], file: &str, from: &str, to: &str) -> [Option<&'static str>; 2] {
     let before = files.iter().find(|f| f.0 == file).unwrap().1;
     assert!(before.contains(from), "{from}");
-    let after = before.replacen(from, to, 1);
-    let mut edited = tree.clone();
-    edited.insert(format!("/{file}"), after.clone().into_bytes());
+    edited(files, &[(file, Some(&before.replacen(from, to, 1)))])
+}
+
+/// The same for files with their new text, or None if they are gone then.
+fn edited(files: &[(&str, &str)], new: &[(&str, Option<&str>)]) -> [Option<&'static str>; 2] {
+    let old = |path: &str| files.iter().find(|f| f.0 == path).map(|f| f.1);
+    let tree = |after: bool| {
+        let mut tree = FileTree::default();
+        for &(path, text) in files.iter().filter(|f| !after || new.iter().all(|n| n.0 != f.0)) {
+            tree.insert(format!("/{path}"), text.as_bytes().to_vec());
+        }
+        for (path, text) in new.iter().filter(|_| after) {
+            text.iter().for_each(|text| tree.insert(format!("/{path}"), text.as_bytes().to_vec()));
+        }
+        tree
+    };
     let style = Style { ascii: true, directory: "/".to_owned() };
     let options = Options { messages: Messages::Some, style, source_map: true, ..Options::default() };
     let entry = format!("/{}", files[0].0);
@@ -1258,20 +1267,23 @@ fn edits(files: &[(&str, &str)], file: &str, from: &str, to: &str) -> Option<&'s
         Ok(o) => (o.css, o.messages, o.map.map(|m| (m.sources, m.mappings))),
         Err(e) => (e.text, e.messages, None),
     };
-    let expected = [&tree, &edited].map(|tree| show(compile(tree, &entry, &options)));
-    let (mut round, mut whole) = (0, None);
-    new_engine::watch(&tree, &entry, &options, &mut |result, work| {
+    let expected = [false, true].map(|after| show(compile(&tree(after), &entry, &options)));
+    let (mut round, mut whole) = (0, [None; 2]);
+    new_engine::watch(&tree(false), &entry, &options, &mut |result, work| {
         let result = show(result);
-        assert_eq!(result.0, expected[round % 2].0, "{from:?} -> {to:?} {round}");
-        assert_eq!(result, expected[round % 2], "{from:?} -> {to:?} {round}");
+        assert_eq!(result.0, expected[round % 2].0, "{new:?} {round}");
+        assert_eq!(result, expected[round % 2], "{new:?} {round}");
         if round > 0 {
-            whole = whole.or(work.whole);
+            whole[round % 2] = whole[round % 2].or(work.whole);
         }
         round += 1;
-        let text = if round % 2 == 1 { &after } else { before };
-        (round < 5).then(|| vec![(format!("/{file}"), text.as_bytes().to_vec())])
+        let files = new.iter().map(|&(path, text)| {
+            let text = if round % 2 == 1 { text } else { old(path) };
+            (format!("/{path}"), text.map(|text| text.as_bytes().to_vec()))
+        });
+        (round < 5).then(|| files.collect())
     });
-    whole
+    [whole[1], whole[0]]
 }
 
 #[test]
@@ -1307,8 +1319,20 @@ fn compiles_again_after_an_edit() {
         ("_c.scss", "a: 1", "a: 4px"),
         ("_c.scss", "z: map", "zz: map"),
         ("_c.scss", ".c-#{$k}", ".d-#{$k}"),
+        // Names that are new, gone or something else.
+        ("_b.scss", "$twice: $size * 2;", "$twice: $size * 2; $new: 1;"),
+        ("_b.scss", "@function double($x) {", "@mixin m { a: b }\n@function double($x) {"),
+        ("_c.scss", "@mixin m($k: b) {", "@mixin n { c: d }\n@mixin m($k: b) {"),
+        // Other things to load.
+        ("_c.scss", "@use 'b';", "@use 'b' as *;\n@use 'b';"),
+        ("_c.scss", "@use 'b';", "@use 'b';\n@use 'sass:math';"),
+        ("a.scss", "@use 'b' as other;\n", ""),
+        ("a.scss", "$size: 3px", "$size: 4px"),
+        ("a.scss", " with ($size: 3px)", ""),
+        // A module that prints nothing, and one that does after all.
+        ("_c.scss", "@each $k, $v in $all {\n  .c-#{$k} {\n    v: $v;\n    w: b.double($v);\n  }\n}\n", ""),
     ] {
-        assert_eq!(edits(modules, file, from, to), None, "{from} {to}");
+        assert_eq!(edits(modules, file, from, to), [None; 2], "{from} {to}");
     }
     let old: &[(&str, &str)] = &[
         (
@@ -1338,12 +1362,57 @@ fn compiles_again_after_an_edit() {
         ("_c.scss", "e: 1", "e: 3"),
         ("_c.scss", ".d { @include m }", ".d { @include m; }\n"),
         ("_c.scss", "@mixin m { e: 2 }\n", ""),
+        ("a.scss", "@import 'c';\n", ""),
+        ("a.scss", "@import 'c';\n", "@import 'c';\n@import 'c';\n"),
+        ("_b.scss", "$b: $a", "@import 'x.css';\n$b: $a"),
+        ("_b.scss", ".b {", "/* c */ .b {"),
     ] {
-        assert_eq!(edits(old, file, from, to), None, "{from} {to}");
+        assert_eq!(edits(old, file, from, to), [None; 2], "{from} {to}");
+    }
+    // An error starts from nothing, but the edit after it does not.
+    for (files, file, from, to) in [
+        (old, "_c.scss", ".c {", ".c "),
+        (old, "_c.scss", "e: 2", "e: 2; @error 'no';"),
+        (old, "_c.scss", ".c {", ".c#{'%%'} {"),
+        (old, "_b.scss", "twice($x)", "other($x) { @return 1 } @function twice()"),
+        (modules, "_b.scss", "$twice: $size * 2;", ""),
+        (modules, "_c.scss", "@use 'b';", "@use 'none';"),
+        (modules, "_c.scss", "@use 'b';", ""),
+        (modules, "a.scss", "@extend %p", "@extend %q"),
+        (modules, "a.scss", "$size: 3px", "$none: 3px"),
+    ] {
+        assert_eq!(edits(files, file, from, to), [Some("an error"), None], "{from} {to}");
+    }
+    // Files that come and go.
+    assert_eq!(edited(modules, &[("_b.scss", None)]), [Some("an error"), None]);
+    assert_eq!(edited(modules, &[("b.scss", Some("a { b: c }"))]), [Some("an error"), None]);
+    let more: &[(&str, &str)] = &[
+        ("a.scss", "@use 'x/b';\n@import 'c';\nd { e: b.$a }"),
+        ("x/_index.scss", ""),
+        ("x/b/_index.scss", "$a: 1"),
+        ("_c.scss", "f { g: h }"),
+    ];
+    for new in [("x/_b.scss", "$a: 2;\nb { c: $a }"), ("_c.import.scss", "i { j: k }"), ("unused.scss", "l { m: n }")] {
+        assert_eq!(edited(more, &[(new.0, Some(new.1))]), [None; 2], "{new:?}");
+    }
+    let indented: &[(&str, &str)] = &[
+        (
+            "a.sass",
+            "@use 'b' as *\n\n$x: 1px\n.a\n  b: $x\n\n  .c\n    d: $y\n@if $x == 1px\n  .e\n    f: g\n@else\n  .h\n    i: j\n\n.k\n  @extend .a\n",
+        ),
+        ("_b.sass", "$y: 2px\n=m\n  n: $y\n.o\n  +m"),
+    ];
+    for (file, from, to) in [
+        ("a.sass", "$x: 1px", "$x: 2px"),
+        ("a.sass", "  b: $x\n", "  b: $x + 1\n  bb: 1\n"),
+        ("a.sass", ".k\n", ".l\n  m: n\n.k\n"),
+        ("a.sass", "@else\n  .h\n    i: j\n", ""),
+        ("a.sass", "  @extend .a\n", "  @extend .a\n.p\n  q: r"),
+        ("_b.sass", "  +m", "  +m\n  p: q\n"),
+        ("_b.sass", "$y: 2px", "$y: 3px"),
+    ] {
+        assert_eq!(edits(indented, file, from, to), [None; 2], "{from} {to}");
     }
     // These start from nothing, and still give the same.
-    edits(old, "_c.scss", ".c {", ".c ");
     edits(old, "_b.scss", "twice($x)", "abs($x)");
-    edits(modules, "_c.scss", "@use 'b';", "@use 'b' as *;");
-    edits(modules, "a.scss", "$size: 3px", "$size: 4px");
 }

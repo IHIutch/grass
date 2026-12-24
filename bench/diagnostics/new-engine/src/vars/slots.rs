@@ -54,6 +54,16 @@ impl Slots {
         Slots { names, globals: room(), order: room(), ..Slots::default() }
     }
 
+    /// Empties all of them.
+    pub fn start_over(&mut self) {
+        for global in &mut self.globals {
+            (global.value, global.held, global.origin) = (V::Undef, false, NONE);
+        }
+        self.functions.fill(NONE);
+        self.mixins.fill(NONE);
+        self.order.clear();
+    }
+
     // ---- names ----------------------------------------------------------
 
     /// The slot of a name. A new name gets a new slot.

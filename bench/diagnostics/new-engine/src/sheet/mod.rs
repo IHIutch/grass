@@ -30,7 +30,8 @@ pub use map::Map;
 use media::{Media, MediaTable};
 use modules::{Modules, Part};
 use out::{Kind, Out, ROOT};
-pub use pieces::{Before, Chain, Piece, Printed};
+use pieces::Piece;
+pub use pieces::Printed;
 use sel::{Allow, Sels};
 pub use sel::{Bogus, BogusPart, Born, Written, find_name};
 
@@ -69,14 +70,14 @@ pub struct Sheet {
     pub stop: Option<Step>,
     /// Whether the file that runs is plain CSS.
     pub plain: bool,
-    /// All that was printed, or the parts of it that still count.
-    pieces: Vec<Piece>,
+    /// What was printed so far, unless that is everything there is, and where
+    /// the piece of the running statement starts.
+    pieces: Option<Vec<Piece>>,
+    since: (u32, u32),
     /// Rules that got another selector at the end, and the one before that.
     changed: Vec<(u32, u32)>,
-    /// Whether something looked at the `@extend`s so far.
+    /// Whether something looked at what other statements printed or extended.
     pub looked: bool,
-    /// The modules whose CSS a mixin printed again.
-    pub copied: Vec<u32>,
 }
 
 impl Sheet {
@@ -91,10 +92,10 @@ impl Sheet {
             outside: Vec::with_capacity(16),
             stop: None,
             plain: false,
-            pieces: Vec::new(),
+            pieces: None,
+            since: (0, 0),
             changed: Vec::new(),
             looked: false,
-            copied: Vec::new(),
         }
     }
 
@@ -130,7 +131,8 @@ impl Sheet {
         let mut all = self.modules.combined(&self.out, 0);
         if !self.extends.is_empty() {
             let graph = self.modules.graph(std::mem::take(&mut all.users_first));
-            let changed = self.extends.run(v, &mut self.sels, &self.out, &self.pieces, &graph, NONE)?.0;
+            let pieces = self.counting();
+            let changed = self.extends.run(v, &mut self.sels, &self.out, &pieces, &graph, NONE)?.0;
             self.changed = self.out.change(&changed);
         }
         print::print(v, &self.sels, &self.media, &self.out, &all.nodes, sources)
@@ -216,7 +218,8 @@ impl Sheet {
     pub fn bogus_parts(&mut self, v: &mut Values, rule: u32) -> R<Vec<BogusPart>> {
         self.looked = true;
         let graph = self.modules.so_far();
-        let (changed, mut born) = self.extends.run(v, &mut self.sels, &self.out, &[], &graph, rule)?;
+        let pieces = self.counting();
+        let (changed, mut born) = self.extends.run(v, &mut self.sels, &self.out, &pieces, &graph, rule)?;
         let sel = self.out.selector(rule, &changed);
         if born.is_empty() {
             born = self.extends.born(v, &mut self.sels, &self.out, rule)?;
@@ -428,7 +431,8 @@ impl Sheet {
         // An `@extend` may have revealed a rule by now.
         self.looked = true;
         let graph = self.modules.so_far();
-        let changed = self.extends.run(v, &mut self.sels, &self.out, &[], &graph, NONE)?.0;
+        let pieces = self.counting();
+        let changed = self.extends.run(v, &mut self.sels, &self.out, &pieces, &graph, NONE)?.0;
         Ok(self.shows_after(node, &|n| !self.sels.sel_invisible(self.out.selector(n, &changed))))
     }
 
@@ -528,13 +532,8 @@ impl Sheet {
             self.out.add(self.at.parent, Kind::Import, text, 0, span);
             return;
         }
-        let here = self.modules.takes_import(self.out.last_child(root));
-        let node = if here {
-            self.out.add(root, Kind::Import, text, 0, span)
-        } else {
-            self.out.add_aside(root, Kind::Import, text, 0, span)
-        };
-        self.modules.import(node, !here);
+        let node = self.out.add_aside(root, Kind::Import, text, 0, span);
+        self.place_import(root, node);
     }
 
     pub fn extend(&mut self, v: &mut Values, text: u32, optional: bool, span: Span) -> R<()> {
@@ -579,10 +578,15 @@ impl Sheet {
 
     // ---- modules --------------------------------------------------------
 
-    /// What is printed until `leave_module` belongs to the next module.
-    pub fn enter_module(&mut self) {
-        let root = self.out.root();
-        self.modules.enter(root);
+    /// What is printed until `leave_module` belongs to this module.
+    pub fn enter_module(&mut self, module: u32) {
+        let at = self.out.nodes.len() as u32;
+        let root = match self.modules.root_of(module) {
+            Some(root) => root,
+            None => self.out.root(),
+        };
+        self.out.take_children(root);
+        self.modules.enter(module, root, at);
         self.enter(Place::at(root));
     }
 

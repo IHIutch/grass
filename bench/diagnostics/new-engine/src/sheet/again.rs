@@ -12,7 +12,7 @@ impl Sheet {
     /// that is in the braces of `font: { ... }`.
     pub fn print_module(&mut self, v: &mut Values, module: u32, within: bool) -> R<()> {
         let all = self.modules.combined(&self.out, module);
-        self.copied.extend(all.users_first.iter().map(|&m| m as u32));
+        self.looked = true;
         self.print_combined(v, all, within)
     }
 
@@ -32,18 +32,11 @@ impl Sheet {
             Kind::Text | Kind::Comment | Kind::AtLeaf => self.at.parent,
             Kind::Import => {
                 let root = self.modules.root();
-                if self.at.parent != root {
-                    self.at.parent
-                } else {
-                    let here = self.modules.takes_import(self.out.last_child(root));
-                    if here {
-                        self.out.move_to(root, node);
-                    } else {
-                        self.out.set_aside(root, node);
-                    }
-                    self.modules.import(node, !here);
+                if self.at.parent == root {
+                    self.place_import(root, node);
                     return Ok(());
                 }
+                self.at.parent
             }
             Kind::Media => {
                 let merged = match self.at.media {
@@ -73,7 +66,8 @@ impl Sheet {
         let mut changed = Changed::default();
         if all.extends {
             let graph = self.modules.graph(all.users_first);
-            changed = self.extends.run(v, &mut self.sels, &self.out, &[], &graph, NONE)?.0;
+            let pieces = self.counting();
+            changed = self.extends.run(v, &mut self.sels, &self.out, &pieces, &graph, NONE)?.0;
         }
         all.nodes.into_iter().try_for_each(|node| self.again(v, node, &changed))
     }

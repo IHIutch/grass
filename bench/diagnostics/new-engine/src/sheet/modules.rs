@@ -70,8 +70,6 @@ pub struct Modules {
     top: Top,
     /// Modules that wait while another one loads, and their roots.
     waiting: Vec<(u32, Top)>,
-    /// Whether there was an import at a root.
-    imports: bool,
 }
 
 /// CSS that is ready to print: nodes, and the modules they come from as
@@ -86,7 +84,15 @@ impl Modules {
     /// With the module of the entry file, which is module 0.
     pub fn new() -> Self {
         let all = vec![Module::new(ROOT)];
-        Modules { all, now: 0, marks: vec![(0, 0)], top: Top::new(ROOT), waiting: Vec::new(), imports: false }
+        Modules { all, now: 0, marks: vec![(0, 0)], top: Top::new(ROOT), waiting: Vec::new() }
+    }
+
+    /// The module of the entry file starts again. The next output node is `at`.
+    pub fn start_over(&mut self, at: u32) {
+        self.all[0] = Module::new(ROOT);
+        (self.now, self.top) = (0, Top::new(ROOT));
+        self.waiting.clear();
+        self.mark(at, 0);
     }
 
     pub fn now(&self) -> u32 {
@@ -98,33 +104,24 @@ impl Modules {
         self.top.root
     }
 
-    /// Whether an import waits for its place.
-    pub fn has_late(&self) -> bool {
-        !self.top.late.is_empty()
+    /// The imports that wait for their place.
+    pub fn late(&self) -> &[u32] {
+        &self.top.late
     }
 
-    /// Whether there was any import at a root.
-    pub fn has_imports(&self) -> bool {
-        self.imports
+    /// The root of a module that ran in an earlier compile.
+    pub fn root_of(&self, module: u32) -> Option<u32> {
+        self.all.get(module as usize).map(|m| m.root)
     }
 
-    /// A statement of `module` runs again and prints to `root`.
-    pub fn go_to(&mut self, module: u32, root: u32) {
-        self.now = module;
-        self.top = Top::new(root);
-        self.mark(root, module);
-    }
-
-    /// The module of the entry file ends.
-    pub fn back_to_start(&mut self) {
-        (self.now, self.top) = (0, Top::new(ROOT));
-    }
-
-    /// Starts the next module, which prints to this root.
-    pub fn enter(&mut self, root: u32) {
-        let module = self.all.len() as u32;
-        self.all.push(Module::new(root));
-        self.mark(root, module);
+    /// Starts a module, which prints to this root. The next output node is `at`.
+    pub fn enter(&mut self, module: u32, root: u32, at: u32) {
+        if module as usize == self.all.len() {
+            self.all.push(Module::new(root));
+        } else {
+            self.all[module as usize] = Module::new(root);
+        }
+        self.mark(at, module);
         let top = std::mem::replace(&mut self.top, Top::new(root));
         self.waiting.push((std::mem::replace(&mut self.now, module), top));
     }
@@ -174,7 +171,8 @@ impl Modules {
         if !self.all[module as usize].prints {
             return;
         }
-        self.all[self.now as usize].comments.push((module, out.take_children(root)));
+        self.all[self.now as usize].comments.push((module, out.children(root).collect()));
+        out.take_children(root);
         self.top.front = NONE;
     }
 
@@ -206,7 +204,6 @@ impl Modules {
 
     /// Notes an import at the root. A late one has no place in the tree yet.
     pub fn import(&mut self, node: u32, late: bool) {
-        self.imports = true;
         if late {
             self.top.late.push(node);
         } else {
@@ -217,7 +214,11 @@ impl Modules {
     // ---- putting them together ------------------------------------------
 
     fn mark(&mut self, at: u32, module: u32) {
-        self.marks.push((at, module));
+        match self.marks.last_mut() {
+            // Nothing was printed in between.
+            Some(last) if last.0 == at => last.1 = module,
+            _ => self.marks.push((at, module)),
+        }
     }
 
     /// Ends the module of the entry file.

@@ -20,7 +20,7 @@ pub(super) struct Indent {
     /// How deep the next one is and where its text starts, once known.
     next: Option<(usize, usize)>,
     /// Whether the file is indented with spaces, once known.
-    spaces: Option<bool>,
+    pub spaces: Option<bool>,
     /// Whether the last block that ended had nothing in it.
     pub empty: bool,
 }
@@ -135,8 +135,13 @@ impl<'a> Parser<'_, 'a> {
             return self.err_at("Indenting at the beginning of the document is illegal.", line, first);
         }
         self.at = first;
-        while self.at < self.s.len() {
+        let mark = self.tmp.len();
+        while self.at < self.s.len().min(self.stop) {
+            let start = self.at;
             self.line_statement()?;
+            if self.ends.is_some() {
+                self.ends_here(start, mark);
+            }
             self.read_indentation()?;
         }
         Ok(())

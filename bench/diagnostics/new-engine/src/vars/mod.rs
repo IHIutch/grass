@@ -6,15 +6,19 @@
 //! every read and every write has to pass through here. `slots` finds and
 //! holds, `modules` knows who sees what, `results` remembers.
 
+mod links;
 mod modules;
 mod recorder;
 mod results;
 mod slots;
 
 use crate::values::*;
-pub use modules::{Config, Current, Forward, Given, NsRef, Used, VARIABLE};
+pub use links::Keeper;
+use links::{Links, is_built_in};
+pub use modules::{Config, Current, Forward, Given, Namespaces, NsRef, Used, VARIABLE};
 use modules::{Env, Merged, Module, Shown, UNKNOWN, Waiting};
-pub use recorder::{Note, Record, Recorder};
+pub use recorder::Record;
+use recorder::Recorder;
 use results::Results;
 pub use results::Running;
 pub use slots::Member;
@@ -31,6 +35,7 @@ pub struct Vars {
     pub forgets: Vec<(u32, u32)>,
     results: Results,
     pub recorder: Recorder,
+    pub links: Links,
     all: Vec<Module>,
     /// The modules by the string id of their path.
     by_path: Table<u32, u32>,
@@ -105,6 +110,7 @@ impl Vars {
     /// The slot that `variable` reads.
     pub fn holder(&mut self, v: &Values, slot: u32) -> u32 {
         if self.slots.value(slot).is_undef() && self.any_stars {
+            self.recorder.note(&self.slots, slot);
             return self.star_slot(v, slot).ok().flatten().unwrap_or(slot);
         }
         slot
@@ -112,18 +118,73 @@ impl Vars {
 
     pub fn set(&mut self, slot: u32, value: V) {
         self.results.impure();
-        self.recorder.write(slot);
+        if self.recorder.on {
+            self.note_write(slot);
+        }
         self.slots.set(slot, value);
     }
 
-    /// The value of a slot for the recorder itself.
-    pub fn value(&self, slot: u32) -> V {
-        self.slots.value(slot)
+    /// A variable is about to get a value while someone records.
+    fn note_write(&mut self, slot: u32) {
+        self.recorder.write(slot);
+        if self.slots.value(slot).is_undef() && self.is_done(slot) {
+            // From now on the name may mean something else to others.
+            self.recorder.lost = Some("a variable that a module gets after it ran");
+        }
     }
 
-    /// Whether a note is still right.
-    pub fn holds(&self, note: &Note) -> bool {
-        self.recorder.holds(&self.slots, note)
+    // ---- compiles after an edit -----------------------------------------
+
+    /// Before the program runs again.
+    pub fn start_over(&mut self) {
+        self.slots.start_over();
+        self.results.start_over();
+        self.links.start_over();
+        self.unload();
+    }
+
+    /// Starts to record a statement.
+    pub fn start_record(&mut self) {
+        self.recorder.start(self.links.hides, self.links.pass);
+    }
+
+    pub fn end_record(&mut self) -> Record {
+        let mut record = std::mem::take(&mut self.recorder.record);
+        for (slot, value, origin) in &mut record.writes {
+            (*value, *origin) = (self.slots.value(*slot), self.slots.origin(*slot));
+        }
+        record
+    }
+
+    /// Whether a statement with this record would do the same now.
+    pub fn holds(&self, v: &Values, record: &Record) -> bool {
+        let moved = |what: u32| self.links.moved.get(&what).is_some_and(|&pass| pass > record.pass);
+        let config = self.has_config() || !record.taken.is_empty();
+        !record.vague
+            && record.hides == self.links.hides
+            && (self.links.settled || record.notes.is_empty())
+            && record.notes.iter().all(|n| self.recorder.holds(&self.slots, n))
+            && (!config || self.gives_same(v, record))
+            && (self.links.moved.is_empty()
+                || !record.notes.iter().any(|n| moved(n.what)) && !record.writes.iter().any(|w| moved(w.0)))
+    }
+
+    /// Does what that statement did.
+    pub fn repeat(&mut self, record: &mut Record) {
+        record.pass = self.links.pass;
+        if !record.taken.is_empty() {
+            self.take_again(&record.taken);
+        }
+        for &(slot, value, origin) in &record.writes {
+            self.restore(slot, value, origin);
+        }
+        for &(member, slot, id) in &record.defines {
+            self.slots.define(member, slot, id);
+            self.forget_results_with(member);
+            if self.links.is_hiding(member, slot) {
+                self.links.hide(slot, id);
+            }
+        }
     }
 
     /// Gives a variable the value that a statement gave it before.
@@ -132,27 +193,11 @@ impl Vars {
         self.slots.set_origin(slot, origin);
     }
 
-    /// Takes a variable away, before the program starts again.
-    pub fn reset(&mut self, slot: u32) {
-        self.restore(slot, V::Undef, NONE);
-    }
-
-    /// The same for functions and mixins.
-    pub fn restore_callable(&mut self, member: Member, slot: u32, id: u32) {
-        self.slots.define(member, slot, id);
-        self.forget_results_with(member);
-    }
-
     fn forget_results_with(&mut self, member: Member) {
         match member {
             Member::Function => self.results.forget(),
             _ => self.results.forget_mixins(),
         }
-    }
-
-    /// Whether everything is in one module.
-    pub fn is_simple(&self) -> bool {
-        self.all.len() == 1 && !self.any_stars
     }
 
     /// Where the value of a variable was written, if that is tracked.
@@ -218,9 +263,8 @@ impl Vars {
 
     #[inline(never)]
     fn note_callable(&mut self, member: Member, sym: u32, slot: u32) {
-        let own = crate::values::builtins::BUILTINS.len() as u32 + FIRST_NAME;
-        // An edit of a function with such a name starts from nothing.
-        if member == Member::Function && sym < own {
+        if member == Member::Function && is_built_in(sym) {
+            // See `Links::hides`.
             return;
         }
         let what = slot | if member == Member::Function { recorder::FUNCTION } else { recorder::MIXIN };
@@ -239,7 +283,10 @@ impl Vars {
         self.capture()?;
         self.results.impure();
         if self.recorder.on {
-            self.recorder.defines.push((member, slot, id));
+            self.recorder.record.defines.push((member, slot, id));
+            if built_in {
+                self.links.hide(slot, id);
+            }
         }
         let asked = self.asked[usize::from(member == Member::Mixin)].get(slot as usize).is_some_and(|&asked| asked);
         if built_in || asked || self.slots.callable(member, slot) != NONE {
