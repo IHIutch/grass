@@ -382,7 +382,7 @@ impl<'a> Engine<'a> {
         }
         let mut config = Config::default();
         if u.with_len > 0 {
-            let mut values = Vec::with_capacity(u.with_len as usize);
+            let mut values = Vec::new();
             for i in 0..u.with_len {
                 values.push(self.given(u.with + i * WITH)?);
             }
@@ -923,11 +923,6 @@ impl<'a> Engine<'a> {
 
     #[inline(always)]
     fn text_as(&mut self, t: Tpl, what: As) -> R<u32> {
-        match self.ast.extra[t.start as usize..(t.start + t.len) as usize] {
-            [] => return Ok(0),
-            [only] if only & EXPR == 0 => return Ok(only),
-            _ => {}
-        }
         let mark = self.v.draft();
         self.append_template(t, what)?;
         Ok(self.v.intern_draft(mark))
@@ -1636,8 +1631,6 @@ impl<'a> Engine<'a> {
         let mut call = self.ast.calls[id as usize];
         if call.whose == Whose::Namespace {
             call.slot = self.named(call.slot, Kind::Function)?;
-            self.ast.calls[id as usize].slot = call.slot;
-            self.ast.calls[id as usize].whose = Whose::Global;
             call.whose = Whose::Global;
         }
         if call.slot == NONE {
@@ -1916,7 +1909,7 @@ impl<'a> Engine<'a> {
         }
         kind.check_count(args.len as usize)?;
         let legacy = if kind.legacy() { name } else { NONE };
-        let mut values = Vec::with_capacity(args.len as usize);
+        let mut values = Vec::new();
         for i in 0..args.len {
             let v = self.calc_operand(self.ast.extra[(args.start + i) as usize], legacy)?;
             let whole = kind == CalcKind::Pow || self.run.keep_calculations;

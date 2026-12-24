@@ -214,7 +214,7 @@ pub static BUILTINS: &[Builtin] = &[
     rest("zip", &[], 0, |e, a| {
         let lists: Vec<List> = a.iter().map(|&v| e.as_list(v)).collect();
         let n = lists.iter().map(|l| l.len).min().unwrap_or(0);
-        let mut rows = Vec::with_capacity(n as usize);
+        let mut rows = Vec::new();
         for i in 0..n as usize {
             let row: Vec<V> = lists.iter().map(|l| l.items()[i]).collect();
             rows.push(e.list(&row, Sep::Space, false));

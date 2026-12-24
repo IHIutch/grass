@@ -12,13 +12,10 @@ use std::rc::Rc;
 #[derive(Clone, Default)]
 pub struct FileTree {
     files: Table<String, Vec<u8>>,
-    /// Whether any file is only for `@import`.
-    import_only: bool,
 }
 
 impl FileTree {
     pub fn insert(&mut self, path: String, bytes: Vec<u8>) {
-        self.import_only |= path.contains(".import.");
         self.files.insert(path, bytes);
     }
 
@@ -52,7 +49,7 @@ impl FileTree {
         let at = path.rfind('/').map_or(0, |i| i + 1);
         let (dir, name) = path.split_at(at);
         let exact = [".scss", ".sass", ".css"].iter().any(|e| name.ends_with(e));
-        if import && self.import_only {
+        if import {
             let stem = if exact { name.rfind('.').unwrap() } else { name.len() };
             let found = self.resolve_partial(&format!("{dir}{}.import{}", &name[..stem], &name[stem..]), false)?;
             if found.is_some() {
@@ -321,10 +318,7 @@ pub(crate) struct Placer<'e, 'a> {
     pub files: Vec<u32>,
     /// Its number for each source, or NONE.
     numbers: Vec<u32>,
-    /// A line of one file, and one of the file before it: a value and the
-    /// place that uses it often take turns.
     now: Line<'e>,
-    before: Line<'e>,
 }
 
 /// A line of a file.
@@ -334,7 +328,6 @@ struct Line<'e> {
     at: Range<u32>,
     file: Range<u32>,
     text: &'e str,
-    ascii: bool,
     /// Where the lines of the file start.
     lines: &'e [u32],
     /// The number of the file and that of the line.
@@ -345,30 +338,21 @@ struct Line<'e> {
 impl<'e, 'a> Placer<'e, 'a> {
     pub fn new(sources: &'e Sources<'a>) -> Self {
         let numbers = vec![u32::MAX; sources.all.len()];
-        Placer { sources, files: Vec::new(), numbers, now: Line::default(), before: Line::default() }
+        Placer { sources, files: Vec::new(), numbers, now: Line::default() }
     }
 
     /// The number of the file that holds an offset, its line and its column.
     #[inline]
     pub fn place(&mut self, offset: u32) -> [u32; 3] {
+        if !self.now.file.contains(&offset) {
+            self.open(offset);
+        }
         if !self.now.at.contains(&offset) {
-            if !self.now.file.contains(&offset) {
-                std::mem::swap(&mut self.now, &mut self.before);
-                if !self.now.file.contains(&offset) {
-                    self.open(offset);
-                }
-            }
-            if !self.now.at.contains(&offset) {
-                self.now.go_to(offset);
-            }
+            self.now.go_to(offset);
         }
         let line = &self.now;
-        let mut column = offset - line.at.start;
-        if !line.ascii {
-            column = width(&line.text[(line.at.start - line.file.start) as usize..(offset - line.file.start) as usize])
-                as u32;
-        }
-        [line.of, line.number, column]
+        let text = &line.text[(line.at.start - line.file.start) as usize..(offset - line.file.start) as usize];
+        [line.of, line.number, width(text) as u32]
     }
 
     /// Goes to the start of the file that holds an offset.
@@ -387,7 +371,6 @@ impl<'e, 'a> Placer<'e, 'a> {
             at: 0..0,
             file: source.start..source.start + source.text.len() as u32 + 1,
             text: source.text,
-            ascii: *source.ascii.get_or_init(|| source.text.is_ascii()),
             lines: source.lines.get_or_init(|| Lines::new(source.text).starts),
             of: self.numbers[i],
             number: 0,
@@ -410,7 +393,6 @@ impl Line<'_> {
 struct Source<'a> {
     /// Where its lines start, once a message needs that.
     lines: OnceCell<Rc<[u32]>>,
-    ascii: OnceCell<bool>,
     start: u32,
     /// String id of its path. Each module that loads a file has its own copy.
     path: u32,
@@ -421,7 +403,7 @@ impl<'a> Sources<'a> {
     /// Adds a file. Returns the offset where it starts.
     pub(crate) fn add(&mut self, path: u32, text: &'a str) -> u32 {
         let start = self.all.last().map_or(0, |s| s.start + s.text.len() as u32 + 1);
-        self.all.push(Source { lines: OnceCell::new(), ascii: OnceCell::new(), start, path, text });
+        self.all.push(Source { lines: OnceCell::new(), start, path, text });
         start
     }
 

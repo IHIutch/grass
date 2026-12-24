@@ -8,28 +8,23 @@ use crate::files::Sources;
 use crate::values::*;
 
 pub fn print(v: &Values, sels: &Sels, media: &MediaTable, out: &Out, sources: &Sources) -> R<(String, Option<Map>)> {
-    let short = out.short;
-    if let Some(from) = &out.map {
-        let marks = Vec::with_capacity(out.nodes.len() + from.marks.len());
-        Printer::<true> { v, sels, media, out, sources, from, marks, short }.print()
-    } else {
-        Printer::<false> { v, sels, media, out, sources, from: &Origins::default(), marks: Vec::new(), short }.print()
-    }
+    Printer { v, sels, media, out, sources, from: out.map.as_ref(), marks: Vec::new(), short: out.short }.print()
 }
 
-struct Printer<'e, 'a, const MAP: bool> {
+struct Printer<'e, 'a> {
     v: &'e Values<'a>,
     sels: &'e Sels,
     media: &'e MediaTable,
     out: &'e Out,
     sources: &'e Sources<'a>,
-    from: &'e Origins,
+    /// Where the nodes come from, for a source map.
+    from: Option<&'e Origins>,
     marks: Vec<Mark>,
     /// Whether the CSS is compressed.
     short: bool,
 }
 
-impl<const MAP: bool> Printer<'_, '_, MAP> {
+impl Printer<'_, '_> {
     fn print(mut self) -> R<(String, Option<Map>)> {
         let mut out = Vec::with_capacity(self.out.text.len() * 3 / 2 + 1024);
         let mut previous: Option<Node> = None;
@@ -74,7 +69,7 @@ impl<const MAP: bool> Printer<'_, '_, MAP> {
             (false, true) => ("\u{feff}", [0, 1]),
             (false, false) => ("@charset \"UTF-8\";\n", [1, 0]),
         };
-        let map = MAP.then(|| encode(&css, &self.marks, self.sources, skipped));
+        let map = self.from.map(|_| encode(&css, &self.marks, self.sources, skipped));
         Ok((format!("{charset}{css}"), map))
     }
 
@@ -114,7 +109,7 @@ impl<const MAP: bool> Printer<'_, '_, MAP> {
     /// What is written next comes from the offset `source`.
     #[inline(always)]
     fn mark(&mut self, out: &[u8], source: u32) {
-        if MAP {
+        if self.from.is_some() {
             self.marks.push(Mark { at: out.len() as u32, source });
         }
     }
@@ -122,13 +117,14 @@ impl<const MAP: bool> Printer<'_, '_, MAP> {
     /// The same for the declarations or the comment `n`, whose text begins at
     /// `start` here.
     fn mark_text(&mut self, out: &[u8], id: u32, n: &Node, start: usize) {
+        let Some(from) = self.from else { return };
         if n.kind == Kind::Comment {
             self.marks.push(Mark { at: start as u32, source: n.span.0 });
             map::mark_lines(&mut self.marks, out, start);
             return;
         }
-        let [first, end] = self.from.nodes[id as usize];
-        let inside = &self.from.marks[first as usize..end as usize];
+        let [first, end] = from.nodes[id as usize];
+        let inside = &from.marks[first as usize..end as usize];
         self.marks.extend(inside.iter().map(|m| Mark { at: m.at - n.a + start as u32, source: m.source }));
     }
 
@@ -141,9 +137,7 @@ impl<const MAP: bool> Printer<'_, '_, MAP> {
                     return error_at(e.message.clone(), e.marks.clone().expect("a place"));
                 }
                 out.extend_from_slice(&self.out.text[n.a as usize..n.b as usize]);
-                if MAP {
-                    self.mark_text(out, id, n, start);
-                }
+                self.mark_text(out, id, n, start);
                 return Ok(());
             }
             Kind::Comment => {
@@ -160,14 +154,12 @@ impl<const MAP: bool> Printer<'_, '_, MAP> {
                 } else {
                     out.extend_from_slice(text);
                 }
-                if MAP {
-                    self.mark_text(out, id, n, start);
-                }
+                self.mark_text(out, id, n, start);
                 return Ok(());
             }
             _ => indent(out, n.depth as usize),
         }
-        let [whole, value] = if MAP { self.from.nodes[id as usize] } else { [0; 2] };
+        let [whole, value] = self.from.map_or([0; 2], |from| from.nodes[id as usize]);
         self.mark(out, whole);
         let start = out.len();
         match n.kind {
@@ -191,7 +183,7 @@ impl<const MAP: bool> Printer<'_, '_, MAP> {
                 self.mark(out, value);
                 put(out, text.as_bytes());
             }
-            Kind::At | Kind::AtLeaf if MAP => {
+            Kind::At | Kind::AtLeaf if self.from.is_some() => {
                 let (name, rest) = self.v.text(n.a).split_once(' ').unwrap_or((self.v.text(n.a), ""));
                 put(out, name.as_bytes());
                 if !rest.is_empty() {
@@ -202,7 +194,7 @@ impl<const MAP: bool> Printer<'_, '_, MAP> {
             }
             _ => put(out, self.v.text(n.a).as_bytes()),
         }
-        if MAP {
+        if self.from.is_some() {
             map::mark_lines(&mut self.marks, out, start);
         }
         if n.kind.takes_semicolon() {

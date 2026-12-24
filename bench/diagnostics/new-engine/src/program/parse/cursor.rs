@@ -61,7 +61,7 @@ impl<'a> Parser<'_, 'a> {
                 if self.indent.line && is_newline(c) {
                     return Ok(());
                 }
-                self.at += 1 + spaces(&self.s[self.at + 1..]);
+                self.at += 1;
             } else if c == b'/' && matches!(self.peek_at(1), b'/' | b'*') {
                 if self.plain && self.peek_at(1) == b'/' {
                     return Ok(());
@@ -244,16 +244,4 @@ impl<'a> Parser<'_, 'a> {
 /// How many bytes of a name `s` starts with.
 pub fn name_len(s: &[u8]) -> usize {
     s.iter().take_while(|&&b| is_name(b)).count()
-}
-
-/// How many spaces `s` starts with, up to eight.
-#[inline]
-pub fn spaces(s: &[u8]) -> usize {
-    match s.get(..8) {
-        Some(word) => {
-            let x = u64::from_le_bytes(word.try_into().unwrap()) ^ 0x2020_2020_2020_2020;
-            x.trailing_zeros() as usize / 8
-        }
-        None => 0,
-    }
 }

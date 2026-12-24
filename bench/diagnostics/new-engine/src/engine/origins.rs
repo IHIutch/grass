@@ -49,7 +49,6 @@ impl Origins {
         std::mem::replace(&mut self.on, self.track == Track::All)
     }
 
-    /// The origin of what the call at `place` collects.
     /// The origin of what a place on the stack holds, or of a global variable.
     /// NONE if these are not tracked.
     pub fn of_local(&self, at: usize) -> u32 {

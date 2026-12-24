@@ -326,11 +326,9 @@ impl<'a> Values<'a> {
     /// Turns the text after `mark` into what an unquoted string prints.
     #[inline]
     pub fn draft_as_unquoted(&mut self, mark: usize, form: Form) {
-        if !plain_text(&self.scratch[mark..]) {
-            // SAFETY: only `str`s and ASCII are ever written.
-            let text = unsafe { String::from_utf8_unchecked(self.scratch.split_off(mark)) };
-            write_unquoted(&mut self.scratch, &text, form);
-        }
+        // SAFETY: only `str`s and ASCII are ever written.
+        let text = unsafe { String::from_utf8_unchecked(self.scratch.split_off(mark)) };
+        write_unquoted(&mut self.scratch, &text, form);
     }
 
     #[inline]
@@ -355,10 +353,7 @@ impl<'a> Values<'a> {
 
 /// Printable ASCII only, so it can be written as it is.
 pub fn plain_text(s: &[u8]) -> bool {
-    const ONES: u64 = 0x0101_0101_0101_0101;
-    let (words, rest) = s.as_chunks();
-    let plain = |x: u64| (x | x.wrapping_sub(0x20 * ONES)) & (0x80 * ONES) == 0;
-    words.iter().all(|&word| plain(u64::from_le_bytes(word))) && rest.iter().all(|b| (b' '..0x80).contains(b))
+    s.iter().all(|b| (b' '..0x80).contains(b))
 }
 
 pub fn write_unquoted(out: &mut Vec<u8>, s: &str, form: Form) {
@@ -437,12 +432,6 @@ fn is_private_use(c: char) -> bool {
 }
 
 pub fn write_quoted(out: &mut Vec<u8>, s: &str, form: Form) {
-    if s.bytes().all(|b| (b' '..0x7f).contains(&b) && b != b'"' && b != b'\\') {
-        out.push(b'"');
-        put(out, s.as_bytes());
-        out.push(b'"');
-        return;
-    }
     let quote = if s.contains('"') && !s.contains('\'') { '\'' } else { '"' };
     out.push(quote as u8);
     let mut chars = s.chars().peekable();

@@ -166,8 +166,6 @@ struct Extender<'e, 'a> {
     /// By `Cx::me`: where it was written, and the module for whose rules it
     /// was, or NONE. Trimming must keep those.
     born: Vec<(Born, u32)>,
-    /// By node, the selector of the rule as it was written.
-    written: Table<u32, Vec<Cx>>,
     /// Whether a simple selector of the table is extended.
     targets: Vec<bool>,
     /// The rules and extensions of the module at hand, and of the others.
@@ -235,7 +233,7 @@ fn size<T>(choices: &[Vec<T>]) -> usize {
 fn paths<T: Clone>(choices: &[Vec<T>]) -> Vec<Vec<T>> {
     let mut paths = vec![Vec::with_capacity(choices.len())];
     for choice in choices {
-        let mut next = Vec::with_capacity(paths.len() * choice.len());
+        let mut next = Vec::new();
         for option in choice {
             for path in &paths {
                 let mut path: Vec<T> = path.clone();
@@ -330,7 +328,6 @@ impl<'e, 'a> Extender<'e, 'a> {
             complexes: Lists::default(),
             facts: Vec::new(),
             born: Vec::new(),
-            written: Table::default(),
             targets: Vec::new(),
             module: 0,
             store: Store::default(),
@@ -549,9 +546,6 @@ impl<'e, 'a> Extender<'e, 'a> {
 
     /// The selector of the rule `node` before any `@extend`.
     fn written_at(&mut self, node: u32) -> R<Vec<Cx>> {
-        if let Some(known) = self.written.get(&node) {
-            return Ok(known.clone());
-        }
         let sel = self.out.nodes[node as usize].a;
         let list = match self.nested.binary_search_by_key(&node, |n| n.node) {
             Ok(i) => {
@@ -567,7 +561,6 @@ impl<'e, 'a> Extender<'e, 'a> {
             return unsupported("an @extend in a rule nested like this");
         }
         self.keep(&list);
-        self.written.insert(node, list.clone());
         Ok(list)
     }
 
@@ -1207,7 +1200,7 @@ impl<'e, 'a> Extender<'e, 'a> {
 
     fn extend_list(&mut self, list: &[Cx], new: &Sources, media: u32) -> R<Option<Vec<Cx>>> {
         let mut changed = false;
-        let mut all = Vec::with_capacity(list.len());
+        let mut all = Vec::new();
         for &complex in list {
             match self.extend_complex(complex, new, media)? {
                 Some(result) => {

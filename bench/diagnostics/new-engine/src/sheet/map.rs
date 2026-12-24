@@ -81,14 +81,11 @@ impl Encoder {
     /// one on the same line.
     #[inline]
     fn mapping(&mut self, comma: bool, now: [u32; 4]) {
+        if comma {
+            self.text.push(b',');
+        }
         const DIGITS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-        // A comma and four numbers of at most seven digits.
-        let mut digits = [b','; 32];
-        let mut len = usize::from(comma);
-        let mut push = |digit: u32| {
-            digits[len & 31] = DIGITS[digit as usize & 63];
-            len += 1;
-        };
+        let mut push = |digit: u32| self.text.push(DIGITS[digit as usize & 63]);
         for (last, now) in self.last.iter_mut().zip(now) {
             let difference = now as i32 - std::mem::replace(last, now) as i32;
             let mut rest = difference.unsigned_abs() << 1 | u32::from(difference < 0);
@@ -98,9 +95,5 @@ impl Encoder {
             }
             push(rest);
         }
-        // Copying a fixed length is quicker.
-        let end = self.text.len() + len;
-        self.text.extend_from_slice(&digits);
-        self.text.truncate(end);
     }
 }
