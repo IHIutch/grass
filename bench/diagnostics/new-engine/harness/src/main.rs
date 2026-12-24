@@ -352,7 +352,10 @@ fn main() {
                 }
                 all.sort_by(|a, b| a.0.total_cmp(&b.0));
                 let (time, cycles, count, faults) = all[all.len() / 2];
-                println!("{what} {time:.3} ms {cycles:.1} M cycles {count:.1} M instr {} faults {} us in the system", faults[0], faults[1]);
+                println!(
+                    "{what} {time:.3} ms {cycles:.1} M cycles {count:.1} M instr {} faults {} us in the system",
+                    faults[0], faults[1]
+                );
             };
             once("first", 0, 1);
             once("hot", 0, 40);

@@ -12,12 +12,30 @@ use std::rc::Rc;
 #[derive(Clone, Default)]
 pub struct FileTree {
     files: Table<String, Vec<u8>>,
+    /// Paths without the `_` and the ending of the file, and which of `ENDINGS`
+    /// there are.
+    stems: Table<String, u8>,
     import_only: bool,
+}
+
+/// What a URL leaves out, in the order in which Sass looks for it.
+const ENDINGS: [(&str, &str); 6] =
+    [("_", ".sass"), ("", ".sass"), ("_", ".scss"), ("", ".scss"), ("_", ".css"), ("", ".css")];
+
+/// A path before and after the start of the file name.
+fn split_name(path: &str) -> (&str, &str) {
+    path.split_at(path.rfind('/').map_or(0, |i| i + 1))
 }
 
 impl FileTree {
     pub fn insert(&mut self, path: String, bytes: Vec<u8>) {
         self.import_only |= path.contains(".import.");
+        let (dir, name) = split_name(&path);
+        for (i, (prefix, end)) in ENDINGS.iter().enumerate() {
+            if let Some(stem) = name.strip_prefix(prefix).and_then(|name| name.strip_suffix(end)) {
+                *self.stems.entry([dir, stem].concat()).or_default() |= 1 << i;
+            }
+        }
         self.files.insert(path, bytes);
     }
 
@@ -30,11 +48,11 @@ impl FileTree {
     }
 
     /// The file that `@import "url"` or `@use "url"` names, seen from a
-    /// directory.
+    /// directory, which `append` made.
     fn resolve_in(&self, dir: &str, url: &str, import: bool) -> R<Option<String>> {
         let mut path = String::with_capacity(dir.len() + url.len() + 8);
         if !url.starts_with('/') {
-            append(&mut path, dir);
+            path.push_str(dir);
         }
         append(&mut path, url);
         if let Some(found) = self.resolve_partial(&path, import)? {
@@ -48,8 +66,7 @@ impl FileTree {
     }
 
     fn resolve_partial(&self, path: &str, import: bool) -> R<Option<String>> {
-        let at = path.rfind('/').map_or(0, |i| i + 1);
-        let (dir, name) = path.split_at(at);
+        let (dir, name) = split_name(path);
         let exact = [".scss", ".sass", ".css"].iter().any(|e| name.ends_with(e));
         if import && self.import_only {
             let stem = if exact { name.rfind('.').unwrap() } else { name.len() };
@@ -58,21 +75,14 @@ impl FileTree {
                 return Ok(found);
             }
         }
-        let mut buf = String::with_capacity(path.len() + 8);
         let mut found: Vec<String> = Vec::new();
-        for ext in if exact { &[""][..] } else { &[".sass", ".scss", ".css"] } {
-            if *ext == ".css" && !found.is_empty() {
-                break;
-            }
-            for prefix in ["_", ""] {
-                buf.clear();
-                for part in [dir, prefix, name, ext] {
-                    buf.push_str(part);
-                }
-                if self.has(&buf) {
-                    found.push(buf.clone());
-                }
-            }
+        if exact {
+            found.extend(["_", ""].map(|prefix| [dir, prefix, name].concat()).into_iter().filter(|p| self.has(p)));
+        } else if let Some(&some) = self.stems.get(path) {
+            // One in plain CSS only counts if there is no other.
+            let some = if some & 0b1111 != 0 { some & 0b1111 } else { some };
+            let all = ENDINGS.iter().enumerate().filter(|(i, _)| some & 1 << i != 0);
+            found.extend(all.map(|(_, (prefix, end))| [dir, prefix, name, end].concat()));
         }
         if found.len() > 1 {
             let files = found.join("\n  ");
@@ -80,6 +90,13 @@ impl FileTree {
         }
         Ok(found.pop())
     }
+}
+
+/// A path without anything that leads nowhere.
+fn normal(path: &str) -> String {
+    let mut out = String::new();
+    append(&mut out, path);
+    out
 }
 
 /// Goes from one path to another one.
@@ -105,7 +122,9 @@ fn append(path: &mut String, to: &str) {
 /// Where the files of a compile come from, and those it loaded.
 pub struct Files<'a> {
     tree: &'a FileTree,
-    load_paths: &'a [String],
+    load_paths: Vec<String>,
+    /// The file that last loaded another one, and its directory.
+    from: (u32, String),
     host: &'a Host<'a>,
     hosted: Vec<Hosted<'a>>,
     /// Files that were edited since, by path.
@@ -144,7 +163,9 @@ pub enum Syntax {
 
 impl<'a> Files<'a> {
     pub fn new(tree: &'a FileTree, load_paths: &'a [String], host: &'a Host<'a>) -> Self {
-        Files { tree, load_paths, host, hosted: Vec::new(), edited: Vec::new(), sources: Sources::default() }
+        let load_paths = load_paths.iter().map(|path| normal(path)).collect();
+        let from = (u32::MAX, String::new());
+        Files { tree, load_paths, from, host, hosted: Vec::new(), edited: Vec::new(), sources: Sources::default() }
     }
 
     pub fn has(&self, path: &str) -> bool {
@@ -164,12 +185,17 @@ impl<'a> Files<'a> {
                 return Ok(found);
             }
         } else if scheme.is_none() {
-            let dir = file.rfind('/').map_or("", |i| if i == 0 { "/" } else { &file[..i] });
+            if self.from.0 != from {
+                let dir = file.rfind('/').map_or("", |i| if i == 0 { "/" } else { &file[..i] });
+                // All others were found by a path that is normal.
+                let entry = self.sources.texts.first().is_none_or(|t| t.path == from);
+                self.from = (from, if entry { normal(dir) } else { dir.to_owned() });
+            }
             // An empty URL is that of the file itself.
             let found = if path.is_empty() {
                 self.tree.resolve_partial(file, import)
             } else {
-                self.tree.resolve_in(dir, &path, import)
+                self.tree.resolve_in(&self.from.1, &path, import)
             };
             if let Some(found) = found? {
                 return Ok(v.intern(&found));
