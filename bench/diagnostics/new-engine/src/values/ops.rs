@@ -20,6 +20,15 @@ pub enum Op {
     Ge,
     /// `=` between arguments, as in `alpha(opacity=50)`.
     Assign,
+    /// These don't always evaluate their right side.
+    And,
+    Or,
+}
+
+impl Op {
+    pub fn symbol(self) -> &'static str {
+        ["+", "-", "*", "/", "%", "==", "!=", "<", "<=", ">", ">=", "=", "and", "or"][self as usize]
+    }
 }
 
 #[inline]
@@ -57,8 +66,8 @@ impl<'a> Values<'a> {
         Ok(self.map(&entries))
     }
 
-    pub fn undefined_op(&self, op: &str, a: V, b: V) -> R<V> {
-        error(format!("Undefined operation \"{} {op} {}\".", self.show(a), self.show(b)))
+    pub fn undefined_op(&self, op: Op, a: V, b: V) -> R<V> {
+        error(format!("Undefined operation \"{} {op} {}\".", self.show(a), self.show(b), op = op.symbol()))
     }
 
     /// Converts `b` to the unit of `a`. Returns the result's unit and `b`.
@@ -110,7 +119,7 @@ impl<'a> Values<'a> {
                 Op::Div => self.num_mul((u1, x), (u2, y), true),
                 Op::Eq => V::Bool(self.eq(a, b)),
                 Op::Ne => V::Bool(!self.eq(a, b)),
-                Op::Assign => return self.joined(a, "=", b),
+                Op::Assign => return self.joined(a, op, b),
                 _ => {
                     let (unit, y) = self.coerce((u1, x), (u2, y))?;
                     match op {
@@ -130,7 +139,6 @@ impl<'a> Values<'a> {
             Op::Ne => Ok(V::Bool(!self.eq(a, b))),
             Op::Add => self.add(a, b),
             Op::Sub | Op::Div => {
-                let symbol = if op == Op::Sub { "-" } else { "/" };
                 let strict = |v: V| matches!(v.k(), K::Num(..) | K::Color(_));
                 let calc = |v: V| matches!(v.k(), K::Calc(_));
                 let module = |v: V| matches!(v.k(), K::Module(..));
@@ -139,25 +147,20 @@ impl<'a> Values<'a> {
                     || op == Op::Sub && (calc(a) || calc(b))
                     || module(b)
                 {
-                    return self.undefined_op(symbol, a, b);
+                    return self.undefined_op(op, a, b);
                 }
-                self.joined(written, symbol, b)
+                self.joined(written, op, b)
             }
-            Op::Assign => self.joined(a, "=", b),
-            Op::Mul => self.undefined_op("*", a, b),
-            Op::Mod => self.undefined_op("%", a, b),
-            Op::Lt => self.undefined_op("<", a, b),
-            Op::Le => self.undefined_op("<=", a, b),
-            Op::Gt => self.undefined_op(">", a, b),
-            Op::Ge => self.undefined_op(">=", a, b),
+            Op::Assign => self.joined(a, op, b),
+            _ => self.undefined_op(op, a, b),
         }
     }
 
     /// Both values as CSS with a symbol between them.
-    fn joined(&mut self, a: V, symbol: &str, b: V) -> R<V> {
+    fn joined(&mut self, a: V, op: Op, b: V) -> R<V> {
         let mut out = Vec::new();
         self.write(&mut out, a, Form::Css, true)?;
-        put(&mut out, symbol.as_bytes());
+        put(&mut out, op.symbol().as_bytes());
         self.write(&mut out, b, Form::Css, true)?;
         let text = String::from_utf8(out).unwrap();
         Ok(self.str(false, &text))
@@ -166,7 +169,7 @@ impl<'a> Values<'a> {
     pub fn add(&mut self, a: V, b: V) -> R<V> {
         let strict = |v: V| matches!(v.k(), K::Num(..) | K::Color(_) | K::Calc(_));
         if strict(a) && strict(b) || matches!(a.k(), K::Module(..)) {
-            return self.undefined_op("+", a, b);
+            return self.undefined_op(Op::Add, a, b);
         }
         let quoted = match (a.k(), b.k()) {
             (K::Str(q, _), _) => q,

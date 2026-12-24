@@ -112,8 +112,7 @@ impl<'a> Values<'a> {
 
     /// An operation that stays one.
     pub fn calc_operation(&mut self, op: u8, left: V, right: V) -> V {
-        self.calc_ops.push(CalcOp { op, left, right });
-        V::CalcOp(self.calc_ops.len() as u32 - 1)
+        V::CalcOp(store(&mut self.calc_ops, CalcOp { op, left, right }))
     }
 
     /// Rejects numbers whose units can never combine, such as `1px + 1s`.

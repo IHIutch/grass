@@ -210,8 +210,7 @@ impl MediaTable {
             None => Some(alone),
             Some((NONE, _)) => None,
             Some((list, sources)) => {
-                self.sources.push(sources);
-                Some(Media { list, sources: self.sources.len() as u32 - 1, block: outer.block })
+                Some(Media { list, sources: store(&mut self.sources, sources), block: outer.block })
             }
         })
     }

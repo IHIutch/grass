@@ -273,8 +273,8 @@ impl<'a> Parser<'_, 'a> {
         };
         let line = self.s[..start].iter().rposition(|&b| is_newline(b)).map_or(0, |i| i + 1);
         let text = self.tpl_of(parts);
-        self.ast.comments.push(Comment { text, column: (start - line) as u32, span: self.span(start, end) });
-        Ok(Stmt::Comment(self.ast.comments.len() as u32 - 1))
+        let c = Comment { text, column: (start - line) as u32, span: self.span(start, end) };
+        Ok(Stmt::Comment(store(&mut self.ast.comments, c)))
     }
 
     /// The rest of a line of a comment. Returns whether the comment ends there.

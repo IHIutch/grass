@@ -1548,8 +1548,7 @@ impl<'a> Engine<'a> {
             return NONE;
         }
         let Run { base, content, outer, .. } = self.run;
-        self.run.contents.push(Content { block, base, outer: content, sees: self.vars.current, around: outer });
-        self.run.contents.len() as u32 - 1
+        store(&mut self.run.contents, Content { block, base, outer: content, sees: self.vars.current, around: outer })
     }
 
     /// Runs a mixin that was entered, whose arguments sit at `base`.

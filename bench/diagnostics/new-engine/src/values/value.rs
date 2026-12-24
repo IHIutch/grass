@@ -327,8 +327,7 @@ impl<'a> Values<'a> {
     /// The value of a division that remembers its operands.
     #[inline(always)]
     pub fn slash(&mut self, slash: SlashNum) -> V {
-        self.slashes.push(slash);
-        V::Slash(self.slashes.len() as u32 - 1)
+        V::Slash(store(&mut self.slashes, slash))
     }
 
     /// What it was divided from.
@@ -389,8 +388,7 @@ impl<'a> Values<'a> {
     }
 
     fn push_list(&mut self, list: List) -> V {
-        self.lists.push(list);
-        V::List(self.lists.len() as u32 - 1)
+        V::List(store(&mut self.lists, list))
     }
 
     pub fn list_push(&mut self, list: List, item: V, sep: Sep) -> V {
@@ -400,8 +398,7 @@ impl<'a> Values<'a> {
 
     pub fn map(&mut self, entries: &[MapEntry]) -> V {
         let ptr = self.grown(std::ptr::NonNull::dangling().as_ptr(), 0, entries);
-        self.maps.push(Map { ptr, len: entries.len() as u32 });
-        V::Map(self.maps.len() as u32 - 1)
+        V::Map(store(&mut self.maps, Map { ptr, len: entries.len() as u32 }))
     }
 
     #[inline]
@@ -439,8 +436,7 @@ impl<'a> Values<'a> {
                 }
             }
         }
-        self.maps.push(out);
-        V::Map(self.maps.len() as u32 - 1)
+        V::Map(store(&mut self.maps, out))
     }
 
     pub fn entry(&self, key: V, value: V) -> MapEntry {
@@ -482,8 +478,7 @@ impl<'a> Values<'a> {
 
     pub fn new_calc(&mut self, name: u32, args: &[V]) -> V {
         let args = self.temp_list(args, Sep::Comma).items();
-        self.calcs.push(Calc { name, args });
-        V::Calc(self.calcs.len() as u32 - 1)
+        V::Calc(store(&mut self.calcs, Calc { name, args }))
     }
 
     /// The name and the arguments of a calculation.
@@ -714,10 +709,8 @@ impl<'a> Values<'a> {
     pub fn color(&mut self, c: Color) -> V {
         let [x, y, z] = c.ch.map(f64::to_bits);
         let kind = (c.space as u64) << 40 | u64::from(c.missing) << 32 | u64::from(c.format);
-        let id = *self.color_ids.entry([x, y, z, c.alpha.to_bits(), kind]).or_insert_with(|| {
-            self.colors.push(c);
-            self.colors.len() as u32 - 1
-        });
+        let id =
+            *self.color_ids.entry([x, y, z, c.alpha.to_bits(), kind]).or_insert_with(|| store(&mut self.colors, c));
         V::Color(id)
     }
 

@@ -159,6 +159,13 @@ pub fn unsupported<T>(what: impl Into<String>) -> R<T> {
     Err(Box::new(Error { message: what.into(), unsupported: true, ..Error::default() }))
 }
 
+/// Adds an item to a list and returns its index.
+#[inline(always)]
+pub fn store<T>(list: &mut Vec<T>, item: T) -> u32 {
+    list.push(item);
+    list.len() as u32 - 1
+}
+
 /// `noun` for `count` of them.
 pub fn plural(noun: &str, count: usize) -> String {
     if count == 1 { noun.to_owned() } else { format!("{noun}s") }

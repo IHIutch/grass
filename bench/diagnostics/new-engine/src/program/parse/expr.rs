@@ -220,8 +220,7 @@ impl<'a> Parser<'_, 'a> {
     }
 
     pub(super) fn lit(&mut self, v: V) -> u32 {
-        self.ast.lits.push(v);
-        let id = self.ast.lits.len() as u32 - 1;
+        let id = store(&mut self.ast.lits, v);
         self.push(Expr::Lit(id))
     }
 
@@ -277,8 +276,8 @@ impl<'a> Parser<'_, 'a> {
 
     fn list(&mut self, items: Vec<u32>, sep: Sep, brackets: bool) -> u32 {
         let t = self.tpl_of(items);
-        self.ast.lists.push(ListExpr { start: t.start, len: t.len, sep, brackets });
-        self.push(Expr::List(self.ast.lists.len() as u32 - 1))
+        let list = store(&mut self.ast.lists, ListExpr { start: t.start, len: t.len, sep, brackets });
+        self.push(Expr::List(list))
     }
 
     /// Fails because a string has no end.
@@ -348,33 +347,34 @@ impl<'a> Parser<'_, 'a> {
             let (after, left_end) = (self.at, self.operand_end);
             self.ws()?;
             let spaced = self.at > after;
-            let (level, len) = match self.peek() {
-                b'=' if self.peek_at(1) == b'=' => (4, 2),
-                b'!' if self.peek_at(1) == b'=' => (4, 2),
-                b'<' | b'>' if within != Within::Media => (5, 1 + usize::from(self.peek_at(1) == b'=')),
-                b'+' => (6, 1),
-                b'-' => {
-                    let next = self.peek_at(1);
-                    let number = next.is_ascii_digit() || next == b'.';
-                    if number && spaced || self.starts_interp_ident() { (0, 0) } else { (6, 1) }
-                }
-                b'*' | b'/' => (7, 1),
-                b'%' if self.nothing_after(1)? => (0, 0),
-                b'%' => (7, 1),
-                b'a' | b'o' if self.plain => (0, 0),
-                b'a' => self.word_len("and").map_or((0, 0), |len| (3, len)),
-                b'o' => self.word_len("or").map_or((0, 0), |len| (2, len)),
-                b'=' if within == Within::Argument => (1, 1),
-                b'=' if within != Within::Media => return self.err_at("expected \"=\".", self.at + 1, self.at + 1),
-                _ => (0, 0),
+            use Op::*;
+            let next = self.peek_at(1);
+            let orders = within != Within::Media;
+            let (level, len, op) = match self.peek() {
+                b'=' if next == b'=' => (4, 2, Eq),
+                b'!' if next == b'=' => (4, 2, Ne),
+                b'<' if orders && next == b'=' => (5, 2, Le),
+                b'<' if orders => (5, 1, Lt),
+                b'>' if orders && next == b'=' => (5, 2, Ge),
+                b'>' if orders => (5, 1, Gt),
+                b'+' => (6, 1, Add),
+                b'-' if (next.is_ascii_digit() || next == b'.') && spaced || self.starts_interp_ident() => (0, 0, Sub),
+                b'-' => (6, 1, Sub),
+                b'*' => (7, 1, Mul),
+                b'/' => (7, 1, Div),
+                b'%' if !self.nothing_after(1)? => (7, 1, Mod),
+                b'a' if !self.plain => self.word_len("and").map_or((0, 0, And), |len| (3, len, And)),
+                b'o' if !self.plain => self.word_len("or").map_or((0, 0, Or), |len| (2, len, Or)),
+                b'=' if within == Within::Argument => (1, 1, Assign),
+                b'=' if orders => return self.err_at("expected \"=\".", self.at + 1, self.at + 1),
+                _ => (0, 0, Assign),
             };
             if level <= min {
                 // The space before `-` matters to whoever looks at it next.
                 self.at = after;
                 return Ok(left);
             }
-            let op = self.peek();
-            if self.plain && !matches!((op, level), (_, 1) | (b'+' | b'-' | b'*' | b'/', _)) {
+            if self.plain && !matches!(op, Assign | Add | Sub | Mul | Div) {
                 return self.err_at("Operators aren't allowed in plain CSS.", self.at, self.at + len);
             }
             self.at += len;
@@ -384,11 +384,11 @@ impl<'a> Parser<'_, 'a> {
             let right = self.binary(level, within)?;
             self.operators += 1;
             let right_slash = self.slash_operand(right);
-            let slash = op == b'/' && left_slash && right_slash;
+            let slash = op == Div && left_slash && right_slash;
             left = if slash && !self.in_parens && !self.only_divides(left) && !self.only_divides(right) {
                 self.push(Expr::Slash(left, right))
             } else {
-                if op != b'/' {
+                if op != Div {
                     self.no_slash(left);
                 } else if self.in_parens && slash {
                     self.paren_slashes += 1;
@@ -397,21 +397,11 @@ impl<'a> Parser<'_, 'a> {
                 if matches!(self.s[right_start - 1], b'+' | b'-') {
                     self.strict_unary(op, left, right, left_end, start);
                 }
-                self.push(match (op, len) {
-                    (b'a', _) => Expr::And(left, right),
-                    (b'o', _) => Expr::Or(left, right),
-                    (b'=', 1) => Expr::Bin(Op::Assign, left, right),
-                    (b'=', _) => Expr::Bin(Op::Eq, left, right),
-                    (b'!', _) => Expr::Bin(Op::Ne, left, right),
-                    (b'<', 1) => Expr::Bin(Op::Lt, left, right),
-                    (b'<', _) => Expr::Bin(Op::Le, left, right),
-                    (b'>', 1) => Expr::Bin(Op::Gt, left, right),
-                    (b'>', _) => Expr::Bin(Op::Ge, left, right),
-                    (b'+', _) => Expr::Bin(Op::Add, left, right),
-                    (b'-', _) => Expr::Bin(Op::Sub, left, right),
-                    (b'*', _) => Expr::Bin(Op::Mul, left, right),
-                    (b'%', _) => Expr::Bin(Op::Mod, left, right),
-                    _ => Expr::Div(left, right),
+                self.push(match op {
+                    And => Expr::And(left, right),
+                    Or => Expr::Or(left, right),
+                    Div => Expr::Div(left, right),
+                    _ => Expr::Bin(op, left, right),
                 })
             };
             self.is_at(left, start, self.operand_end);
@@ -419,7 +409,7 @@ impl<'a> Parser<'_, 'a> {
             if tight {
                 self.ast.tight.push(left);
             }
-            if self.plain && level > 5 && op != b'/' {
+            if self.plain && level > 5 && op != Div {
                 left = self.not_css(left);
             }
         }
@@ -449,10 +439,10 @@ impl<'a> Parser<'_, 'a> {
     /// Warns about `left -right`. The left side ends at `left_end` and all of it
     /// starts at `start`.
     #[cold]
-    fn strict_unary(&mut self, op: u8, left: u32, right: u32, left_end: usize, start: usize) {
+    fn strict_unary(&mut self, op: Op, left: u32, right: u32, left_end: usize, start: usize) {
         if is_space(self.s[left_end]) {
             let (left, right) = (self.ast.outer_span(left), self.ast.outer_span(right));
-            let what = What::Unary(left, if op == b'+' { "+" } else { "-" }, right);
+            let what = What::Unary(left, if op == Op::Add { "+" } else { "-" }, right);
             self.notice(Deprecation::StrictUnary, start, self.operand_end, what);
         }
     }
@@ -556,8 +546,7 @@ impl<'a> Parser<'_, 'a> {
     fn bracketed(&mut self) -> R<u32> {
         self.at += 1;
         self.ws()?;
-        if self.peek() == b']' {
-            self.at += 1;
+        if self.take(b']') {
             return Ok(self.list(Vec::new(), Sep::Undecided, true));
         }
         let inner = self.expression()?;
@@ -613,8 +602,7 @@ impl<'a> Parser<'_, 'a> {
         }
         let n = self.src[start..self.at].trim_start_matches('+').parse().unwrap();
         let mut unit = 0;
-        if self.peek() == b'%' {
-            self.at += 1;
+        if self.take(b'%') {
             unit = PERCENT;
         } else if self.starts_ident() && !self.s[self.at..].starts_with(b"--") {
             // A unit stops before `-` and a digit, as in `1px-2px`.
@@ -671,8 +659,7 @@ impl<'a> Parser<'_, 'a> {
             return self.err_from("Expected at most 6 digits.", start);
         }
         if !open {
-            if self.peek() == b'-' {
-                self.at += 1;
+            if self.take(b'-') {
                 let from = self.at;
                 match digits(self) {
                     0 => return self.err("Expected hex digit."),
@@ -793,8 +780,7 @@ impl<'a> Parser<'_, 'a> {
         self.expect(b'(')?;
         let was = std::mem::replace(&mut self.in_parens, true);
         self.ws()?;
-        if self.peek() == b')' {
-            self.at += 1;
+        if self.take(b')') {
             self.in_parens = was;
             return Ok(self.list(Vec::new(), Sep::Undecided, false));
         }
@@ -834,10 +820,9 @@ impl<'a> Parser<'_, 'a> {
             self.ws()?;
             let value = self.space_expression()?;
             pairs.extend([key, value]);
-            if self.peek() != b',' {
+            if !self.take(b',') {
                 break;
             }
-            self.at += 1;
             self.ws()?;
             if !self.starts_expression() {
                 break;
@@ -896,9 +881,7 @@ impl<'a> Parser<'_, 'a> {
             return self.err_from("Interpolation isn't allowed in namespaces.", start);
         }
         if self.peek() == b'(' {
-            let was_calc = std::mem::replace(&mut self.in_calc, false);
-            let args = self.arguments(false)?;
-            self.in_calc = was_calc;
+            let args = self.arguments(false, false)?;
             return Ok(self.css_call(name, args));
         }
         Ok(self.push(Expr::Text(false, name)))
@@ -921,8 +904,7 @@ impl<'a> Parser<'_, 'a> {
     pub(super) fn namespaced(&mut self, ns: u32, start: usize) -> R<u32> {
         let builtin = self.namespace(ns).flatten();
         self.at += 1;
-        if self.peek() == b'$' {
-            self.at += 1;
+        if self.take(b'$') {
             let name = self.ident()?;
             self.public(name, start)?;
             let sym = self.v.symbol(name);
@@ -938,9 +920,7 @@ impl<'a> Parser<'_, 'a> {
         let name = self.ident()?;
         self.public(name, start)?;
         let sym = self.v.symbol(name);
-        let was_calc = std::mem::replace(&mut self.in_calc, false);
-        let args = self.arguments(false)?;
-        self.in_calc = was_calc;
+        let args = self.arguments(false, false)?;
         if let Some(function) = builtin.and_then(|module| builtin_function(module, self.v.text(sym))) {
             let target = behaves_as(function);
             let sym = self.v.intern_static(target);
@@ -991,8 +971,7 @@ impl<'a> Parser<'_, 'a> {
 
     pub(super) fn push_chain(&mut self, slots: &[u32], global: u32) -> u32 {
         let slots = self.tpl(slots);
-        self.ast.chains.push(Chain { slots, global });
-        self.ast.chains.len() as u32 - 1
+        store(&mut self.ast.chains, Chain { slots, global })
     }
 
     /// Notes the local variables, functions and mixins that a call may ask for
@@ -1068,9 +1047,7 @@ impl<'a> Parser<'_, 'a> {
             return self.with_line(false, |p| p.if_function(start));
         }
         let calc = is_calc_name(lower) || matches!(lower, "min" | "max" | "round" | "abs");
-        let was_calc = std::mem::replace(&mut self.in_calc, calc);
-        let args = self.arguments(lower == "var")?;
-        self.in_calc = was_calc;
+        let args = self.arguments(calc, lower == "var")?;
         let name = self.v.intern_static(text);
         if text.starts_with("--") {
             // No stylesheet can define it.
@@ -1107,7 +1084,7 @@ impl<'a> Parser<'_, 'a> {
     /// Sass's `if()`, which starts at `start`. If it doesn't parse as a call,
     /// it has the form that CSS has too.
     fn if_function(&mut self, start: usize) -> R<u32> {
-        let args = match self.attempt(|p| p.arguments(false)) {
+        let args = match self.attempt(|p| p.arguments(p.in_calc, false)) {
             Ok(args) => args,
             Err(error) => {
                 return self.if_branches().map_err(|other| if error.unsupported { error } else { other });
@@ -1147,10 +1124,9 @@ impl<'a> Parser<'_, 'a> {
             self.expect(b':')?;
             self.ws()?;
             branches.extend([condition, self.expression()?]);
-            if self.peek() != b';' {
+            if !self.take(b';') {
                 break;
             }
-            self.at += 1;
             self.ws()?;
         }
         self.expect(b')')?;
@@ -1236,8 +1212,7 @@ impl<'a> Parser<'_, 'a> {
     /// One condition without `not`, `and` or `or`.
     fn if_group(&mut self) -> R<(u32, bool)> {
         let start = self.at;
-        if self.peek() == b'(' {
-            self.at += 1;
+        if self.take(b'(') {
             self.ws()?;
             let of = self.if_condition()?.0;
             self.expect(b')')?;
@@ -1470,9 +1445,12 @@ impl<'a> Parser<'_, 'a> {
         Ok(self.function("url", self.at - 3)? | EXPR)
     }
 
-    /// The second argument of `var()` may be empty.
-    pub(super) fn arguments(&mut self, var: bool) -> R<Args> {
-        self.with_line(false, |p| p.arguments_in_parens(var))
+    /// Those of a calculation, or of `var()`, whose second one may be empty.
+    pub(super) fn arguments(&mut self, calc: bool, var: bool) -> R<Args> {
+        let was_calc = std::mem::replace(&mut self.in_calc, calc);
+        let args = self.with_line(false, |p| p.arguments_in_parens(var))?;
+        self.in_calc = was_calc;
+        Ok(args)
     }
 
     fn arguments_in_parens(&mut self, var: bool) -> R<Args> {
@@ -1491,8 +1469,7 @@ impl<'a> Parser<'_, 'a> {
                 let name = self.ident()?;
                 let end = self.at;
                 self.ws()?;
-                if self.peek() == b':' {
-                    self.at += 1;
+                if self.take(b':') {
                     self.ws()?;
                     let sym = self.v.symbol(name);
                     if named.chunks(2).any(|p: &[u32]| p[0] == sym) {
@@ -1505,10 +1482,9 @@ impl<'a> Parser<'_, 'a> {
                         self.after_rest(text, "named argument", self.span(back, self.at), rest);
                     }
                     named.extend([sym, e]);
-                    if self.peek() != b',' {
+                    if !self.take(b',') {
                         break;
                     }
-                    self.at += 1;
                     continue;
                 }
                 self.at = back;
@@ -1521,8 +1497,7 @@ impl<'a> Parser<'_, 'a> {
                     rest = e;
                 } else {
                     keyword_rest = e;
-                    if self.peek() == b',' {
-                        self.at += 1;
+                    if self.take(b',') {
                         self.ws()?;
                     }
                     break;
@@ -1538,10 +1513,9 @@ impl<'a> Parser<'_, 'a> {
                     self.after_rest(text, "positional argument", self.ast.outer_span(e), rest);
                 }
             }
-            if self.peek() != b',' {
+            if !self.take(b',') {
                 break;
             }
-            self.at += 1;
             if var && positional.len() == 1 && rest == NONE {
                 self.ws()?;
                 if self.peek() == b')' {
@@ -1584,8 +1558,7 @@ impl<'a> Parser<'_, 'a> {
     }
 
     pub(super) fn ns_ref(&mut self, ns: u32, sym: u32) -> u32 {
-        self.ast.ns_refs.push(NsRef { env: self.env, ns, sym });
-        self.ast.ns_refs.len() as u32 - 1
+        store(&mut self.ast.ns_refs, NsRef { env: self.env, ns, sym })
     }
 
     pub(super) fn call_to(&self, name: u32, sym: u32, slot: u32, args: Args) -> Call {
@@ -1607,8 +1580,7 @@ impl<'a> Parser<'_, 'a> {
     }
 
     pub(super) fn push_call(&mut self, call: Call) -> u32 {
-        self.ast.calls.push(call);
-        self.ast.calls.len() as u32 - 1
+        store(&mut self.ast.calls, call)
     }
 }
 

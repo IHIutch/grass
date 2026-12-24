@@ -257,8 +257,7 @@ impl Vars {
 
     /// Makes an environment for code of `module`, such as a file it imports.
     pub fn new_env(&mut self, module: u32) -> u32 {
-        self.envs.push(Env { module, ..Env::default() });
-        self.envs.len() as u32 - 1
+        store(&mut self.envs, Env { module, ..Env::default() })
     }
 
     pub fn module_of(&self, env: u32) -> u32 {
@@ -604,8 +603,7 @@ impl Vars {
         let unsettled = self.forwarded(module).unsettled || self.replaces(v, module);
         let env = self.current.env as usize;
         let to = &mut self.envs[env];
-        to.rules.push(rule.at);
-        let by = to.rules.len() as u32 - 1;
+        let by = store(&mut to.rules, rule.at);
         to.unsettled |= unsettled;
         let Forward { prefix, names, show, hide, .. } = rule;
         to.sources.push(Source { module, prefix, names: names.to_vec(), show, hide });

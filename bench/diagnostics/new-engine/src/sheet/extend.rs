@@ -433,8 +433,7 @@ impl<'e, 'a> Extender<'e, 'a> {
 
     /// A new place for a simple selector of the table.
     fn place(&mut self, id: u32, inner: Vec<Cx>) -> u32 {
-        self.places.push(Spot { id, simple: self.sels.simple_at(id), inner });
-        self.places.len() as u32 - 1
+        store(&mut self.places, Spot { id, simple: self.sels.simple_at(id), inner })
     }
 
     /// The simple selector `s` with another argument.
@@ -445,8 +444,7 @@ impl<'e, 'a> Extender<'e, 'a> {
     }
 
     fn new_me(&mut self, born: Born) -> u32 {
-        self.born.push((born, NONE));
-        self.born.len() as u32 - 1
+        store(&mut self.born, (born, NONE))
     }
 
     /// The next number for a complex selector made from `of`.
@@ -1529,8 +1527,7 @@ impl<'e, 'a> Extender<'e, 'a> {
         self.step = Some(Step::Rule(node));
         let selector = self.written_at(node)?;
         let media = self.out.media(node).map_or(NONE, |n| n.a);
-        self.store.rules.push(Rule { node, selector, media, changed: false });
-        let rule = self.store.rules.len() as u32 - 1;
+        let rule = store(&mut self.store.rules, Rule { node, selector, media, changed: false });
         let new = std::mem::take(&mut self.store.extensions);
         let extended = self.extend_rules(&[rule], &new);
         self.store.extensions = new;
@@ -1573,10 +1570,7 @@ impl<'e, 'a> Extender<'e, 'a> {
         let origin = match (old.origin, new.origin) {
             (one, NONE) | (NONE, one) => one,
             (one, other) if one == other => one,
-            pair => {
-                self.origins.push(pair);
-                self.origins.len() as u32 - 1
-            }
+            pair => store(&mut self.origins, pair),
         };
         let media = if old.media == NONE { new.media } else { old.media };
         Ok(Ext { media, optional: true, origin, ..old })
@@ -1595,8 +1589,7 @@ impl<'e, 'a> Extender<'e, 'a> {
         if optional {
             return NONE;
         }
-        self.origins.push((NONE, by));
-        self.origins.len() as u32 - 1
+        store(&mut self.origins, (NONE, by))
     }
 
     /// The single rules behind the extensions of a target.

@@ -292,8 +292,10 @@ impl<'a> Parser<'_, 'a> {
                     }
                     let global = self.vars.slot(self.module, Member::Var, sym);
                     let slots = self.tpl(&slots);
-                    self.ast.sights.push(Sight { slots: slots.start, len: slots.len, global });
-                    names.extend([sym, self.ast.sights.len() as u32 - 1]);
+                    names.extend([
+                        sym,
+                        store(&mut self.ast.sights, Sight { slots: slots.start, len: slots.len, global }),
+                    ]);
                 }
                 let names = self.tpl(&names);
                 self.ast.in_sight[at] = (call, names.start, names.len);
@@ -482,8 +484,7 @@ impl<'a> Parser<'_, 'a> {
         self.part(&mut parts, from, self.at);
         let text = self.tpl_of(parts);
         let c = Comment { text, column: (start - line) as u32, span: self.span(start, self.at) };
-        self.ast.comments.push(c);
-        Ok(Stmt::Comment(self.ast.comments.len() as u32 - 1))
+        Ok(Stmt::Comment(store(&mut self.ast.comments, c)))
     }
 
     pub(super) fn style_rule(&mut self) -> R<Stmt> {
@@ -601,8 +602,7 @@ impl<'a> Parser<'_, 'a> {
             self.is_at(value, from, self.at);
             let span = self.span(self.at, self.at);
             self.end_of(if custom { "custom property" } else { "@function result" })?;
-            self.ast.decls.push(Decl { name, value, span });
-            return Ok(Stmt::CustomDecl(self.ast.decls.len() as u32 - 1));
+            return Ok(Stmt::CustomDecl(store(&mut self.ast.decls, Decl { name, value, span })));
         }
         // `a:hover {` against `color:red;`: look for what ends the statement.
         let unclear = self.starts_interp_ident();
@@ -616,8 +616,7 @@ impl<'a> Parser<'_, 'a> {
             value = self.expression()?;
         }
         let span = self.span(self.at, self.at);
-        self.ast.decls.push(Decl { name, value, span });
-        let decl = self.ast.decls.len() as u32 - 1;
+        let decl = store(&mut self.ast.decls, Decl { name, value, span });
         if self.at_nested()? {
             let was = std::mem::replace(&mut self.in_declaration, true);
             let body = self.block(false)?;
@@ -850,8 +849,7 @@ impl<'a> Parser<'_, 'a> {
     }
 
     fn set_sight(&mut self, set: SetSight) -> Stmt {
-        self.ast.set_sights.push(set);
-        Stmt::SetSight(self.ast.set_sights.len() as u32 - 1)
+        Stmt::SetSight(store(&mut self.ast.set_sights, set))
     }
 
     /// The variables that a name may mean here, as an index into `sights`.
@@ -898,43 +896,19 @@ impl<'a> Parser<'_, 'a> {
         if self.plain && self.css_at_rule(name, rule)? {
             return Ok(());
         }
-        if self.kind == In::Function
-            && !matches!(name, "return" | "if" | "else" | "each" | "for" | "while" | "warn" | "error" | "debug")
-        {
+        let runs = matches!(name, "if" | "else" | "each" | "for" | "while" | "warn" | "error" | "debug");
+        let loads = matches!(name, "use" | "forward");
+        if self.kind == In::Function && !runs && name != "return" {
             return self.disallowed(rule);
         }
-        if !matches!(name, "use" | "forward" | "charset") {
+        if !loads && name != "charset" {
             self.seen_non_use = true;
         }
-        if matches!(name, "use" | "forward") && !self.at_file_top() {
-            return self.disallowed(rule);
-        }
-        if self.in_declaration
-            && !matches!(
-                name,
-                "if" | "else" | "each" | "for" | "while" | "warn" | "error" | "debug" | "include" | "content"
-            )
-        {
+        if loads && !self.at_file_top() || self.in_declaration && !runs && !matches!(name, "include" | "content") {
             return self.disallowed(rule);
         }
         // After these, the rest may start on another line.
-        if matches!(
-            name,
-            "include"
-                | "if"
-                | "each"
-                | "for"
-                | "while"
-                | "return"
-                | "warn"
-                | "error"
-                | "debug"
-                | "mixin"
-                | "function"
-                | "extend"
-                | "use"
-                | "forward"
-        ) {
+        if runs && name != "else" || loads || matches!(name, "include" | "return" | "mixin" | "function" | "extend") {
             self.ws_all()?;
         } else {
             self.ws()?;
@@ -976,7 +950,7 @@ impl<'a> Parser<'_, 'a> {
                     return self.err_at("@content is only allowed within mixin declarations.", rule, end);
                 }
                 self.has_content = true;
-                let args = if self.peek() == b'(' { self.arguments(false)? } else { NO_ARGS };
+                let args = if self.peek() == b'(' { self.arguments(false, false)? } else { NO_ARGS };
                 self.ws()?;
                 let end = self.at;
                 self.end_of("@content rule")?;
@@ -1073,8 +1047,8 @@ impl<'a> Parser<'_, 'a> {
         } else {
             self.end_statement()?;
         }
-        self.ast.at_rules.push(AtRule { name, value, body, span });
-        self.add(Stmt::At(self.ast.at_rules.len() as u32 - 1), rule);
+        let at = store(&mut self.ast.at_rules, AtRule { name, value, body, span });
+        self.add(Stmt::At(at), rule);
         Ok(())
     }
 
@@ -1125,8 +1099,8 @@ impl<'a> Parser<'_, 'a> {
             let text = "@-moz-document is deprecated and support will be removed in Dart Sass 2.0.0.\n\nFor details, see https://sass-lang.com/d/moz-document.";
             self.notice(Deprecation::MozDocument, rule, self.at, What::Text(text));
         }
-        self.ast.at_rules.push(AtRule { name, value, body: Some(body), span });
-        self.add(Stmt::At(self.ast.at_rules.len() as u32 - 1), rule);
+        let at = store(&mut self.ast.at_rules, AtRule { name, value, body: Some(body), span });
+        self.add(Stmt::At(at), rule);
         Ok(())
     }
 
@@ -1150,8 +1124,7 @@ impl<'a> Parser<'_, 'a> {
         let name = self.ident()?;
         self.not_dashed(name, at)?;
         let (mut ns, mut sym) = (NONE, self.v.symbol(name));
-        if self.peek() == b'.' {
-            self.at += 1;
+        if self.take(b'.') {
             let at = self.at;
             let member = self.ident()?;
             self.public(member, at)?;
@@ -1159,7 +1132,7 @@ impl<'a> Parser<'_, 'a> {
             sym = self.v.symbol(member);
         }
         self.ws()?;
-        let args = if self.peek() == b'(' { self.arguments(false)? } else { NO_ARGS };
+        let args = if self.peek() == b'(' { self.arguments(false, false)? } else { NO_ARGS };
         let mut end = self.at;
         self.ws()?;
         let mut params = None;
@@ -1194,8 +1167,7 @@ impl<'a> Parser<'_, 'a> {
             decl.body = body;
             decl.slots = first;
             self.v.name_callable(decl.name);
-            self.ast.callables.push(decl);
-            content = self.ast.callables.len() as u32 - 1;
+            content = store(&mut self.ast.callables, decl);
         } else {
             self.end_statement()?;
         }
@@ -1224,48 +1196,43 @@ impl<'a> Parser<'_, 'a> {
     fn if_rule(&mut self) -> R<Stmt> {
         let depth = self.depth_of_line();
         let mut clauses = Vec::new();
-        let cond = self.expression()?;
-        let body = self.block(true)?;
-        clauses.extend([cond, body.start, body.len]);
-        while self.indent.on && self.else_at(depth)? {
+        let mut cond = self.expression()?;
+        loop {
+            let body = self.block(true)?;
+            clauses.extend([cond, body.start, body.len]);
+            if !if self.indent.on { self.else_at(depth)? } else { self.scan_else()? } {
+                break;
+            }
             self.ws()?;
-            let mut cond = NONE;
+            cond = NONE;
             if self.scan_word("if") {
                 self.ws_all()?;
                 cond = self.expression()?;
             }
-            let body = self.block(true)?;
-            clauses.extend([cond, body.start, body.len]);
         }
-        while !self.indent.on {
-            let back = self.at;
-            self.ws()?;
-            let rule = self.at;
-            if self.expect(b'@').is_err() {
-                self.at = back;
-                break;
+        let t = self.tpl(&clauses);
+        Ok(Stmt::If(t.start, t.len / 3))
+    }
+
+    /// Scans the `@else` that comes next in the SCSS syntax, if one does.
+    fn scan_else(&mut self) -> R<bool> {
+        let back = self.at;
+        self.ws()?;
+        let rule = self.at;
+        if self.take(b'@') {
+            if self.scan_exact("else") {
+                return Ok(true);
             }
-            if !self.scan_exact("else") {
-                if !self.scan_exact("elseif") {
-                    self.at = back;
-                    break;
-                }
+            if self.scan_exact("elseif") {
                 let text = "@elseif is deprecated and will not be supported in future Sass versions.\n\nRecommendation: \
                             @else if";
                 self.notice(Deprecation::Elseif, rule, self.at, What::Text(text));
                 self.at -= 2;
+                return Ok(true);
             }
-            self.ws()?;
-            let mut cond = NONE;
-            if self.scan_word("if") {
-                self.ws()?;
-                cond = self.expression()?;
-            }
-            let body = self.block(true)?;
-            clauses.extend([cond, body.start, body.len]);
         }
-        let t = self.tpl(&clauses);
-        Ok(Stmt::If(t.start, t.len / 3))
+        self.at = back;
+        Ok(false)
     }
 
     fn each(&mut self) -> R<Stmt> {
@@ -1276,18 +1243,16 @@ impl<'a> Parser<'_, 'a> {
             let name = self.ident()?;
             syms.push(self.v.symbol(name));
             self.ws_all()?;
-            if self.peek() != b',' {
+            if !self.take(b',') {
                 break;
             }
-            self.at += 1;
         }
         self.expect_word("in")?;
         self.ws_all()?;
         let list = self.expression()?;
         let (_, slots, body) = self.loop_scope(&syms, false)?;
         let vars = self.tpl(&slots);
-        self.ast.eaches.push(Each { vars: vars.start, vars_len: vars.len, list, body });
-        Ok(Stmt::Each(self.ast.eaches.len() as u32 - 1))
+        Ok(Stmt::Each(store(&mut self.ast.eaches, Each { vars: vars.start, vars_len: vars.len, list, body })))
     }
 
     fn for_rule(&mut self) -> R<Stmt> {
@@ -1305,8 +1270,7 @@ impl<'a> Parser<'_, 'a> {
         self.ws_all()?;
         let to = self.expression()?;
         let (_, slots, body) = self.loop_scope(&[sym], false)?;
-        self.ast.fors.push(For { slot: slots[0], from, to, inclusive, body });
-        Ok(Stmt::For(self.ast.fors.len() as u32 - 1))
+        Ok(Stmt::For(store(&mut self.ast.fors, For { slot: slots[0], from, to, inclusive, body })))
     }
 
     /// `($a, $b: 1, $rest...)`, declaring each parameter in this scope.
@@ -1330,8 +1294,7 @@ impl<'a> Parser<'_, 'a> {
             let sym = self.v.symbol(name);
             self.ws()?;
             let mut default = NONE;
-            if self.peek() == b':' {
-                self.at += 1;
+            if self.take(b':') {
                 self.ws()?;
                 default = self.space_expression()?;
             } else if self.peek() == b'.' {
@@ -1340,8 +1303,7 @@ impl<'a> Parser<'_, 'a> {
                 }
                 decl.rest = true;
                 self.ws()?;
-                if self.peek() == b',' {
-                    self.at += 1;
+                if self.take(b',') {
                     self.ws()?;
                 }
             }
@@ -1356,10 +1318,9 @@ impl<'a> Parser<'_, 'a> {
             }
             params.push(Param { sym, default });
             spans.push(span);
-            if self.peek() != b',' {
+            if !self.take(b',') {
                 break;
             }
-            self.at += 1;
         }
         self.expect(b')')?;
         decl.params_span = self.span(start, self.at);
@@ -1468,8 +1429,7 @@ impl<'a> Parser<'_, 'a> {
         decl.slots = std::mem::replace(&mut self.frame, outer).max;
         decl.body = body?;
         self.v.name_callable(decl.name);
-        self.ast.callables.push(decl);
-        let id = self.ast.callables.len() as u32 - 1;
+        let id = store(&mut self.ast.callables, decl);
         let module = self.module;
         let member = if mixin { Member::Mixin } else { Member::Function };
         if in_block {
@@ -1559,8 +1519,7 @@ impl<'a> Parser<'_, 'a> {
         if let Err(e) = self.inline_file(url, &mut file) {
             file.failed = Some(e);
         }
-        self.ast.inlines.push(file);
-        Stmt::Inline(self.ast.inlines.len() as u32 - 1)
+        Stmt::Inline(store(&mut self.ast.inlines, file))
     }
 
     fn inline_file(&mut self, url: u32, file: &mut Inline) -> R<()> {
@@ -1656,8 +1615,7 @@ impl<'a> Parser<'_, 'a> {
         self.ws()?;
         if self.scan_word("as") {
             self.ws_all()?;
-            if self.peek() == b'*' {
-                self.at += 1;
+            if self.take(b'*') {
                 name = NONE;
             } else {
                 let n = self.ident()?;
@@ -1695,8 +1653,10 @@ impl<'a> Parser<'_, 'a> {
             }
             self.namespaces.push((name, builtin, whole));
         }
-        self.ast.uses.push(Use { url, name, with, with_len, names: 0, names_len: 0, show: false, hide: false });
-        Ok(Stmt::Use(self.ast.uses.len() as u32 - 1))
+        Ok(Stmt::Use(store(
+            &mut self.ast.uses,
+            Use { url, name, with, with_len, names: 0, names_len: 0, show: false, hide: false },
+        )))
     }
 
     fn with_clause(&mut self, allow_default: bool) -> R<(u32, u32)> {
@@ -1741,10 +1701,9 @@ impl<'a> Parser<'_, 'a> {
                 }
                 let span = self.span(start, self.at);
                 items.extend([sym, e, u32::from(default), span.0, span.1]);
-                if self.peek() != b',' {
+                if !self.take(b',') {
                     break;
                 }
-                self.at += 1;
             }
             self.expect(b')')?;
         }
@@ -1779,10 +1738,9 @@ impl<'a> Parser<'_, 'a> {
                     let sym = self.v.symbol(n);
                     names.push(if variable { sym | VARIABLE } else { sym });
                     self.ws()?;
-                    if self.peek() != b',' {
+                    if !self.take(b',') {
                         break;
                     }
-                    self.at += 1;
                 }
                 break;
             }
@@ -1796,17 +1754,10 @@ impl<'a> Parser<'_, 'a> {
         if let Some(own) = &mut self.own {
             (own.user, own.forwards) = (true, true);
         }
-        self.ast.uses.push(Use {
-            url,
-            name: prefix,
-            with,
-            with_len,
-            names: names.start,
-            names_len: names.len,
-            show,
-            hide,
-        });
-        Ok(Stmt::Forward(self.ast.uses.len() as u32 - 1))
+        Ok(Stmt::Forward(store(
+            &mut self.ast.uses,
+            Use { url, name: prefix, with, with_len, names: names.start, names_len: names.len, show, hide },
+        )))
     }
 }
 

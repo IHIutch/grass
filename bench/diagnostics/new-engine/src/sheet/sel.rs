@@ -221,8 +221,7 @@ impl Sels {
                 }
             }
         }
-        self.lists.push(sel);
-        self.lists.len() as u32 - 1
+        store(&mut self.lists, sel)
     }
 
     /// Builds a list from complexes given as token vectors.

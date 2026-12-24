@@ -60,8 +60,7 @@ impl Origins {
     }
 
     pub fn of_place(&mut self, place: Span) -> u32 {
-        self.places.push(place);
-        PLACE | (self.places.len() as u32 - 1)
+        PLACE | (store(&mut self.places, place))
     }
 
     /// Notes one for a place in the stack.

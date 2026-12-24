@@ -41,12 +41,15 @@ impl<'a> Parser<'_, 'a> {
         let line = 1 + self.s[..self.at.min(self.s.len())].iter().filter(|&&b| b == b'\n').count();
         unsupported(format!("{message} (line {line})"))
     }
+    /// Scans a character.
+    #[inline]
+    pub(super) fn take(&mut self, c: u8) -> bool {
+        let found = self.peek() == c;
+        self.at += usize::from(found);
+        found
+    }
     pub(super) fn expect(&mut self, c: u8) -> R<()> {
-        if self.peek() != c {
-            return self.err(&format!("expected \"{}\".", c as char));
-        }
-        self.at += 1;
-        Ok(())
+        if self.take(c) { Ok(()) } else { self.err(&format!("expected \"{}\".", c as char)) }
     }
 
     /// Skips whitespace and comments.

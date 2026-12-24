@@ -166,8 +166,7 @@ impl<'a> Parser<'_, 'a> {
     fn media_comparison(&mut self, parts: &mut Vec<u32>) -> R<()> {
         let e = self.space_list(Within::Media)?;
         parts.push(e | EXPR);
-        if self.peek() == b':' {
-            self.at += 1;
+        if self.take(b':') {
             self.ws()?;
             self.word(parts, ": ");
             let e = self.expression()?;
@@ -183,9 +182,7 @@ impl<'a> Parser<'_, 'a> {
             }
             let from = self.at;
             self.at += 1;
-            if self.peek() == b'=' {
-                self.at += 1;
-            }
+            self.take(b'=');
             let op = format!(" {} ", &self.src[from..self.at]);
             parts.push(self.v.intern(&op));
             self.ws()?;
