@@ -468,6 +468,36 @@ impl Sheet {
         self.out.declaration(self.at.parent, name, colon, value, span);
     }
 
+    /// Whether `first_in` has to know.
+    pub fn watched(&self) -> bool {
+        self.out.watched
+    }
+
+    /// Where the output is, for `lines_since`.
+    pub fn lines(&self) -> (usize, usize, u32, u32, u32) {
+        let marks = self.out.map.as_ref().map_or(0, |map| map.marks.len());
+        let Out { nodes, invalid, text, .. } = &self.out;
+        (nodes.len(), invalid.len(), self.extends.len(), text.len() as u32, marks as u32)
+    }
+
+    /// The declarations printed since then. None if there was anything else.
+    pub fn lines_since(&self, before: (usize, usize, u32, u32, u32)) -> Option<Lines> {
+        let now = self.lines();
+        let (from, to) = (before.3, now.3);
+        if (now.1, now.2) != (before.1, before.2) {
+            return None;
+        }
+        self.out.lines(self.at.parent, before.0, (from, to), (before.4, now.4))
+    }
+
+    /// Prints them again.
+    pub fn repeat(&mut self, lines: Lines) {
+        if lines.text.0 < lines.text.1 {
+            self.at.parent = self.out.leaf_parent(self.at.parent);
+            self.out.repeat_lines(self.at.parent, lines);
+        }
+    }
+
     /// Notes that the declaration printed last has a value that CSS cannot hold.
     pub fn invalidate(&mut self, e: Box<Error>) {
         self.out.invalid.push((self.out.text.len() as u32, e));

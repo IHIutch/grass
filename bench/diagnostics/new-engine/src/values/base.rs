@@ -12,6 +12,18 @@ pub const NONE: u32 = u32::MAX;
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Span(pub u32, pub u32);
 
+/// Declarations that were printed one after another.
+#[derive(Clone, Copy)]
+pub struct Lines {
+    /// Where they are in the text of the output, and how deep.
+    pub text: (u32, u32),
+    pub depth: u16,
+    /// Where the last one was written.
+    pub span: Span,
+    /// Their marks for the source map.
+    pub marks: (u32, u32),
+}
+
 /// What a message points at.
 #[derive(Clone)]
 pub enum Place {

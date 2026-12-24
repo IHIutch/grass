@@ -336,6 +336,7 @@ impl<'a> Engine<'a> {
     /// Loads the module that `caller`, a function or mixin of `sass:meta`, wants.
     fn load_named(&mut self, url: V, with: V, caller: &'static str, at: Span) -> R<u32> {
         self.vars.recorder.solid = true;
+        self.vars.impure();
         let (_, url) = string(&self.v, url, "url")?;
         let url = url::normal(self.v.text(url))?;
         let url = self.v.intern(&url);

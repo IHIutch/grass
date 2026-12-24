@@ -1597,6 +1597,7 @@ impl<'e, 'a> Extender<'e, 'a> {
 
     /// Adds an extension. One of the same target that has this extender already
     /// is merged with it. Also returns whether there was none.
+    #[inline(always)]
     fn add(&mut self, target: u32, ext: Ext) -> R<(Ext, bool)> {
         let Store { extensions, targets, places, .. } = &mut self.store;
         let list = extensions.entry(target).or_default();

@@ -1147,6 +1147,7 @@ impl<'a> Engine<'a> {
     /// Runs a rule, which is the statement `i`.
     fn style_rule(&mut self, sel: Tpl, body: Block, span: Span, i: u32) -> R<()> {
         self.not_in_declaration("Style rules")?;
+        self.vars.impure();
         let text = self.name_of(sel)?;
         self.says_from(i, |_, _| 0);
         if matches!(self.ast.stmts[i as usize], Stmt::AtRoot(..)) {
@@ -1202,6 +1203,7 @@ impl<'a> Engine<'a> {
 
     fn media_rule(&mut self, query: Tpl, body: Block, span: Span, i: u32) -> R<()> {
         self.not_in_declaration("Media rules")?;
+        self.vars.impure();
         let text = self.name_of(query)?;
         self.says_from(i, |_, at| at);
         if self.clash.is_some() {
@@ -1551,10 +1553,36 @@ impl<'a> Engine<'a> {
         }
         let runs = Member::Callable(self.ast.callables[id as usize].name);
         let (base, _) = self.bind(id, &call.args, call.span, runs)?;
+        let Callable { params_len, rest, has_content, outer, .. } = self.ast.callables[id as usize];
+        if params_len == 0 && !rest && !has_content && outer == NONE && !self.origins.on {
+            return self.include_alone(id, base, call.span);
+        }
         let mark = self.run.contents.len();
         let content = self.pass_content(call.content);
         self.run_mixin(id, base, content, call.span)?;
         self.run.contents.truncate(mark);
+        Ok(())
+    }
+
+    /// Runs a mixin that gets nothing, or repeats what it printed before. Many
+    /// themes are such mixins.
+    fn include_alone(&mut self, id: u32, base: usize, at: Span) -> R<()> {
+        if !self.run.prefix.is_empty() || !self.sheet.takes_declarations() || self.sheet.watched() {
+            return self.run_mixin(id, base, NONE, at);
+        }
+        match self.vars.enter_mixin(id) {
+            Ok(printed) => {
+                self.sheet.repeat(printed);
+                self.run.frames.pop();
+            }
+            Err(None) => self.run_mixin(id, base, NONE, at)?,
+            Err(Some(call)) => {
+                let before = self.sheet.lines();
+                self.run_mixin(id, base, NONE, at)?;
+                let printed = self.sheet.lines_since(before);
+                self.vars.leave_mixin(call, printed);
+            }
+        }
         Ok(())
     }
 

@@ -137,8 +137,13 @@ impl Vars {
     /// The same for functions and mixins.
     pub fn restore_callable(&mut self, member: Member, slot: u32, id: u32) {
         self.slots.define(member, slot, id);
-        if member == Member::Function {
-            self.results.forget();
+        self.forget_results_with(member);
+    }
+
+    fn forget_results_with(&mut self, member: Member) {
+        match member {
+            Member::Function => self.results.forget(),
+            _ => self.results.forget_mixins(),
         }
     }
 
@@ -216,14 +221,13 @@ impl Vars {
 
     pub fn define(&mut self, member: Member, slot: u32, id: u32) -> R<()> {
         self.capture()?;
+        self.results.impure();
         if self.recorder.on {
             self.recorder.defines.push((member, slot, id));
         }
         self.slots.define(member, slot, id);
-        if member == Member::Function {
-            // Results may have used the old one.
-            self.results.forget();
-        }
+        // Results may have used the old one.
+        self.forget_results_with(member);
         Ok(())
     }
 
@@ -255,6 +259,15 @@ impl Vars {
 
     pub fn leave_function(&mut self, call: Running, result: V) {
         self.results.leave(&self.slots, &self.recorder, call, result);
+    }
+
+    /// The same for a mixin without parameters: what it prints.
+    pub fn enter_mixin(&mut self, mixin: u32) -> Result<Lines, Option<Running>> {
+        self.results.enter_mixin(&self.slots, &mut self.recorder, mixin)
+    }
+
+    pub fn leave_mixin(&mut self, call: Running, printed: Option<Lines>) {
+        self.results.leave_mixin(&self.slots, &self.recorder, call, printed);
     }
 
     // ---- modules --------------------------------------------------------

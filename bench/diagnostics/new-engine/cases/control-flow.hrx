@@ -1328,3 +1328,532 @@ Error: Mixins may not be declared in control directives.
   |            ^^^^^^^^^
   '
   input.scss 2:12  root stylesheet
+<===> mixin-that-prints-the-same-again-declarations/input.scss
+$color: red;
+@function twice($n) { @return $n * 2; }
+@mixin theme {
+  --color: #{$color};
+  --lines: {
+    a: b;
+      c: d;
+  };
+  width: twice(2px);
+}
+@mixin outer { @include theme; height: 1px; }
+:root { @include theme; }
+@media (min-width: 1px) { .a { x: y; @include theme; z: 1; @include theme; } }
+.b { @include outer; .c { @include outer; } @include outer; }
+$color: blue;
+.d { @include outer; @include theme; }
+@supports (a: b) { @media print { .e { @include outer; } } }
+@font-face { @include theme; }
+@keyframes k { from { @include theme; } }
+.f { @at-root { .g { @include theme; } } }
+<===> mixin-that-prints-the-same-again-declarations/output.css
+:root {
+  --color: red;
+  --lines: {
+    a: b;
+      c: d;
+  };
+  width: 4px;
+}
+
+@media (min-width: 1px) {
+  .a {
+    x: y;
+    --color: red;
+    --lines: {
+      a: b;
+        c: d;
+    };
+    width: 4px;
+    z: 1;
+    --color: red;
+    --lines: {
+      a: b;
+        c: d;
+    };
+    width: 4px;
+  }
+}
+.b {
+  --color: red;
+  --lines: {
+    a: b;
+      c: d;
+  };
+  width: 4px;
+  height: 1px;
+}
+.b .c {
+  --color: red;
+  --lines: {
+    a: b;
+      c: d;
+  };
+  width: 4px;
+  height: 1px;
+}
+.b {
+  --color: red;
+  --lines: {
+    a: b;
+      c: d;
+  };
+  width: 4px;
+  height: 1px;
+}
+
+.d {
+  --color: blue;
+  --lines: {
+    a: b;
+      c: d;
+  };
+  width: 4px;
+  height: 1px;
+  --color: blue;
+  --lines: {
+    a: b;
+      c: d;
+  };
+  width: 4px;
+}
+
+@supports (a: b) {
+  @media print {
+    .e {
+      --color: blue;
+      --lines: {
+        a: b;
+          c: d;
+      };
+      width: 4px;
+      height: 1px;
+    }
+  }
+}
+@font-face {
+  --color: blue;
+  --lines: {
+    a: b;
+      c: d;
+  };
+  width: 4px;
+}
+@keyframes k {
+  from {
+    --color: blue;
+    --lines: {
+      a: b;
+        c: d;
+    };
+    width: 4px;
+  }
+}
+.g {
+  --color: blue;
+  --lines: {
+    a: b;
+      c: d;
+  };
+  width: 4px;
+}
+<===> mixin-that-prints-the-same-again-what-is-around/input.scss
+@mixin parent { a: &; }
+.a { @include parent; }
+.b { @include parent; .c { @include parent; } }
+$n: 0;
+@mixin count { $n: $n + 1 !global; n: $n; }
+.d { @include count; @include count; }
+@mixin warns { @warn "again"; b: c; }
+.e { @include warns; @include warns; }
+@mixin rule { b: c; .in { d: e; } f: g; }
+.f { @include rule; @include rule; }
+@mixin extends { @extend .a; }
+.g { @include extends; }
+.h { @include extends; }
+@mixin comment { /* c */ b: c; }
+.i { @include comment; @include comment; }
+@mixin nothing { $local: 1; @if $n == 0 { a: b; } }
+.j { @include nothing; @include nothing; k: l; }
+@mixin nested { margin: { top: 1px; } bottom: 1px; }
+.l { @include nested; border: { @include nested; } }
+@mixin query { @media print { a: b; } }
+.m { @include query; }
+.n { @include query; }
+@mixin unique { a: str-length(unique-id()) > 1; b: if(random() < 2, 1, 2); }
+.o { @include unique; @include unique; }
+<===> mixin-that-prints-the-same-again-what-is-around/output.css
+.a, .h, .g {
+  a: .a;
+}
+
+.b {
+  a: .b;
+}
+.b .c {
+  a: .b .c;
+}
+
+.d {
+  n: 1;
+  n: 2;
+}
+
+.e {
+  b: c;
+  b: c;
+}
+
+.f {
+  b: c;
+}
+.f .in {
+  d: e;
+}
+.f {
+  f: g;
+  b: c;
+}
+.f .in {
+  d: e;
+}
+.f {
+  f: g;
+}
+
+.i {
+  /* c */
+  b: c; /* c */
+  b: c;
+}
+
+.j {
+  k: l;
+}
+
+.l {
+  margin-top: 1px;
+  bottom: 1px;
+  border-margin-top: 1px;
+  border-bottom: 1px;
+}
+
+@media print {
+  .m {
+    a: b;
+  }
+}
+
+@media print {
+  .n {
+    a: b;
+  }
+}
+
+.o {
+  a: true;
+  b: 1;
+  a: true;
+  b: 1;
+}
+<===> mixin-that-prints-the-same-again-what-is-around/warning
+DEPRECATION WARNING [if-function]: The Sass if() syntax is deprecated in favor of the modern CSS syntax.
+
+Suggestion: if(sass(random() < 2): 1; else: 2)
+
+More info: https://sass-lang.com/d/if-function
+
+   ,
+23 | @mixin unique { a: str-length(unique-id()) > 1; b: if(random() < 2, 1, 2); }
+   |                                                    ^^^^^^^^^^^^^^^^^^^^^^
+   '
+    input.scss 23:52  root stylesheet
+
+WARNING: again
+    input.scss 7:16  warns()
+    input.scss 8:6   root stylesheet
+
+WARNING: again
+    input.scss 7:16  warns()
+    input.scss 8:22  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use string.unique-id instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+   ,
+23 | @mixin unique { a: str-length(unique-id()) > 1; b: if(random() < 2, 1, 2); }
+   |                               ^^^^^^^^^^^
+   '
+    input.scss 23:31  unique()
+    input.scss 24:6   root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use string.length instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+   ,
+23 | @mixin unique { a: str-length(unique-id()) > 1; b: if(random() < 2, 1, 2); }
+   |                    ^^^^^^^^^^^^^^^^^^^^^^^
+   '
+    input.scss 23:20  unique()
+    input.scss 24:6   root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use math.random instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+   ,
+23 | @mixin unique { a: str-length(unique-id()) > 1; b: if(random() < 2, 1, 2); }
+   |                                                       ^^^^^^^^
+   '
+    input.scss 23:55  unique()
+    input.scss 24:6   root stylesheet
+
+<===> mixin-that-prints-the-same-again-definitions/input.scss
+@function f() { @return 1; }
+@mixin inner { a: f(); }
+@mixin outer { @include inner; }
+.a { @include outer; @include outer; }
+@function f() { @return 2; }
+.b { @include outer; }
+@mixin inner { b: f(); }
+.c { @include outer; @include outer; }
+@mixin exists { d: variable-exists("late"); e: global-variable-exists("late"); f: function-exists("h"); }
+.e { @include exists; }
+$late: 1;
+@function h() { @return 1; }
+.f { @include exists; }
+@mixin map { @each $k, $v in (a: 1, b: null, c: "") { #{$k}: $v; } }
+.g { @include map; @include map; }
+@function has() { @return mixin-exists("later"); }
+@mixin asks { a: has(); b: mixin-exists("later"); }
+.h { @include asks; c: has(); }
+@mixin later { a: b; }
+.i { @include asks; c: has(); }
+<===> mixin-that-prints-the-same-again-definitions/output.css
+.a {
+  a: 1;
+  a: 1;
+}
+
+.b {
+  a: 2;
+}
+
+.c {
+  b: 2;
+  b: 2;
+}
+
+.e {
+  d: false;
+  e: false;
+  f: false;
+}
+
+.f {
+  d: true;
+  e: true;
+  f: true;
+}
+
+.g {
+  a: 1;
+  c: "";
+  a: 1;
+  c: "";
+}
+
+.h {
+  a: false;
+  b: false;
+  c: false;
+}
+
+.i {
+  a: true;
+  b: true;
+  c: true;
+}
+<===> mixin-that-prints-the-same-again-definitions/warning
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use meta.variable-exists instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+9 | @mixin exists { d: variable-exists("late"); e: global-variable-exists("late"); f: function-exists("h"); }
+  |                    ^^^^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 9:20  exists()
+    input.scss 10:6  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use meta.global-variable-exists instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+9 | @mixin exists { d: variable-exists("late"); e: global-variable-exists("late"); f: function-exists("h"); }
+  |                                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 9:48  exists()
+    input.scss 10:6  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use meta.function-exists instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+9 | @mixin exists { d: variable-exists("late"); e: global-variable-exists("late"); f: function-exists("h"); }
+  |                                                                                   ^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 9:83  exists()
+    input.scss 10:6  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use meta.mixin-exists instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+   ,
+16 | @function has() { @return mixin-exists("later"); }
+   |                           ^^^^^^^^^^^^^^^^^^^^^
+   '
+    input.scss 16:27  has()
+    input.scss 17:18  asks()
+    input.scss 18:6   root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use meta.mixin-exists instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+   ,
+17 | @mixin asks { a: has(); b: mixin-exists("later"); }
+   |                            ^^^^^^^^^^^^^^^^^^^^^
+   '
+    input.scss 17:28  asks()
+    input.scss 18:6   root stylesheet
+
+<===> mixin-that-prints-the-same-again-modules/input.scss
+@use "theme";
+.a { @include theme.theme; }
+theme.$color: blue;
+.b { @include theme.theme; }
+@media print { .c { @include theme.theme; } }
+<===> mixin-that-prints-the-same-again-modules/output.css
+.a {
+  a: red;
+  b: 0.3333333333px;
+}
+
+.b {
+  a: blue;
+  b: 0.3333333333px;
+}
+
+@media print {
+  .c {
+    a: blue;
+    b: 0.3333333333px;
+  }
+}
+<===> mixin-that-prints-the-same-again-modules/_theme.scss
+@use "sass:math";
+$color: red !default;
+@mixin theme { a: $color; b: math.div(1px, 3); }
+<===> mixin-that-prints-the-same-again-out-of-place/input.scss
+@mixin theme { a: b; }
+.a { @include theme; }
+@include theme;
+<===> mixin-that-prints-the-same-again-out-of-place/error
+Error: Declarations may only be used within style rules.
+  ,
+1 | @mixin theme { a: b; }
+  |                ^^^^
+  '
+  input.scss 1:16  theme()
+  input.scss 3:1   root stylesheet
+<===> mixin-that-prints-the-same-again-loading/input.scss
+@use "sass:meta";
+@mixin loads { @include meta.load-css("none", $with: ("a": 1)); b: c; }
+.a { @include loads; }
+.b { @include loads; }
+<===> mixin-that-prints-the-same-again-loading/error
+Error: _none.scss was already loaded, so it can't be configured using "with".
+  ,
+2 | @mixin loads { @include meta.load-css("none", $with: ("a": 1)); b: c; }
+  |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ new load
+  |                =============================================== original load
+  '
+  input.scss 2:16  loads()
+  input.scss 4:6   root stylesheet
+<===> mixin-that-prints-the-same-again-loading/_none.scss
+$a: 2 !default;
+<===> mixin-that-prints-the-same-again-deprecated/input.scss
+@mixin old { a: lighten(red, 1%); b: (1 / 2); }
+.a { @include old; @include old; }
+@media print { .b { @include old; } }
+<===> mixin-that-prints-the-same-again-deprecated/output.css
+.a {
+  a: rgb(100%, 2%, 2%);
+  b: 0.5;
+  a: rgb(100%, 2%, 2%);
+  b: 0.5;
+}
+
+@media print {
+  .b {
+    a: rgb(100%, 2%, 2%);
+    b: 0.5;
+  }
+}
+<===> mixin-that-prints-the-same-again-deprecated/warning
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use color.adjust instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+1 | @mixin old { a: lighten(red, 1%); b: (1 / 2); }
+  |                 ^^^^^^^^^^^^^^^^
+  '
+    input.scss 1:17  old()
+    input.scss 2:6   root stylesheet
+
+DEPRECATION WARNING [color-functions]: lighten() is deprecated. Suggestions:
+
+color.scale($color, $lightness: 2%)
+color.adjust($color, $lightness: 1%)
+
+More info: https://sass-lang.com/d/color-functions
+
+  ,
+1 | @mixin old { a: lighten(red, 1%); b: (1 / 2); }
+  |                 ^^^^^^^^^^^^^^^^
+  '
+    input.scss 1:17  old()
+    input.scss 2:6   root stylesheet
+
+DEPRECATION WARNING [slash-div]: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.
+
+Recommendation: math.div(1, 2) or calc(1 / 2)
+
+More info and automated migrator: https://sass-lang.com/d/slash-div
+
+  ,
+1 | @mixin old { a: lighten(red, 1%); b: (1 / 2); }
+  |                                       ^^^^^
+  '
+    input.scss 1:39  old()
+    input.scss 2:6   root stylesheet
+

@@ -1,5 +1,5 @@
-//! The results of function calls, by function and arguments. One is right as
-//! long as the globals that its run read are unchanged.
+//! The results of function calls, by function and arguments, and what mixins
+//! printed. One is right as long as the globals that its run read are unchanged.
 
 use super::recorder::Recorder;
 use super::slots::Slots;
@@ -14,7 +14,14 @@ struct Entry {
     result: V,
 }
 
-/// A function call that is running.
+/// What a mixin without parameters did, if that was only to print
+/// declarations.
+struct Included {
+    deps: Range<usize>,
+    printed: Lines,
+}
+
+/// A call that is running.
 pub struct Running {
     hash: u64,
     callable: u32,
@@ -29,15 +36,18 @@ pub struct Running {
 pub struct Results {
     /// By the hash of function and arguments.
     entries: Table<u64, Entry>,
+    /// None for a mixin that did anything else.
+    included: Table<u32, Option<Included>>,
     args: Vec<V>,
     /// Globals and their values. See `Recorder::value`.
     deps: Vec<(u32, V)>,
-    /// Those read by the functions running now, and where those of the
+    /// Those read by the calls running now, and where those of the
     /// innermost one start.
     reads: Vec<u32>,
     start: usize,
-    /// Functions running now.
+    /// Calls running now, and how many of them are of mixins.
     running: u32,
+    mixins: u32,
     /// Counts events that make a result unsafe to remember.
     impure: u32,
 }
@@ -49,17 +59,17 @@ impl Results {
     }
 
     pub fn in_function(&self) -> bool {
-        self.running > 0
+        self.running > self.mixins
     }
 
-    /// The functions running now depend on this global.
+    /// The calls running now depend on this global.
     pub fn note_read(&mut self, what: u32) {
         if self.running > 0 && !self.reads[self.start..].contains(&what) {
             self.reads.push(what);
         }
     }
 
-    /// The functions running now did something that repeating their result
+    /// The calls running now did something that repeating their result
     /// would not repeat.
     pub fn impure(&mut self) {
         self.impure += 1;
@@ -68,6 +78,12 @@ impl Results {
     /// Drops every result, as when a function gets another definition.
     pub fn forget(&mut self) {
         self.entries.clear();
+        self.included.clear();
+    }
+
+    /// Drops what mixins printed, as when one gets another definition.
+    pub fn forget_mixins(&mut self) {
+        self.included.clear();
     }
 
     /// The result of a call if it is known. Otherwise the call runs until
@@ -108,6 +124,64 @@ impl Results {
         }
         if self.running == 0 {
             self.reads.clear();
+        } else if self.mixins > 0 {
+            self.merge_reads(reads);
+        }
+    }
+
+    /// Leaves out what the call around the one that ended had read before. A
+    /// mixin may call many functions that read the same.
+    #[inline(never)]
+    fn merge_reads(&mut self, from: usize) {
+        let mut end = from;
+        for i in from..self.reads.len() {
+            let what = self.reads[i];
+            if !self.reads[self.start..end].contains(&what) {
+                self.reads[end] = what;
+                end += 1;
+            }
+        }
+        self.reads.truncate(end);
+    }
+
+    /// What `mixin` prints if that is known. Otherwise it runs, until
+    /// `leave_mixin` if there is a call.
+    pub fn enter_mixin(&mut self, slots: &Slots, seen: &mut Recorder, mixin: u32) -> Result<Lines, Option<Running>> {
+        match self.included.get(&mixin) {
+            Some(None) => return Err(None),
+            Some(Some(Included { deps, printed })) => {
+                let (deps, printed) = (deps.clone(), *printed);
+                if self.deps[deps.clone()].iter().all(|&(what, value)| seen.value(slots, what) == value) {
+                    for i in deps {
+                        self.note_read(self.deps[i].0);
+                        seen.note(slots, self.deps[i].0);
+                    }
+                    return Ok(printed);
+                }
+            }
+            None => {}
+        }
+        self.running += 1;
+        self.mixins += 1;
+        let start = std::mem::replace(&mut self.start, self.reads.len());
+        Err(Some(Running { hash: 0, callable: mixin, args: 0..0, start, impure: self.impure }))
+    }
+
+    /// Ends it. `printed` is None if it printed anything but declarations.
+    pub fn leave_mixin(&mut self, slots: &Slots, seen: &Recorder, call: Running, printed: Option<Lines>) {
+        self.running -= 1;
+        self.mixins -= 1;
+        let reads = std::mem::replace(&mut self.start, call.start);
+        let included = printed.filter(|_| self.impure == call.impure).map(|printed| {
+            let from = self.deps.len();
+            self.deps.extend(self.reads[reads..].iter().map(|&what| (what, seen.value(slots, what))));
+            Included { deps: from..self.deps.len(), printed }
+        });
+        self.included.insert(call.callable, included);
+        if self.running == 0 {
+            self.reads.clear();
+        } else {
+            self.merge_reads(reads);
         }
     }
 }

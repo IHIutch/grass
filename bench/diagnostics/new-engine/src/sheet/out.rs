@@ -282,26 +282,8 @@ impl Out {
     /// Writes the text of a node again as it is at another depth.
     fn indent_again(&mut self, id: u32, depth: u16) {
         let n = self.nodes[id as usize];
-        let old = self.text[n.a as usize..n.b as usize].to_owned();
         let start = self.text.len();
-        // Where each line starts now, and what that adds to its places.
-        let mut moved: Vec<(u32, u32)> = Vec::new();
-        let mut at = n.a;
-        for (i, line) in old.split('\n').enumerate() {
-            if i > 0 {
-                self.text.push('\n');
-            }
-            let mut own = line;
-            if let Some(rest) = line.get(n.depth as usize * 2..).filter(|_| !line.is_empty()) {
-                indent(&mut self.text, depth as usize);
-                own = rest;
-            }
-            let from = at + (line.len() - own.len()) as u32;
-            moved.push((at, self.text.len() as u32 - from));
-            self.text.push_str(own);
-            at += line.len() as u32 + 1;
-        }
-        let place = |at: u32| at + moved[moved.partition_point(|m| m.0 <= at) - 1].1;
+        let place = self.write_again((n.a, n.b), n.depth, depth);
         for i in 0..self.invalid.len() {
             let end = self.invalid[i].0;
             if n.a < end && end <= n.b {
@@ -321,15 +303,76 @@ impl Out {
         (n.a, n.b) = (start as u32, self.text.len() as u32);
     }
 
+    /// Writes lines again that were written at another depth. Returns where a
+    /// place in them is now.
+    fn write_again(&mut self, (a, b): (u32, u32), before: u16, depth: u16) -> impl Fn(u32) -> u32 + use<> {
+        // Where each line starts now, and what that adds to its places.
+        let mut moved: Vec<(u32, u32)> = Vec::new();
+        if before == depth {
+            moved.push((a, self.text.len() as u32 - a));
+            self.text.extend_from_within(a as usize..b as usize);
+        } else {
+            let old = self.text[a as usize..b as usize].to_owned();
+            let mut at = a;
+            for (i, line) in old.split('\n').enumerate() {
+                if i > 0 {
+                    self.text.push('\n');
+                }
+                let mut own = line;
+                if let Some(rest) = line.get(before as usize * 2..).filter(|_| !line.is_empty()) {
+                    indent(&mut self.text, depth as usize);
+                    own = rest;
+                }
+                let from = at + (line.len() - own.len()) as u32;
+                moved.push((at, self.text.len() as u32 - from));
+                self.text.push_str(own);
+                at += line.len() as u32 + 1;
+            }
+        }
+        move |at| at + moved[moved.partition_point(|m| m.0 <= at) - 1].1
+    }
+
+    /// The declarations at `text` as the last thing in `parent`, if only they
+    /// were printed since there were `nodes`.
+    pub fn lines(&self, parent: u32, nodes: usize, text: (u32, u32), marks: (u32, u32)) -> Option<Lines> {
+        if text.0 == text.1 && self.nodes.len() == nodes {
+            return Some(Lines { text, depth: 0, span: Span(0, 0), marks });
+        }
+        let node = self.nodes[parent as usize].last;
+        let n = self.nodes.get(node as usize)?;
+        // In a node that was there before, a separator comes first.
+        let new = self.nodes.len() - nodes;
+        let from = if new == 0 { text.0 + 1 } else { text.0 };
+        let alone = n.kind == Kind::Text && n.b == text.1 && (new == 0 || new == 1 && node as usize == nodes);
+        alone.then_some(Lines { text: (from, text.1), depth: n.depth, span: n.span, marks })
+    }
+
+    /// Prints declarations below `parent` that were printed elsewhere.
+    pub fn repeat_lines(&mut self, parent: u32, lines: Lines) {
+        let Lines { text, depth, span, marks } = lines;
+        let node = self.open_text(parent, span);
+        let place = self.write_again(text, depth, self.nodes[node as usize].depth);
+        if let Some(map) = &mut self.map {
+            for i in marks.0..marks.1 {
+                let mark = map.marks[i as usize];
+                map.marks.push(Mark { at: place(mark.at), ..mark });
+            }
+            map.nodes[node as usize][1] += marks.1 - marks.0;
+        }
+        let n = &mut self.nodes[node as usize];
+        (n.span, n.b) = (span, self.text.len() as u32);
+    }
+
     /// The node that declarations in `parent` go to, which is a fresh copy
     /// if anything was placed after it, even something that prints nothing.
     pub fn leaf_parent(&mut self, parent: u32) -> u32 {
         if self.nodes[parent as usize].next != NONE { self.copy(parent) } else { parent }
     }
 
-    /// Prints a declaration below `parent`, in the text node before it if
+    /// A node below `parent` for a declaration: the text node before it if
     /// nothing was written since.
-    pub fn declaration(&mut self, parent: u32, name: [&str; 2], colon: &str, value: &str, span: Span) {
+    #[inline(always)]
+    fn open_text(&mut self, parent: u32, span: Span) -> u32 {
         let last = self.nodes[parent as usize].last;
         let here = self.text.len() as u32;
         let open = |n: &Node| n.kind == Kind::Text && n.b == here;
@@ -345,12 +388,19 @@ impl Out {
             }
             node
         };
+        let n = &self.nodes[node as usize];
+        if n.a != n.b {
+            self.text.push(if self.short { ';' } else { '\n' });
+        }
+        node
+    }
+
+    /// Prints a declaration below `parent`.
+    pub fn declaration(&mut self, parent: u32, name: [&str; 2], colon: &str, value: &str, span: Span) {
+        let node = self.open_text(parent, span);
         let n = &mut self.nodes[node as usize];
         n.span = span;
         let out = &mut self.text;
-        if n.a != n.b {
-            out.push(if self.short { ';' } else { '\n' });
-        }
         indent(out, n.depth as usize);
         let name_at = out.len() as u32;
         put(out, name[0]);
