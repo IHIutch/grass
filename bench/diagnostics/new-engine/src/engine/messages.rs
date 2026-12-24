@@ -321,7 +321,7 @@ impl Engine<'_> {
         let (base, outer) =
             (std::mem::replace(&mut run.base, rule.base), std::mem::replace(&mut run.outer, rule.outer));
         let text = self.v.text(rule.text).to_owned();
-        let places = self.sheet.selector_places(&mut self.v, rule.text).unwrap_or_default();
+        let places = self.sheet.selector_places(&mut self.v, rule.text);
         let mut place = |place| self.source_of(&text, place, rule.sel, rule.stmt);
         let places = places.into_iter().map(|p| [place(p.whole), place(p.first), place(p.first_alone)]).collect();
         (self.run.base, self.run.outer) = (base, outer);

@@ -6502,3 +6502,153 @@ Error: You may not @extend selectors across media queries.
   |        ===== extension @media
   '
   input.scss 2:20  root stylesheet
+<===> suffix-in-a-rule-with-only-the-parent/input.scss
+* { & { &-b { c: d } } }
+<===> suffix-in-a-rule-with-only-the-parent/error
+Error: Selector "*" can't have a suffix
+  ,
+1 | * { & { &-b { c: d } } }
+  | ^ outer selector
+  |         === parent selector
+  '
+  input.scss 1:1  root stylesheet
+<===> extend-of-two-parts-across-media/input.scss
+.a.b { c: d }
+@media print { .e { @extend .a; } }
+@media screen { .f { @extend .b; } }
+<===> extend-of-two-parts-across-media/error
+Error: You may not @extend selectors across media queries.
+  ,
+1 | .a.b { c: d }
+  | ==== extended selector
+2 | @media print { .e { @extend .a; } }
+  |                     ^^^^^^^^^^ extension
+  |        ===== extension @media
+  '
+  input.scss 2:21  root stylesheet
+<===> built-in-argument-given-twice/input.scss
+@use "sass:math";
+a { b: math.round(1, $number: 2); }
+<===> built-in-argument-given-twice/error
+Error: Argument $number was passed both by position and by name.
+  ,
+2 | a { b: math.round(1, $number: 2); }
+  |        ^^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+  input.scss 2:8  root stylesheet
+<===> escaped-newline-in-custom-property/input.scss
+a { --b: c \
+  d; }
+<===> escaped-newline-in-custom-property/error
+Error: Expected escape sequence.
+  ,
+1 | a { --b: c \
+  |             ^
+  '
+  input.scss 1:13  root stylesheet
+<===> at-rule-that-starts-with-a-bracket/input.scss
+@foo );
+<===> at-rule-that-starts-with-a-bracket/error
+Error: Expected token.
+  ,
+1 | @foo );
+  |      ^
+  '
+  input.scss 1:6  root stylesheet
+<===> function-in-document-rule/input.scss
+@-moz-document foo(x) { a { b: c } }
+<===> function-in-document-rule/error
+Error: Invalid function name.
+  ,
+1 | @-moz-document foo(x) { a { b: c } }
+  |                ^^^
+  '
+  input.scss 1:16  root stylesheet
+<===> import-itself-in-a-block/input.scss
+a { @import "input"; }
+<===> import-itself-in-a-block/error
+Error: This file is already being loaded.
+  ,
+1 | a { @import "input"; }
+  |             ^^^^^^^
+  '
+  input.scss 1:13  root stylesheet
+<===> import-itself-in-a-block/warning
+DEPRECATION WARNING [import]: Sass @import rules are deprecated and will be removed in Dart Sass 3.0.0.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+1 | a { @import "input"; }
+  |             ^^^^^^^
+  '
+    input.scss 1:13  root stylesheet
+
+<===> flag-in-configuration/input.scss
+@use "m" with ($a: 1 !global);
+<===> flag-in-configuration/error
+Error: expected ")".
+  ,
+1 | @use "m" with ($a: 1 !global);
+  |                      ^
+  '
+  input.scss 1:22  root stylesheet
+<===> nth-child-without-offset/input.scss
+:nth-child(2n+) { a: b }
+<===> nth-child-without-offset/error
+Error: Expected a number.
+  ,
+1 | :nth-child(2n+) { a: b }
+  |               ^
+  '
+  input.scss 1:15  root stylesheet
+<===> round-without-number/input.scss
+a { b: round(up); }
+<===> round-without-number/error
+Error: Number to round and step arguments are required.
+  ,
+1 | a { b: round(up); }
+  |        ^^^^^^^^^
+  '
+  input.scss 1:8  root stylesheet
+<===> if-sass-and-substitution/input.scss
+a { b: if((sass(true) and css(x)) var(--y): 1); }
+<===> if-sass-and-substitution/error
+Error: if() conditions with arbitrary substitutions may not contain sass() expressions.
+  ,
+1 | a { b: if((sass(true) and css(x)) var(--y): 1); }
+  |                                   ^^^^^^^^ arbitrary substitution
+  |            ========== sass() expression
+  '
+  input.scss 1:35  root stylesheet
+<===> word-in-function/input.scss
+@function f() { a }
+<===> word-in-function/error
+Error: expected ".".
+  ,
+1 | @function f() { a }
+  |                  ^
+  '
+  input.scss 1:18  root stylesheet
+<===> variable-of-module-in-function/input.scss
+@function f() { a.$b + 1; }
+<===> variable-of-module-in-function/error
+Error: expected ":".
+  ,
+1 | @function f() { a.$b + 1; }
+  |                      ^
+  '
+  input.scss 1:22  root stylesheet
+<===> unclosed-string-in-selector/input.scss
+#{"[a='b]"}{ c: d }
+<===> unclosed-string-in-selector/error
+Error: Expected '.
+  ,--> input.scss
+1 | #{"[a='b]"}{ c: d }
+  |   ^^^^^^^^ 
+  '
+  ,
+1 | [a='b]
+  |       = error in interpolated output
+  '
+  input.scss 1:3  root stylesheet

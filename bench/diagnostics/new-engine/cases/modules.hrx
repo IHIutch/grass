@@ -2251,3 +2251,31 @@ x {
 d {
   e: 1;
 }
+<===> forwarded-variable-configured-too-late/k.scss
+$x: 1 !default;
+<===> forwarded-variable-configured-too-late/m.scss
+@forward "k";
+<===> forwarded-variable-configured-too-late/n.scss
+@use "m" with ($x: 2);
+<===> forwarded-variable-configured-too-late/input.scss
+@use "m";
+@use "n";
+<===> forwarded-variable-configured-too-late/error
+Error: This module was already loaded, so it can't be configured using "with".
+  ,--> n.scss
+1 | @use "m" with ($x: 2);
+  | ^^^^^^^^^^^^^^^^^^^^^ new load
+  '
+  ,--> input.scss
+1 | @use "m";
+  | ======== original load
+  '
+  n.scss 1:1      @use
+  input.scss 2:1  root stylesheet
+<===> argument-in-a-map-too/input.scss
+@function f($a, $b: 0) { @return $a $b; }
+a { b: f($a: 1, (a: 2, b: 3)...); }
+<===> argument-in-a-map-too/output.css
+a {
+  b: 2 3;
+}

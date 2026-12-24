@@ -708,20 +708,14 @@ pub fn the_map(e: &Values, v: V, name: &str) -> R<Map> {
 
 /// `map-get($map, $keys...)`.
 fn map_path(e: &Values, a: &[V]) -> R<Option<V>> {
-    let mut map = the_map(e, a[0], "map")?;
-    let last = a.len() - 1;
-    for (i, &key) in a.iter().enumerate().skip(1) {
+    the_map(e, a[0], "map")?;
+    let mut v = a[0];
+    for &key in &a[1..] {
+        let Some(map) = e.as_map(v) else { return Ok(None) };
         let Some(at) = e.map_find(map, key) else { return Ok(None) };
-        let v = map.entries()[at].value;
-        if i == last {
-            return Ok(Some(v));
-        }
-        match e.as_map(v) {
-            Some(m) => map = m,
-            None => return Ok(None),
-        }
+        v = map.entries()[at].value;
     }
-    Ok(None)
+    Ok(Some(v))
 }
 
 fn merge_at(e: &mut Values, map: Map, keys: &[V], other: Map) -> R<V> {

@@ -337,10 +337,8 @@ impl<'a> Engine<'a> {
     /// Loads the module that `caller`, a function or mixin of `sass:meta`, wants.
     fn load_named(&mut self, url: V, with: V, caller: &'static str, at: Span) -> R<u32> {
         let (_, url) = string(&self.v, url, "url")?;
-        let url = match url::normal(self.v.text(url)) {
-            Ok(url) => self.v.intern(&url),
-            Err(wrong) => return error(wrong),
-        };
+        let url = url::normal(self.v.text(url))?;
+        let url = self.v.intern(&url);
         let configured = !with.is_unset();
         let mut values: Vec<Given> = Vec::new();
         if configured {

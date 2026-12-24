@@ -6808,3 +6808,117 @@ More info and automated migrator: https://sass-lang.com/d/slash-div
   '
     input.scss 2:30  root stylesheet
 
+<===> old-if-with-lists-and-urls/input.scss
+$c: true;
+$p: "x";
+a {
+  b: if($c, 0 -$p, null);
+  c: if($c, (1 2) 3, (1, 2));
+  d: if($c, url(#{$p}/a.png), url( b.png ));
+}
+<===> old-if-with-lists-and-urls/output.css
+a {
+  b: 0-"x";
+  c: 1 2 3;
+  d: url(x/a.png);
+}
+<===> old-if-with-lists-and-urls/warning
+DEPRECATION WARNING [strict-unary]: This operation is parsed as:
+
+    0 - $p
+
+but you may have intended it to mean:
+
+    0 (-$p)
+
+Add a space after - to clarify that it's meant to be a binary operation, or wrap
+it in parentheses to make it a unary operation. This will be an error in future
+versions of Sass.
+
+More info and automated migrator: https://sass-lang.com/d/strict-unary
+
+  ,
+4 |   b: if($c, 0 -$p, null);
+  |             ^^^^^
+  '
+    input.scss 4:13  root stylesheet
+
+DEPRECATION WARNING [if-function]: The Sass if() syntax is deprecated in favor of the modern CSS syntax.
+
+Suggestion: if(sass($c): 0 - $p)
+
+More info: https://sass-lang.com/d/if-function
+
+  ,
+4 |   b: if($c, 0 -$p, null);
+  |      ^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 4:6  root stylesheet
+
+DEPRECATION WARNING [if-function]: The Sass if() syntax is deprecated in favor of the modern CSS syntax.
+
+Suggestion: if(sass($c): (1 2) 3; else: (1, 2))
+
+More info: https://sass-lang.com/d/if-function
+
+  ,
+5 |   c: if($c, (1 2) 3, (1, 2));
+  |      ^^^^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 5:6  root stylesheet
+
+DEPRECATION WARNING [if-function]: The Sass if() syntax is deprecated in favor of the modern CSS syntax.
+
+Suggestion: if(sass($c): url(#{$p}/a.png); else: url(b.png))
+
+More info: https://sass-lang.com/d/if-function
+
+  ,
+6 |   d: if($c, url(#{$p}/a.png), url( b.png ));
+  |      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 6:6  root stylesheet
+
+<===> abs-of-a-percentage-in-a-variable/input.scss
+@use "sass:meta";
+$x: -1%;
+a { b: abs($x); c: meta.call(meta.get-function(abs), $x); }
+<===> abs-of-a-percentage-in-a-variable/output.css
+a {
+  b: 1%;
+  c: 1%;
+}
+<===> abs-of-a-percentage-in-a-variable/warning
+DEPRECATION WARNING [abs-percent]: Passing percentage units to the global abs() function is deprecated.
+In the future, this will emit a CSS abs() function to be resolved by the browser.
+To preserve current behavior: math.abs(-1%)
+To emit a CSS abs() now: abs(#{-1%})
+More info: https://sass-lang.com/d/abs-percent
+
+  ,
+3 | a { b: abs($x); c: meta.call(meta.get-function(abs), $x); }
+  |        ^^^^^^^
+  '
+    input.scss 3:8  root stylesheet
+
+DEPRECATION WARNING [abs-percent]: Passing percentage units to the global abs() function is deprecated.
+In the future, this will emit a CSS abs() function to be resolved by the browser.
+To preserve current behavior: math.abs(-1%)
+To emit a CSS abs() now: abs(#{-1%})
+More info: https://sass-lang.com/d/abs-percent
+
+  ,
+3 | a { b: abs($x); c: meta.call(meta.get-function(abs), $x); }
+  |                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 3:20  root stylesheet
+
+<===> name-of-a-module-with-an-escape/input.scss
+@use "sass:meta";
+@use "sass:math" as m-1;
+a { b: meta.inspect(meta.get-function(ceil, $module: m-\31)); c: meta.function-exists("ceil", "m-1"); }
+<===> name-of-a-module-with-an-escape/output.css
+a {
+  b: get-function("ceil");
+  c: true;
+}

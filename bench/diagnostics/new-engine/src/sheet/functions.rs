@@ -151,10 +151,7 @@ impl Sels {
         }
         let outer = selector_text(v, a[step]).unwrap();
         let id = v.intern(&outer);
-        let places = match self.places(v, id, false) {
-            Ok(places) => places[part],
-            Err(e) => return e,
-        };
+        let places = self.places(v, id, false).unwrap_or_default()[part];
         let place = own_text(outer, if misfit.simple { places.simple } else { places.compound });
         let mut marks = Marks { place, label: Some("outer selector".to_owned()), others: Vec::new() };
         let label = "parent selector";

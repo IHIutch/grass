@@ -463,9 +463,7 @@ fn method(e: &mut Values, v: V) -> R<(Space, HuePath)> {
     const NAME: &str = "method";
     let list = channel_list(e, v, false, NAME)?;
     let items = list.items();
-    let Some(&first) = items.first() else {
-        return error("$method: Expected a color interpolation method, got an empty list.");
-    };
+    let first = *items.first().unwrap_or(&v);
     let space = space_named(unquoted(e, first, NAME)?, NAME)?;
     let Some(&second) = items.get(1) else { return Ok((space, HuePath::Shorter)) };
     let id = string(e, second, NAME)?.1;

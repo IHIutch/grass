@@ -548,3 +548,17 @@ Error: You may not @extend selectors across media queries.
   |                                                                 == extended selector
   '
   input.scss 1:33  root stylesheet
+<===> optional-and-not-by-the-same/input.scss
+@media print {
+  .a { d: e }
+  .f { @extend .a !optional; }
+  .f { @extend .a; }
+  .g { @extend .a; }
+  .g { @extend .a !optional; }
+}
+<===> optional-and-not-by-the-same/output.css
+@media print {
+  .a, .g, .f {
+    d: e;
+  }
+}

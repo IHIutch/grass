@@ -695,7 +695,6 @@ impl<'e, 'a> Extender<'e, 'a> {
                 match first {
                     Some(SimpleKind::Universal | SimpleKind::Type) => compound[0] = self.unify_names(s, compound[0])?,
                     _ if kind == SimpleKind::Universal && lone_host => return None,
-                    None => compound.push(s),
                     _ if kind == SimpleKind::Type || !matches!(self.qualified(s).0, None | Some("*")) => {
                         compound.insert(0, s)
                     }
@@ -709,9 +708,6 @@ impl<'e, 'a> Extender<'e, 'a> {
                     return self.unify_simple(compound[0], vec![s]);
                 }
                 if host && !compound.iter().all(|&c| self.is_host(c) || self.has_argument_list(c)) {
-                    return None;
-                }
-                if !host && !self.has_argument_list(s) && compound.iter().any(|&c| self.is_host(c)) {
                     return None;
                 }
                 if self.has(&compound, s) {
@@ -778,9 +774,6 @@ impl<'e, 'a> Extender<'e, 'a> {
         for complex in &mut complexes {
             let mut last = complex.pop()?;
             if is_comb(last) {
-                if trailing.is_some_and(|t| t != last) {
-                    return None;
-                }
                 trailing = Some(last);
                 last = complex.pop().filter(|&t| !is_comb(t))?;
             }
@@ -790,9 +783,6 @@ impl<'e, 'a> Extender<'e, 'a> {
             });
             if let [only] = complex[..] {
                 if is_comb(only) {
-                    if leading.is_some_and(|l| l != only) {
-                        return None;
-                    }
                     leading = Some(only);
                     complex.clear();
                 }
@@ -822,9 +812,6 @@ impl<'e, 'a> Extender<'e, 'a> {
             if complex.iter().all(|&t| is_comb(t)) {
                 // Only the combinators that it starts with are left.
                 for p in &mut prefixes {
-                    if !complex.is_empty() && p.last() == Some(&DESC) {
-                        p.pop();
-                    }
                     p.extend_from_slice(&complex);
                     p.extend_from_slice(&target);
                 }
@@ -845,7 +832,7 @@ impl<'e, 'a> Extender<'e, 'a> {
     fn weave_parents(&mut self, one: &[u32], two: &[u32]) -> Option<Vec<Tokens>> {
         let lead = |t: &[u32]| t.iter().take_while(|&&t| is_comb(t)).count();
         let (lead_one, lead_two) = (lead(one), lead(two));
-        let initial = merge_runs(&one[..lead_one], &two[..lead_two])?;
+        let initial = merge_runs(&one[..lead_one], &two[..lead_two]);
         let mut one = one[lead_one..].to_vec();
         let mut two = two[lead_two..].to_vec();
         let last = self.final_combinators(&mut one, &mut two)?;
@@ -867,9 +854,6 @@ impl<'e, 'a> Extender<'e, 'a> {
         let shared = common(two.make_contiguous(), one.make_contiguous(), |a, b| {
             if a.len() == b.len() && a.iter().zip(b).all(|(&a, &b)| self.same_compound(a, b)) {
                 return Some(a.clone());
-            }
-            if is_comb(a[0]) || is_comb(b[0]) {
-                return None;
             }
             if self.parent_super(a, b) {
                 return Some(b.clone());
@@ -919,7 +903,7 @@ impl<'e, 'a> Extender<'e, 'a> {
             let a = one.split_off(one.len() - n_one);
             let b = two.split_off(two.len() - n_two);
             if n_one > 1 || n_two > 1 {
-                result.push(vec![merge_runs(&a, &b)?]);
+                result.push(vec![merge_runs(&a, &b)]);
                 break;
             }
             let (a, b) = (a.first().copied(), b.first().copied());
@@ -1797,15 +1781,8 @@ fn fits(previous: Option<u32>, between: &[u32]) -> bool {
 }
 
 /// Two runs of combinators as one, if one contains the other.
-fn merge_runs(one: &[u32], two: &[u32]) -> Option<Tokens> {
-    let shared = common(one, two, |a, b| (a == b).then_some(*a));
-    if shared == one {
-        Some(two.to_vec())
-    } else if shared == two {
-        Some(one.to_vec())
-    } else {
-        None
-    }
+fn merge_runs(one: &[u32], two: &[u32]) -> Tokens {
+    if common(one, two, |a, b| (a == b).then_some(*a)) == one { two } else { one }.to_vec()
 }
 
 /// Where an `@extend` stands.
@@ -1857,14 +1834,6 @@ impl Extends {
         let i = self.nested.binary_search_by_key(&node, |n| n.node).ok()?;
         let Nested { selector, parent, implicit, .. } = self.nested[i];
         Some((selector, parent, implicit))
-    }
-
-    /// When a step was, as the number of the next node.
-    pub fn when(&self, step: Step) -> u32 {
-        match step {
-            Step::Extend(i) => self.all[i as usize].at,
-            Step::Rule(node) => node,
-        }
     }
 
     /// Whether an `@extend` so far has a target in this selector.

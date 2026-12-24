@@ -199,17 +199,12 @@ impl<'a> Files<'a> {
         let containing = (url::scheme(url).is_none() || secret(url::scheme(url))).then(|| url::of_path(file));
         let answer = self.host.canonicalize(importer, url, import, containing.as_deref());
         let Some(answer) = answer.or_else(error)? else { return Ok(None) };
-        let found = match url::normal(&answer) {
-            Ok(found) if url::scheme(&found).is_none() => {
-                return error(format!("An importer canonicalized {url} to {found}, which is not absolute."));
-            }
-            Ok(found) if secret(url::scheme(&found)) => {
-                return error(format!(
-                    "An importer canonicalized {url} to {found}, which uses a scheme declared as non-canonical."
-                ));
-            }
-            found => found.or_else(|wrong| error(format!("Invalid URL: {wrong}")))?,
-        };
+        let found = url::normal(&answer)?;
+        if secret(url::scheme(&found)) {
+            return error(format!(
+                "An importer canonicalized {url} to {found}, which uses a scheme declared as non-canonical."
+            ));
+        }
         let path = if found.starts_with("file:///") { url::path(&found) } else { found.clone() };
         let path = v.intern(&path);
         // One that was loaded from the disk is known too.

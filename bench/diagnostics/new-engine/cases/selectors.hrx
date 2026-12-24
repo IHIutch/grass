@@ -1573,3 +1573,12 @@ a:foo(b
   c d) {
   e: f;
 }
+<===> empty-lines-in-an-unknown-pseudo/input.scss
+a:foo(b
+
+  c) { e: f }
+<===> empty-lines-in-an-unknown-pseudo/output.css
+a:foo(b
+  c) {
+  e: f;
+}

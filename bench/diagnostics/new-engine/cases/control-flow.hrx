@@ -1286,3 +1286,35 @@ More info and automated migrator: https://sass-lang.com/d/import
     input.scss 21:102  find()
     input.scss 21:184  root stylesheet
 
+<===> function-of-a-block-before-it-exists/input.scss
+@function f() { @return 1; }
+a { b: f(); @function f() { @return 2; } c: f(); }
+<===> function-of-a-block-before-it-exists/output.css
+a {
+  b: 1;
+  c: 2;
+}
+<===> loop-that-builds-a-string/input.scss
+$s: ".";
+a { $t: "x"; @for $i from 1 through 3 { $t: $t + $i; $s: $s + $i; } b: $t $s; }
+<===> loop-that-builds-a-string/output.css
+a {
+  b: "x123" ".";
+}
+<===> if-with-plain-css-conditions/input.scss
+a { b: if((media(x) and supports(y: z)) var(--c): 1); c: if((media(x) or css(y)) var(--c): 1; else: 2); }
+<===> if-with-plain-css-conditions/output.css
+a {
+  b: if((media(x) and supports(y: z)) var(--c): 1);
+  c: if((media(x) or css(y)) var(--c): 1; else: 2);
+}
+<===> function-of-a-content-block/input.scss
+@mixin m { @content; .c { @content; } }
+@include m { $x: 1; @function f() { @return $x; } a { b: f(); $x: 2; c: f(); } }
+<===> function-of-a-content-block/error
+Error: Mixins may not contain function declarations.
+  ,
+2 | @include m { $x: 1; @function f() { @return $x; } a { b: f(); $x: 2; c: f(); } }
+  |                     ^^^^^^^^^^^^^
+  '
+  input.scss 2:21  root stylesheet

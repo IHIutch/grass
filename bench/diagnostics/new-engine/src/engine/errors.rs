@@ -213,10 +213,7 @@ impl<'a> Engine<'a> {
         match parts[misfit.parent] {
             Written::Parent(i) => (misfit.rule, misfit.parent) = (parent.unwrap(), i),
             Written::Own(k) => {
-                let part = match self.sheet.selector_places(&mut self.v, text) {
-                    Ok(places) => places[k],
-                    Err(e) => return e,
-                };
+                let part = self.sheet.selector_places(&mut self.v, text)[k];
                 let place = if misfit.simple { part.simple } else { part.compound };
                 e.misfit = None;
                 let place = self.source_of(self.v.text(text), place, sel, i);

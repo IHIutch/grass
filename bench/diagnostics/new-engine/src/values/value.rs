@@ -698,7 +698,6 @@ impl<'a> Values<'a> {
                 None if u >= UNIT_COMPLEX => 9,
                 None => mix((n * 1e11).round().to_bits(), 100 + u64::from(u)),
             },
-            K::Slash(s) => self.hash(self.unslash_id(s)),
             _ => 50,
         }
     }

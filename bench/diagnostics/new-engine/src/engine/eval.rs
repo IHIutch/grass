@@ -310,19 +310,12 @@ impl<'a> Engine<'a> {
         let forwarded = self.vars.end_import(own.env, before, inline.is_some());
         if let (Some((count, names)), Some(id)) = (forwarded, inline) {
             let Inline { here, callables_here, visible, before, again, .. } = self.ast.inlines[id as usize];
-            let mut taken = false;
-            for i in (callables_here.start as usize..(callables_here.start + callables_here.len) as usize).step_by(2) {
-                let (name, slot) = (self.ast.extra[i], self.ast.extra[i + 1]);
-                let member = if name & MIXIN != 0 { Kind::Mixin } else { Kind::Function };
-                if names.contains(&(member, name & !MIXIN)) && !self.local(slot).is_undef() {
-                    self.set_local(slot, V::Undef);
-                    taken |= again;
-                }
-            }
-            if taken {
-                return unsupported(
-                    "@import of a file that forwards a function or mixin of a block around the one that imports it",
-                );
+            let callables = self.ast.parts(callables_here).chunks(2).any(|c| {
+                let member = if c[0] & MIXIN != 0 { Kind::Mixin } else { Kind::Function };
+                names.contains(&(member, c[0] & !MIXIN)) && !self.local(c[1]).is_undef()
+            });
+            if callables {
+                return unsupported("@import of a file that forwards a function or mixin that the block has too");
             }
             if self.local(before).is_undef() {
                 self.set_local(before, V::Num(0, count as f64));
@@ -548,10 +541,7 @@ impl<'a> Engine<'a> {
             }
             Stmt::SetSight(id) => self.set_sight(id)?,
             Stmt::NewGlobal(slot, sight, top) => {
-                let mut at = self.ast.stmt_spans[i as usize + 1];
-                if at == Span(0, 0) {
-                    at = self.ast.stmt_spans[i as usize + 2];
-                }
+                let at = self.ast.stmt_spans[i as usize + 1];
                 let set = sight != NONE && !self.look(sight).map_err(|e| located(e, at))?.is_unset()
                     || matches!(self.ast.stmts[i as usize + 1], Stmt::DefaultGlobal(_, _, true))
                         && self.vars.is_configured(slot);
@@ -697,8 +687,8 @@ impl<'a> Engine<'a> {
                     e
                 });
             }
-            Stmt::DefineMixin(slot, id) => self.vars.define(Kind::Mixin, slot, id),
-            Stmt::DefineFunction(slot, id) => self.vars.define(Kind::Function, slot, id),
+            Stmt::DefineMixin(slot, id) => self.vars.define(Kind::Mixin, slot, id)?,
+            Stmt::DefineFunction(slot, id) => self.vars.define(Kind::Function, slot, id)?,
             Stmt::DefineLocal(slot, id) => self.define_local(slot, id)?,
             Stmt::SetNs(r, e, default) => {
                 let name = self.ast.ns_refs[r as usize];
@@ -727,21 +717,14 @@ impl<'a> Engine<'a> {
     /// Defines a function or mixin in a block.
     #[cold]
     #[inline(never)]
-    fn define_local(&mut self, slot: u32, mut id: u32) -> R<()> {
+    fn define_local(&mut self, slot: u32, id: u32) -> R<()> {
         let base = self.run.base as u32;
-        let mut callable = self.ast.callables[id as usize];
-        if callable.outer == base && callable.taken {
-            return unsupported("a reference to a callable of a block that runs again");
+        let callable = &mut self.ast.callables[id as usize];
+        if callable.taken || !matches!(callable.outer, NONE) && callable.outer != base {
+            return unsupported("a callable of a block that runs again, which something refers to or in another place");
         }
-        if callable.outer == NONE {
-            self.ast.callables[id as usize].outer = base;
-        } else if callable.outer != base {
-            (callable.outer, callable.taken) = (base, false);
-            id = self.ast.callables.len() as u32;
-            self.v.name_callable(callable.name);
-            self.ast.callables.push(callable);
-        }
-        self.vars.capture(id);
+        callable.outer = base;
+        self.vars.capture()?;
         self.set_local(slot, V::Func(id));
         Ok(())
     }
@@ -1466,11 +1449,8 @@ impl<'a> Engine<'a> {
     #[inline]
     pub(super) fn keywords(&self, id: u32, base: usize) -> (u32, usize) {
         let decl = &self.ast.callables[id as usize];
-        if !decl.rest {
-            return (NO_KEYWORDS, 0);
-        }
-        match self.run.stack[base + decl.params_len as usize].k() {
-            K::List(l) => (self.v.list_at(l).keywords, self.v.keywords_read.len()),
+        match decl.rest.then(|| self.run.stack[base + decl.params_len as usize].k()) {
+            Some(K::List(l)) => (self.v.list_at(l).keywords, self.v.keywords_read.len()),
             _ => (NO_KEYWORDS, 0),
         }
     }
@@ -1583,7 +1563,7 @@ impl<'a> Engine<'a> {
     #[inline(always)]
     fn run_mixin(&mut self, id: u32, base: usize, content: u32, at: Span) -> R<()> {
         let Callable { env, outer, .. } = self.ast.callables[id as usize];
-        let sees = self.vars.go_to(env, id)?;
+        let sees = self.vars.go_to(env);
         self.run_callable(id, at, (base, outer, content), 0, sees)?;
         self.run.stack.truncate(base);
         Ok(())
@@ -1639,7 +1619,7 @@ impl<'a> Engine<'a> {
             // What it says or returns depends on more than its arguments.
             self.vars.impure();
         }
-        let sees = self.vars.go_to(env, id)?;
+        let sees = self.vars.go_to(env);
         self.run_callable(id, at, (base, outer, self.run.content), 0, sees)?;
         self.run.stack.truncate(base);
         self.vars.leave_function(call, self.run.ret);
@@ -1960,9 +1940,8 @@ impl<'a> Engine<'a> {
     fn calc_safe(&self, e: u32) -> bool {
         match self.ast.exprs[e as usize] {
             Expr::Lit(l) => match self.ast.lits[l as usize].k() {
-                K::Num(..) => true,
                 K::Str(quoted, _) => !quoted,
-                _ => false,
+                k => matches!(k, K::Num(..)),
             },
             Expr::Text(quoted, _) => !quoted,
             Expr::Local(_)

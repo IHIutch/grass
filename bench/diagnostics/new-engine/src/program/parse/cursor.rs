@@ -82,6 +82,7 @@ impl<'a> Parser<'_, 'a> {
             self.matched = (self.at, self.at + 2);
             self.at += find_byte(b'\n', &self.s[self.at..]);
             if self.plain {
+                self.at -= usize::from(self.s[self.at - 1] == b'\r');
                 return self.err_from("Silent comments aren't allowed in plain CSS.", self.matched.0);
             }
             return Ok(());

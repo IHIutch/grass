@@ -1641,7 +1641,8 @@ impl<'a> Parser<'_, 'a> {
     fn normal_url(&mut self, url: u32, at: Span) -> R<u32> {
         match url::normal(self.v.text(url)) {
             Ok(url) => Ok(self.v.intern(&url)),
-            Err(wrong) => error_at(format!("Invalid URL: {wrong}"), Marks::at(at)),
+            Err(e) if e.unsupported => Err(e),
+            Err(e) => error_at(format!("Invalid URL: {}", e.message), Marks::at(at)),
         }
     }
 

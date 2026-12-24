@@ -307,22 +307,13 @@ impl Drawing<'_> {
     /// about, from which a line goes to the right.
     fn columns(&mut self, line: &Line, columns: &Columns, current: Option<usize>) {
         let g = self.glyphs;
-        let (mut opened, mut found) = (false, false);
+        let mut opened = false;
         for &column in columns {
             let part = match column {
-                Some(h) if current == Some(h) => {
-                    found = true;
-                    if self.highlights[h].start.line == line.number { g.top_left } else { g.bottom_left }
-                }
-                None if found => g.horizontal,
-                Some(_) if found => g.cross,
-                None => {
-                    if opened {
-                        g.horizontal
-                    } else {
-                        " "
-                    }
-                }
+                Some(h) if current == Some(h) && self.highlights[h].start.line == line.number => g.top_left,
+                Some(h) if current == Some(h) => g.bottom_left,
+                None if opened => g.horizontal,
+                None => " ",
                 Some(h) => {
                     let h = &self.highlights[h];
                     let vertical = if opened { g.cross } else { g.vertical };

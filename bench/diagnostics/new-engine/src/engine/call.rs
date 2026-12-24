@@ -115,9 +115,6 @@ pub fn simple_places<'n>(
 
 /// A value for each parameter, undefined where none is given.
 pub fn place(v: &Values, b: &Builtin, list: ArgList) -> R<Vec<V>> {
-    if matches!(b.does, Does::Nothing) {
-        return unsupported(format!("{}()", b.name));
-    }
     let mut values = list.pos;
     let given = values.len();
     let names: Vec<&str> = list.named.iter().map(|n| v.text(n.0)).collect();

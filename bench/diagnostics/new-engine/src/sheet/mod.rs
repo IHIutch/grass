@@ -65,9 +65,6 @@ pub struct Sheet {
     outside: Vec<Place>,
     /// Fail at this step.
     pub stop: Option<Step>,
-    /// Whether it was unclear what an `@extend` had done by then. That is no
-    /// longer supported, unless there is an error to report.
-    unsure: bool,
     /// Whether the file that runs is plain CSS.
     pub plain: bool,
 }
@@ -83,7 +80,6 @@ impl Sheet {
             at: Place::at(ROOT),
             outside: Vec::with_capacity(16),
             stop: None,
-            unsure: false,
             plain: false,
         }
     }
@@ -117,14 +113,6 @@ impl Sheet {
 
     /// The finished CSS, and its map if there is one.
     pub fn finish(&mut self, v: &mut Values, sources: &Sources) -> R<(String, Option<Map>)> {
-        let done = self.finish_all(v, sources)?;
-        if self.unsure {
-            return unsupported("a hidden rule after an at-rule, in or next to an imported file that uses modules");
-        }
-        Ok(done)
-    }
-
-    fn finish_all(&mut self, v: &mut Values, sources: &Sources) -> R<(String, Option<Map>)> {
         self.modules.end(&mut self.out);
         let mut all = self.modules.combined(&self.out, 0);
         if !self.extends.is_empty() {
@@ -268,9 +256,9 @@ impl Sheet {
         self.out.watched = true;
     }
 
-    /// Where the parts of a selector text are.
-    pub fn selector_places(&mut self, v: &mut Values, text: u32) -> R<Vec<sel::Spots>> {
-        self.sels.places(v, text, self.plain)
+    /// Where the parts of the text of a selector that was read are.
+    pub fn selector_places(&mut self, v: &mut Values, text: u32) -> Vec<sel::Spots> {
+        self.sels.places(v, text, self.plain).unwrap_or_default()
     }
 
     /// For each part of the selector of a rule, the part that was written for
@@ -437,19 +425,11 @@ impl Sheet {
         }
         if self.modules.in_part() {
             // Those outside of the imported file do not count yet.
-            self.unsure = true;
-            return Ok(false);
+            return unsupported("a hidden rule after an at-rule, in or next to an imported file that uses modules");
         }
         // An `@extend` may have revealed a rule by now.
         let graph = self.modules.so_far();
-        let changed = match self.extends.run(v, &mut self.sels, &self.out, &graph, NONE) {
-            Ok((changed, _)) => changed,
-            Err(e) if e.unsupported => return Err(e),
-            Err(_) => {
-                self.unsure = true;
-                return Ok(false);
-            }
-        };
+        let changed = self.extends.run(v, &mut self.sels, &self.out, &graph, NONE)?.0;
         Ok(self.shows_after(node, &|n| !self.sels.sel_invisible(self.out.selector(n, &changed))))
     }
 
@@ -561,21 +541,13 @@ impl Sheet {
         self.sels.selector_value(v, self.at.outer_rule)
     }
 
-    /// The first `@extend` so far that goes wrong across media queries.
+    /// An `@extend` so far that goes wrong across media queries.
     #[cold]
     pub fn clash(&mut self, v: &mut Values) -> Option<Box<Error>> {
-        let mut found: Option<Box<Error>> = None;
-        for module in 0..self.modules.count() {
+        (0..self.modules.count()).find_map(|module| {
             let graph = self.modules.graph(vec![module]);
-            let Err(e) = self.extends.run(v, &mut self.sels, &self.out, &graph, NONE) else {
-                continue;
-            };
-            let when = |e: &Error| e.clash.and_then(|clash| clash.at).map(|at| self.extends.when(at));
-            if e.clash.is_some() && found.as_ref().is_none_or(|first| when(&e) < when(first)) {
-                found = Some(e);
-            }
-        }
-        found
+            self.extends.run(v, &mut self.sels, &self.out, &graph, NONE).err().filter(|e| e.clash.is_some())
+        })
     }
 
     // ---- modules --------------------------------------------------------

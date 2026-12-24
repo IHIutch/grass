@@ -1,9 +1,9 @@
 //! What the engine must refuse, and small checks of what it does itself.
 //! Whole projects and sass-spec are compared by the scripts in `gates/`.
 
-use new_engine::host::{ColorSpace, Context, Importer, Loaded, Number, Value};
+use new_engine::host::{ColorSpace, Context, Importer, Loaded, Number, Separator, Value};
 use new_engine::{FileTree, Messages, Options, Style, compile};
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 
 fn run(files: &[(&str, &str)]) -> Result<String, String> {
     let mut tree = FileTree::default();
@@ -52,7 +52,7 @@ fn says_in_full(source: &str, messages: Messages) -> Vec<String> {
 }
 
 /// Every stylesheet in `cases/`, whose answers gates/answer.mjs got from Dart
-/// Sass 1.109.0.
+/// Sass 1.109.0. It gives the same for files with the line ends of Windows.
 #[test]
 fn answers_as_dart_sass() {
     let mut wrong = String::new();
@@ -60,7 +60,7 @@ fn answers_as_dart_sass() {
         let text = std::fs::read_to_string(archive.unwrap().path()).unwrap();
         let files: Vec<(&str, &str)> =
             text.split("<===> ").skip(1).map(|file| file.split_once('\n').unwrap()).collect();
-        for (path, _) in &files {
+        for ((path, _), windows) in files.iter().flat_map(|file| [(file, false), (file, true)]) {
             let (folder, name) = path.rsplit_once('/').unwrap();
             if !name.starts_with("input.") {
                 continue;
@@ -68,7 +68,10 @@ fn answers_as_dart_sass() {
             let mut tree = FileTree::default();
             let inside =
                 files.iter().filter_map(|(path, text)| Some((path.strip_prefix(folder)?.strip_prefix('/')?, *text)));
-            inside.clone().for_each(|(path, text)| tree.insert(format!("/{path}"), text.as_bytes().to_vec()));
+            for (path, text) in inside.clone() {
+                let text = if windows && !text.contains('\r') { text.replace('\n', "\r\n") } else { text.to_owned() };
+                tree.insert(format!("/{path}"), text.into_bytes());
+            }
             let expected = |name| inside.clone().find(|f| f.0 == name).map_or("", |f| f.1);
             let options = Options {
                 load_paths: &["/".to_owned()],
@@ -83,11 +86,15 @@ fn answers_as_dart_sass() {
             };
             let said: String = messages.iter().flat_map(|m| [m, "\n"]).collect();
             for (what, got) in [("output.css", css), ("error", error), ("warning", said)] {
-                let expected = expected(what);
+                let (expected, got) = (expected(what).replace('\r', ""), got.replace('\r', ""));
                 if expected != got {
                     let line = expected.lines().zip(got.lines()).take_while(|(a, b)| a == b).count();
                     let at = |text: &str| text.lines().skip(line).take(4).collect::<Vec<_>>().join("\n    ");
-                    wrong += &format!("{path}, {what}:\n  wanted\n    {}\n  got\n    {}\n", at(expected), at(&got));
+                    wrong += &format!(
+                        "{path}, {what}, {windows}:\n  wanted\n    {}\n  got\n    {}\n",
+                        at(&expected),
+                        at(&got)
+                    );
                 }
             }
         }
@@ -128,18 +135,33 @@ fn repeats_a_deprecation_five_times() {
     assert_eq!(failing.len(), 10);
 }
 
-/// What gets a mapping, and to where. The gates compare whole projects.
+/// What gets a mapping, and to where: to where a value was written, unless it
+/// is that of a call. The gates compare whole projects.
 #[test]
 fn maps_values_to_where_they_were_written() {
-    let mut tree = FileTree::default();
-    let source = "$x:\n  1px;\n@function f($y) { @return $y }\n.a {\n  b: $x;\n  c: f($x);\n}\n";
-    tree.insert("/a.scss".to_owned(), source.as_bytes().to_vec());
-    let options = Options { source_map: true, ..Options::default() };
-    let map = compile(&tree, "/a.scss", &options).ok().unwrap().map.unwrap();
-    assert_eq!(map.sources, ["/a.scss"]);
-    // The rule, `b`, its value on line 2 and `c`, whose value is a call there.
-    assert_eq!(map.mappings, "AAGA;EACE,GAHA;EAIA");
-    assert!(compile(&tree, "/a.scss", &Options::default()).ok().unwrap().map.is_none());
+    let map = |source: &str, source_map| {
+        let mut tree = FileTree::default();
+        tree.insert("/a.scss".to_owned(), source.as_bytes().to_vec());
+        compile(&tree, "/a.scss", &Options { source_map, ..Options::default() }).ok().unwrap().map
+    };
+    let sources = [
+        ("$x:\n  1px;\n@function f($y) { @return $y }\n.a {\n  b: $x;\n  c: f($x);\n}\n", "AAGA;EACE,GAHA;EAIA"),
+        (
+            "@use 'sass:meta';\n@mixin m($y, $z...) { a: $y; b: $z;\n  c: ($y); }\n.a {\n  $l: 1;\n  \
+             @include m(\n    2, 3);\n  @include meta.apply(meta.get-mixin(m),\n    4, 5);\n  \
+             @if true { $l: 2; }\n  d: $l;\n}\n",
+            "AAGA;EAFsB,GAKlB;EALyB,GAI3B;EAHA;EADoB,GAMpB;EAN2B,GAM3B;EALA;EAQA,GADe",
+        ),
+        (
+            "$m: (y: 1px,\n  z: 2px);\n@mixin m($y, $z) { a: $y; b: $z; }\n.a { @include m($m...); }\n",
+            "AAGA;EADmB,GAFf;EAEsB,GAFtB",
+        ),
+    ];
+    for (source, mappings) in sources {
+        let map = map(source, true).unwrap();
+        assert_eq!((map.sources, &map.mappings[..]), (vec!["/a.scss".to_owned()], mappings), "{source}");
+    }
+    assert!(map(sources[0].0, false).is_none());
 }
 
 /// What the README lists as unsupported must say so.
@@ -151,6 +173,7 @@ fn refuses_what_it_does_not_support() {
         "a { @each $z in a b { @each $z in c { b: $z } $z: 8 !global; c: $z } }",
         "@mixin m { @content } a { $z: 1; @include m { $z: 2 !global; b: $z } }",
         "@use 'm' as *; $x: 3; @if true { $x: 2 } b { c: $x }",
+        "a { @function f() { $x: 2 !global; @return 1 } $x: 1; b: f() $x }",
         import,
     ] {
         let error = run(&[("a.scss", source), ("m.scss", "@use 'sass:math'; @mixin x { m: 2 } $x: 1;")]).unwrap_err();
@@ -161,6 +184,12 @@ fn refuses_what_it_does_not_support() {
     // Without optimization, this needs more than the 2 MB of a test.
     let error = std::thread::Builder::new().stack_size(64 << 20).spawn(deep).unwrap().join().unwrap();
     assert!(error.starts_with("unsupported"), "{error}");
+}
+
+#[test]
+fn needs_an_entry_that_exists() {
+    let error = compile(&FileTree::default(), "/a.scss", &Options::default()).map(|_| ()).unwrap_err();
+    assert_eq!((&error.text[..], error.unsupported), ("Error: no such file: /a.scss", false));
 }
 
 /// The expectations are from Dart Sass 1.109.0.
@@ -943,7 +972,7 @@ fn asks_the_host_once() {
 
 #[test]
 fn passes_any_color_to_the_host_and_back() {
-    let seen = std::cell::RefCell::new(Vec::new());
+    let seen = RefCell::new(Vec::new());
     let same = |a: &[Value]| {
         seen.borrow_mut().push(a[0].clone());
         Ok(a[0].clone())
@@ -979,6 +1008,161 @@ fn passes_any_color_to_the_host_and_back() {
         assert_eq!((color.channels[0].is_none(), color.alpha.is_none()), (lacks, lacks), "{source}");
         assert!(color.channels[1].is_some() && color.channels[2].is_some(), "{source}");
     }
+}
+
+/// Every kind of value stays what it was.
+#[test]
+fn passes_any_value_to_the_host_and_back() {
+    let run = |source: &str| {
+        let same = |a: &[Value]| Ok(a[0].clone());
+        let known = |a: &[Value]| {
+            assert!(matches!(&a[0], Value::Arguments(rest) if rest.keywords().len() == 1));
+            Ok(a[0].clone())
+        };
+        let read = |a: &[Value]| {
+            let Value::Arguments(rest) = &a[0] else { panic!("no arguments") };
+            Ok(Value::Map(
+                rest.keywords()
+                    .iter()
+                    .map(|(name, value)| (Value::String { text: name.clone(), quoted: false }, value.clone()))
+                    .collect(),
+            ))
+        };
+        let wrong = |a: &[Value]| match &a[0] {
+            Value::Null => Err("no value".to_owned()),
+            Value::Bool(true) => Ok(Value::Calculation { name: "min".to_owned(), arguments: vec![] }),
+            Value::Bool(false) => Ok(Value::Calculation { name: "round".to_owned(), arguments: vec![] }),
+            _ => Ok(Value::List { items: vec![Value::Null; 2], separator: Separator::Undecided, brackets: false }),
+        };
+        let mut tree = FileTree::default();
+        let start = "@use 'sass:meta'; @use 'sass:math';\n";
+        tree.insert("/a.scss".to_owned(), format!("{start}{source}").into_bytes());
+        let functions: &[(&str, &dyn new_engine::host::Function)] = &[
+            ("same($value)", &same),
+            ("same-rest($values...)", &known),
+            ("read($values...)", &read),
+            ("read-not($values...)", &same),
+            ("wrong($value)", &wrong),
+        ];
+        let options = Options { functions, ..Options::default() };
+        compile(&tree, "/a.scss", &options)
+            .map(|output| output.css)
+            .map_err(|e| e.text.lines().next().unwrap().to_owned())
+    };
+    let values = [
+        "null",
+        "true",
+        "false",
+        "1.5",
+        "math.div(1px * 1em, 1s * 1x)",
+        "math.div(1, 2)",
+        "(1/2)",
+        "\"a b\"",
+        "a",
+        "()",
+        "[]",
+        "(a,)",
+        "(a, b)",
+        "(a b)",
+        "[a b]",
+        "math.div(a, b)",
+        "(a: 1, b: (c d))",
+        "calc(1px + 2%)",
+        "calc((1px + 2%) * var(--a) / (3px - 1em))",
+        "min(1px, 2vw)",
+        "max(1px, 2vw)",
+        "clamp(1px, 2vw, 3%)",
+        "meta.get-function(\"red\")",
+    ];
+    for value in values {
+        let source = format!("a {{ b: meta.inspect(same({value})) (same({value}) == {value}) }}");
+        let expected = format!("a {{ b: meta.inspect({value}) true }}");
+        assert_eq!(run(&source), run(&expected), "{value}");
+        assert!(run(&source).is_ok(), "{value}");
+    }
+    let gives = |source: &str, value: &str| {
+        assert_eq!(run(&format!("{source} a {{ b: $x }}")), Ok(format!("a {{\n  b: {value};\n}}\n")))
+    };
+    gives("$x: null; @mixin m { $x: 1 !global } @include meta.apply(same(meta.get-mixin(m)));", "1");
+    gives("@function f($a, $b) { @return $b $a } $x: f(same-rest(1, $b: 2)...);", "2 1");
+    gives("$x: meta.inspect(read($b: 2, $c: d));", "(b: 2, c: d)");
+    gives("$x: meta.inspect(read(1));", "()");
+    let fails =
+        |call: &str, message: &str| assert_eq!(run(&format!("a {{ b: {call} }}")), Err(format!("Error: {message}")));
+    fails("same($values: 1)", "Missing argument $value.");
+    fails("read-not($b: 1)", "No parameter named $b.");
+    fails("wrong(null)", "no value");
+    fails("wrong(true)", "min() must have at least one argument.");
+    fails("wrong(false)", "\"round\" is not a recognized calculation type.");
+    fails("wrong(1)", "A list with more than one element must have an explicit separator.");
+}
+
+/// What Dart Sass asks an importer for a URL in a file that the importer
+/// loaded: first the URL seen from that file, then the one that is there.
+#[test]
+fn asks_importers_for_urls_like_dart_sass() {
+    struct Host<'t> {
+        base: &'t str,
+        source: String,
+        asked: RefCell<Vec<(String, Option<String>)>>,
+    }
+    impl Importer for Host<'_> {
+        fn canonicalize(&self, url: &str, context: &Context) -> Result<Option<String>, String> {
+            self.asked.borrow_mut().push((url.to_owned(), context.containing_url().map(str::to_owned)));
+            Ok((url == self.base || url.starts_with("secret:")).then(|| url.to_owned()))
+        }
+        fn load(&self, _: &str) -> Result<Option<Loaded>, String> {
+            Ok(Some(Loaded { text: self.source.clone(), source_map_url: None }))
+        }
+        fn is_non_canonical(&self, scheme: &str) -> bool {
+            scheme == "secret"
+        }
+    }
+    let ask = |base: &str, url: &str| {
+        let host = Host { base, source: format!("@use \"{url}\" as x;"), asked: RefCell::default() };
+        let mut tree = FileTree::default();
+        tree.insert("/a.scss".to_owned(), format!("@use \"{base}\" as x;").into_bytes());
+        let options = Options { importers: &[&host], ..Options::default() };
+        let error = compile(&tree, "/a.scss", &options).map(|_| ()).unwrap_err();
+        (host.asked.take().split_off(1), error.text.lines().next().unwrap().to_owned())
+    };
+    let deep = "https://x.org/a/b/c?q#f";
+    let relative = [
+        ("host:colors", "./x", "host:x", "x"),
+        ("host:colors", "../../x", "host:x", "../../x"),
+        ("host:colors", "/x", "host:/x", "/x"),
+        ("host:colors", "a/..", "host:", "./"),
+        ("host:a/b/c", "../x", "host:a/x", "../x"),
+        ("host:a/b/c", "x/.", "host:a/b/x/", "x/"),
+        (deep, "x", "https://x.org/a/b/x", "x"),
+        (deep, "../../../x", "https://x.org/x", "../../../x"),
+        (deep, "/x", "https://x.org/x", "/x"),
+        (deep, "//y.org/x", "https://y.org/x", "//y.org/x"),
+        (deep, "x?q", "https://x.org/a/b/x?q", "x?q"),
+        (deep, "", "https://x.org/a/b/c?q", ""),
+        ("file:///d/e/f.scss", "../%7ex y", "file:///d/~x%20y", "../~x%20y"),
+    ];
+    let missing = "Error: Can't find stylesheet to import.";
+    for (base, url, first, second) in relative {
+        let asked = vec![(first.to_owned(), None), (second.to_owned(), Some(base.to_owned()))];
+        assert_eq!(ask(base, url), (asked, missing.to_owned()), "{url} in {base}");
+    }
+    let absolute = [
+        ("pkg:@a/B", "pkg:@a/B"),
+        ("HTTP://X.org:81/a/..", "http://x.org:81/"),
+        ("file:a", "file:///a"),
+        ("data:,a b", "data:,a b"),
+    ];
+    for (url, first) in absolute {
+        assert_eq!(ask("host:a", url), (vec![(first.to_owned(), None)], missing.to_owned()), "{url}");
+    }
+    let (asked, error) = ask("host:a", "secret:x");
+    assert_eq!(asked, [("secret:x".to_owned(), Some("host:a".to_owned()))]);
+    assert_eq!(
+        error,
+        "Error: An importer canonicalized secret:x to secret:x, which uses a scheme declared as non-canonical."
+    );
+    assert_eq!(ask("host:a", "host:a").1, "Error: Module loop: this module is already being loaded.");
 }
 
 #[test]

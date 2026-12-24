@@ -471,7 +471,9 @@ impl<'s> P<'s> {
                     continue;
                 }
                 c if is_newline(c) => {
-                    out.push('\n');
+                    if start == 0 || !is_newline(self.s[start - 1]) {
+                        out.push('\n');
+                    }
                     self.at += 1;
                     newline = true;
                     continue;

@@ -525,3 +525,28 @@ a {
   f: (a: (b: c));
   g: (a: (b: c));
 }
+<===> slash-as-a-key/input.scss
+@use "sass:map";
+$m: (1/2: a, 0.5: b);
+a { b: map.get((1/2: a), 0.5); }
+<===> slash-as-a-key/error
+Error: Duplicate key.
+  ,
+2 | $m: (1/2: a, 0.5: b);
+  |              ^^^ second key
+  |      === first key
+  '
+  input.scss 2:14  root stylesheet
+<===> slash-as-a-key/warning
+DEPRECATION WARNING [slash-div]: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.
+
+Recommendation: math.div(1, 2) or calc(1 / 2)
+
+More info and automated migrator: https://sass-lang.com/d/slash-div
+
+  ,
+2 | $m: (1/2: a, 0.5: b);
+  |      ^^^
+  '
+    input.scss 2:6  root stylesheet
+

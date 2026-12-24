@@ -273,32 +273,21 @@ impl Vars {
     /// The code that runs next belongs to a callable that was written in this
     /// environment. Returns the `current` to go back to when it ends.
     #[inline(always)]
-    pub fn go_to(&mut self, env: u32, callable: u32) -> R<Current> {
+    pub fn go_to(&mut self, env: u32) -> Current {
         let before = self.current;
         if self.envs.len() > 1 {
             self.current = Current { env, nested: NONE };
-            if !self.captured.is_empty() {
-                self.go_to_list(callable)?;
-            }
         }
-        Ok(before)
+        before
     }
 
-    #[cold]
-    fn go_to_list(&mut self, callable: u32) -> R<()> {
-        if let Some(&(_, list)) = self.captured.iter().rev().find(|c| c.0 == callable) {
-            if !self.nested[list as usize].is_empty() {
-                return unsupported("a callable that sees what a block of its caller imported");
-            }
-            self.current.nested = list;
-        }
-        Ok(())
-    }
-
-    /// Notes a function or mixin that is defined here.
-    pub fn capture(&mut self, callable: u32) {
-        if self.current.nested != NONE {
-            self.captured.push((callable, self.current.nested));
+    /// Checks that a function or mixin that is defined here would find the same
+    /// later.
+    pub fn capture(&self) -> R<()> {
+        if self.current.nested == NONE {
+            Ok(())
+        } else {
+            unsupported("a callable in a block that imports a file with @forward")
         }
     }
 
@@ -532,10 +521,8 @@ impl Vars {
     fn is_configurable(&self, module: u32, sym: u32) -> bool {
         self.all[module as usize].configurable.contains(&sym)
             || self.forwarded(module).forwards(Member::Var, sym).is_some_and(|slot| {
-                std::iter::successors(Some(slot), |&slot| self.hides(slot)).any(|slot| {
-                    let (owner, name) = self.slots.variable_name(slot);
-                    self.all[owner as usize].configurable.contains(&name)
-                })
+                let (owner, name) = self.slots.variable_name(slot);
+                self.all[owner as usize].configurable.contains(&name)
             })
     }
 

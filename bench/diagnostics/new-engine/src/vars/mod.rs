@@ -33,8 +33,6 @@ pub struct Vars {
     /// `@forward`, the last being the closest. Dart Sass shares a list among all
     /// environments that were made from one that has it.
     nested: Vec<Vec<Vec<Shown>>>,
-    /// Callables that were defined where there was such a list.
-    captured: Vec<(u32, u32)>,
     /// Slots of variables that a module has and also forwards from somewhere
     /// else, and the slots there. That is what an assignment reaches, and by
     /// which Dart Sass tells such variables apart.
@@ -121,13 +119,14 @@ impl Vars {
         Ok(id)
     }
 
-    pub fn define(&mut self, member: Member, slot: u32, id: u32) {
+    pub fn define(&mut self, member: Member, slot: u32, id: u32) -> R<()> {
+        self.capture()?;
         self.slots.define(member, slot, id);
-        self.capture(id);
         if member == Member::Function {
             // Results may have used the old one.
             self.results.forget();
         }
+        Ok(())
     }
 
     /// Whether a slot holds a function or mixin.

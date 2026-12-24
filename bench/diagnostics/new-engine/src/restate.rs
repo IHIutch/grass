@@ -37,8 +37,8 @@ enum Tree {
     },
     Binary(&'static str, Box<Tree>, Box<Tree>),
     Unary(&'static str, Box<Tree>),
-    /// The name, whether it holds interpolation, and the arguments.
-    Call(String, bool, Args),
+    /// The name and the arguments.
+    Call(String, Args),
     /// `if()` with clauses.
     Clauses(String),
     List(Vec<Tree>, Between, bool),
@@ -85,13 +85,13 @@ pub fn in_quotes(parts: Vec<(bool, &str)>) -> String {
 /// What to write instead of a division: as a function call and as a `calc()`.
 pub fn division(source: &str) -> (String, String) {
     let tree = tree(source);
-    let calc = Call("calc".to_owned(), false, Args { positional: vec![tree.clone().for_calc()], ..Args::default() });
+    let calc = Call("calc".to_owned(), Args { positional: vec![tree.clone().for_calc()], ..Args::default() });
     (tree.divided(), calc.show())
 }
 
 /// The modern form of a call of `if()`, if Dart Sass has one to suggest.
 pub fn modern_if(source: &str) -> Option<String> {
-    let Call(_, _, Args { positional, named, rest }) = tree(source) else { return None };
+    let Call(_, Args { positional, named, rest }) = tree(source) else { return None };
     let ([condition, yes, no], true, true) = (&positional[..], named.is_empty(), rest.is_empty()) else { return None };
     let (condition, yes_text, no_text) = (condition.show(), yes.show(), no.show());
     Some(match (yes, no) {
@@ -143,7 +143,7 @@ impl Tree {
                 let space = if *operator == "not" { " " } else { "" };
                 format!("{operator}{space}{}", of.wrapped(parens))
             }
-            Call(name, _, args) => {
+            Call(name, args) => {
                 let show = |arg: &Tree| arg.wrapped(arg.open_list() == Some(Between::Commas));
                 let positional = args.positional.iter().map(show);
                 let named = args.named.iter().map(|(name, arg)| format!("${name}: {}", show(arg)));
@@ -195,13 +195,13 @@ impl Tree {
         let boxed = |tree: Box<Tree>| Box::new(tree.for_calc());
         let all = |trees: Vec<Tree>| trees.into_iter().map(Tree::for_calc).collect::<Vec<_>>();
         match self {
-            Binary("%", ..) => Call("math.max".to_owned(), false, Args { positional: vec![self], ..Args::default() }),
+            Binary("%", ..) => Call("math.max".to_owned(), Args { positional: vec![self], ..Args::default() }),
             Binary(operator, left, right) => Binary(operator, boxed(left), boxed(right)),
             Unary("+", of) => *of,
             Unary("-", of) => Binary("*", Box::new(Atom("-1".to_owned())), of),
-            Call(name, false, args) => {
+            Call(name, args) => {
                 let named = args.named.into_iter().map(|(name, arg)| (name, arg.for_calc())).collect();
-                Call(name, false, Args { positional: all(args.positional), named, rest: all(args.rest) })
+                Call(name, Args { positional: all(args.positional), named, rest: all(args.rest) })
             }
             Parens(inner) => Parens(boxed(inner)),
             _ => self,
@@ -307,9 +307,6 @@ impl<'s> Reader<'s> {
         let mut items = vec![first];
         while self.take(",") {
             self.space();
-            if self.ends() {
-                break;
-            }
             items.push(self.spaces());
         }
         List(items, Between::Commas, false)
@@ -396,15 +393,10 @@ impl<'s> Reader<'s> {
             b'#' if self.peek(1) != b'{' => self.hash(),
             _ if self.starts_number() => self.number(),
             _ if self.starts_word() => self.word(),
-            c @ (b'+' | b'-' | b'/') => {
+            c @ (b'+' | b'-') => {
                 self.at += 1;
                 self.space();
-                let operator = match c {
-                    b'+' => "+",
-                    b'-' => "-",
-                    _ => "/",
-                };
-                Unary(operator, Box::new(self.single()))
+                Unary(if c == b'+' { "+" } else { "-" }, Box::new(self.single()))
             }
             _ => {
                 // Something the parser would not have accepted.
@@ -454,11 +446,11 @@ impl<'s> Reader<'s> {
     /// Moves past the characters of a name.
     fn name(&mut self) {
         while is_name(self.peek(0)) || self.peek(0) == b'\\' {
-            self.at += if self.peek(0) == b'\\' { 2 } else { 1 };
-        }
-        self.at = self.at.min(self.source.len());
-        while !self.source.is_char_boundary(self.at) {
+            let escapes = self.peek(0) == b'\\';
             self.at += 1;
+            if escapes {
+                self.at += self.rest().chars().next().map_or(0, char::len_utf8);
+            }
         }
     }
 
@@ -546,11 +538,7 @@ impl<'s> Reader<'s> {
     fn hash(&mut self) -> Tree {
         let start = self.at;
         self.at += 1;
-        if self.starts_word() {
-            self.template(start);
-        } else {
-            self.name();
-        }
+        self.template(start);
         let text = &self.source[start..self.at];
         let digits = &text[1..];
         let color = matches!(digits.len(), 4 | 8) && digits.bytes().all(|c| c.is_ascii_hexdigit());
@@ -586,10 +574,6 @@ impl<'s> Reader<'s> {
         let start = self.at;
         let parts = self.template(start);
         let [Part::Text(name)] = &parts[..] else {
-            if self.peek(0) == b'(' {
-                let name = parts.iter().map(Part::show).collect();
-                return Call(name, true, self.arguments());
-            }
             return Text { quoted: false, parts };
         };
         let mut name = name.clone();
@@ -623,7 +607,7 @@ impl<'s> Reader<'s> {
             }
             self.at = open;
         }
-        Call(name, false, self.arguments())
+        Call(name, self.arguments())
     }
 
     /// `url()` with an address that is not an expression.

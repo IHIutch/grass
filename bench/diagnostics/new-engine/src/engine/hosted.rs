@@ -192,14 +192,13 @@ impl<'a> Engine<'a> {
                 self.v.arg_list(&items, from_separator(arguments.separator), false, keywords)
             }
             Value::Map(entries) => {
-                let K::Map(mut map) = self.v.map(&[]).k() else { unreachable!() };
-                for (key, value) in entries {
+                let entries = entries.iter().map(|(key, value)| {
                     let (key, value) = (self.sass_value(key)?, self.sass_value(value)?);
-                    let entry = self.v.entry(key, value);
-                    let K::Map(more) = self.v.map_merge(self.v.map_at(map), &[entry]).k() else { unreachable!() };
-                    map = more;
-                }
-                V::Map(map)
+                    Ok(self.v.entry(key, value))
+                });
+                let entries = entries.collect::<R<Vec<_>>>()?;
+                let K::Map(empty) = self.v.map(&[]).k() else { unreachable!() };
+                self.v.map_merge(self.v.map_at(empty), &entries)
             }
             Value::Calculation { name, arguments } => {
                 let kind = match &name[..] {

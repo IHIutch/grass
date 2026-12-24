@@ -29,19 +29,18 @@ impl<'a> Values<'a> {
         if parens {
             out.push(b'(');
         }
-        match self.write(&mut out, v, Form::Inspect, true) {
-            Ok(()) => {
-                if parens {
-                    out.push(b')');
-                }
-                String::from_utf8_lossy(&out).into_owned()
-            }
-            Err(e) => e.message,
+        _ = self.write(&mut out, v, Form::Inspect, true);
+        if parens {
+            out.push(b')');
         }
+        String::from_utf8_lossy(&out).into_owned()
     }
 
     pub fn write(&self, out: &mut Vec<u8>, v: V, form: Form, quote: bool) -> R<()> {
         let inspect = form == Form::Inspect;
+        if !inspect && matches!(v.k(), K::Map(_) | K::Func(_) | K::Mixin(_) | K::Module(..)) {
+            return error(format!("{} isn't a valid CSS value.", self.show(v)));
+        }
         match v.k() {
             K::Num(u, n) if u < UNIT_COMPLEX && n.is_finite() => {
                 write_number(out, n, form);
@@ -82,9 +81,6 @@ impl<'a> Values<'a> {
             }
             K::List(l) => return self.write_list(out, self.list_at(l), form, quote),
             K::Map(m) => {
-                if !inspect {
-                    return error(format!("{} isn't a valid CSS value.", self.show(v)));
-                }
                 out.push(b'(');
                 for (i, e) in self.map_at(m).entries().iter().enumerate() {
                     if i > 0 {
@@ -110,26 +106,17 @@ impl<'a> Values<'a> {
             }
             K::CalcOp(_) => self.write_calc_arg(out, v, form)?,
             K::Func(f) => {
-                if !inspect {
-                    return error(format!("{} isn't a valid CSS value.", self.show(v)));
-                }
                 put(out, b"get-function(");
                 write_quoted(out, self.function_name(f), form);
                 out.push(b')');
             }
             K::Mixin(f) => {
-                if !inspect {
-                    return error(format!("{} isn't a valid CSS value.", self.show(v)));
-                }
                 put(out, b"get-mixin(");
                 let name = if f & MEMBER != 0 { builtin_mixin_name(f & !MEMBER) } else { self.function_name(f) };
                 write_quoted(out, name, form);
                 out.push(b')');
             }
             K::Module(name, _) => {
-                if !inspect {
-                    return error(format!("{} isn't a valid CSS value.", self.show(v)));
-                }
                 put(out, b"get-module(");
                 if name != NONE {
                     write_quoted(out, self.text(name), form);

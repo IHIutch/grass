@@ -1,5 +1,6 @@
 //! URLs, exactly as Dart reads them.
 
+use crate::values::{R, error, unsupported};
 use std::borrow::Cow;
 
 struct Parts<'t> {
@@ -67,47 +68,30 @@ pub fn of_text(text: &str) -> String {
 }
 
 /// The usual form of a URL, or what is wrong with it.
-pub fn normal(url: &str) -> Result<Cow<'_, str>, &'static str> {
+pub fn normal(url: &str) -> R<Cow<'_, str>> {
     let Parts { scheme, authority, path, query, fragment } = parts(url);
     let mut out = String::with_capacity(url.len() + 8);
     if let Some(scheme) = scheme {
         match scheme.bytes().next() {
-            None => return Err("Invalid empty scheme"),
-            Some(c) if !c.is_ascii_alphabetic() => return Err("Scheme not starting with alphabetic character"),
-            Some(_) if !scheme.bytes().all(in_scheme) => return Err("Illegal scheme character"),
+            None => return error("Invalid empty scheme"),
+            Some(c) if !c.is_ascii_alphabetic() => {
+                return error("Scheme not starting with alphabetic character");
+            }
+            Some(_) if !scheme.bytes().all(in_scheme) => return error("Illegal scheme character"),
             Some(_) if scheme == "data" => return Ok(Cow::Borrowed(url)),
             Some(_) => out.push_str(&scheme.to_ascii_lowercase()),
         }
         out.push(':');
     }
     let file = out == "file:";
-    if let Some(authority) = authority {
-        let (user, rest) = authority.rsplit_once('@').map_or(("", authority), |(user, rest)| (user, rest));
-        let ends = rest.rfind(':').filter(|&at| !rest[at..].contains(']'));
-        let (host, port) = ends.map_or((rest, ""), |at| (&rest[..at], &rest[at + 1..]));
-        let usual = match &out[..] {
-            "http:" => "80",
-            "https:" => "443",
-            _ => "",
-        };
+    if authority.is_some() || file {
+        let authority = authority.unwrap_or_default();
+        let plain = authority.bytes().all(|c| in_scheme(c) || c == b':');
+        if !plain || authority.ends_with(":80") || authority.ends_with(":443") {
+            return unsupported(format!("the host {authority} in a URL"));
+        }
         out.push_str("//");
-        if !user.is_empty() {
-            escape(&mut out, user, in_path, false);
-            out.push('@');
-        }
-        if host.starts_with('[') && !host.ends_with(']') {
-            return Err("Missing end `]` to match `[` in host");
-        }
-        if !host.starts_with('[') && host.contains(['[', ']', '@']) {
-            return Err("Invalid character");
-        }
-        escape(&mut out, &host.to_ascii_lowercase(), |c| in_path(c) || matches!(c, b'[' | b']'), false);
-        if !port.is_empty() && port != usual {
-            let port = port.trim().parse::<i64>().map_err(|_| "Invalid port")?;
-            out.push_str(&format!(":{port}"));
-        }
-    } else if file {
-        out.push_str("//");
+        out.push_str(&authority.to_ascii_lowercase());
     }
     let mut clean = String::with_capacity(path.len() + 8);
     escape(&mut clean, path, in_path, true);
@@ -117,14 +101,10 @@ pub fn normal(url: &str) -> Result<Cow<'_, str>, &'static str> {
     }
     let relative = scheme.is_none() && !rooted && !clean.starts_with('/');
     let clean = without_dots(&clean, relative);
-    let colon = clean
-        .find(|c: char| !c.is_ascii() || !in_scheme(c as u8))
-        .filter(|&at| relative && clean[at..].starts_with(':'));
-    match colon {
-        // It would look like a scheme.
-        Some(at) => out.extend([&clean[..at], "%3A", &clean[at + 1..]]),
-        None => out.push_str(&clean),
+    if relative && clean.split('/').next().is_some_and(|first| first.contains(':')) {
+        return unsupported("a relative URL that starts like one with a scheme");
     }
+    out.push_str(&clean);
     for part in [query, fragment].into_iter().filter(|part| !part.is_empty()) {
         out.push_str(&part[..1]);
         escape(&mut out, &part[1..], |c| in_path(c) || c == b'?', false);
