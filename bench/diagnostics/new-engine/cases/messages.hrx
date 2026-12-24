@@ -6989,3 +6989,23 @@ More info and automated migrator: https://sass-lang.com/d/strict-unary
   '
     input.scss 1:8  root stylesheet
 
+<===> percent-with-nothing-after-it/input.scss
+$x: true; $y: b;
+a { b: if($x, "#{$y%}", $y %); }
+<===> percent-with-nothing-after-it/output.css
+a {
+  b: "b %";
+}
+<===> percent-with-nothing-after-it/warning
+DEPRECATION WARNING [if-function]: The Sass if() syntax is deprecated in favor of the modern CSS syntax.
+
+Suggestion: if(sass($x): "#{$y %}"; else: $y %)
+
+More info: https://sass-lang.com/d/if-function
+
+  ,
+2 | a { b: if($x, "#{$y%}", $y %); }
+  |        ^^^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 2:8  root stylesheet
+

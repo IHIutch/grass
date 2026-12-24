@@ -349,6 +349,11 @@ impl<'s> Reader<'s> {
             };
             self.at += operator.len();
             self.space();
+            if operator == "%" && self.ends() {
+                // This is a word.
+                self.at = before;
+                return left;
+            }
             let right = self.binary(Some(level(operator)));
             left = Binary(operator, Box::new(left), Box::new(right));
         }
