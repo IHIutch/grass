@@ -13,19 +13,20 @@ needed, and all checks still pass:
 
 | | before | after | |
 |---|---:|---:|---:|
-| Tokens of Rust in `src/` | 255,969 | 222,202 | −13% |
-| Lines of code | 24,878 | 21,633 | −13% |
+| Tokens of Rust in `src/` | 255,969 | 222,423 | −13% |
+| Lines of code | 24,878 | 21,646 | −13% |
 | Program with only the engine | 1,528,440 bytes | 1,396,040 bytes | −9% |
-| Lines that no check runs | 1,268 | 817 | |
+| Lines that no check runs | 1,268 | 829 | |
 | Changes to the code that no check notices | 17.3% | 7.4% | |
 | Hints to the compiler about inlining | 251 | 47 | |
 | `unsafe` blocks | 15 | 4 | |
-| Files in `gates/` | 49 | 13 | |
+| Files in `gates/` | 49 | 14 | |
 
 Tokens are words, numbers and signs without comments, so that formatting does not count.
 
 **Two targets for the size are missed.** The plan wanted 30% fewer tokens, and under 5% for the changes that
-nobody notices. [About half of those](#the-bloat-rate) cannot be noticed at all.
+nobody notices. [About half of those](#the-bloat-rate) cannot be noticed at all. The user accepted these
+misses on 2026-12-24, and those of the speed below.
 
 **What is still large, and why:**
 
@@ -112,8 +113,8 @@ Bootstrap misses it by 0.2 points with warnings.
 Instructions do not show everything. Three deleted routes saved few or none and still a lot of time,
 since the CPU cannot guess where a line or a name ends. Two of them are back: finding lines 8 bytes at
 a time, and trying the next lines first in a source map. Without them Mastodon takes 9% longer with a
-map. The third, reading names 8 bytes at a time, would make Mastodon 3% quicker, but Bootstrap would need
-0.4% more instructions.
+map. The third is not: reading names 8 bytes at a time makes most projects about 1% quicker, but Font
+Awesome 1.3 to 1.5% slower with warnings.
 
 ## Special routes
 
@@ -224,7 +225,7 @@ shortcuts that are only needed together. About ten of the 22 cannot be noticed, 
 limit, a random number or how much memory is taken at once, or since `|` and `^` do the same there. About
 nine are in code for rare input that no check covers. So the target of 5% is missed.
 
-817 lines run in no case of sass-spec and in no project. The tests run all but 101 of them:
+829 lines run in no case of sass-spec and in no project. The tests run all but 101 of them:
 
 - 38 run while the engine is built: they make its tables of functions and color channels.
 - About 20 refuse what the engine does not support, or stop at a limit.
