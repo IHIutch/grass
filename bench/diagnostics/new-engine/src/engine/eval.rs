@@ -781,14 +781,11 @@ impl<'a> Engine<'a> {
                 return Ok(());
             }
         }
-        if slot.is_none() && set.flow && sight.global != NONE {
-            // Flow control at the top level sets globals that exist already.
-            if !self.vars.read(sight.global).is_undef() {
-                self.note_global(sight.global, set.value);
-                self.vars.set(sight.global, v);
-                return Ok(());
-            }
-            self.vars.may_hide(sight.global)?;
+        // Flow control at the top level sets globals that exist already.
+        if slot.is_none() && set.flow && sight.global != NONE && self.vars.is_global(sight.global)? {
+            self.note_global(sight.global, set.value);
+            self.vars.set(sight.global, v);
+            return Ok(());
         }
         let at = self.place_of(*slot.get_or_insert(set.own));
         if self.origins.on {

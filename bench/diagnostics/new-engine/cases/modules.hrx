@@ -2288,3 +2288,43 @@ Error: Invalid flag name.
   |                          ^^
   '
   input.scss 1:26  root stylesheet
+<===> set-by-flow-control-after-the-top-level/input.scss
+@use "config" as *;
+@if $contrast { $theme: light; }
+.a { b: $theme $total; }
+$theme: dark;
+$total: 0;
+@if $contrast { $theme: light; }
+@each $i in 1, 2, 3 { $total: $total + $i; }
+.b { b: $theme $total; }
+@import "imported";
+.c { b: $theme; }
+<===> set-by-flow-control-after-the-top-level/output.css
+.a {
+  b: none 5;
+}
+
+.b {
+  b: light 6;
+}
+
+.c {
+  b: changed;
+}
+<===> set-by-flow-control-after-the-top-level/warning
+DEPRECATION WARNING [import]: Sass @import rules are deprecated and will be removed in Dart Sass 3.0.0.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+9 | @import "imported";
+  |         ^^^^^^^^^^
+  '
+    input.scss 9:9  root stylesheet
+
+<===> set-by-flow-control-after-the-top-level/_config.scss
+$theme: none;
+$contrast: true;
+$total: 5;
+<===> set-by-flow-control-after-the-top-level/_imported.scss
+@if $contrast { $theme: changed; }

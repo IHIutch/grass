@@ -223,6 +223,9 @@ impl<'a> Parser<'_, 'a> {
         (self.frame.forwarding, self.frame.before_forwards) = forwarding;
         for l in self.frame.locals.split_off(mark) {
             self.mark(l.sym, super::HID)?;
+            if self.kind == In::File && (l.global == NONE || !self.flow_only) {
+                self.vars.forgets.push((self.module, l.sym));
+            }
         }
         self.frame.next = next;
         self.frame.scope -= 1;
@@ -796,6 +799,7 @@ impl<'a> Parser<'_, 'a> {
             self.mark(sym, super::PASSED)?;
             if global && !self.deep_globals.contains(&sym) {
                 self.deep_globals.push(sym);
+                self.vars.forgets.push((module, sym));
             }
             if self.at_top() && default && module != 0 {
                 self.vars.allow_config(self.module, sym);

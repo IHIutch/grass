@@ -21,9 +21,12 @@ use slots::Slots;
 #[derive(Default)]
 pub struct Vars {
     slots: Slots,
-    /// Slots of variables for which an assignment set that of another module.
-    /// Dart Sass remembers from then on that such a name is global.
-    passed_on: Vec<u32>,
+    /// Slots of variables for which an assignment set that of another module,
+    /// and the environment. Dart Sass remembers there from then on that such a
+    /// name is global.
+    passed_on: Vec<(u32, u32)>,
+    /// The module and the name of variables for which it may forget that.
+    pub forgets: Vec<(u32, u32)>,
     results: Results,
     all: Vec<Module>,
     envs: Vec<Env>,

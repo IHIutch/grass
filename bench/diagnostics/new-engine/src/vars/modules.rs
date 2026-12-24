@@ -776,17 +776,18 @@ impl Vars {
             // Dart Sass now remembers that the name is global.
             return unsupported("!global with a variable that a file forwards in a block");
         }
-        self.passed_on.push(slot);
+        self.passed_on.push((slot, self.current.env));
         self.settable(found)
     }
 
-    /// Flow control makes a local variable of a name that one of a module used
-    /// with `as *` has.
-    pub fn may_hide(&self, slot: u32) -> R<()> {
-        if self.passed_on.contains(&slot) {
+    /// Whether flow control sets this global variable. If not, it makes a local
+    /// one.
+    pub fn is_global(&mut self, slot: u32) -> R<bool> {
+        let passed_on = self.passed_on.contains(&(slot, self.current.env));
+        if passed_on && self.forgets.contains(&self.slots.variable_name(slot)) {
             return unsupported("an assignment in flow control after one to a variable of another module");
         }
-        Ok(())
+        Ok(passed_on || !self.read(slot).is_undef())
     }
 
     /// The variable that one of another module hides, or itself.

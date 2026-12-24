@@ -178,7 +178,7 @@ fn refuses_what_it_does_not_support() {
     for source in [
         "a { @each $z in a b { @each $z in c { b: $z } $z: 8 !global; c: $z } }",
         "@mixin m { @content } a { $z: 1; @include m { $z: 2 !global; b: $z } }",
-        "@use 'm' as *; $x: 3; @if true { $x: 2 } b { c: $x }",
+        "@use 'm' as *; $x: 3; @each $x in 4 { d { b: $x } } @if true { $x: 2 } b { c: $x }",
         "a { @function f() { $x: 2 !global; @return 1 } $x: 1; b: f() $x }",
         import,
     ] {
