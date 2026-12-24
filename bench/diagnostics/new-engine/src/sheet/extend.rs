@@ -91,9 +91,13 @@ type Sources = Table<u32, Vec<Ext>>;
 #[derive(Default)]
 struct Lists {
     data: Vec<u32>,
+    /// For each item what equal ones share.
+    keys: Vec<u32>,
     ends: Vec<(u32, u32)>,
     same: Vec<u32>,
-    first: Table<Vec<u32>, u32>,
+    /// By the hash of its keys the first list with these, or NONE. At most half
+    /// of it is used.
+    first: Vec<u32>,
 }
 
 impl Lists {
@@ -111,12 +115,39 @@ impl Lists {
     /// `key` gives what equal items share.
     fn add(&mut self, items: &[u32], key: impl Fn(u32) -> u32) -> u32 {
         let id = self.ends.len() as u32;
-        let keys = items.iter().map(|&i| key(i)).collect();
-        self.same.push(*self.first.entry(keys).or_insert(id));
-        let start = self.data.len() as u32;
+        let start = self.data.len();
         self.data.extend_from_slice(items);
-        self.ends.push((start, self.data.len() as u32));
+        self.keys.extend(items.iter().map(|&i| key(i)));
+        self.ends.push((start as u32, self.data.len() as u32));
+        if self.ends.len() * 2 > self.first.len() {
+            self.first = vec![NONE; (self.first.len() * 2).max(256)];
+            for id in (0..id).filter(|&id| self.same[id as usize] == id) {
+                let at = self.place(id);
+                self.first[at] = id;
+            }
+        }
+        let at = self.place(id);
+        if self.first[at] == NONE {
+            self.first[at] = id;
+        }
+        self.same.push(self.first[at]);
         id
+    }
+
+    fn keys(&self, id: u32) -> &[u32] {
+        let (start, end) = self.ends[id as usize];
+        &self.keys[start as usize..end as usize]
+    }
+
+    /// Where the first list with the keys of this one stands, or could.
+    fn place(&self, id: u32) -> usize {
+        let keys = self.keys(id);
+        let mask = self.first.len() - 1;
+        let mut at = keys.iter().fold(0, |hash, &key| mix(hash, key.into())) as usize & mask;
+        while self.first[at] != NONE && self.keys(self.first[at]) != keys {
+            at = (at + 1) & mask;
+        }
+        at
     }
 }
 
@@ -234,21 +265,17 @@ fn size<T>(choices: &[Vec<T>]) -> usize {
     choices.iter().fold(choices.len(), |n, choice| n.saturating_mul(choice.len()))
 }
 
-/// Every way to take one item from each choice; the last choice varies slowest.
-fn paths<T: Clone>(choices: &[Vec<T>]) -> Vec<Vec<T>> {
-    let mut paths = vec![Vec::with_capacity(choices.len())];
-    for choice in choices {
-        let mut next = Vec::new();
-        for option in choice {
-            for path in &paths {
-                let mut path: Vec<T> = path.clone();
-                path.push(option.clone());
-                next.push(path);
-            }
+/// Goes to the next way to take one item from each choice. The last choice varies
+/// slowest. Starts with zeros, and returns false after the last one.
+fn next_path<T>(path: &mut [usize], choices: &[Vec<T>]) -> bool {
+    for (at, choice) in path.iter_mut().zip(choices) {
+        *at += 1;
+        if *at < choice.len() {
+            return true;
         }
-        paths = next;
+        *at = 0;
     }
-    paths
+    false
 }
 
 /// Longest common subsequence, where `select` says what two items share.
@@ -555,18 +582,19 @@ impl<'e, 'a> Extender<'e, 'a> {
         }
         let sel = self.out.nodes[node as usize].a;
         let list = match self.nested.binary_search_by_key(&node, |n| n.node) {
+            Err(_) => self.write(sel, node),
             Ok(i) => {
                 let Nested { selector, parent, implicit, .. } = self.nested[i];
                 let parents = self.written_at(parent)?;
                 let own = self.write(selector, node);
-                self.nest(&own, &parents, implicit)?
+                let list = self.nest(&own, &parents, implicit)?;
+                let complexes = self.sels.complexes_of(sel).iter().map(|&c| self.sels.tokens_of(c));
+                if !list.iter().map(|&c| self.printed(c)).eq(complexes) {
+                    return unsupported("an @extend in a rule nested like this");
+                }
+                list
             }
-            Err(_) => self.write(sel, node),
         };
-        let complexes = self.sels.complexes_of(sel).iter().map(|&c| self.sels.tokens_of(c));
-        if !list.iter().map(|&c| self.printed(c)).eq(complexes) {
-            return unsupported("an @extend in a rule nested like this");
-        }
         self.keep(&list);
         self.written.insert(node, list.clone());
         Ok(list)
@@ -795,31 +823,30 @@ impl<'e, 'a> Extender<'e, 'a> {
         last.extend(leading);
         last.push(base.unwrap());
         last.extend(trailing);
-        Some(self.weave(complexes))
+        Some(self.weave(complexes.iter().map(|c| &c[..])))
     }
 
     // ---- weaving --------------------------------------------------------
 
     /// Every order in which the parents of nested selectors can combine.
-    fn weave(&mut self, complexes: Vec<Tokens>) -> Vec<Tokens> {
-        let mut complexes = complexes.into_iter();
-        let mut prefixes = vec![complexes.next().unwrap()];
-        for mut complex in complexes {
+    fn weave<'t>(&mut self, mut complexes: impl Iterator<Item = &'t [u32]>) -> Vec<Tokens> {
+        let mut prefixes = vec![complexes.next().unwrap().to_vec()];
+        for complex in complexes {
             // The last compound, with the combinators after it.
             let trail = complex.iter().rev().take_while(|&&t| is_comb(t)).count();
-            let target = complex.split_off(complex.len().saturating_sub(trail + 1));
+            let (complex, target) = complex.split_at(complex.len().saturating_sub(trail + 1));
             if complex.iter().all(|&t| is_comb(t)) {
                 // Only the combinators that it starts with are left.
                 for p in &mut prefixes {
-                    p.extend_from_slice(&complex);
-                    p.extend_from_slice(&target);
+                    p.extend_from_slice(complex);
+                    p.extend_from_slice(target);
                 }
                 continue;
             }
             let mut next = Vec::new();
             for prefix in &prefixes {
-                for mut woven in self.weave_parents(prefix, &complex).unwrap_or_default() {
-                    woven.extend_from_slice(&target);
+                for mut woven in self.weave_parents(prefix, complex).unwrap_or_default() {
+                    woven.extend_from_slice(target);
                     next.push(woven);
                 }
             }
@@ -883,7 +910,14 @@ impl<'e, 'a> Extender<'e, 'a> {
             return None;
         }
         choices.retain(|c| !c.is_empty());
-        Some(paths(&choices).into_iter().map(|p| p.concat()).collect())
+        let (mut path, mut all) = (vec![0; choices.len()], Vec::with_capacity(choices.iter().map(Vec::len).product()));
+        loop {
+            let parts = path.iter().zip(&choices).flat_map(|(&i, choice)| &choice[i]);
+            all.push(parts.copied().collect());
+            if !next_path(&mut path, &choices) {
+                return Some(all);
+            }
+        }
     }
 
     /// Takes the trailing combinators off both, with the compounds they
@@ -1234,6 +1268,9 @@ impl<'e, 'a> Extender<'e, 'a> {
         if self.work > MOST_WORK || !self.compounds.simples_in(tokens).any(changes) {
             return Ok(None);
         }
+        if let &[only] = tokens {
+            return self.extend_only(complex, only, new, media);
+        }
         let tokens = tokens.to_vec();
         let in_original = self.is_original(complex);
         let mut extended = false;
@@ -1269,19 +1306,22 @@ impl<'e, 'a> Extender<'e, 'a> {
         }
         let mut result = Vec::new();
         let mut first = true;
-        for path in paths(&options) {
+        let mut at = vec![0; options.len()];
+        let mut more = !options.iter().any(Vec::is_empty);
+        while std::mem::replace(&mut more, false) {
+            let path: Vec<&(Tokens, bool, u32)> = at.iter().zip(&options).map(|(&i, choice)| &choice[i]).collect();
             let line_break = complex.line_break || path.iter().any(|p| p.1);
             // A lone part goes into the result as it is, unless it needs another
             // line break. With combinators after it only the place stays.
             let combinators = path[1..].iter().all(|p| is_comb(p.0[0]));
-            let lone = Some(&path[0]).filter(|p| combinators && (p.1 || !complex.line_break) && !is_comb(p.0[0]));
+            let lone = Some(path[0]).filter(|p| combinators && (p.1 || !complex.line_break) && !is_comb(p.0[0]));
             let (kept, from) = match lone {
                 Some(&(_, _, me)) if me != NONE => (if path.len() == 1 { me } else { NONE }, self.next(me)),
                 // This is the extended selector itself.
                 Some(_) => (NONE, self.next_first(complex.me, Extent::FirstAlone)),
                 None => (NONE, complex.me),
             };
-            for tokens in self.weave(path.into_iter().map(|p| p.0).collect()) {
+            for tokens in self.weave(path.iter().map(|p| &p.0[..])) {
                 let me = if kept == NONE { self.next(from) } else { kept };
                 if first && in_original {
                     self.born[me as usize].1 = self.module;
@@ -1291,8 +1331,36 @@ impl<'e, 'a> Extender<'e, 'a> {
                 }
                 first = false;
             }
+            more = next_path(&mut at, &options);
         }
         Ok(Some(result))
+    }
+
+    /// The same for one that is a single compound or combinator, as most are.
+    fn extend_only(&mut self, complex: Cx, token: u32, new: &Sources, media: u32) -> R<Option<Vec<Cx>>> {
+        let in_original = self.is_original(complex);
+        let ways = if is_comb(token) { None } else { self.extend_compound(token, new, media, in_original, false)? };
+        let Some(mut ways) = ways else { return Ok(None) };
+        self.work = self.work.saturating_add(ways.len());
+        if self.work > MOST_WORK {
+            return Ok(None);
+        }
+        for (i, way) in ways.iter_mut().enumerate() {
+            let lone = (way.line_break || !complex.line_break) && !is_comb(self.complexes.get(way.id)[0]);
+            way.me = match way.me {
+                _ if !lone => self.next(complex.me),
+                // This is the extended selector itself.
+                NONE => self.next_first(complex.me, Extent::FirstAlone),
+                me => me,
+            };
+            way.line_break |= complex.line_break;
+            if i == 0 && in_original {
+                self.born[way.me as usize].1 = self.module;
+            }
+        }
+        let mut first = true;
+        ways.retain(|way| std::mem::take(&mut first) || !adjacent_combinators(self.complexes.get(way.id)));
+        Ok(Some(ways))
     }
 
     /// `followed` says whether a combinator comes after the compound.
@@ -1337,11 +1405,13 @@ impl<'e, 'a> Extender<'e, 'a> {
             return Ok(Some(all).filter(|all| !all.is_empty()));
         }
         let mut unified: Vec<Cx> = Vec::new();
-        for (i, path) in paths(&options).into_iter().enumerate() {
-            let original = i == 0 && self.mode != Mode::Replace;
-            let mut own: Vec<u32> = Vec::new();
+        let (mut path, mut more, mut own) = (vec![0; options.len()], !options.iter().any(Vec::is_empty), Vec::new());
+        while std::mem::replace(&mut more, false) {
+            let original = path.iter().all(|&i| i == 0) && self.mode != Mode::Replace;
+            let chosen = || path.iter().zip(&options).map(|(&i, choice)| &choice[i]);
+            own.clear();
             let mut others: Vec<Tokens> = Vec::new();
-            for e in &path {
+            for e in chosen() {
                 let tokens = self.complexes.get(e.extender.id);
                 if original || e.itself {
                     own.extend_from_slice(self.compounds.get(tokens[tokens.len() - 1]));
@@ -1352,16 +1422,18 @@ impl<'e, 'a> Extender<'e, 'a> {
             if !own.is_empty() {
                 others.insert(0, vec![self.compound(&own)]);
             }
-            let Some(complexes) = self.unify_complex(others) else { continue };
-            if let Some(&ext) = path.iter().find(other_media) {
-                return self.media_clash(ext);
-            }
-            let line_break = path.iter().any(|e| e.extender.line_break);
-            for tokens in complexes {
-                if original || !self.is_useless(&tokens) {
-                    unified.push(Cx { id: self.complex(&tokens), line_break, me: NONE });
+            if let Some(complexes) = self.unify_complex(others) {
+                if let Some(&ext) = chosen().find(other_media) {
+                    return self.media_clash(ext);
+                }
+                let line_break = chosen().any(|e| e.extender.line_break);
+                for tokens in complexes {
+                    if original || !self.is_useless(&tokens) {
+                        unified.push(Cx { id: self.complex(&tokens), line_break, me: NONE });
+                    }
                 }
             }
+            more = next_path(&mut path, &options);
         }
         let first = unified.first().copied().filter(|_| in_original && self.mode != Mode::Replace);
         Ok(Some(self.trim(unified, !followed, |x, c| first.is_some_and(|f| x.same_complex(f, c)))))
