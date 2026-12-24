@@ -248,8 +248,8 @@ impl<'a> Engine<'a> {
         let mut at = 0;
         if let Some(rest) = text.strip_prefix('@') {
             at = 1 + rest.bytes().take_while(|&c| is_name(c)).count();
+            at += space(&text[at..]);
         }
-        at += space(&text[at..]);
         let mut without_comments = at;
         let mut pieces: Vec<Piece> = Vec::new();
         let mut done = 0;
@@ -473,6 +473,7 @@ impl<'a> Engine<'a> {
 }
 
 /// Whether the error is that a value has no CSS, which was found on printing.
+/// One from inside of a function already has a place.
 fn is_unprintable(e: &Error) -> bool {
-    e.message.ends_with("isn't a valid CSS value.")
+    e.marks.is_none() && e.message.ends_with("isn't a valid CSS value.")
 }

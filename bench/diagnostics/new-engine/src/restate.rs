@@ -363,7 +363,7 @@ impl<'s> Reader<'s> {
                 self.space();
                 let inner = if self.ends() { List(Vec::new(), Between::Nothing, false) } else { self.commas() };
                 self.space();
-                self.at += 1;
+                self.take("]");
                 match inner {
                     List(items, between, false) => List(items, between, true),
                     other => List(vec![other], Between::Nothing, true),
@@ -375,9 +375,9 @@ impl<'s> Reader<'s> {
                 self.name();
                 Atom(self.source[start..self.at].to_owned())
             }
-            b'&' => {
+            b'&' | b'%' => {
                 self.at += 1;
-                Atom("&".to_owned())
+                Atom(self.source[start..self.at].to_owned())
             }
             b'!' => {
                 self.at += 1;
@@ -422,7 +422,7 @@ impl<'s> Reader<'s> {
                 }
                 key = self.spaces();
             }
-            self.at += 1;
+            self.take(")");
             return Map(pairs);
         }
         let mut items = vec![first];
@@ -434,7 +434,7 @@ impl<'s> Reader<'s> {
             }
             items.push(self.spaces());
         }
-        self.at += 1;
+        self.take(")");
         Parens(Box::new(if commas { List(items, Between::Commas, false) } else { items.remove(0) }))
     }
 
@@ -450,7 +450,7 @@ impl<'s> Reader<'s> {
         self.space();
         let tree = self.commas();
         self.space();
-        self.at += 1;
+        self.take("}");
         Part::Expr(tree)
     }
 

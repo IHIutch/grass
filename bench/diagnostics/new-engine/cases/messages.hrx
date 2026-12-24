@@ -6962,3 +6962,30 @@ More info: https://sass-lang.com/d/meta-escape
   '
     input.scss 3:71  root stylesheet
 
+<===> percent-after-a-minus/input.scss
+a { b: c -(%d); }
+<===> percent-after-a-minus/output.css
+a {
+  b: c-% d;
+}
+<===> percent-after-a-minus/warning
+DEPRECATION WARNING [strict-unary]: This operation is parsed as:
+
+    c - (% d)
+
+but you may have intended it to mean:
+
+    c (-(% d))
+
+Add a space after - to clarify that it's meant to be a binary operation, or wrap
+it in parentheses to make it a unary operation. This will be an error in future
+versions of Sass.
+
+More info and automated migrator: https://sass-lang.com/d/strict-unary
+
+  ,
+1 | a { b: c -(%d); }
+  |        ^^^^^^^
+  '
+    input.scss 1:8  root stylesheet
+

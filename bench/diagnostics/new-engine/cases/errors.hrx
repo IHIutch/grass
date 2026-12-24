@@ -6693,3 +6693,69 @@ Error: Expected escape sequence.
 a� {
   b: c;
 }
+<===> document-without-a-string/input.scss
+@-moz-document url-prefix(a b) { a { b: c } }
+<===> document-without-a-string/error
+Error: Expected string.
+  ,
+1 | @-moz-document url-prefix(a b) { a { b: c } }
+  |                           ^
+  '
+  input.scss 1:27  root stylesheet
+<===> if-in-a-condition/input.scss
+a { b: if((if(else: var(--not)) css()) and sass(true)); }
+<===> if-in-a-condition/error
+Error: Missing argument $if-true.
+  ,--> input.scss
+1 | a { b: if((if(else: var(--not)) css()) and sass(true)); }
+  |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ invocation
+  '
+  ,
+1 | @function if($condition, $if-true, $if-false) {
+  |           =================================== declaration
+  '
+  input.scss 1:8  root stylesheet
+<===> if-in-a-condition/warning
+DEPRECATION WARNING [if-function]: The Sass if() syntax is deprecated in favor of the modern CSS syntax.
+
+More info: https://sass-lang.com/d/if-function
+
+  ,
+1 | a { b: if((if(else: var(--not)) css()) and sass(true)); }
+  |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 1:8  root stylesheet
+
+<===> spaces-after-a-backslash/input.sass
+a
+  b: c
+\    d: e
+<===> spaces-after-a-backslash/error
+Error: Expected identifier.
+  ,
+3 | \    d: e
+  |        ^
+  '
+  input.sass 3:8  root stylesheet
+<===> spaces-after-a-backslash/warning
+WARNING: This selector doesn't have any properties and won't be rendered.
+
+  ,
+3 | \    d: e
+  |  ^^^^^^^^
+  '
+    input.sass 3:2  root stylesheet
+
+<===> value-without-css-inside-a-function/input.scss
+@function f() { @return g((a: 1)); }
+@function warns() { @warn "not reached"; @return 1; }
+a { b: f() warns(); }
+<===> value-without-css-inside-a-function/error
+Error: (a: 1) isn't a valid CSS value.
+  ,
+1 | @function f() { @return g((a: 1)); }
+  |                           ^^^^^^ value
+  |                         ========= unknown function treated as plain CSS
+  '
+  input.scss 1:27  f()
+  input.scss 3:8   root stylesheet

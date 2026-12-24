@@ -67,10 +67,11 @@ impl<'a> Parser<'_, 'a> {
         }
     }
 
-    /// At `#{`: parses to the matching brace.
+    /// At `#`: parses to the matching brace.
     pub(super) fn interpolation(&mut self) -> R<u32> {
         let start = self.at;
-        self.at += 2;
+        self.at += 1;
+        self.expect(b'{')?;
         self.matched = (start, self.at);
         let calc = std::mem::replace(&mut self.in_calc, false);
         let line = std::mem::replace(&mut self.indent.line, false);

@@ -1105,6 +1105,9 @@ impl<'a> Parser<'_, 'a> {
 
     /// The string that must come here, and the parenthesis after it.
     fn string_as_written(&mut self, parts: &mut Vec<u32>) -> R<()> {
+        if !matches!(self.peek(), b'"' | b'\'') {
+            return self.err("Expected string.");
+        }
         self.raw_string(parts)?;
         self.expect(b')')?;
         self.word(parts, ")");
