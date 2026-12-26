@@ -58,7 +58,7 @@ pub extern "C" fn run(url: *mut u8) -> *mut u8 {
     let options = Options { entry: Some(&Remote), ..Options::default() };
     let text = match compile(&FileTree::default(), &url, &options) {
         Ok(output) => output.css,
-        Err(e) => e.text,
+        Err(e) => e.error.text(&options.style),
     };
     let mut out = (text.len() as u32).to_le_bytes().to_vec();
     out.extend(text.as_bytes());

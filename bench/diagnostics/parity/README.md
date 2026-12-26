@@ -1,9 +1,12 @@
 # What a drop-in replacement for Dart Sass needs around the compiler
 
 A measurement for plan 014, taken on 2026-12-26. Dart Sass 1.109.0 (npm `sass`) decides what is
-correct. The engine is the one at `ee6ccd7d` on `research/engine-lean`, which passes all 14,497 cases of
-sass-spec. Nothing here changes it: what had to be tried was tried in a scratch copy with
-[engine/engine.patch](engine/engine.patch).
+correct. The engine was the one at `ee6ccd7d` on `research/engine-lean`, which passes all 14,497 cases of
+sass-spec. What had to be tried was tried in a scratch copy with a patch.
+
+**Since plan 020 the engine has what this asks of it**, except for reading files from the disk and the valid Sass that it
+refuses. The patch is gone: `engine/build.sh` builds the scratch package with the engine as it was committed. The tables
+below still say what was missing before.
 
 **The design of the engine can stay.** Vite 8.4.6 and webpack 5 with sass-loader 17.2.0 already build and serve
 a project with Bootstrap through a scratch package of the engine. After each of 12 edits they get the same
@@ -51,8 +54,8 @@ Only additions, in this order of use:
    for the engine the disk is one more importer.
 7. A way for an importer to say that it did not look at the file that loads.
 
-1 to 4 are in [the patch](engine/engine.patch), without fatal deprecations. With it the engine still passes all
-14,497 cases.
+1 to 4 were in the patch, without fatal deprecations. Now 1 to 5 and 7 are in the engine, which still passes all 14,497
+cases.
 
 **Not needed: a way for the engine to pause.** For a native package a waiting thread is enough. In WebAssembly it
 depends on the platform: V8 can pause a compile for a promise (JSPI, behind a flag in Node.js 24), which costs

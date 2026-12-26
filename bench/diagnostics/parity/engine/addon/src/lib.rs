@@ -7,7 +7,7 @@ use napi::bindgen_prelude::*;
 use napi::threadsafe_function::{ThreadsafeFunction, ThreadsafeFunctionCallMode};
 use napi_derive::napi;
 use new_engine::host::{Context, Importer, Loaded, Syntax};
-use new_engine::{watch, FileTree, Messages, Options, Spot, Style};
+use new_engine::{watch, FileTree, Kind, Message, Messages, Options, Point, Spot, Style};
 use std::cell::RefCell;
 use std::sync::mpsc::{channel, Receiver, Sender};
 
@@ -23,11 +23,13 @@ pub struct Settings {
     pub compressed: bool,
     pub source_map: bool,
     pub ascii: bool,
+    pub color: bool,
     pub directory: String,
     pub quiet_deps: bool,
     pub verbose: bool,
     pub quiet: bool,
     pub silence: Vec<String>,
+    pub fatal: Vec<String>,
     /// For each importer the schemes that it never returns.
     pub importers: Vec<Vec<String>>,
 }
@@ -86,6 +88,8 @@ pub struct Answer {
     pub found: Option<String>,
     pub syntax: Option<String>,
     pub source_map_url: Option<String>,
+    /// Whether an importer looked at the containing URL.
+    pub looked: Option<bool>,
 }
 
 type Tell = ThreadsafeFunction<Event, (), Event, Status, false, true>;
@@ -132,10 +136,14 @@ impl Importer for Remote<'_> {
             importer: self.number,
             url: url.to_owned(),
             from_import: context.from_import,
-            containing: context.containing_url().map(str::to_owned),
+            containing: context.peek().map(str::to_owned),
             ..Event::default()
         };
-        Ok(self.asker.ask(event)?.found)
+        let answer = self.asker.ask(event)?;
+        if answer.looked == Some(true) {
+            context.containing_url();
+        }
+        Ok(answer.found)
     }
 
     fn load(&self, url: &str) -> std::result::Result<Option<Loaded>, String> {
@@ -155,9 +163,16 @@ impl Importer for Remote<'_> {
     }
 }
 
-fn place(spot: Spot) -> Place {
-    let numbers = |at: [usize; 3]| at.map(|n| n as u32).to_vec();
-    Place { url: spot.url, start: numbers(spot.start), end: numbers(spot.end), text: spot.text, context: spot.context }
+/// The place that a message is about.
+fn place(message: &Message) -> Option<Place> {
+    let numbers = |at: Point| [at.offset, at.line, at.column].map(|n| n as u32).to_vec();
+    message.spots.first().cloned().map(|Spot { url, start, end, text, context, .. }| Place {
+        url,
+        start: numbers(start),
+        end: numbers(end),
+        text,
+        context,
+    })
 }
 
 /// Compiles again whenever an answer comes that belongs to no question.
@@ -170,9 +185,11 @@ fn run(settings: Settings, asker: Asker) {
     let importers: Vec<Remote> = settings.importers.iter().enumerate().map(importer).collect();
     let importers: Vec<&dyn Importer> = importers.iter().map(|i| i as &dyn Importer).collect();
     let entry = Remote { asker: &asker, number: importers.len() as u32, secret: Vec::new() };
+    let [silence, fatal] =
+        [&settings.silence, &settings.fatal].map(|names| names.iter().map(String::as_str).collect::<Vec<_>>());
     let options = Options {
         compressed: settings.compressed,
-        style: Style { ascii: settings.ascii, directory: settings.directory.clone() },
+        style: Style { ascii: settings.ascii, color: settings.color, directory: settings.directory.clone() },
         messages: match (settings.quiet, settings.verbose) {
             (true, _) => Messages::None,
             (_, true) => Messages::All,
@@ -182,21 +199,22 @@ fn run(settings: Settings, asker: Asker) {
         importers: &importers,
         entry: Some(&entry),
         quiet_deps: settings.quiet_deps,
-        silence: &settings.silence,
+        silence: &silence,
+        fatal: &fatal,
         ..Options::default()
     };
     if asker.answers.borrow().recv().is_err() {
         return;
     }
     watch(&FileTree::default(), &settings.url, &options, &mut |result, work| {
-        let said = |said: Vec<new_engine::Message>| {
-            let one = |m: new_engine::Message| Said {
-                text: m.text,
-                debug: m.debug,
-                deprecation: m.deprecation.map(str::to_owned),
+        let said = |said: Vec<Message>| {
+            let one = |m: Message| Said {
+                text: m.text(&options.style),
+                debug: m.kind == Kind::Debug,
+                deprecation: if let Kind::Deprecation(name) = m.kind { Some(name.to_owned()) } else { None },
+                span: place(&m),
+                stack: (!m.calls.is_empty()).then(|| m.stack(&options.style)),
                 message: m.message,
-                span: m.span.map(place),
-                stack: m.stack,
             };
             Some(said.into_iter().map(one).collect())
         };
@@ -208,19 +226,19 @@ fn run(settings: Settings, asker: Asker) {
                     css: Some(output.css),
                     mappings,
                     sources,
-                    loaded: Some(output.loaded),
-                    said: said(output.said),
+                    loaded: Some(output.loaded.to_vec()),
+                    said: said(output.messages),
                     ..Event::default()
                 }
             }
             Err(e) => Event {
                 kind: "error".to_owned(),
-                message: Some(e.message),
-                text: Some(e.text),
-                stack: Some(e.stack),
-                span: e.span.map(place),
-                unsupported: Some(e.unsupported),
-                said: said(e.said),
+                text: Some(e.error.text(&options.style)),
+                stack: Some(e.error.stack(&options.style)),
+                span: place(&e.error),
+                unsupported: Some(e.error.kind == Kind::Unsupported),
+                message: Some(e.error.message),
+                said: said(e.messages),
                 ..Event::default()
             },
         };

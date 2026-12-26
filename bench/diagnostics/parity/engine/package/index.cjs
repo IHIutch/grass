@@ -71,11 +71,16 @@ function reply(compile, event) {
   const at = event.importer;
   const of = at === compile.importers.length ? compile.own : compile.importers[at];
   if (event.kind === 'canonicalize') {
+    let looked = false;
     const context = {
       fromImport: event.fromImport,
-      containingUrl: event.containing ? new URL(event.containing) : null,
+      get containingUrl() {
+        looked = true;
+        return event.containing ? new URL(event.containing) : null;
+      },
     };
-    return then(of.canonicalize(event.url, context), found => ({found: found == null ? undefined : String(found)}));
+    const answer = found => ({found: found == null ? undefined : String(found), looked});
+    return then(of.canonicalize(event.url, context), answer);
   }
   if (event.url === compile.url) {
     return {found: compile.source, syntax: compile.syntax, sourceMapUrl: compile.url || undefined};
@@ -250,11 +255,14 @@ function prepare(source, options = {}) {
     compressed: options.style === 'compressed',
     sourceMap: Boolean(options.sourceMap),
     ascii: options.alertAscii ?? false,
+    color: options.alertColor ?? false,
     directory: process.cwd(),
     quietDeps: options.quietDeps ?? false,
     verbose: options.verbose ?? false,
     quiet: false,
     silence: (options.silenceDeprecations ?? []).map(id),
+    // Not those of a version.
+    fatal: (options.fatalDeprecations ?? []).map(id).filter(id => typeof id === 'string'),
     importers: importers.map(of => [of.nonCanonicalScheme ?? []].flat()),
   };
   const syntax = options.syntax ?? 'scss';
@@ -274,7 +282,7 @@ function finish(event, compile, options) {
     if (css.startsWith('@charset "UTF-8";\n')) mappings = mappings?.slice(1);
     css = css.replace(/^(@charset "UTF-8";\n|\uFEFF)/, '');
   }
-  const result = {css: css.replace(/\n$/, ''), loadedUrls: event.loaded.filter(Boolean).map(url => new URL(url))};
+  const result = {css: css.replace(/\n$/, ''), loadedUrls: event.loaded.map(url => new URL(url))};
   if (options?.sourceMap) {
     // The engine names a file by its path.
     const sources = event.sources.map(name => (name.startsWith('/') ? String(pathToFileURL(name)) : name));

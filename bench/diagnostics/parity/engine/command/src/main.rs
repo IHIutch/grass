@@ -60,11 +60,11 @@ fn main() {
     let url = format!("file://{}", entry.to_str().unwrap());
     match compile(&FileTree::default(), &url, &options) {
         Ok(output) => {
-            output.messages.iter().for_each(|m| eprintln!("{m}"));
+            output.messages.iter().for_each(|m| eprintln!("{}", m.text(&options.style)));
             std::io::stdout().write_all(output.css.as_bytes()).unwrap();
         }
         Err(e) => {
-            eprintln!("{}", e.text);
+            eprintln!("{}", e.error.text(&options.style));
             std::process::exit(65);
         }
     }
