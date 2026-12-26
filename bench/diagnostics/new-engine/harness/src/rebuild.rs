@@ -1,10 +1,65 @@
 //! Compiles projects again after an edit: how long that takes, and whether it
 //! gives the same as a whole compile.
 
+use std::collections::HashSet;
 use std::time::Instant;
 
-use crate::{Input, Mode, edits, projects, usage};
-use new_engine::{Failure, FileTree, Options, Output, Work};
+use crate::{Input, Mode, edits, projects, usage, vite::Vite};
+use edits::Edit;
+use new_engine::{Edits, Failure, FileTree, Options, Output, Work};
+
+/// A project that is compiled again and again.
+struct Project<'p> {
+    tree: FileTree,
+    entry: &'p str,
+    options: Options<'p>,
+    /// Loads all files but the entry, if there is one.
+    importer: Option<&'p Vite<'p>>,
+}
+
+impl Project<'_> {
+    fn with<T>(input: &Input, importer: bool, f: impl FnOnce(Project) -> T) -> T {
+        input.with_options(|tree, entry, options| {
+            let vite = Vite::new(&input.grass.files, &input.load_paths);
+            let options = Options { style: options.style.clone(), ..*options };
+            if !importer {
+                return f(Project { tree: tree.clone(), entry, options, importer: None });
+            }
+            let mut tree = FileTree::default();
+            tree.insert(entry.to_owned(), input.grass.files[std::path::Path::new(entry)].clone());
+            let options = Options { importers: &[&vite], ..options };
+            f(Project { tree, entry, options, importer: Some(&vite) })
+        })
+    }
+
+    /// Starts another compile with files that changed since the start. Returns
+    /// what the engine has to know about them. The importer is as good as new.
+    fn start(&self, edits: Edits) -> Edits {
+        let Some(vite) = self.importer else { return edits };
+        let (told, others) = edits.into_iter().partition(|edit| edit.0 == self.entry);
+        vite.start(others);
+        told
+    }
+
+    /// What the importer was asked, and for how many milliseconds it ran.
+    fn asked(&self) -> (Vec<String>, f64) {
+        self.importer.map_or_else(Default::default, |vite| vite.asked())
+    }
+
+    /// A whole compile after some edits.
+    fn compile(&self, edits: Edits) -> Result<Output, Failure> {
+        let mut tree = self.tree.clone();
+        edits::apply(&mut tree, self.start(edits));
+        new_engine::compile(&tree, self.entry, &self.options)
+    }
+
+    fn watch(&self, next: &mut dyn FnMut(Result<Output, Failure>, Work) -> Option<Edits>) {
+        self.start(Edits::new());
+        new_engine::watch(&self.tree, self.entry, &self.options, &mut |result, work| {
+            next(result, work).map(|edits| self.start(edits))
+        });
+    }
+}
 
 fn same(a: &Result<Output, Failure>, b: &Result<Output, Failure>) -> Result<(), &'static str> {
     match (a, b) {
@@ -26,10 +81,10 @@ fn median(times: &mut [f64]) -> f64 {
 
 /// Prints what a session keeps after the first compile, and what each edit
 /// adds. Only right for the first project of a process.
-fn memory(tree: &FileTree, entry: &str, options: &Options, edit: &edits::Edit, rounds: usize) {
+fn memory(project: &Project, edit: &Edit, rounds: usize) {
     let before = usage().ri_phys_footprint;
     let (mut round, mut first) = (0, 0);
-    new_engine::watch(tree, entry, options, &mut |result, _| {
+    project.watch(&mut |result, _| {
         drop(result);
         let now = usage().ri_phys_footprint;
         if round == 0 {
@@ -53,44 +108,45 @@ fn memory(tree: &FileTree, entry: &str, options: &Options, edit: &edits::Edit, r
 /// session. Then a line for each edit: a compile after it, one after it was
 /// taken back, and for both how many of the statements ran.
 /// With `pause` each of these comes after half a second in which nothing runs.
-pub fn time(root: &std::path::Path, filter: &str, mode: Mode, rounds: usize, pause: bool) {
+/// The time of an importer does not count.
+pub fn time(root: &std::path::Path, filter: &str, mode: Mode, importer: bool, rounds: usize, pause: bool) {
     let wait = || {
         if pause {
             std::thread::sleep(std::time::Duration::from_millis(500));
         }
     };
-    let since = |start: Instant| start.elapsed().as_secs_f64() * 1e3;
     for job in projects::jobs(root, ", expanded").iter().filter(|job| job.name.contains(filter)) {
         let mut input = Input { mode, ..Input::default() };
         job.load(&mut input);
         let edits = edits::of(job);
-        input.with_options(|tree, entry, options| {
+        Project::with(&input, importer, |project| {
+            let since = |start: Instant| start.elapsed().as_secs_f64() * 1e3 - project.asked().1;
             print!("{}: ", job.name.split(',').next().unwrap());
-            memory(tree, entry, options, &edits[0], rounds);
+            memory(&project, &edits[0], rounds);
             let (mut whole, mut first) = (Vec::new(), Vec::new());
             for _ in 0..rounds {
                 wait();
+                project.start(Edits::new());
                 let start = Instant::now();
-                std::hint::black_box(new_engine::compile(tree, entry, options).is_ok());
+                std::hint::black_box(new_engine::compile(&project.tree, project.entry, &project.options).is_ok());
                 whole.push(since(start));
                 wait();
                 let start = Instant::now();
-                new_engine::watch(tree, entry, options, &mut |_, _| {
+                project.watch(&mut |_, _| {
                     first.push(since(start));
                     None
                 });
             }
             println!("  whole {:.3} ms, first {:.3} ms", median(&mut whole), median(&mut first));
             for edit in &edits {
-                let edited = edit.tree(tree);
-                let truth = [new_engine::compile(tree, entry, options), new_engine::compile(&edited, entry, options)];
+                let truth = [project.compile(Edits::new()), project.compile(edit.files(false))];
                 if let (Err(e), true) = (&truth[1], edit.kind != "error") {
                     panic!("{}: {}", edit.kind, e.text);
                 }
                 let mut times = [Vec::new(), Vec::new()];
                 let mut did = [Work::default(), Work::default()];
                 let (mut wrong, mut round, mut start) = (None, 0, Instant::now());
-                new_engine::watch(tree, entry, options, &mut |result, work| {
+                project.watch(&mut |result, work| {
                     let time = since(start);
                     if round > 0 {
                         times[round % 2].push(time);
@@ -161,7 +217,7 @@ const SESSIONS: usize = 24;
 
 /// Makes edits in every file of the projects, in a few long sessions, and says
 /// which did not give what a whole compile gives.
-pub fn everywhere(root: &std::path::Path, filter: &str, mode: Mode) -> bool {
+pub fn everywhere(root: &std::path::Path, filter: &str, mode: Mode, importer: bool) -> bool {
     let jobs: Vec<_> = projects::jobs(root, ", expanded").into_iter().filter(|j| j.name.contains(filter)).collect();
     let next = std::sync::atomic::AtomicUsize::new(0);
     let done = std::sync::Mutex::new(vec![Vec::new(); jobs.len()]);
@@ -170,7 +226,7 @@ pub fn everywhere(root: &std::path::Path, filter: &str, mode: Mode) -> bool {
         let Some(job) = jobs.get(i % jobs.len()).filter(|_| i < SESSIONS * jobs.len()) else { return };
         let mut input = Input { mode, ..Input::default() };
         job.load(&mut input);
-        let found = input.with_options(|tree, entry, options| check(&input, tree, entry, options, i / jobs.len()));
+        let found = Project::with(&input, importer, |project| check(&input, &project, i / jobs.len()));
         done.lock().unwrap()[i % jobs.len()].push(found);
     };
     std::thread::scope(|scope| {
@@ -207,26 +263,32 @@ struct Found {
 }
 
 /// Makes the edits of one session, and takes each back.
-fn check(input: &Input, tree: &FileTree, entry: &str, options: &Options, session: usize) -> Found {
-    let is_used = |path: &str| {
-        let mut tree = tree.clone();
-        tree.insert(path.to_owned(), b"}".to_vec());
-        new_engine::compile(&tree, entry, options).is_err()
-    };
+fn check(input: &Input, project: &Project, session: usize) -> Found {
+    // An importer that loads all files but the entry is asked for those that count.
+    let loads = Project::with(input, true, |project| (project.compile(Edits::new()), project.asked().0).1);
+    let loads: HashSet<&str> = loads.iter().filter_map(|asked| asked.strip_prefix("load file://")).collect();
+    let is_used = |path: &str| path == project.entry || loads.contains(path);
     let mut files: Vec<_> = input.grass.files.iter().map(|(path, text)| (path.to_str().unwrap(), &text[..])).collect();
     files.sort();
     let mine = files.into_iter().skip(session).step_by(SESSIONS);
     let used = mine.filter(|(path, _)| is_used(path));
     let edits = edits::everywhere(used);
-    let original = new_engine::compile(tree, entry, options);
+    let whole = |edits: Edits| (project.compile(edits), project.asked().0);
+    let original = whole(Edits::new());
     let mut found = Found { edits: edits.len(), ..Found::default() };
+    if session == 0 && same(&original.0, &input.with_options(new_engine::compile)).is_err() {
+        found.wrong += "  the importer gives something else\n";
+    }
     // Even ones have the files as they are, odd ones an edit.
     let mut number = 0;
-    new_engine::watch(tree, entry, options, &mut |result, work| {
+    project.watch(&mut |result, work| {
+        let asked = project.asked().0;
         let edit = edits.get(number / 2);
-        let truth = edit.filter(|_| number % 2 == 1).map(|e| new_engine::compile(&e.tree(tree), entry, options));
-        if let Err(what) = same(&result, truth.as_ref().unwrap_or(&original)) {
-            let last = &edits[(number - 1) / 2];
+        let truth = edit.filter(|_| number % 2 == 1).map(|e| whole(e.files(false)));
+        let truth = truth.as_ref().unwrap_or(&original);
+        let as_asked = if asked == truth.1 { Ok(()) } else { Err("questions") };
+        if let Err(what) = same(&result, &truth.0).and(as_asked) {
+            let last = &edits[number.max(1).div_ceil(2) - 1];
             found.wrong += &format!("  OTHER {what}: {} in {}, {}\n", last.kind, last.changes[0].path, number % 2);
         }
         match work.whole {

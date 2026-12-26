@@ -128,12 +128,13 @@ pub fn watch(
                 // Only a compile without a recorder says what is wrong.
                 Err(_) => {
                     whole = Some("an error");
-                    compile_edited(tree, &edits, entry, options)
+                    compile_edited(tree, &edits, entry, options, &host)
                 }
             };
             let differs = whole == Some("an error") && result.is_ok();
             let (statements, ran) = engine.counts();
             let Some(more) = next(result, Work { whole, statements, ran }) else { return };
+            host.start();
             for (path, bytes) in more {
                 engine.edit(&path, bytes.as_deref());
                 edits.retain(|edit| edit.0 != path);
@@ -156,16 +157,23 @@ pub fn watch(
 
 /// Compiles `entry` to CSS.
 pub fn compile(tree: &FileTree, entry: &str, options: &Options) -> Result<Output, Failure> {
-    compile_edited(tree, &Edits::new(), entry, options)
+    let host = host::Host::new(options.functions, options.importers);
+    compile_edited(tree, &Edits::new(), entry, options, &host)
 }
 
-fn compile_edited(tree: &FileTree, edits: &Edits, entry: &str, options: &Options) -> Result<Output, Failure> {
-    let host = host::Host::new(options.functions, options.importers);
+/// `host` knows what the host answered if this compile started before.
+fn compile_edited(
+    tree: &FileTree,
+    edits: &Edits,
+    entry: &str,
+    options: &Options,
+    host: &host::Host,
+) -> Result<Output, Failure> {
     let mut clash = None;
     let mut track = if options.source_map { engine::Track::Rules } else { engine::Track::None };
     loop {
         let bump = values::Bump::default();
-        let mut engine = engine::Engine::new(tree, options, &host, track, &bump);
+        let mut engine = engine::Engine::new(tree, options, host, track, &bump);
         edits.iter().for_each(|(path, bytes)| engine.edit(path, bytes.as_deref()));
         let result = engine.compile(entry, clash.take());
         if engine.missed() {

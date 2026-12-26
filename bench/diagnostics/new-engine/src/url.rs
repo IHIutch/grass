@@ -51,6 +51,9 @@ pub fn of_path(path: &str) -> String {
     if !path.starts_with('/') {
         return path.to_owned();
     }
+    if path.bytes().all(in_path) {
+        return ["file://", path].concat();
+    }
     let mut out = "file://".to_owned();
     for b in path.bytes() {
         put(&mut out, b, in_path(b));
@@ -69,6 +72,10 @@ pub fn of_text(text: &str) -> String {
 
 /// The usual form of a URL, or what is wrong with it.
 pub fn normal(url: &str) -> R<Cow<'_, str>> {
+    // That of most files has it already.
+    if url.strip_prefix("file://").is_some_and(|path| path.starts_with('/') && path.bytes().all(in_path)) {
+        return Ok(Cow::Borrowed(url));
+    }
     let Parts { scheme, authority, path, query, fragment } = parts(url);
     let mut out = String::with_capacity(url.len() + 8);
     if let Some(scheme) = scheme {
@@ -137,8 +144,13 @@ pub fn resolve(from: &str, url: &str) -> String {
     format!("{}{}{query}", &from[..root], without_dots(path, false))
 }
 
+/// Whether a part of a path leads nowhere or up.
+fn has_dots(path: &str) -> bool {
+    path.split('/').any(|part| matches!(part, "." | ".."))
+}
+
 fn without_dots(path: &str, relative: bool) -> Cow<'_, str> {
-    if !path.starts_with('.') && !path.contains("/.") {
+    if !has_dots(path) {
         return Cow::Borrowed(path);
     }
     let mut parts: Vec<&str> = Vec::new();
@@ -172,7 +184,8 @@ fn in_scheme(c: u8) -> bool {
 
 /// Whether a path has this character as it is.
 fn in_path(c: u8) -> bool {
-    c.is_ascii_alphanumeric() || b"-._~!$&'()*+,;=:@/".contains(&c)
+    matches!(c, b'0'..=b'9' | b'A'..=b'Z' | b'a'..=b'z' | b'-' | b'.' | b'_' | b'~' | b'!' | b'$' | b'&'..=b',')
+        || matches!(c, b';' | b'=' | b':' | b'@' | b'/')
 }
 
 fn put(out: &mut String, byte: u8, plain: bool) {

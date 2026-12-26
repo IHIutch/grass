@@ -15,7 +15,8 @@ mod indented;
 mod stmt;
 
 use super::ast::*;
-use crate::files::{File, Files, Syntax};
+use crate::files::{File, Files, Inlined};
+use crate::host::Syntax;
 use crate::values::deprecated::Deprecation;
 use crate::values::*;
 use crate::vars::{Member, Namespaces, Vars};
@@ -145,9 +146,8 @@ pub struct Whole<'a> {
     pub ends: Vec<End>,
     /// All that are in sight at its end.
     pub namespaces: Namespaces,
-    /// The files that its blocks import, with their text. The path is NONE for
-    /// one that was not found.
-    pub inlined: Vec<(u32, &'a str)>,
+    /// The files that its blocks import, if anyone asked.
+    pub inlined: Vec<Inlined<'a>>,
     /// Whether it is indented with spaces, if that is known.
     pub spaces: Option<bool>,
 }
@@ -165,8 +165,8 @@ pub struct Part<'w> {
 }
 
 /// Where a statement at the top level of a file starts and ends in the file,
-/// and how many statements of the tree, notices and variables that `!global`
-/// sets there are up to its end.
+/// and how many statements of the tree, notices, variables that `!global` sets
+/// and files that blocks import there are up to its end.
 #[derive(Clone, Copy)]
 pub struct End {
     pub start: u32,
@@ -174,6 +174,7 @@ pub struct End {
     pub stmts: u32,
     pub notices: u32,
     pub globals: u32,
+    pub inlined: u32,
 }
 
 pub struct Parser<'e, 'a> {
@@ -257,7 +258,7 @@ pub struct Parser<'e, 'a> {
     name: String,
     /// See `Whole`.
     ends: Option<Vec<End>>,
-    inlined: Vec<(u32, &'a str)>,
+    inlined: Vec<Inlined<'a>>,
     /// Where the part of the file ends that is parsed.
     stop: usize,
 }
@@ -382,6 +383,7 @@ impl<'e, 'a> Parser<'e, 'a> {
             self.tmp_spans.clear();
             self.notices.clear();
             self.deep_globals.clear();
+            self.inlined.clear();
             if let Some(ends) = &mut self.ends {
                 ends.clear();
             }
@@ -425,7 +427,6 @@ impl<'e, 'a> Parser<'e, 'a> {
     /// Parses another file as a part of the block that is being parsed.
     fn other_file(&mut self, path: u32) -> R<(Block, Vec<Notice>, Option<Own>)> {
         let file = self.files.open(self.v, path)?;
-        self.inlined.push((path, file.text));
         let mut other = Parser::new(self.v, self.ast, self.vars, self.files, file, self.env, true);
         std::mem::swap(&mut other.frame, &mut self.frame);
         std::mem::swap(&mut other.waiting, &mut self.waiting);

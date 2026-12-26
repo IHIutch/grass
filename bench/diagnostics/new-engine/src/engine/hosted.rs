@@ -3,8 +3,8 @@
 
 use super::call::ArgList;
 use super::eval::*;
-use crate::files::{File, Syntax};
-use crate::host::{Arguments, Color as HostColor, Host, Number, Reference, Referent, Separator, Value};
+use crate::files::File;
+use crate::host::{Arguments, Color as HostColor, Host, Number, Reference, Referent, Separator, Syntax, Value};
 use crate::program::*;
 use crate::values::calc::CalcKind;
 use crate::values::*;
@@ -19,9 +19,9 @@ pub(super) struct Hosted<'a> {
 }
 
 impl<'a> Hosted<'a> {
-    /// Whether the host has any functions or importers.
+    /// Whether the host has any functions.
     pub fn any(&self) -> bool {
-        !self.host.functions.is_empty() || !self.host.importers.is_empty()
+        !self.host.functions.is_empty()
     }
 
     pub fn new(host: &'a Host<'a>) -> Self {
@@ -156,7 +156,7 @@ impl<'a> Engine<'a> {
     }
 
     fn reference(&self, id: u32, of: Referent) -> Value {
-        Value::Reference(Reference { id, of, compile: self.hosted.host.compile })
+        Value::Reference(Reference { id, of, compile: self.hosted.host.compile.get() })
     }
 
     fn sass_number(&mut self, n: &Number) -> V {
@@ -241,7 +241,7 @@ impl<'a> Engine<'a> {
                 let (left, right) = (self.sass_value(left)?, self.sass_value(right)?);
                 self.v.calc_operate(op, left, right, NONE)?
             }
-            Value::Reference(r) if r.compile != self.hosted.host.compile => {
+            Value::Reference(r) if r.compile != self.hosted.host.compile.get() => {
                 return error("A function or mixin that the host kept does not belong to current compilation.");
             }
             Value::Reference(r) => match r.of {

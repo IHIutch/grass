@@ -1,9 +1,9 @@
 //! The source files of a compile, already in memory, the rules by which
 //! `@use` and `@import` find them, and where in them a piece of code is.
 
-use crate::host::Host;
+use crate::host::{Host, Loaded, Syntax};
 use crate::url;
-use crate::values::{Marks, R, Span, Table, Values, error, error_at};
+use crate::values::{Marks, NONE, R, Span, Table, Values, error, error_at};
 use std::cell::OnceCell;
 use std::ops::Range;
 use std::rc::Rc;
@@ -138,33 +138,50 @@ pub struct Files<'a> {
     /// The file that last loaded another one, and its directory.
     from: (u32, String),
     host: &'a Host<'a>,
-    hosted: Vec<Hosted<'a>>,
+    /// The files that an importer of the host loaded, by path or URL.
+    hosted: Table<u32, Hosted<'a>>,
     /// Files that got another text since or are gone, by path.
     edited: Table<u32, Option<&'a [u8]>>,
-    /// The names of all files if some are new or gone, and how often that
-    /// changed.
+    /// The names of all files if some are new or gone.
     names: Option<FileTree>,
-    pub version: u32,
     /// Set if another compile may follow.
     pub known: Option<Known<'a>>,
     pub sources: Sources<'a>,
 }
 
-/// What stays as it is until an edit.
+/// What stays as it is until an edit, or until the next compile if there are
+/// importers.
 #[derive(Default)]
 pub struct Known<'a> {
     /// What `Files::find` returned.
     found: Table<(u32, u32, bool), u32>,
     texts: Table<u32, Option<&'a str>>,
+    /// The text that each file had when it was used last, and the files that got
+    /// another one since.
+    used: Table<u32, &'a str>,
+    pub changed: Vec<u32>,
 }
 
 /// A file that an importer of the host loaded.
 struct Hosted<'a> {
-    /// String id of its URL, or of its path if that is a `file:` URL.
-    path: u32,
     importer: usize,
     text: &'a str,
-    source_map_url: Option<String>,
+    loaded: Rc<Loaded>,
+}
+
+/// What the `@import` of a `url` in a block of the file `from` led to: a path
+/// or NONE, and what is there.
+pub struct Inlined<'a> {
+    from: u32,
+    url: u32,
+    path: u32,
+    text: Option<&'a str>,
+    syntax: Syntax,
+}
+
+/// Whether both are the same text in the same place.
+pub fn same_text(a: Option<&str>, b: Option<&str>) -> bool {
+    a.zip(b).map_or(a.is_none() && b.is_none(), |(a, b)| std::ptr::eq(a, b))
 }
 
 /// A file that was loaded.
@@ -178,15 +195,6 @@ pub struct File<'a> {
     pub syntax: Syntax,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Syntax {
-    Scss,
-    /// The indented syntax.
-    Sass,
-    /// Plain CSS.
-    Css,
-}
-
 impl<'a> Files<'a> {
     pub fn new(tree: &'a FileTree, load_paths: &'a [String], host: &'a Host<'a>) -> Self {
         let load_paths = load_paths.iter().map(|path| normal(path)).collect();
@@ -196,10 +204,9 @@ impl<'a> Files<'a> {
             load_paths,
             from,
             host,
-            hosted: Vec::new(),
+            hosted: Table::default(),
             edited: Table::default(),
             names: None,
-            version: 0,
             known: None,
             sources: Sources::default(),
         }
@@ -267,7 +274,7 @@ impl<'a> Files<'a> {
     }
 
     fn importer_of(&self, path: u32) -> Option<usize> {
-        self.hosted.iter().find(|h| h.path == path).map(|h| h.importer)
+        self.hosted.get(&path).map(|h| h.importer)
     }
 
     /// Asks an importer of the host for the module that `url` names in `file`,
@@ -287,20 +294,31 @@ impl<'a> Files<'a> {
         let path = if found.starts_with("file:///") { url::path(&found) } else { found.clone() };
         let path = v.intern(&path);
         // One that was loaded from the disk is known too.
-        if self.importer_of(path).is_none() && !self.sources.has(path) {
+        let is_known = match &self.known {
+            Some(known) => known.texts.contains_key(&path),
+            None => self.sources.has(path),
+        };
+        if !self.hosted.contains_key(&path) && !is_known {
             let Some(loaded) = self.host.load(importer, &found).or_else(error)? else {
                 return error("Can't find stylesheet to import.");
             };
-            let text = v.intern(&loaded.text);
-            self.hosted.push(Hosted { path, importer, text: v.text(text), source_map_url: loaded.source_map_url });
+            let used = self.known.as_ref().and_then(|known| known.used.get(&path));
+            let text = match used.filter(|used| **used == loaded.text) {
+                Some(used) => used,
+                None => {
+                    let text = v.intern(&loaded.text);
+                    v.text(text)
+                }
+            };
+            self.hosted.insert(path, Hosted { importer, text, loaded });
         }
         Ok(Some(path))
     }
 
     /// What the source map calls a file.
     pub fn source_map_url(&self, v: &Values, path: u32) -> String {
-        match self.hosted.iter().find(|h| h.path == path) {
-            Some(hosted) => hosted.source_map_url.clone().unwrap_or_else(|| url::of_text(hosted.text)),
+        match self.hosted.get(&path) {
+            Some(hosted) => hosted.loaded.source_map_url.clone().unwrap_or_else(|| url::of_text(hosted.text)),
             None => v.text(path).to_owned(),
         }
     }
@@ -308,7 +326,6 @@ impl<'a> Files<'a> {
     /// Gives a file another text, or takes it away.
     pub fn edit(&mut self, v: &mut Values<'a>, path: &str, bytes: Option<&[u8]>) {
         if self.has(path) != bytes.is_some() {
-            self.version += 1;
             self.known.iter_mut().for_each(|known| known.found.clear());
             let names = self.names.get_or_insert_with(|| self.tree.without_text());
             match bytes {
@@ -323,31 +340,66 @@ impl<'a> Files<'a> {
         self.known.iter_mut().for_each(|known| _ = known.texts.remove(&path));
     }
 
+    /// Before the program runs again. The host may answer something else then.
+    pub fn start_over(&mut self) {
+        if !self.host.importers.is_empty() {
+            self.hosted.clear();
+            let known = self.known.as_mut().unwrap();
+            known.found.clear();
+            known.texts.clear();
+        }
+    }
+
     /// The text that a file has now.
     fn bytes(&self, v: &Values, path: u32) -> Option<&'a [u8]> {
-        if let Some(&edited) = self.edited.get(&path) {
-            return edited;
+        if let Some(hosted) = self.hosted.get(&path) {
+            return Some(hosted.text.as_bytes());
         }
-        match self.hosted.iter().find(|h| h.path == path) {
-            Some(hosted) => Some(hosted.text.as_bytes()),
+        match self.edited.get(&path) {
+            Some(&edited) => edited,
             None => self.tree.files.get(v.text(path)).map(|bytes| &bytes[..]),
         }
     }
 
-    /// The same if it is text.
+    /// The same if it is text, for a compile that others may follow.
     pub fn text(&mut self, v: &Values, path: u32) -> Option<&'a str> {
-        if let Some(&text) = self.known.as_ref().and_then(|known| known.texts.get(&path)) {
+        if let Some(&text) = self.known.as_ref().unwrap().texts.get(&path) {
             return text;
         }
-        let text = self.bytes(v, path).and_then(|bytes| std::str::from_utf8(bytes).ok());
-        self.known.iter_mut().for_each(|known| _ = known.texts.insert(path, text));
+        let text = match self.hosted.get(&path) {
+            Some(hosted) => Some(hosted.text),
+            None => self.bytes(v, path).and_then(|bytes| std::str::from_utf8(bytes).ok()),
+        };
+        let known = self.known.as_mut().unwrap();
+        known.texts.insert(path, text);
+        if let Some(text) = text {
+            if known.used.insert(path, text).is_some_and(|used| !std::ptr::eq(used, text)) {
+                known.changed.push(path);
+            }
+        }
         text
+    }
+
+    /// What the `@import` of a `url` in a block leads to now.
+    pub fn inlined(&mut self, v: &mut Values<'a>, from: u32, url: u32) -> Inlined<'a> {
+        match self.find(v, from, url, true) {
+            Ok(path) => Inlined { from, url, path, text: self.text(v, path), syntax: self.syntax(v, path) },
+            Err(_) => Inlined { from, url, path: NONE, text: None, syntax: Syntax::Css },
+        }
+    }
+
+    /// Whether it leads to the same as before.
+    pub fn is_same(&mut self, v: &mut Values<'a>, before: &Inlined) -> bool {
+        let now = self.inlined(v, before.from, before.url);
+        now.path != NONE && (now.path, now.syntax) == (before.path, before.syntax) && same_text(now.text, before.text)
     }
 
     /// The syntax that a file is written in.
     pub fn syntax(&self, v: &Values, path: u32) -> Syntax {
+        if let Some(hosted) = self.hosted.get(&path) {
+            return hosted.loaded.syntax;
+        }
         match v.text(path).rsplit_once('.') {
-            _ if self.importer_of(path).is_some() => Syntax::Scss,
             Some((_, "sass")) => Syntax::Sass,
             Some((_, "css")) => Syntax::Css,
             _ => Syntax::Scss,

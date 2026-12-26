@@ -1,8 +1,8 @@
 //! What the engine must refuse, and small checks of what it does itself.
 //! Whole projects and sass-spec are compared by the scripts in `gates/`.
 
-use new_engine::host::{Color, ColorSpace, Context, Importer, Loaded, Number, Separator, Value};
-use new_engine::{FileTree, Messages, Options, Style, compile};
+use new_engine::host::{Color, ColorSpace, Context, Importer, Loaded, Number, Separator, Syntax, Value};
+use new_engine::{Edits, FileTree, Messages, Options, Style, compile};
 use std::cell::{Cell, RefCell};
 
 fn run(files: &[(&str, &str)]) -> Result<String, String> {
@@ -959,7 +959,7 @@ fn asks_the_host_once() {
         }
         fn load(&self, url: &str) -> Result<Option<Loaded>, String> {
             let text = "$main: teal; a { b: \"é\\\\ %\" }".to_owned();
-            Ok((url == "host:colors").then_some(Loaded { text, source_map_url: None }))
+            Ok((url == "host:colors").then_some(Loaded { text, syntax: Syntax::Scss, source_map_url: None }))
         }
     }
     let count = Cell::new(0.0);
@@ -1165,7 +1165,7 @@ fn asks_importers_for_urls_like_dart_sass() {
             Ok((url == self.base || url.starts_with("secret:")).then(|| url.to_owned()))
         }
         fn load(&self, _: &str) -> Result<Option<Loaded>, String> {
-            Ok(Some(Loaded { text: self.source.clone(), source_map_url: None }))
+            Ok(Some(Loaded { text: self.source.clone(), syntax: Syntax::Scss, source_map_url: None }))
         }
         fn is_non_canonical(&self, scheme: &str) -> bool {
             scheme == "secret"
@@ -1247,48 +1247,124 @@ fn edits(files: &[(&str, &str)], file: &str, from: &str, to: &str) -> [Option<&'
     edited(files, &[(file, Some(&before.replacen(from, to, 1)))])
 }
 
-/// The same for files with their new text, or None if they are gone then.
+/// The same for files with their new text, or None if they are gone then. Once
+/// they come from an importer and the output is compressed.
 fn edited(files: &[(&str, &str)], new: &[(&str, Option<&str>)]) -> [Option<&'static str>; 2] {
-    edited_as(true, files, new);
-    edited_as(false, files, new)
+    let path = |path: &str| format!("/{path}");
+    let old = |path: &str| files.iter().find(|f| f.0 == path).map(|f| f.1);
+    let changes = |after: bool| {
+        let text = |&(path, text): &(_, _)| if after { text } else { old(path) };
+        new.iter().map(|f| (path(f.0), text(f).map(|text| text.as_bytes().to_vec()))).collect::<Edits>()
+    };
+    let all: Vec<_> = files.iter().map(|f| (path(f.0), f.1.as_bytes().to_vec())).collect();
+    let edits = [changes(true), changes(false), changes(true), changes(false)];
+    let host = Host::default();
+    let options = Options { source_map: true, ..Options::default() };
+    let done = session(&all, &options, &edits, &host);
+    let importer = Disk { files: &all[1..], edits: &edits, host: &host };
+    let options = Options { compressed: true, importers: &[&importer], ..options };
+    let (entry, others): (Vec<_>, Vec<_>) =
+        edits.iter().map(|e| e.iter().cloned().partition(|f| f.0 == all[0].0)).unzip();
+    drop::<Vec<Edits>>(others);
+    assert_eq!(session(&all[..1], &options, &entry, &host), done, "{new:?}");
+    [done[1].or(done[3]), done[2].or(done[4])]
 }
 
-fn edited_as(compressed: bool, files: &[(&str, &str)], new: &[(&str, Option<&str>)]) -> [Option<&'static str>; 2] {
-    let old = |path: &str| files.iter().find(|f| f.0 == path).map(|f| f.1);
-    let tree = |after: bool| {
-        let mut tree = FileTree::default();
-        for &(path, text) in files.iter().filter(|f| !after || new.iter().all(|n| n.0 != f.0)) {
-            tree.insert(format!("/{path}"), text.as_bytes().to_vec());
+/// What the parts of a host share: which compile this is, and what they were
+/// asked in it.
+#[derive(Default)]
+struct Host {
+    now: Cell<usize>,
+    asked: RefCell<Vec<String>>,
+}
+
+impl Host {
+    fn start(&self, now: usize) {
+        self.now.set(now);
+        self.asked.borrow_mut().clear();
+    }
+
+    fn note(&self, question: String) {
+        self.asked.borrow_mut().push(question);
+    }
+}
+
+/// An importer for files that have a new text in some compiles.
+struct Disk<'t> {
+    files: &'t [(String, Vec<u8>)],
+    edits: &'t [Edits],
+    host: &'t Host,
+}
+
+impl Disk<'_> {
+    fn text(&self, path: &str) -> Option<&[u8]> {
+        let mut edits = self.edits[..self.host.now.get()].iter().rev().flatten();
+        match edits.find(|edit| edit.0 == path) {
+            Some((_, text)) => text.as_deref(),
+            None => self.files.iter().find(|f| f.0 == path).map(|f| &f.1[..]),
         }
-        for (path, text) in new.iter().filter(|_| after) {
-            text.iter().for_each(|text| tree.insert(format!("/{path}"), text.as_bytes().to_vec()));
+    }
+}
+
+impl Importer for Disk<'_> {
+    fn canonicalize(&self, url: &str, context: &Context) -> Result<Option<String>, String> {
+        self.host.note(format!("{url} {} {:?}", context.from_import, context.containing_url()));
+        let path = format!("/{}", url.strip_prefix("file:///").unwrap_or(url));
+        let (dir, name) = path.rsplit_once('/').unwrap();
+        let ends = [".import.scss", "", ".scss", ".sass", ".css", "/_index.scss"];
+        for end in &ends[usize::from(!context.from_import)..] {
+            let paths = ["_", ""].map(|start| format!("{dir}/{start}{name}{end}"));
+            match paths.each_ref().map(|path| self.text(path).is_some()) {
+                [true, true] => return Err(format!("It is not clear what {name} is.")),
+                [false, false] => {}
+                [first, _] => return Ok(Some(format!("file://{}", paths[usize::from(!first)]))),
+            }
         }
-        tree
-    };
+        Ok(None)
+    }
+
+    fn load(&self, url: &str) -> Result<Option<Loaded>, String> {
+        self.host.note(format!("load {url}"));
+        let syntax = if url.ends_with(".sass") { Syntax::Sass } else { Syntax::Scss };
+        let text = self.text(&url["file://".len()..]).map(|text| String::from_utf8(text.to_vec()).unwrap());
+        Ok(text.map(|text| Loaded { text, syntax, source_map_url: Some(url.to_owned()) }))
+    }
+}
+
+/// Compiles the first of the files again after each of the edits, and compares
+/// that with a whole compile, also what the host was asked. Returns why these
+/// started from nothing.
+fn session(files: &[(String, Vec<u8>)], options: &Options, edits: &[Edits], host: &Host) -> Vec<Option<&'static str>> {
     let style = Style { ascii: true, directory: "/".to_owned() };
-    let options = Options { messages: Messages::Some, style, source_map: true, compressed, ..Options::default() };
-    let entry = format!("/{}", files[0].0);
+    let options = &Options { messages: Messages::Some, style, ..*options };
     let show = |result: Result<new_engine::Output, new_engine::Failure>| match result {
-        Ok(o) => (o.css, o.messages, o.map.map(|m| (m.sources, m.mappings))),
-        Err(e) => (e.text, e.messages, None),
+        Ok(o) => (o.css, o.messages, o.map.map(|m| (m.sources, m.mappings)), host.asked.take()),
+        Err(e) => (e.text, e.messages, None, host.asked.take()),
     };
-    let expected = [false, true].map(|after| show(compile(&tree(after), &entry, &options)));
-    let (mut round, mut whole) = (0, [None; 2]);
-    new_engine::watch(&tree(false), &entry, &options, &mut |result, work| {
-        let result = show(result);
-        assert_eq!(result.0, expected[round % 2].0, "{new:?} {round}");
-        assert_eq!(result, expected[round % 2], "{new:?} {round}");
-        if round > 0 {
-            whole[round % 2] = whole[round % 2].or(work.whole);
+    let entry = &files[0].0;
+    let mut tree = FileTree::default();
+    files.iter().for_each(|(path, text)| tree.insert(path.clone(), text.clone()));
+    let mut whole = tree.clone();
+    let mut expected = Vec::new();
+    for now in 0..=edits.len() {
+        for (path, text) in now.checked_sub(1).map_or(&Vec::new(), |last| &edits[last]) {
+            whole.remove(path);
+            text.iter().for_each(|text| whole.insert(path.clone(), text.clone()));
         }
-        round += 1;
-        let files = new.iter().map(|&(path, text)| {
-            let text = if round % 2 == 1 { text } else { old(path) };
-            (format!("/{path}"), text.map(|text| text.as_bytes().to_vec()))
-        });
-        (round < 5).then(|| files.collect())
+        host.start(now);
+        expected.push(show(compile(&whole, entry, options)));
+    }
+    let mut done = Vec::new();
+    host.start(0);
+    new_engine::watch(&tree, entry, options, &mut |result, work| {
+        let (now, result) = (done.len(), show(result));
+        assert_eq!(result.0, expected[now].0, "{edits:?} {now}");
+        assert_eq!(result, expected[now], "{edits:?} {now}");
+        done.push(work.whole);
+        host.start(now + 1);
+        edits.get(now).cloned()
     });
-    [whole[1], whole[0]]
+    done
 }
 
 /// The files of several tests.
@@ -1404,6 +1480,57 @@ fn compiles_imports_again() {
     }
     // These start from nothing, and still give the same.
     edits(OLD, "_b.scss", "twice($x)", "abs($x)");
+}
+
+/// The importer is a new one in each compile, and says nothing of what it
+/// changed.
+#[test]
+fn compiles_what_importers_load_again() {
+    struct Changing<'t>(&'t Host);
+    impl Importer for Changing<'_> {
+        fn canonicalize(&self, url: &str, context: &Context) -> Result<Option<String>, String> {
+            self.0.note(format!("{url} {:?}", context.containing_url()));
+            match (self.0.now.get(), url) {
+                (3, "lib") => Err("not now".to_owned()),
+                (4, "lib") => Ok(Some("host:/other/lib".to_owned())),
+                (_, "lib" | "in") => Ok(Some(format!("host:/{url}"))),
+                (_, "host:/in" | "host:/other/in") => Ok(Some(url.to_owned())),
+                _ => Ok(None),
+            }
+        }
+        fn load(&self, url: &str) -> Result<Option<Loaded>, String> {
+            self.0.note(format!("load {url}"));
+            let now = self.0.now.get();
+            let (text, syntax) = match (now, url) {
+                (6, "host:/lib") => return Ok(None),
+                (1, "host:/lib") => ("$a: 2;\nb { @import 'in'; }", Syntax::Scss),
+                (5, "host:/lib") => ("$a: 1\nb\n  c: $a", Syntax::Sass),
+                (_, "host:/lib" | "host:/other/lib") => ("$a: 1;\nb { @import 'in'; }", Syntax::Scss),
+                (7, "host:/in") => ("d { e: 1 }", Syntax::Css),
+                (2, "host:/in") => ("d { e: $a + 1 }\n@warn 'in';", Syntax::Scss),
+                _ => ("d { e: $a }", Syntax::Scss),
+            };
+            let source_map_url = (now != 8).then(|| format!("{url}.scss"));
+            Ok(Some(Loaded { text: text.to_owned(), syntax, source_map_url }))
+        }
+    }
+    let host = Host::default();
+    let options = Options { importers: &[&Changing(&host)], source_map: true, ..Options::default() };
+    for load in ["@use 'lib';\na { b: lib.$a }", "@import 'lib';\na { b: $a }"] {
+        let files = [("/a.scss".to_owned(), load.as_bytes().to_vec())];
+        let done = session(&files, &options, &vec![Edits::new(); 10], &host);
+        let errors: Vec<_> = (0..done.len()).filter(|&now| done[now] == Some("an error")).collect();
+        assert_eq!((errors, done.iter().flatten().count()), (vec![3, 6], 3), "{load} {done:?}");
+    }
+}
+
+#[test]
+fn compiles_files_that_are_no_text_again() {
+    let files = [("/a.scss", "@import 'b';"), ("/b.scss", "c { d: e }")].map(|f| (f.0.to_owned(), f.1.into()));
+    let edits = [&b"c { d: \xff }"[..], b"c { d: \xfe\xfe }", b"c { d: f }"]
+        .map(|text| vec![("/b.scss".to_owned(), Some(text.to_vec()))]);
+    let done = session(&files, &Options::default(), &edits, &Host::default());
+    assert_eq!(done[1..], [Some("an error"), Some("an error"), None]);
 }
 
 #[test]

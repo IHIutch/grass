@@ -28,6 +28,7 @@ mod edits;
 mod projects;
 mod rebuild;
 mod spec;
+mod vite;
 
 use std::{
     cell::RefCell,
@@ -267,7 +268,7 @@ fn main() {
     let what = args.next().expect("mode");
     let (mut a, mut rounds) = ("new".to_owned(), 60usize);
     let (mut root, mut entry, mut job) = (None, String::new(), None);
-    let mut edit = String::new();
+    let (mut edit, mut importer) = (String::new(), false);
     let mut input = Input::default();
     while let Some(flag) = args.next() {
         let value = args.next().expect("value");
@@ -278,6 +279,7 @@ fn main() {
             "--entry" => entry = value,
             "--job" => job = Some(value),
             "--edit" => edit = value,
+            "--importer" => importer = value == "yes",
             "--mode" => {
                 input.mode = match &value[..] {
                     "quiet" => Mode::Quiet,
@@ -309,10 +311,10 @@ fn main() {
             "projects" => std::process::exit(i32::from(!projects::run(&root, &entry, a == "first"))),
             "cost" => return projects::cost(&root, &entry),
             "rebuild" if edit == "everywhere" => {
-                std::process::exit(i32::from(!rebuild::everywhere(&root, &entry, input.mode)))
+                std::process::exit(i32::from(!rebuild::everywhere(&root, &entry, input.mode, importer)))
             }
             "rebuild" if a == "long" => return rebuild::long(&root, &entry, &edit, input.mode, rounds),
-            "rebuild" => return rebuild::time(&root, &entry, input.mode, rounds, a == "pause"),
+            "rebuild" => return rebuild::time(&root, &entry, input.mode, importer, rounds, a == "pause"),
             "crash" => std::process::exit(i32::from(!crash::run(&root, rounds, entry.parse().expect("a seed")))),
             _ => {}
         }

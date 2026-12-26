@@ -378,6 +378,7 @@ impl<'a> Parser<'_, 'a> {
             stmts: (self.tmp.len() - mark) as u32,
             notices: self.notices.len() as u32,
             globals: self.deep_globals.len() as u32,
+            inlined: self.inlined.len() as u32,
         };
         self.ends.as_mut().unwrap().push(end);
     }
@@ -1545,8 +1546,8 @@ impl<'a> Parser<'_, 'a> {
     fn inline_file(&mut self, url: u32, file: &mut Inline) -> R<()> {
         let here = *self.open.last().unwrap();
         let found = self.files.find(self.v, here, url, true);
-        if found.is_err() {
-            self.inlined.push((NONE, ""));
+        if self.files.known.is_some() {
+            self.inlined.push(self.files.inlined(self.v, here, url));
         }
         let path = found?;
         file.path = path;

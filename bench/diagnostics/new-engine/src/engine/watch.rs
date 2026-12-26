@@ -11,7 +11,8 @@
 
 use super::eval::*;
 use super::messages::Say;
-use crate::files::{File, Syntax};
+use crate::files::{File, Inlined};
+use crate::host::Syntax;
 use crate::program::*;
 use crate::sheet::{Map, Printed};
 use crate::values::*;
@@ -28,11 +29,13 @@ enum Loads {
 }
 
 /// A statement at the top level of a file, with those that the parser added.
-struct Group {
+struct Group<'a> {
     /// Where it is in the file.
     at: Range<u32>,
     stmts: Block,
     notices: Vec<Notice>,
+    /// The files that its blocks import.
+    inlined: Vec<Inlined<'a>>,
     /// Whether it sets a variable with `!global`.
     globals: bool,
     loads: Loads,
@@ -43,13 +46,11 @@ struct Source<'a> {
     /// Its text then, and its number in `Files::sources`.
     text: &'a str,
     copy: u32,
-    groups: Vec<Group>,
+    syntax: Syntax,
+    groups: Vec<Group<'a>>,
     /// The namespaces in sight before its own, and all of them.
     outside: Namespaces,
     inside: Namespaces,
-    /// Files that its blocks import, with their text, and `Files::version` then.
-    inlined: Vec<(u32, &'a str)>,
-    version: u32,
     /// See `Whole::spaces`.
     spaces: Option<bool>,
     /// How often it ran in this compile, and what it did each time.
@@ -90,12 +91,13 @@ impl Default for Unit {
 }
 
 /// Splits what the parser found.
-fn groups_of(ast: &Ast, whole: &mut Whole) -> Vec<Group> {
+fn groups_of<'a>(ast: &Ast, whole: &mut Whole<'a>) -> Vec<Group<'a>> {
     let mut notices = std::mem::take(&mut whole.notices).into_iter();
+    let mut inlined = std::mem::take(&mut whole.inlined).into_iter();
     let mut groups = Vec::with_capacity(whole.ends.len() + 1);
-    let mut last = End { start: 0, end: 0, stmts: 0, notices: 0, globals: 0 };
+    let mut last = End { start: 0, end: 0, stmts: 0, notices: 0, globals: 0, inlined: 0 };
     // What `!global` sets has no place.
-    let rest = End { start: NONE, end: NONE, stmts: whole.block.len, notices: NONE, globals: NONE };
+    let rest = End { start: NONE, end: NONE, stmts: whole.block.len, notices: NONE, globals: NONE, inlined: NONE };
     for end in whole.ends.drain(..).chain([rest]) {
         let stmts = Block { start: whole.block.start + last.stmts, len: end.stmts - last.stmts };
         if end.start == NONE && stmts.len == 0 {
@@ -110,6 +112,7 @@ fn groups_of(ast: &Ast, whole: &mut Whole) -> Vec<Group> {
             at: end.start..end.end,
             stmts,
             notices: notices.by_ref().take((end.notices - last.notices) as usize).collect(),
+            inlined: inlined.by_ref().take((end.inlined - last.inlined) as usize).collect(),
             globals: end.globals != last.globals,
             loads: loads.unwrap_or(Loads::Nothing),
         });
@@ -128,7 +131,7 @@ struct Region {
     stop: usize,
 }
 
-fn region(groups: &[Group], old: &[u8], new: &[u8], indented: bool) -> Region {
+fn region(groups: &[Group<'_>], old: &[u8], new: &[u8], indented: bool) -> Region {
     let same = old.iter().zip(new).take_while(|(a, b)| a == b).count();
     let rest = old.len().min(new.len()) - same;
     let tail = old.iter().rev().zip(new.iter().rev()).take(rest).take_while(|(a, b)| a == b).count();
@@ -175,7 +178,7 @@ impl<'a> Engine<'a> {
         self.files.known = Some(Default::default());
         self.watch = Some(Box::default());
         if self.hosted.any() {
-            self.vars.recorder.lost = Some("functions or importers of the host");
+            self.vars.recorder.lost = Some("functions of the host");
         }
     }
 
@@ -193,13 +196,19 @@ impl<'a> Engine<'a> {
     /// Gives a file another text, or takes it away.
     pub fn edit(&mut self, path: &str, bytes: Option<&[u8]>) {
         self.files.edit(&mut self.v, path, bytes);
-        let shown = self.style.path(path);
-        let path = self.v.intern(path);
-        self.said.forget(&shown, path, &mut self.watch);
+    }
+
+    /// Forgets what was said about files that have another text now.
+    fn forget_changed(&mut self) {
+        for path in std::mem::take(&mut self.files.known.as_mut().unwrap().changed) {
+            let shown = self.style.path(self.v.text(path));
+            self.said.forget(&shown, path, &mut self.watch);
+        }
     }
 
     /// Compiles, for the first time or again.
     pub fn compile_again(&mut self, entry: &str) -> R<(String, Option<Map>)> {
+        self.files.start_over();
         self.vars.start_over();
         self.sheet.start_over();
         self.said.start_over(&mut self.vars.recorder.heard);
@@ -330,18 +339,12 @@ impl<'a> Engine<'a> {
         let env = self.vars.current.env;
         let outside = self.vars.uses_of(env);
         let known = self.run.parsed.iter().position(|p| p.path == path && p.env == env);
-        let text = self.files.text(&self.v, path);
-        if let Some(number) = known {
+        let (text, syntax) = (self.files.text(&self.v, path), self.files.syntax(&self.v, path));
+        if let (Some(number), Some(text)) = (known, text) {
             let source = &self.watch.as_ref().unwrap().sources[number];
-            let same = (source.inlined.is_empty() || source.version == self.files.version)
-                && source.outside == outside
-                && source.inlined.iter().all(|&(path, text)| {
-                    path == NONE || self.files.text(&self.v, path).is_some_and(|now| std::ptr::eq(now, text))
-                });
-            if same && text.is_some_and(|text| std::ptr::eq(text, source.text)) {
-                return Ok(number);
-            }
-            if same && text.is_some_and(|text| self.parse_region(number, text, env, imported)) {
+            let same = source.outside == outside && source.syntax == syntax;
+            if same && self.parse_region(number, text, env, imported) {
+                self.forget_changed();
                 return Ok(number);
             }
         }
@@ -349,16 +352,16 @@ impl<'a> Engine<'a> {
         let copy = self.files.sources.last_copy();
         let parser = Parser::new(&mut self.v, &mut self.ast, &mut self.vars, &mut self.files, file, env, imported);
         let mut whole = parser.with_ends().file()?;
+        self.forget_changed();
         let parsed = Parsed { path, env, block: whole.block, slots: whole.slots, own: whole.own };
         let groups = groups_of(&self.ast, &mut whole);
         let mut source = Source {
             text: file.text,
             copy,
+            syntax,
             groups,
             outside,
             inside: whole.namespaces,
-            inlined: whole.inlined,
-            version: self.files.version,
             spaces: whole.spaces,
             times: 0,
             runs: Vec::new(),
@@ -378,11 +381,17 @@ impl<'a> Engine<'a> {
     }
 
     /// Parses the statements again that changed. Returns whether that is all
-    /// there is to do.
+    /// there is to do. It asks for the files of blocks in the order of the whole
+    /// file.
     fn parse_region(&mut self, number: usize, text: &'a str, env: u32, imported: bool) -> bool {
         let mut source = &mut self.watch.as_mut().unwrap().sources[number];
-        let (old, path) = (source.text, self.run.parsed[number].path);
-        let syntax = self.files.syntax(&self.v, path);
+        let (old, path, syntax) = (source.text, self.run.parsed[number].path, source.syntax);
+        let mut inlined = |groups: &[Group<'a>]| {
+            groups.iter().flat_map(|g| &g.inlined).all(|inlined| self.files.is_same(&mut self.v, inlined))
+        };
+        if std::ptr::eq(old, text) {
+            return inlined(&source.groups);
+        }
         if old.starts_with('\u{feff}') || text.starts_with('\u{feff}') {
             return false;
         }
@@ -391,7 +400,7 @@ impl<'a> Engine<'a> {
         let bound = |g: &Group| g.globals || g.loads == Loads::Module;
         // Nothing but these may come before a `@use`.
         let uses = source.groups[groups.end..].iter().any(|g| g.loads == Loads::Module);
-        if uses || source.groups[groups.clone()].iter().any(bound) {
+        if uses || source.groups[groups.clone()].iter().any(bound) || !inlined(&source.groups[..groups.start]) {
             return false;
         }
         let start = self.files.sources.reserve(new.end - new.start);
@@ -406,11 +415,13 @@ impl<'a> Engine<'a> {
         if fresh.iter().any(bound) || fresh.last().is_some_and(|g| g.at.end > new.end) {
             return false;
         }
+        let mut after = source.groups[groups.end..].iter().flat_map(|g| &g.inlined);
+        if !after.all(|inlined| self.files.is_same(&mut self.v, inlined)) {
+            return false;
+        }
         self.files.sources.replace(source.copy, text, before.clone(), new.clone(), start);
         self.run.parsed[number].slots = whole.slots;
         (source.text, source.spaces) = (text, whole.spaces);
-        source.inlined.append(&mut whole.inlined);
-        source.version = self.files.version;
         for run in &mut source.runs {
             let mut gone = run.units.splice(groups.clone(), fresh.iter().map(|_| Unit::default())).collect::<Vec<_>>();
             // What the old ones set may be the same again.

@@ -3,9 +3,11 @@
 //!
 //! A compile may start over (see `compile`). The host does not notice: a run
 //! gets the answers that the runs before it got, and asks only for new ones.
+//! After an edit the host gets all of the questions again.
 
+use crate::values::Table;
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
+use std::rc::Rc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// A function that stylesheets can call.
@@ -38,13 +40,23 @@ pub trait Importer {
     }
 }
 
-/// The source of a module, in the SCSS syntax.
-#[derive(Clone)]
+/// The source of a module.
 pub struct Loaded {
     pub text: String,
+    pub syntax: Syntax,
     /// What the source map calls it. Without this, the map holds the whole text
     /// in a `data:` URL.
     pub source_map_url: Option<String>,
+}
+
+/// What a file is written in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Syntax {
+    Scss,
+    /// The indented syntax.
+    Sass,
+    /// Plain CSS.
+    Css,
 }
 
 /// Where a URL comes from.
@@ -198,12 +210,12 @@ pub(crate) enum Referent {
 /// The parts of the host, and what it answered so far.
 pub(crate) struct Host<'h> {
     /// Tells apart the compiles of this process.
-    pub compile: usize,
+    pub compile: Cell<usize>,
     pub functions: &'h [(&'h str, &'h dyn Function)],
     pub importers: &'h [&'h dyn Importer],
     calls: RefCell<Vec<Call>>,
-    found: RefCell<HashMap<Question, Result<Option<String>, String>>>,
-    loaded: RefCell<HashMap<String, Result<Option<Loaded>, String>>>,
+    found: Answers<Question, String>,
+    loaded: Answers<String, Rc<Loaded>>,
 }
 
 /// An answer of a function.
@@ -215,21 +227,33 @@ struct Call {
     read: bool,
 }
 
+type Answers<Q, T> = RefCell<Table<Q, Result<Option<T>, String>>>;
+
 /// The importer, the URL, whether it is for `@import`, and the file it is in if
 /// the importer looked at that.
 type Question = (usize, String, bool, Option<String>);
 
 impl<'h> Host<'h> {
     pub fn new(functions: &'h [(&'h str, &'h dyn Function)], importers: &'h [&'h dyn Importer]) -> Self {
-        static COMPILES: AtomicUsize = AtomicUsize::new(0);
-        Host {
-            compile: COMPILES.fetch_add(1, Ordering::Relaxed),
+        let host = Host {
+            compile: Cell::new(0),
             functions,
             importers,
             calls: Default::default(),
             found: Default::default(),
             loaded: Default::default(),
-        }
+        };
+        host.start();
+        host
+    }
+
+    /// Another compile starts, which does not get the answers of the last one.
+    pub fn start(&self) {
+        static COMPILES: AtomicUsize = AtomicUsize::new(0);
+        self.compile.set(COMPILES.fetch_add(1, Ordering::Relaxed));
+        self.calls.borrow_mut().clear();
+        self.found.borrow_mut().clear();
+        self.loaded.borrow_mut().clear();
     }
 
     /// Calls a function. `number` counts the calls of this run. None if an
@@ -267,11 +291,11 @@ impl<'h> Host<'h> {
     }
 
     /// Loads a module, once for each URL.
-    pub fn load(&self, importer: usize, url: &str) -> Result<Option<Loaded>, String> {
+    pub fn load(&self, importer: usize, url: &str) -> Result<Option<Rc<Loaded>>, String> {
         if let Some(loaded) = self.loaded.borrow().get(url) {
             return loaded.clone();
         }
-        let loaded = self.importers[importer].load(url);
+        let loaded = self.importers[importer].load(url).map(|loaded| loaded.map(Rc::new));
         self.loaded.borrow_mut().insert(url.to_owned(), loaded.clone());
         loaded
     }

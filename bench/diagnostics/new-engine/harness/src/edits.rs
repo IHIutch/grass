@@ -4,7 +4,7 @@
 use std::path::Path;
 
 use crate::projects::Job;
-use new_engine::FileTree;
+use new_engine::{Edits, FileTree};
 
 /// What a file is before and after an edit, or None if there is none.
 #[derive(Clone)]
@@ -21,21 +21,18 @@ pub struct Edit {
 
 impl Edit {
     /// What to tell the engine about it, or about taking it back.
-    pub fn files(&self, back: bool) -> new_engine::Edits {
+    pub fn files(&self, back: bool) -> Edits {
         let text = |c: &Change| if back { c.before.clone() } else { c.after.clone() };
         self.changes.iter().map(|c| (c.path.clone(), text(c).map(String::into_bytes))).collect()
     }
+}
 
-    /// The files after it.
-    pub fn tree(&self, before: &FileTree) -> FileTree {
-        let mut tree = before.clone();
-        for (path, text) in self.files(false) {
-            match text {
-                Some(text) => tree.insert(path, text),
-                None => tree.remove(&path),
-            }
+pub fn apply(tree: &mut FileTree, edits: Edits) {
+    for (path, text) in edits {
+        match text {
+            Some(text) => tree.insert(path, text),
+            None => tree.remove(&path),
         }
-        tree
     }
 }
 
