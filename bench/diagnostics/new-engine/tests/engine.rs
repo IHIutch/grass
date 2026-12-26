@@ -1640,6 +1640,41 @@ fn finds_imported_names_again() {
     }
 }
 
+/// What such a file and its modules print moves to the file that imports it.
+#[test]
+fn compiles_imports_in_imports_again() {
+    let files = [
+        ("a.scss", "/* a */\n@import 'x';\n.a { @extend .n; }\n@import 'x';\n"),
+        ("_x.scss", "@use 'm';\n@import 'y';\n/* x */\n.x { @extend .m; b: c; }\n"),
+        (
+            "_y.scss",
+            "/* y */\n@use 'n';\n@import url(y.css);\n.y { @extend .n; d: e; }\n@media print { .y { f: g; } }\n",
+        ),
+        ("_m.scss", "@import url(m.css);\n/* m */\n.m { h: i; }\n.k .m { j: k; }\n"),
+        ("_n.scss", "@use 'm';\n/* n */\n.n { @extend .m; l: m; }\n@media print { .n { n: o; } }\n"),
+    ];
+    for (file, from, to) in [
+        ("a.scss", "@extend .n", "@extend .y"),
+        ("a.scss", "/* a */", ".aa { @extend .m; }"),
+        ("a.scss", "@import 'x';\n", ""),
+        ("_x.scss", "@import 'y';\n", ""),
+        ("_x.scss", "/* x */", "@import url(x.css);"),
+        ("_x.scss", "@extend .m;", ""),
+        ("_y.scss", "/* y */\n", ""),
+        ("_y.scss", "@extend .n", "@extend .m"),
+        ("_y.scss", "f: g", "f: h"),
+        ("_m.scss", ".k .m", ".k .m .l"),
+        ("_m.scss", "/* m */", ""),
+        ("_n.scss", "@extend .m;", ""),
+        ("_n.scss", "/* n */", "/* n */\n.o { p: q; }"),
+        ("_n.scss", "n: o", "n: p"),
+    ] {
+        // Without that import nothing has the `.n` that a.scss extends.
+        let wrong = (from == "@import 'y';\n").then_some("an error");
+        assert_eq!(edits(&files, file, from, to), [wrong, None], "{file} {from} {to}");
+    }
+}
+
 /// What a block loads prints between its own rules, and an `@extend` finds all
 /// of them.
 #[test]
