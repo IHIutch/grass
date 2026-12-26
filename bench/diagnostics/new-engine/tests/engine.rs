@@ -1104,6 +1104,13 @@ fn passes_any_value_to_the_host_and_back() {
                     .collect(),
             ))
         };
+        let looks = |a: &[Value]| match &a[0] {
+            Value::List { items, .. } => match &items[0] {
+                Value::Arguments(rest) => Ok(rest.keywords()[0].1.clone()),
+                _ => Err("no arguments".to_owned()),
+            },
+            _ => Err("no list".to_owned()),
+        };
         let wrong = |a: &[Value]| match &a[0] {
             Value::Null => Err("no value".to_owned()),
             Value::Bool(true) => Ok(Value::Calculation { name: "min".to_owned(), arguments: vec![] }),
@@ -1122,6 +1129,7 @@ fn passes_any_value_to_the_host_and_back() {
             ("first($x)", &first_item),
             ("read-not($values...)", &same),
             ("wrong($value)", &wrong),
+            ("looks($value)", &looks),
         ];
         let options = Options { functions, ..Options::default() };
         compile(&tree, "/a.scss", &options)
@@ -1171,7 +1179,11 @@ fn passes_any_value_to_the_host_and_back() {
     gives("@function f($a, $b) { @return $b $a } $x: f(same-rest(1, 2)...);", "2 1");
     gives("$x: made();", "hsl(1deg none 2% / 0.5)");
     gives("$x: meta.inspect(kept(meta.get-function(\"red\")));", "get-function(\"red\")");
+    gives("@function f() { @return 1 } $x: meta.inspect(same(meta.get-function(f)));", "get-function(\"f\")");
+    gives("@mixin m {} $x: meta.inspect(same(meta.get-mixin(m)));", "get-mixin(\"m\")");
     gives("$x: meta.inspect(read($b: 2, $c: d));", "(b: 2, c: d)");
+    // Arguments that another function got.
+    gives("@function f($a...) { @return looks([$a]) } $x: f($b: 1);", "1");
     gives("$x: meta.inspect(read(1));", "()");
     gives("$x: same(12px/1.5 Arial);", "12px/1.5 Arial");
     gives("$x: same([1/2/3]);", "[1/2/3]");
@@ -1182,6 +1194,8 @@ fn passes_any_value_to_the_host_and_back() {
     fails("same($values: 1)", "Missing argument $value.");
     fails("read-not($b: 1)", "No parameter named $b.");
     fails("wrong(null)", "no value");
+    let outer = "@function f($a...) { @return same([$a]) } a { b: f($b: 1) }";
+    assert_eq!(run(outer), Err("Error: No parameter named $b.".to_owned()));
     // The second run gets the answers of the first one.
     let twice = "a { b: meta.call(same(meta.get-function(\"red\")), red) } @media print { b { @extend a; } }";
     assert_eq!(run(twice), Err("Error: You may not @extend selectors across media queries.".to_owned()));
@@ -1189,6 +1203,25 @@ fn passes_any_value_to_the_host_and_back() {
     fails("wrong(true)", "min() must have at least one argument.");
     fails("wrong(false)", "\"round\" is not a recognized calculation type.");
     fails("wrong(1)", "A list with more than one element must have an explicit separator.");
+}
+
+#[test]
+fn checks_signatures_of_the_host() {
+    let nothing = |_: &[Value]| Ok(Value::Null);
+    for (signature, wrong) in [
+        ("f($a: 1px, $b...)", None),
+        ("f", Some("expected \"(\".")),
+        ("f() ", Some("expected no more input.")),
+        ("f(){}", Some("expected no more input.")),
+        ("$f()", Some("Expected identifier.")),
+        ("f(a)", Some("expected \")\".")),
+    ] {
+        let mut tree = FileTree::default();
+        tree.insert("/a.scss".to_owned(), Vec::new());
+        let options = Options { functions: &[(signature, &nothing)], ..Options::default() };
+        let error = compile(&tree, "/a.scss", &options).err().map(|e| e.error.message);
+        assert_eq!(error, wrong.map(|wrong| format!("Invalid signature \"{signature}\": {wrong}")));
+    }
 }
 
 /// What Dart Sass asks an importer for a URL in a file that the importer

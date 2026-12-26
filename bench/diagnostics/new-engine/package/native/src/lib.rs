@@ -5,17 +5,19 @@
 //! the engine.
 
 mod disk;
+mod values;
 
 use disk::Disk;
 use napi::bindgen_prelude::*;
 use napi::threadsafe_function::{ThreadsafeFunction, ThreadsafeFunctionCallMode};
 use napi_derive::napi;
-use new_engine::host::{Context, Importer, Loaded, Syntax};
+use new_engine::host::{self, Context, Importer, Loaded, Reference, Syntax, Value};
 use new_engine::{Failure, FileTree, Kind, Message, Messages, Options, Output, Spot, Style, Work, compile, watch};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender, channel};
+use values::{Part, Reader, Writer};
 
 type Answered<T> = std::result::Result<T, String>;
 
@@ -45,6 +47,8 @@ pub struct Settings {
     pub fatal: Vec<String>,
     /// That of the entry is the last one.
     pub importers: Vec<Way>,
+    /// The signatures of functions.
+    pub functions: Vec<String>,
 }
 
 /// How to find modules.
@@ -86,15 +90,19 @@ pub struct Said {
     pub stack: Option<String>,
 }
 
-/// What an importer has to answer.
+/// What an importer or a function has to answer.
 #[napi(object)]
+#[derive(Default)]
 pub struct Question {
-    /// `canonicalize`, `findFileUrl` or `load`.
+    /// `canonicalize`, `findFileUrl`, `load` or `call`.
     pub kind: String,
-    pub importer: u32,
+    /// Of the importer or the function.
+    pub number: u32,
     pub url: String,
     pub from_import: bool,
     pub containing: Option<String>,
+    /// The arguments of a call, see `values`.
+    pub values: Option<Vec<Part>>,
 }
 
 /// The result of a compile.
@@ -141,6 +149,9 @@ struct Answer {
     source_map_url: Option<String>,
     /// Whether an importer looked at the containing URL.
     looked: bool,
+    /// For each list of arguments whether a function looked at the names, and its
+    /// result.
+    values: Option<Vec<Part>>,
 }
 
 fn syntax(name: Option<&str>) -> Syntax {
@@ -208,6 +219,8 @@ struct Shared {
     /// The texts of files by what the source map calls them, if it holds them.
     texts: Option<RefCell<HashMap<String, String>>>,
     size: Cell<usize>,
+    /// The functions, mixins and modules that JavaScript got in this compile.
+    references: RefCell<Vec<Reference>>,
 }
 
 struct Remote<'s> {
@@ -220,10 +233,11 @@ impl Remote<'_> {
     fn ask(&self, kind: &str, url: &str, context: Option<&Context>) -> Answered<Answer> {
         let answer = self.shared.line.ask(Question {
             kind: kind.to_owned(),
-            importer: self.number,
+            number: self.number,
             url: url.to_owned(),
             from_import: context.is_some_and(|context| context.from_import),
             containing: context.and_then(Context::peek).map(str::to_owned),
+            values: None,
         });
         self.shared.disk.forget();
         // An error could come from what the importer read there.
@@ -286,6 +300,32 @@ impl Importer for Remote<'_> {
             "finder" => scheme != "file",
             _ => self.way.schemes.iter().any(|s| s == scheme),
         }
+    }
+}
+
+/// A function in JavaScript.
+struct Called<'s> {
+    shared: &'s Shared,
+    number: u32,
+}
+
+impl host::Function for Called<'_> {
+    fn call(&self, arguments: &[Value]) -> Answered<Value> {
+        let references = &mut *self.shared.references.borrow_mut();
+        let mut writer = Writer { parts: Vec::new(), lists: Vec::new(), references };
+        writer.values(arguments);
+        let Writer { parts, lists, references } = writer;
+        let question =
+            Question { kind: "call".to_owned(), number: self.number, values: Some(parts), ..Default::default() };
+        let answer = self.shared.line.ask(question);
+        // It may have changed files.
+        self.shared.disk.forget();
+        let mut reader = Reader { parts: answer?.values.unwrap_or_default().into_iter(), references };
+        let (Some(read), Some(value)) = (reader.all(Reader::flag), reader.value()) else {
+            return Err("The function returned a value that is damaged.".to_owned());
+        };
+        lists.iter().zip(read).filter(|(_, read)| *read).for_each(|(list, _)| _ = list.keywords());
+        Ok(value)
     }
 }
 
@@ -409,13 +449,15 @@ fn run(mut settings: Settings, line: Line, keep: bool) {
     }
     let texts = settings.include_sources.then(Default::default);
     let entry = RefCell::new((String::new(), Syntax::Scss));
-    let shared = Shared { line, disk, url: settings.url.clone(), entry, texts, size: Cell::new(0) };
+    let url = settings.url.clone();
+    let shared = Shared { line, disk, url, entry, texts, size: Cell::new(0), references: Default::default() };
     // Waits for the next compile, and reads what does not come from JavaScript.
     let next = || loop {
         let Ok(Word::Start(text, syntax)) = shared.line.words.recv() else { return false };
         shared.line.owes.set(true);
         shared.disk.forget();
         shared.size.set(0);
+        shared.references.borrow_mut().clear();
         shared.texts.iter().for_each(|texts| texts.borrow_mut().clear());
         let unread = match (text, &path) {
             (Some(text), _) => {
@@ -443,6 +485,10 @@ fn run(mut settings: Settings, line: Line, keep: bool) {
     let remotes: Vec<Remote> = settings.importers.iter().enumerate().map(remote).collect();
     let mut importers: Vec<&dyn Importer> = remotes.iter().map(|remote| remote as &dyn Importer).collect();
     let entry = importers.pop();
+    let called: Vec<Called> =
+        (0..settings.functions.len()).map(|number| Called { shared: &shared, number: number as u32 }).collect();
+    let functions: Vec<(&str, &dyn host::Function)> =
+        settings.functions.iter().zip(&called).map(|(name, called)| (name.as_str(), called as _)).collect();
     let [silence, fatal] =
         [&settings.silence, &settings.fatal].map(|names| names.iter().map(String::as_str).collect::<Vec<_>>());
     let options = Options {
@@ -454,6 +500,7 @@ fn run(mut settings: Settings, line: Line, keep: bool) {
             _ => Messages::Some,
         },
         source_map: settings.source_map,
+        functions: &functions,
         importers: &importers,
         entry,
         quiet_deps: settings.quiet_deps,
@@ -531,9 +578,10 @@ impl Thread {
         language: Option<String>,
         source_map_url: Option<String>,
         looked: Option<bool>,
+        values: Option<Vec<Part>>,
     ) {
         let (syntax, looked) = (syntax(language.as_deref()), looked == Some(true));
-        self.say(Word::Answer(Answer { error, found, syntax, source_map_url, looked }));
+        self.say(Word::Answer(Answer { error, found, syntax, source_map_url, looked, values }));
     }
 
     #[napi]

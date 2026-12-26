@@ -56,7 +56,8 @@ function readOptions(entry, options) {
     file: undefined,
     url: '',
   };
-  const compile = {logger, settings, importers: [...(importers ?? [])]};
+  // What refers to a function or a mixin has the context of its compile.
+  const compile = {logger, settings, importers: [...(importers ?? [])], context: Symbol()};
   if (entry.file === undefined) {
     if (typeof entry.text !== 'string') throw new TypeError(`The source must be a string, not ${entry.text}.`);
     compile.text = entry.text;
@@ -78,9 +79,8 @@ function readOptions(entry, options) {
   // That of the entry is the last one. Only a path or a `file:` URL leads to the disk.
   compile.importers[settings.importers.length] = importer;
   settings.importers.push(importer == null || entry.file !== undefined ? disk() : wayOf(importer));
-  if (Object.keys(functions ?? {}).length > 0) {
-    throw new Error('The option `functions` is not supported yet: this compiler has no custom functions.');
-  }
+  compile.functions = Object.entries(functions ?? {});
+  settings.functions = compile.functions.map(([signature]) => signature);
   const warn = (message, deprecation) => {
     let title = deprecation ? `DEPRECATION WARNING [${deprecation}]` : 'WARNING';
     if (settings.color) {

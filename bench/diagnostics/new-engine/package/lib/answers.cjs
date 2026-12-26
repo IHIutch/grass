@@ -1,7 +1,11 @@
-// What importers answer to the questions of a compile.
+// What importers and functions answer to the questions of a compile.
 const {syntaxOf} = require('./options.cjs');
 
-/** What an error of an importer says. Dart Sass tells apart one that was thrown and a rejected promise. */
+// Only a function needs the classes of values, which take time to load.
+let loaded;
+const values = () => (loaded ??= require('./values.cjs'));
+
+/** What an error of an importer or a function says. Dart Sass tells apart one that was thrown and a rejected promise. */
 function describe(error, isRejected) {
   if (error == null) return isRejected ? 'null' : `Throw of null ('${error}' from JavaScript)`;
   if (Array.isArray(error)) return `[${error.join(', ')}]`;
@@ -45,9 +49,47 @@ function checkLoaded(result) {
   return [contents, syntax, new URL(sourceMapUrl).href.replaceAll(' ', '%20')];
 }
 
+/** What is wrong with the result of a function. */
+function checkResult(value, name) {
+  const {Value} = values();
+  if (value instanceof Value) return value;
+  const shown = value == null ? 'null' : Array.isArray(value) ? `[${value.join(', ')}]` : String(value);
+  throw `Invalid return value for custom function "${name}": ${shown} is not a sass.Value.`;
+}
+
+/** Calls a function, and gives `answer` what the native half gets, now or later. */
+function call(compile, question, answer) {
+  const [signature, run] = compile.functions[question.number];
+  const name = signature.slice(0, signature.indexOf('('));
+  const {readValues, writeValue} = values();
+  const fail = (error, isRejected) => answer(describe(error, isRejected));
+  let lists;
+  const finish = value => {
+    try {
+      const parts = writeValue(checkResult(value, name), lists, compile.context);
+      answer(undefined, undefined, undefined, undefined, undefined, parts);
+    } catch (error) {
+      fail(error, true);
+    }
+  };
+  let result;
+  try {
+    const given = readValues(question.values, compile.context);
+    lists = given.lists;
+    result = run(given.values);
+  } catch (error) {
+    return fail(error, false);
+  }
+  if (!(result instanceof Promise)) return finish(result);
+  if (!compile.isSync) return result.then(finish, error => fail(error, true));
+  const where = 'Promises may only be returned for sass.compileAsync() and sass.compileStringAsync().';
+  fail(`Invalid return value for custom function "${name}":\n${where}`, true);
+}
+
 /** Asks an importer, and gives `answer` what the native half gets, now or later. */
 function ask(compile, question, answer) {
-  const importer = compile.importers[question.importer];
+  if (question.kind === 'call') return call(compile, question, answer);
+  const importer = compile.importers[question.number];
   let looked = false;
   const fail = (error, isRejected) => answer(describe(error, isRejected), undefined, undefined, undefined, looked);
   const finish = result => {

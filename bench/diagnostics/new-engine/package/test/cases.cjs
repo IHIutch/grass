@@ -196,6 +196,129 @@ module.exports = directory => {
     }
   }
 
+  // Functions.
+  const call = (name, source, functions, options) => {
+    const make = typeof functions === 'function' ? functions : () => functions;
+    add(`call ${name}`, sass => sass.compileString(source, {...options, functions: make(sass)}));
+    add(`later call ${name}`, sass => sass.compileStringAsync(source, {...options, functions: make(sass)}));
+  };
+  const once = 'a{b:foo()}';
+  const signatures = ['', '()', 'foo', 'foo(arg)', 'foo(', '$foo()', ' foo()', 'foo() ', 'foo ()', 'foo($a, $a)', 'foo($a...', 'foo($a: <>)'];
+  signatures.push('foo($a: 1', 'if($a)', 'red($a)', 'not()', 'url($a)', '--a()', 'foo($a){}', 'foo\n()', 'foo($a:$b)', 'FOO()', 'a.b()');
+  signatures.push('foo($a..., $b)', 'foo($a...,)', 'expression()', 'foo($a:1/2)', 'f\\6f()', 'min($a)', 'type()', 'foo_bar()', 'foo($a: red)');
+  for (const signature of signatures) call(`signature ${signature}`, 'a{b:foo() foo-bar()}', ({sassNull}) => ({[signature]: () => sassNull}));
+  call('two of a name', 'a{b:foo-a()}', ({SassNumber}) => ({'foo-a()': () => new SassNumber(1), 'foo_a()': () => new SassNumber(2)}));
+  for (const value of [5, null]) {
+    call(`no function ${value}`, once, {'foo()': value});
+    call(`no function ${value}, unused`, 'a{b:c}', {'foo()': value});
+  }
+  for (const functions of [5, null, 'x', [], true]) call(`functions ${functions}`, 'a{b:c}', functions);
+  for (const [name, make] of Object.entries(thrown)) {
+    const fail = () => {
+      throw make();
+    };
+    call(`throws ${name}`, once, {'foo()': fail});
+    add(`call rejects ${name}`, sass => sass.compileStringAsync(once, {functions: {'foo()': () => Promise.reject(make())}}));
+  }
+  for (const value of odd) {
+    const say = `${typeof value} ${String(value)}`;
+    call(`returns ${say}`, once, {'foo_a()': () => value, 'foo()': () => value});
+    call(`returns ${say} later`, once, {'foo()': async () => value});
+    call(`returns a list with ${say}`, once, ({SassList}) => ({'foo()': () => new SassList([value])}));
+  }
+  call('thenable', once, {'foo()': () => ({then: next => next(5)})});
+  call('in a mixin', '@mixin m($a){b:foo($a)} a{@include m(1px)}', {'foo($a)': ([a]) => a.assertString('a')});
+  call('counts', 'a{b:foo() foo()} c{d:foo()}', ({SassNumber}, n = 0) => ({'foo()': () => new SassNumber(++n)}));
+
+  const math = '@use "sass:math"; @use "sass:list"; @use "sass:meta"; @use "sass:selector";';
+  const values = ['null', 'true', 'false', '1.5', '-0.0', '1e-20', '1e21', '0.1 + 0.2', 'math.div(1px, 1em)', 'math.div(1px * 1in, 1s)', 'math.div(0, 0)'];
+  values.push('calc(infinity * 1px)', 'math.div(1, 2)', '(1/2)', '(a 1/2)', '(1/2 3/4)', '(1px/2em c)', '"a\\"b"', "'a'", '"é\\a 😀"', 'a', '""', 'unquote("")');
+  values.push('()', '[]', '(a,)', '[a,]', '(a, b)', '(a b)', '[a b]', 'list.slash(1, 2)', 'list.append((), 1)', '(a: b)', '(1px: (c d), "e": (f: 1/2))', '(a: (), b: [])');
+  values.push('red', '#F00', '#ff0000', '#abcd', 'RED', 'rgb(255,0,0)', 'rgb(1.5 2.123456789 3)', 'rgba(1, 2, 3, 0.4)', 'transparent', 'hsl(-30 120% 50%)', 'hwb(400deg 1% 2%)');
+  values.push('rgb(300 -1 2)', 'rgb(none 1 2)', 'hsl(none 1% 2%)', 'lab(50% 1 2 / 0.3)', 'lch(50% 1 2)', 'oklab(0.5 0.1 none)', 'oklch(50% 0.1 400)', 'rgb(1 2 3 / none)');
+  values.push('color(srgb 0.1 0.2 0.3)', 'color(display-p3 1 none 0)', 'color(xyz 1 2 3)', 'color(xyz-d50 1 2 3)', 'color(rec2020 1 2 3)', 'color(prophoto-rgb 1 2 3)');
+  values.push('color(a98-rgb 1 2 3)', 'color(srgb-linear 1 2 3)', 'color(display-p3-linear 1 2 3)', 'mix(red, #00f, 33%)', '(red, #F00, #00f)');
+  values.push('calc(1px + 2%)', 'calc(1px + var(--a) * #{b c})', 'calc((1px + 2%) / (3vw - 1em))', 'clamp(1px, 2vw, 3px)', 'clamp(var(--a))', 'min(1px, 2vw, max(3em, 1%))');
+  values.push('round(up, 1px, 2vw)', 'hypot(1px, 2vw)', 'meta.get-function("red")', 'meta.get-function("foo")', 'meta.get-mixin("m")', 'meta.get-module("math")', '&');
+  for (const value of values) {
+    const types = `meta.type-of(same(${value})) meta.type-of(${value})`;
+    const all = `b:same(${value}); c:meta.inspect(same(${value})); d:${types}; e:same(${value})==${value}; f:list.separator(same(${value}))`;
+    for (const style of ['expanded', 'compressed']) {
+      const source = `${math} @function foo(){@return 1} @mixin m{} a{${all}}`;
+      call(`same ${value} ${style}`, source.replace(value.startsWith('meta') || value === '()' ? /b:same.*?; / : /^/, ''), {'same($a)': ([a]) => a}, {style});
+    }
+    // What a program can see of it.
+    const look = value => {
+      if (value?.asList === undefined) return [value.operator, value.value, value.left && look(value.left), value.right && look(value.right)];
+      const {text, hasQuotes, numeratorUnits, denominatorUnits, space, channelsOrNull, alpha, separator, hasBrackets, isTruthy} = value;
+      const items = value.asList.toArray();
+      const number = value.numeratorUnits && String(value.value);
+      const more = value.arguments ? [value.name, ...value.arguments.map(look)] : items[0] === value ? [] : items.map(look);
+      return [text, hasQuotes, number, numeratorUnits, denominatorUnits, space, channelsOrNull, alpha, separator, hasBrackets, isTruthy, value.realNull === null, more];
+    };
+    add(`look ${value}`, sass => {
+      const seen = [];
+      const functions = {'look($a...)': ([a]) => (seen.push(look(a)), sass.sassNull)};
+      sass.compileString(`${math} @function foo(){@return 1} @mixin m{} a{b:look(${value})}`, {functions});
+      return seen;
+    });
+  }
+  call('names', 'a{b:foo(1, $x_y: 2, $z: 3); c: foo(1 2...); d: foo((1, 2)..., $k: 1)}', ({SassString}) => ({
+    'foo($a...)': ([a]) => new SassString(`${a.separator}|${a.asList.join('|')}|${[...a.keywords].map(String).join('|')}`),
+  }));
+  call('defaults', 'a{b:foo(1); c:foo($c: 1, $a: 2); d: foo()}', ({SassList}) => ({'foo($a, $b: $a + 1px, $c: null)': args => new SassList(args)}));
+  call('defaults that are plain', 'a{b:foo(1); c:foo($c: 1, $a: 2); d: foo()}', ({SassList}) => ({'foo($a, $b: 1px, $c: x)': args => new SassList(args)}));
+  const unread = ({sassNull}) => ({'foo($a...)': () => sassNull, 'bar($a)': () => sassNull});
+  const read = ({sassNull}) => ({'foo($a...)': ([a]) => (a.keywords, sassNull), 'bar($a)': ([a]) => ((a.keywords ?? a.asList.get(0).keywords), sassNull)});
+  const outer = '@mixin m($r...){c:bar($r)} a{@include m($x:1)}';
+  for (const source of ['a{b:foo($x:1)}', 'a{b:foo($x:1,$y:2)}', 'a{b:foo(1)}', outer, outer.replace('$r)}', '[$r])}')]) {
+    call(`does not look at the names ${source}`, source, unread);
+    call(`looks at the names ${source}`, source, read);
+  }
+  const keywords = `${math} a{b:meta.inspect(meta.keywords(foo($x: 1))); c:meta.inspect(foo($x: 1))}`;
+  call('returns its arguments', keywords, {'foo($a...)': ([a]) => a});
+  call('returns its arguments and looked', keywords, {'foo($a...)': ([a]) => (a.keywords, a)});
+  call('returns the arguments of a mixin', `${math} @mixin m($r...){$q:foo($r);c:meta.inspect(meta.keywords($q))} a{@include m($x:1)}`, {'foo($a)': ([a]) => a});
+  const make = {
+    arguments: sass => new sass.SassArgumentList([new sass.SassNumber(1)], {x: new sass.SassNumber(2)}, ' '),
+    list: sass => new sass.SassList([new sass.SassNumber(1), sass.sassTrue], {separator: '/', brackets: true}),
+    'empty list': sass => new sass.SassList(),
+    string: sass => new sass.SassString('a"\n\\b'),
+    number: sass => new sass.SassNumber(1 / 3, {numeratorUnits: ['px', 'em'], denominatorUnits: ['s']}),
+    color: sass => new sass.SassColor({red: 255, green: 0, blue: 0}),
+    'color in between': sass => new sass.SassColor({red: 25.5, green: 0.1, blue: 0, alpha: 0.5}),
+    'missing channel': sass => new sass.SassColor({lightness: null, a: 0.1, b: 0.2, alpha: null, space: 'oklab'}),
+    'other space': sass => new sass.SassColor({x: 0.1, y: 0.2, z: 0.3, space: 'xyz-d65'}),
+    sum: sass => sass.SassCalculation.calc(new sass.CalculationOperation('+', new sass.SassNumber(1, 'px'), new sass.SassNumber(2, 'px'))),
+    text: sass => sass.SassCalculation.calc(new sass.CalculationOperation('*', new sass.SassString('var(--a)', {quotes: false}), new sass.CalculationInterpolation('b + c'))),
+    minimum: sass => sass.SassCalculation.min([new sass.SassNumber(1, 'px'), new sass.SassNumber(1, 'vw')]),
+    'simple minimum': sass => sass.SassCalculation.min([new sass.SassNumber(1, 'px'), new sass.SassNumber(1, 'in')]),
+    clamp: sass => sass.SassCalculation.clamp(new sass.SassString('var(--a)', {quotes: false})),
+    'units that do not match': sass => sass.SassCalculation.calc(new sass.CalculationOperation('+', new sass.SassNumber(1, 'px'), new sass.SassNumber(2, 's'))),
+    function: sass => new sass.SassFunction('f($a)', ([a]) => a),
+  };
+  for (const [name, value] of Object.entries(make)) call(`makes ${name}`, `${math} a{b:foo(); c:meta.inspect(foo())}`, sass => ({'foo()': () => value(sass)}));
+
+  // Values that a program keeps.
+  for (const value of ['#F00', '(1/2 3/4)', 'meta.get-function("foo")', 'meta.get-mixin("m")', 'meta.get-module("math")']) {
+    const uses = {f: 'meta.call(same($v))', i: 'meta.module-functions(same($v))'}[value.split('-')[1]?.[0]] ?? 'meta.inspect(same($v))';
+    const source = `${math} @function foo(){@return 1} @mixin m{d:e} $v: ${value}; a{b:meta.inspect(${value.includes('mixin') ? '1' : uses}); c:same($v)==$v; @if ${value.includes('mixin')} {@include meta.apply(same($v))}}`;
+    add(`keeps ${value}`, sass => {
+      let kept;
+      const functions = {'same($a)': ([a]) => (kept ??= a)};
+      const first = sass.compileString(source, {functions}).css;
+      try {
+        return [first, sass.compileString(source, {functions}).css];
+      } catch (error) {
+        return [first, error instanceof sass.Exception, error.message.includes('not belong')];
+      }
+    });
+  }
+  for (const options of [{}, {silenceDeprecations: ['color-4-api']}, {fatalDeprecations: ['color-4-api']}]) {
+    call(`old getter ${shown(options)}`, 'a{b:foo(red)}', ({SassNumber}) => ({'foo($a)': ([a]) => new SassNumber(a.red)}), options);
+  }
+  add('old getter without a compile', ({SassColor}) => new SassColor({red: 1, green: 2, blue: 3}).green);
+
   // Deprecations.
   const chosen = {
     unknown: () => ['nope'],

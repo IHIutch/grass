@@ -1358,6 +1358,9 @@ impl<'a> Parser<'_, 'a> {
         let mut decl = self.callable(sym);
         let known = self.ast.exprs.len();
         self.parameters(&mut decl)?;
+        if self.at < self.s.len() {
+            return self.err("expected no more input.");
+        }
         let variable = |e: &Expr| matches!(e, Expr::Local(_) | Expr::Global(_) | Expr::Sight(_));
         if self.ast.exprs[known..].iter().any(variable) {
             // Dart Sass looks for it where the call is.

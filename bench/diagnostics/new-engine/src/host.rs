@@ -142,8 +142,8 @@ pub struct Color {
     pub channels: [Option<f64>; 3],
     pub alpha: Option<f64>,
     /// How the stylesheet wrote it, if it matters.
-    pub(crate) format: Option<String>,
-    pub(crate) as_function: bool,
+    pub format: Option<String>,
+    pub as_function: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -178,37 +178,43 @@ impl Color {
 pub struct Arguments {
     pub items: Vec<Value>,
     pub separator: Separator,
-    keywords: Vec<(String, Value)>,
-    read: Cell<bool>,
+    pub(crate) keywords: Vec<(String, Value)>,
+    /// Its number in `Lists`.
+    pub(crate) number: usize,
+    pub(crate) lists: Lists,
 }
 
+/// The names in all lists of arguments of a call, and whether the host looked at them.
+type Lists = Rc<RefCell<Vec<(u32, bool)>>>;
+
 impl Arguments {
-    pub(crate) fn new(items: Vec<Value>, separator: Separator, keywords: Vec<(String, Value)>) -> Self {
-        Arguments { items, separator, keywords, read: Cell::new(false) }
+    pub fn new(items: Vec<Value>, separator: Separator, keywords: Vec<(String, Value)>) -> Self {
+        Arguments { items, separator, keywords, number: 0, lists: Lists::default() }
     }
 
     /// The arguments that were passed by name. If the function does not look
     /// at them, they are an error.
     pub fn keywords(&self) -> &[(String, Value)] {
-        self.read.set(true);
+        self.lists.borrow_mut().get_mut(self.number).into_iter().for_each(|list| list.1 = true);
         &self.keywords
     }
 
-    pub(crate) fn known(&self) -> &[(String, Value)] {
+    /// The same for a host that passes them on to another language at once.
+    pub fn known(&self) -> &[(String, Value)] {
         &self.keywords
     }
 }
 
 /// A reference to a function, a mixin or a module, which the host can pass on.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Reference {
     pub(crate) id: u32,
-    pub(crate) of: Referent,
+    pub of: Referent,
     pub(crate) compile: usize,
 }
 
-#[derive(Clone, Copy, Debug)]
-pub(crate) enum Referent {
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Referent {
     Function,
     Mixin,
     /// With the id of its name.
@@ -223,6 +229,8 @@ pub(crate) struct Host<'h> {
     /// Those that any load may ask, and then that of the entry if it has one.
     pub importers: Vec<&'h dyn Importer>,
     pub listed: usize,
+    /// Of the current call.
+    pub lists: RefCell<Lists>,
     calls: RefCell<Vec<Call>>,
     found: Answers<Question, String>,
     looked: RefCell<Looked>,
@@ -235,8 +243,8 @@ pub(crate) struct Host<'h> {
 struct Call {
     function: usize,
     result: Result<Value, String>,
-    /// Whether it looked at the arguments that have names.
-    read: bool,
+    /// The lists of arguments of which it looked at the names.
+    read: Vec<usize>,
 }
 
 type Answer<T> = Result<Option<T>, String>;
@@ -256,6 +264,7 @@ impl<'h> Host<'h> {
             functions: options.functions,
             importers: options.importers.iter().copied().chain(options.entry).collect(),
             listed: options.importers.len(),
+            lists: Default::default(),
             calls: Default::default(),
             found: Default::default(),
             looked: Default::default(),
@@ -277,16 +286,18 @@ impl<'h> Host<'h> {
     }
 
     /// Calls a function. `number` counts the calls of this run. None if an
-    /// earlier run made another call here. Also returns whether it looked at
-    /// the arguments that have names.
-    pub fn call(&self, number: usize, function: usize, arguments: &[Value]) -> Option<(Result<Value, String>, bool)> {
-        if let Some(call) = self.calls.borrow().get(number) {
-            return (call.function == function).then(|| (call.result.clone(), call.read));
+    /// earlier run made another call here. Also returns the names it looked at.
+    pub fn call(&self, number: usize, function: usize, values: &[Value]) -> Option<(Result<Value, String>, Vec<u32>)> {
+        let lists = self.lists.borrow();
+        if self.calls.borrow().len() <= number {
+            let result = self.functions[function].1.call(values);
+            let lists = lists.borrow();
+            let read = (0..lists.len()).filter(|&list| lists[list].1).collect();
+            self.calls.borrow_mut().push(Call { function, result, read });
         }
-        let result = self.functions[function].1.call(arguments);
-        let read = matches!(arguments.last(), Some(Value::Arguments(rest)) if rest.read.get());
-        self.calls.borrow_mut().push(Call { function, result: result.clone(), read });
-        Some((result, read))
+        let call = self.calls.borrow().get(number).filter(|call| call.function == function)?.clone();
+        let names = call.read.iter().map(|&list| lists.borrow()[list].0).collect();
+        Some((call.result, names))
     }
 
     /// How many loads there were in this run.

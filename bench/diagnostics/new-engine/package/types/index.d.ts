@@ -33,6 +33,7 @@ export {
 } from './importer';
 export {Logger, LoggerWarnOptions, SourceSpan, SourceLocation} from './logger';
 export {
+  CustomFunction,
   Options,
   OutputStyle,
   StringOptions,

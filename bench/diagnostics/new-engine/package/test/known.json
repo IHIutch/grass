@@ -2,5 +2,12 @@
   ["^(later )?file (use-bad|bad|char)", "A file that is not UTF-8: an importer has no way to name a place in it"],
   ["^later file .*(nope|_hidden)", "Only toString() of an error of the file system has the path in Dart Sass"],
   ["^(later )?load |^(contents|syntax|sourceMapUrl) |^not absolute", "The wrong type of a value: Dart Sass names its own classes"],
-  ["(throws|rejects) bare", "An error that has no text: Dart Sass itself fails at it"]
+  ["(throws|rejects) bare", "An error that has no text: Dart Sass itself fails at it"],
+  ["call (no function (5|null)$|returns a list with|returns object 0)", "The wrong type of a value: Dart Sass names its own classes"],
+  ["call (signature foo.*:.b|defaults$)", "A default that uses a variable is refused, with an error that says so"],
+  ["call returns the arguments of a mixin", "The names in a list of arguments that a function returns count as another list's"],
+  ["call (same|makes) clamp(.*--a|$)", "clamp() with one argument, which CSS allows and only the API of Dart Sass doesn't"],
+  ["call makes function", "`new SassFunction()` is missing"],
+  ["^keeps meta.get-module", "A module of an earlier compile is always an error here, and in Dart Sass only when it is used"],
+  ["old getter", "The classes of `sass-embedded` warn in other words, at once, and without a place in the stylesheet"]
 ]

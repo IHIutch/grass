@@ -61,8 +61,11 @@ const what = (value: sass.Value): sass.Value | null => {
 const place = ({span}: Exception): string => `${span.url}:${span.start.line}`;
 void [promise, urls, mappings, place, all, what];
 
-// @ts-expect-error Functions are missing.
-sass.compileString('', {functions: {}});
+const first: sass.CustomFunction<'sync'> = args => args[0]!;
+sass.compileString('', {functions: {'first($a)': first}});
+sass.compileStringAsync('', {functions: {'first($a)': ([a]) => a!, 'later($a)': async ([a]) => a!}});
+// @ts-expect-error A promise is too late here.
+sass.compileString('', {functions: {'later($a)': async ([a]) => a!}});
 // @ts-expect-error Only Sass can make one.
 void new sass.SassFunction('f($a)', args => args[0]);
 // @ts-expect-error `pkg:` URLs are missing.

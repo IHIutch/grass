@@ -44,8 +44,14 @@ impl<'a> Engine<'a> {
             let base = self.files.sources.add(path, signature);
             let file = File { path, text: signature, base, syntax: Syntax::Scss, quiet: false };
             let parser = Parser::new(&mut self.v, &mut self.ast, &mut self.vars, &mut self.files, file, env, false);
-            let callable = parser.signature()?;
+            let callable = parser.signature().map_err(|mut e| {
+                if !e.unsupported {
+                    e.message = format!("Invalid signature \"{signature}\": {}", e.message);
+                }
+                e
+            })?;
             self.hosted.names.push(callable.name);
+            self.v.name_callable(callable.name);
             self.ast.callables.push(callable);
         }
         Ok(())
@@ -63,15 +69,14 @@ impl<'a> Engine<'a> {
         self.run.base = old_base;
         let values = self.run.stack[base..base + count].to_vec();
         self.run.stack.truncate(base);
+        self.hosted.host.lists.take();
         let arguments = values.into_iter().map(|v| self.to_host(v)).collect::<R<Vec<_>>>()?;
         let number = self.hosted.calls;
         self.hosted.calls += 1;
         let Some((result, read)) = self.hosted.host.call(number, f as usize, &arguments) else {
             return unsupported("a function of the host that another run did not call");
         };
-        if read {
-            self.v.keywords_read.push(keywords);
-        }
+        self.v.keywords_read.extend(read);
         let result = match result {
             Ok(result) => self.sass_value(&result),
             Err(message) => error(message),
@@ -117,7 +122,10 @@ impl<'a> Engine<'a> {
                         keywords.push((self.v.text(name).to_owned(), self.to_host(e.value)?));
                     }
                 }
-                Value::Arguments(Arguments::new(items, separator, keywords))
+                let lists = self.hosted.host.lists.borrow().clone();
+                let number = lists.borrow().len();
+                lists.borrow_mut().push((l.keywords, false));
+                Value::Arguments(Arguments { number, lists, ..Arguments::new(items, separator, keywords) })
             }
             K::Map(m) => {
                 let entries = self.v.map_at(m).entries().iter();

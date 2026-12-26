@@ -58,6 +58,44 @@ const programs = {
     }
     await compiler.dispose();
   })`,
+  'a function that never answers': `
+    sass.compileStringAsync('a{b:f(1)}', {functions: {'f($a)': () => new Promise(() => {})}}).then(() => console.log('wrong'));
+    console.log('done');`,
+  'functions that fail': `main(async () => {
+    const [compiler, now] = [await sass.initAsyncCompiler(), sass.initCompiler()];
+    const fail = () => { throw new Error('no'); };
+    for (const f of [fail, async () => fail(), () => 5, async () => 5, () => Promise.reject(null)]) {
+      for (let i = 0; i < 3; i++) {
+        await assert.rejects(compiler.compileStringAsync('a{b:f(1)}', {functions: {'f($a)': f}}), sass.Exception);
+        assert.throws(() => now.compileString('a{b:f(1)}', {functions: {'f($a)': i % 2 ? fail : () => 5}}), sass.Exception);
+        const same = {functions: {'f($a)': ([a]) => a}};
+        assert.match((await compiler.compileStringAsync('a{b:f(1)}', same)).css, /b: 1/);
+        assert.match(now.compileString('a{b:f(1)}', same).css, /b: 1/);
+      }
+    }
+    now.dispose();
+    await compiler.dispose();
+  })`,
+  'a function that compiles the same': `main(async () => {
+    const [compiler, now] = [await sass.initAsyncCompiler(), sass.initCompiler()];
+    let depth = 0;
+    const text = css => new sass.SassString(css.replace(/[^0-9]/g, '') + depth, {quotes: false});
+    const again = compile => ({functions: {'f($a)': ([a]) => {
+      if (depth++ % 4 === 3) return a;
+      const inner = compile();
+      return inner instanceof Promise ? inner.then(({css}) => text(css)) : text(inner.css);
+    }}});
+    const later = () => compiler.compileStringAsync('a{b:f(1)}', again(later));
+    const once = () => now.compileString('a{b:f(1)}', again(once));
+    for (let i = 0; i < 5; i++) {
+      depth = 0;
+      assert.match((await later()).css, /b: 1444/);
+      depth = 0;
+      assert.match(once().css, /b: 1444/);
+    }
+    now.dispose();
+    await compiler.dispose();
+  })`,
   'an importer that compiles the same': `main(async () => {
     const [compiler, now] = [await sass.initAsyncCompiler(), sass.initCompiler()];
     let depth = 0;
