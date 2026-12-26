@@ -337,6 +337,12 @@ come from a rebuild, with and without the importer. The others are 3,066 edits t
 fresh starts to free memory. In Font Awesome, Grafana and Reveal.js it is only 48 to 135 rebuilds each, as they have
 few files that count.
 
+`gates/chained-edits.sh` finds what single edits miss: errors that take several edits in a row. It writes small
+stylesheets that load each other, changes them at random up to 31 times, and compares every rebuild with a whole compile:
+CSS, errors, warnings, source map and what an importer was asked. It shrinks what is wrong to a small example. **Run it after
+changes to the rebuild code**, which is `watch()` and all that is kept between compiles. Other changes don't need it, so
+`all.sh` leaves it out.
+
 **What still takes a whole compile:**
 
 - **An edit that makes an error.** A rebuild runs until it finds the error, and then a compile without
@@ -420,6 +426,7 @@ not run the checks while something is being timed.
 cd bench/diagnostics/new-engine
 gates/all.sh /path/to/bench/real-world/.cache  # sass-spec, projects, tests, Clippy (1 min, first time 5)
 gates/crash.sh 7 60                            # damaged stylesheets from seed 7 for 60 seconds
+gates/chained-edits.sh                         # after changes to rebuilds only: random edits from a new seed (1 min)
 gates/miri.sh                                  # memory safety; needs nightly Rust (45 min, and 35 more for the tests of rebuilds)
 gates/size.sh                                  # tokens, lines, program and lines that no check runs
 gates/bloat.mjs 7 200                          # 200 changes from seed 7; needs cargo-mutants (5 min)

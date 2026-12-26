@@ -68,7 +68,8 @@ fn jobs(root: &std::path::Path, filter: &str) -> Vec<projects::Job> {
     jobs
 }
 
-fn same(a: &Result<Output, Failure>, b: &Result<Output, Failure>) -> Result<(), &'static str> {
+/// Or else what differs.
+pub fn same(a: &Result<Output, Failure>, b: &Result<Output, Failure>) -> Result<(), &'static str> {
     match (a, b) {
         (Ok(a), Ok(b)) if a.css != b.css => Err("CSS"),
         (Ok(a), Ok(b)) if a.messages != b.messages => Err("messages"),

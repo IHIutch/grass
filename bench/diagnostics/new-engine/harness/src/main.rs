@@ -10,8 +10,8 @@
 //!   time   alternate the engines; report median, p95 and instructions
 //!   peak   peak memory of one compile in a fresh process (--a)
 //!   loop   compile for some seconds (--rounds) with one engine, for a profiler
-//!   spec, unpack, projects, cost, crash
-//!          see spec/mod.rs, projects.rs and crash.rs
+//!   spec, unpack, projects, cost, rebuild, crash, chained
+//!          see spec/mod.rs, projects.rs, rebuild.rs, crash.rs and chained.rs
 //!
 //! `--job DIR` takes the entry of a project from a directory that
 //! gates/expected.mjs wrote. `--compressed yes` compresses the CSS.
@@ -23,6 +23,7 @@
 //!   map       the same as messages, and a source map
 //!   verbose   the same as messages with all deprecations
 
+mod chained;
 mod crash;
 mod edits;
 mod projects;
@@ -302,7 +303,7 @@ fn main() {
         }
     } else {
         let root = std::fs::canonicalize(root.expect("--root")).unwrap();
-        if ["spec", "projects"].contains(&&what[..]) {
+        if ["spec", "projects", "chained"].contains(&&what[..]) {
             std::thread::spawn(watch_memory);
         }
         match &what[..] {
@@ -316,6 +317,7 @@ fn main() {
             "rebuild" if a == "long" => return rebuild::long(&root, &entry, &edit, input.mode, rounds),
             "rebuild" => return rebuild::time(&root, &entry, input.mode, importer, rounds, a == "pause"),
             "crash" => std::process::exit(i32::from(!crash::run(&root, rounds, entry.parse().expect("a seed")))),
+            "chained" => std::process::exit(i32::from(!chained::run(entry.parse().expect("a seed"), rounds))),
             _ => {}
         }
         input.load(&root);

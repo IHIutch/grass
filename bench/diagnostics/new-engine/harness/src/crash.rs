@@ -27,6 +27,34 @@ thread_local! {
     static PLACE: std::cell::Cell<String> = const { std::cell::Cell::new(String::new()) };
 }
 
+/// Keeps crashes from being printed, for `caught`.
+pub fn note_places() {
+    std::panic::set_hook(Box::new(|panic| {
+        PLACE.set(panic.location().map(|at| format!("{}:{}", at.file(), at.line())).unwrap_or_default());
+    }));
+}
+
+/// Runs `f`. If that crashes, says where, and after ": " how.
+pub fn caught<T>(f: impl FnOnce() -> T) -> Result<T, String> {
+    std::panic::catch_unwind(AssertUnwindSafe(f)).map_err(|panic| {
+        let said = panic.downcast_ref::<String>().cloned();
+        let said = said.or(panic.downcast_ref::<&str>().map(|s| (*s).to_owned())).unwrap_or_default();
+        format!("crash at {}: {said}", PLACE.take())
+    })
+}
+
+/// Random numbers that are the same for the same seed (SplitMix64).
+pub struct Random(pub u64);
+
+impl Random {
+    pub fn below(&mut self, n: usize) -> usize {
+        self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
+        let mut z = (self.0 ^ (self.0 >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        ((z ^ (z >> 31)) % n as u64) as usize
+    }
+}
+
 /// `root` is target, with sass-spec and what gates/expected.mjs wrote.
 pub fn run(root: &Path, seconds: usize, seed: u64) -> bool {
     // sass-spec first, with a list of its cases, then the projects. For a case
@@ -44,27 +72,18 @@ pub fn run(root: &Path, seconds: usize, seed: u64) -> bool {
     let found = Mutex::new(BTreeMap::<String, (usize, String)>::new());
     let current = Mutex::new(vec![None::<(Instant, String)>; WORKERS]);
     let (count, left) = (AtomicUsize::new(0), AtomicUsize::new(WORKERS));
-    std::panic::set_hook(Box::new(|panic| {
-        PLACE.set(panic.location().map(|at| format!("{}:{}", at.file(), at.line())).unwrap_or_default());
-    }));
+    note_places();
     std::thread::scope(|scope| {
         for worker in 0..WORKERS {
             let (inputs, found, current, count, left) = (&inputs, &found, &current, &count, &left);
             let work = move || {
                 let mut trees: Vec<_> = inputs.iter().map(|(input, _)| input.new.clone()).collect();
-                let mut state = seed.wrapping_mul(1000).wrapping_add(worker as u64 + 1);
-                let mut random = |n: usize| {
-                    // SplitMix64.
-                    state = state.wrapping_add(0x9e37_79b9_7f4a_7c15);
-                    let mut z = (state ^ (state >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-                    z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-                    ((z ^ (z >> 31)) % n as u64) as usize
-                };
+                let mut random = Random(seed.wrapping_mul(1000).wrapping_add(worker as u64 + 1));
                 while Instant::now() < end {
                     // A project takes as long as hundreds of cases.
-                    let which = if random(100) == 0 { 1 + random(inputs.len() - 1) } else { 0 };
+                    let which = if random.below(100) == 0 { 1 + random.below(inputs.len() - 1) } else { 0 };
                     let (from, files) = &inputs[which];
-                    let path = &files[random(files.len())];
+                    let path = &files[random.below(files.len())];
                     let name = path.to_str().unwrap();
                     let text = damage(&from.grass.files[path], &mut random);
                     if text.windows(6).any(|w| w == b"@while") {
@@ -75,22 +94,20 @@ pub fn run(root: &Path, seconds: usize, seed: u64) -> bool {
                         Some((Instant::now(), String::from_utf8_lossy(&text).into_owned()));
                     trees[which].insert(name.to_owned(), text);
                     let mut input = Input {
-                        mode: [Mode::Map, Mode::Verbose][random(2)],
+                        mode: [Mode::Map, Mode::Verbose][random.below(2)],
                         new: std::mem::take(&mut trees[which]),
                         entry: if which == 0 { name.to_owned() } else { from.entry.clone() },
                         load_paths: from.load_paths.clone(),
-                        compressed: random(2) == 0,
+                        compressed: random.below(2) == 0,
                         ..Input::default()
                     };
-                    let result = std::panic::catch_unwind(AssertUnwindSafe(|| input.answer()));
+                    let result = caught(|| input.answer());
                     input.new.insert(name.to_owned(), from.grass.files[path].clone());
                     trees[which] = input.new;
                     let (_, text) = current.lock().unwrap()[worker].take().unwrap();
                     count.fetch_add(1, Relaxed);
-                    if let Err(p) = result {
-                        let said = p.downcast_ref::<String>().cloned();
-                        let said = said.or(p.downcast_ref::<&str>().map(|s| (*s).to_owned())).unwrap_or_default();
-                        note(found, format!("crash at {}: {said}", PLACE.take()), text);
+                    if let Err(said) = result {
+                        note(found, said, text);
                     }
                 }
                 left.fetch_sub(1, Relaxed);
@@ -137,13 +154,13 @@ fn report(found: &Found, count: &AtomicUsize) -> bool {
     found.is_empty()
 }
 
-fn damage(bytes: &[u8], random: &mut impl FnMut(usize) -> usize) -> Vec<u8> {
+fn damage(bytes: &[u8], random: &mut Random) -> Vec<u8> {
     let mut text: Vec<char> = String::from_utf8_lossy(bytes).chars().collect();
-    let at = random(text.len() + 1);
-    match random(3) {
+    let at = random.below(text.len() + 1);
+    match random.below(3) {
         0 => text.truncate(at),
-        1 => drop(text.splice(at..at, ODD[random(ODD.len())].chars())),
-        _ => drop(text.drain(at..(at + 1 + random(4)).min(text.len()))),
+        1 => drop(text.splice(at..at, ODD[random.below(ODD.len())].chars())),
+        _ => drop(text.drain(at..(at + 1 + random.below(4)).min(text.len()))),
     }
     text.into_iter().collect::<String>().into_bytes()
 }
