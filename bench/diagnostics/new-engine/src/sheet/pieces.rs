@@ -40,7 +40,7 @@ impl Sheet {
             self.out.nodes[node as usize].a = sel;
         }
         self.pieces = Some(Vec::new());
-        (self.at, self.plain, self.looked) = (Place::at(ROOT), false, false);
+        (self.at, self.plain, self.looked, self.prints) = (Place::at(ROOT), false, false, 0);
         self.outside.clear();
         self.out.take_children(ROOT);
         self.modules.start_over(self.out.nodes.len() as u32);
@@ -66,9 +66,18 @@ impl Sheet {
     /// Ends the piece.
     pub fn end_piece(&mut self) {
         let piece = self.piece();
-        if let Some(pieces) = &mut self.pieces {
-            self.since = (piece.nodes.end, piece.extends.end);
-            pieces.push(piece);
+        self.since = (piece.nodes.end, piece.extends.end);
+        self.add_piece(piece);
+    }
+
+    fn add_piece(&mut self, piece: Piece) {
+        let Some(pieces) = &mut self.pieces else { return };
+        match pieces.last_mut() {
+            // Both go on where the last one ended.
+            Some(last) if (last.nodes.end, last.extends.end) == (piece.nodes.start, piece.extends.start) => {
+                (last.nodes.end, last.extends.end) = (piece.nodes.end, piece.extends.end);
+            }
+            _ => pieces.push(piece),
         }
     }
 
@@ -104,9 +113,7 @@ impl Sheet {
         if !piece.extends.is_empty() {
             self.modules.extends();
         }
-        if let Some(pieces) = &mut self.pieces {
-            pieces.push(piece.clone());
-        }
+        self.add_piece(piece.clone());
         for &node in loose.iter().chain([&chain.1]).filter(|&&node| node != NONE) {
             self.out.nodes[node as usize].next = NONE;
         }

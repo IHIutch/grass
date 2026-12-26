@@ -367,13 +367,7 @@ impl<'a> Engine<'a> {
             Some(part) => {
                 // In a statement this belongs to what that prints.
                 let alone = self.watch.as_ref().is_some_and(|watch| !watch.inside);
-                if alone {
-                    self.sheet.start_piece();
-                }
-                let done = self.sheet.print_part(&mut self.v, part, !self.run.prefix.is_empty());
-                if alone {
-                    self.sheet.end_piece();
-                }
+                let done = self.sheet.print_part(&mut self.v, part, !self.run.prefix.is_empty(), alone);
                 done.map_err(|e| self.at_print(e))
             }
             None => Ok(()),

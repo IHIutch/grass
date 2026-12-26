@@ -13,13 +13,14 @@ impl Sheet {
     pub fn print_module(&mut self, v: &mut Values, module: u32, within: bool) -> R<()> {
         let all = self.modules.combined(&self.out, module);
         self.looked = true;
-        self.print_combined(v, all, within)
+        self.print_combined(v, all, within, false)
     }
 
-    /// Prints what an imported file and the modules it uses printed.
-    pub fn print_part(&mut self, v: &mut Values, part: Part, within: bool) -> R<()> {
+    /// Prints what an imported file and the modules it uses printed. `alone` says
+    /// whether this is at the top level of a file and other compiles may follow.
+    pub fn print_part(&mut self, v: &mut Values, part: Part, within: bool, alone: bool) -> R<()> {
         let all = self.modules.combined_all(&self.out, &part.used);
-        self.print_combined(v, all, within)?;
+        self.print_combined(v, all, within, alone)?;
         part.nodes.into_iter().try_for_each(|node| self.bring(v, node))
     }
 
@@ -51,7 +52,8 @@ impl Sheet {
         Ok(())
     }
 
-    fn print_combined(&mut self, v: &mut Values, all: Combined, within: bool) -> R<()> {
+    fn print_combined(&mut self, v: &mut Values, all: Combined, within: bool, alone: bool) -> R<()> {
+        self.prints += 1;
         for n in all.nodes.iter().map(|&n| self.out.nodes[n as usize]).filter(|_| within) {
             match n.kind {
                 Kind::Rule => {
@@ -63,13 +65,32 @@ impl Sheet {
                 _ => {}
             }
         }
-        let mut changed = Changed::default();
-        if all.extends {
-            let graph = self.modules.graph(all.users_first);
-            let steps = self.steps(&graph);
-            changed = self.extends.run(v, &mut self.sels, &self.out, steps, &graph, NONE)?.0;
+        let changed = if all.extends { self.replay(v, all.users_first)? } else { Changed::default() };
+        if !alone {
+            return all.nodes.into_iter().try_for_each(|node| self.again(v, node, &changed));
         }
-        all.nodes.into_iter().try_for_each(|node| self.again(v, node, &changed))
+        let mut selectors: Table<u32, u64> = Table::default();
+        for (&rule, &new) in &changed {
+            let hash = selectors.entry(self.out.outermost(rule)).or_default();
+            *hash = hash.wrapping_add(mix(rule.into(), new.into()));
+        }
+        for node in all.nodes {
+            let hash = selectors.get(&node).copied().unwrap_or(0);
+            let last = self.printed.remove(&(self.prints, node)).filter(|last| last.0 == hash);
+            let printed = match last {
+                Some((_, printed)) => {
+                    self.keep(&printed);
+                    printed
+                }
+                None => {
+                    let before = self.start_piece();
+                    self.again(v, node, &changed)?;
+                    self.printed_since(&before)
+                }
+            };
+            self.printed.insert((self.prints, node), (hash, printed));
+        }
+        Ok(())
     }
 
     /// Prints a node again. `changed` has the selectors of rules after every

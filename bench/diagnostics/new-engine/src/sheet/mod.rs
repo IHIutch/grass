@@ -77,9 +77,14 @@ pub struct Sheet {
     since: (u32, u32),
     /// Rules that got another selector at the end, and the one before that.
     changed: Vec<(u32, u32)>,
-    /// What the last replay of `@extend` went by, and the new selector that each
-    /// of its rules got, if any.
-    replayed: (Vec<u32>, Vec<Option<u32>>),
+    /// How often this compile printed finished CSS, the end included.
+    prints: usize,
+    /// For each time and for the end what the last replay of `@extend` went by,
+    /// and the new selector that each of its rules got, if any.
+    replayed: Vec<(Vec<u32>, Vec<Option<u32>>)>,
+    /// What each node at the root was printed as the time with this number, and
+    /// a hash of the selectors that its rules got from `@extend`s.
+    printed: Table<(usize, u32), (u64, Printed)>,
     paper: Paper,
     /// Whether something looked at what other statements printed or extended.
     pub looked: bool,
@@ -100,7 +105,9 @@ impl Sheet {
             pieces: None,
             since: (0, 0),
             changed: Vec::new(),
-            replayed: Default::default(),
+            prints: 0,
+            replayed: Vec::new(),
+            printed: Table::default(),
             paper: Paper::default(),
             looked: false,
         }
@@ -137,20 +144,8 @@ impl Sheet {
         self.modules.end(&mut self.out);
         let mut all = self.modules.combined(&self.out, 0);
         if !self.extends.is_empty() {
-            let graph = self.modules.graph(std::mem::take(&mut all.users_first));
-            let steps = self.steps(&graph);
-            let changed = if self.pieces.is_none() {
-                self.extends.run(v, &mut self.sels, &self.out, steps, &graph, NONE)?.0
-            } else {
-                let rules: Vec<u32> = steps.rules().collect();
-                let key = self.extends.describe(&self.out, &steps, &graph);
-                if key != self.replayed.0 {
-                    let mut changed = self.extends.run(v, &mut self.sels, &self.out, steps, &graph, NONE)?.0;
-                    self.replayed = (key, rules.iter().map(|rule| changed.remove(rule)).collect());
-                }
-                let new = rules.iter().zip(&self.replayed.1).filter_map(|(&rule, new)| Some((rule, (*new)?)));
-                new.collect()
-            };
+            self.prints += 1;
+            let changed = self.replay(v, std::mem::take(&mut all.users_first))?;
             self.changed = self.out.change(&changed);
         }
         let printer = Printer::new(v, &self.sels, &self.media, &self.out, sources);
@@ -165,6 +160,26 @@ impl Sheet {
         let done = printer.print(&all.nodes, Some((&mut self.paper, other)))?;
         self.paper.changed = changed;
         Ok(done)
+    }
+
+    /// The new selectors that the `@extend`s of some modules give to their rules.
+    fn replay(&mut self, v: &mut Values, users_first: Vec<usize>) -> R<Changed> {
+        let graph = self.modules.graph(users_first);
+        let steps = self.steps(&graph);
+        if self.pieces.is_none() {
+            return Ok(self.extends.run(v, &mut self.sels, &self.out, steps, &graph, NONE)?.0);
+        }
+        let rules: Vec<u32> = steps.rules().collect();
+        let key = self.extends.describe(&self.out, &steps, &graph);
+        if self.replayed.len() <= self.prints {
+            self.replayed.resize(self.prints + 1, Default::default());
+        }
+        let last = &mut self.replayed[self.prints];
+        if key != last.0 {
+            let mut changed = self.extends.run(v, &mut self.sels, &self.out, steps, &graph, NONE)?.0;
+            *last = (key, rules.iter().map(|rule| changed.remove(rule)).collect());
+        }
+        Ok(rules.iter().zip(&last.1).filter_map(|(&rule, new)| Some((rule, (*new)?))).collect())
     }
 
     // ---- blocks ---------------------------------------------------------
