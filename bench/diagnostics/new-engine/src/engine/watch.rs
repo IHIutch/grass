@@ -55,6 +55,8 @@ struct Source<'a> {
     inside: Namespaces,
     /// See `Whole::spaces`.
     spaces: Option<bool>,
+    /// Whether it is as it has to be in this compile.
+    is_new: bool,
     /// How often it ran in this compile, and what it did each time.
     times: usize,
     runs: Vec<FileRun>,
@@ -219,7 +221,7 @@ impl<'a> Engine<'a> {
         self.start_run();
         let watch = self.watch.as_mut().unwrap();
         (watch.ran, watch.all, watch.inside) = (0, 0, false);
-        watch.sources.iter_mut().for_each(|s| s.times = 0);
+        watch.sources.iter_mut().for_each(|s| (s.times, s.is_new) = (0, false));
         self.run(entry)
     }
 
@@ -350,7 +352,8 @@ impl<'a> Engine<'a> {
             let source = &self.watch.as_ref().unwrap().sources[number];
             let same = source.outside == outside && source.syntax == syntax;
             let loads = self.files.host.loads();
-            if same && self.parse_region(number, text, env, imported) {
+            if same && (source.is_new || self.parse_region(number, text, env, imported)) {
+                self.source(number).is_new = true;
                 self.forget_changed();
                 return Ok(number);
             }
@@ -371,6 +374,7 @@ impl<'a> Engine<'a> {
             outside,
             inside: whole.namespaces,
             spaces: whole.spaces,
+            is_new: true,
             times: 0,
             runs: Vec::new(),
         };

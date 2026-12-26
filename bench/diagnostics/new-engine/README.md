@@ -24,9 +24,10 @@ needed, and all checks still pass:
 
 Tokens are words, numbers and signs without comments, so that formatting does not count.
 
-Plans 017 and 018 added 10% again: 244,170 tokens, 23,621 lines of code and a program of 1,478,728 bytes. Most of
+Plans 017 to 020 added 12% again: 249,475 tokens, 24,037 lines of code and a program of 1,511,832 bytes. Most of
 that is [compiling again after an edit](#compiling-again-after-an-edit), which only the tests and
-`compare rebuild` run. So 1,788 lines run in no case of sass-spec and in no project.
+`compare rebuild` run, and [what a package needs](#using-it-from-a-package). So 1,918 lines run in no case of sass-spec
+and in no project.
 
 **Two targets for the size are missed.** The plan wanted 30% fewer tokens, and under 5% for the changes that
 nobody notices. [About half of those](#the-bloat-rate) cannot be noticed at all. The user accepted these
@@ -97,6 +98,9 @@ GOV.UK 7 to 8%, USWDS 6% and Minimal Mistakes 5%. The others changed by up to 3%
 | Keep results of functions when another one is defined | Video.js | −3% |
 | Keep one table of what modules used with `as *` supply | Vuetify | −3% |
 | Read names 8 bytes at a time | most projects | −1% |
+
+Plan 020 gave the engine what a package needs. Next to the commit before it, Vuetify takes 1.8% more time with warnings,
+GOV.UK 1.1%, and all others at most 1%. The message texts are not in that, since nobody has to draw them now.
 
 Plan 015, which made the engine smaller, made seven projects 3 to 6% slower with warnings. Its target was
 at most 3% more instructions, which are steadier than time. In millions, before and after plan 015:
@@ -268,6 +272,38 @@ whole compile, a flat syntax tree, numbers for text and selectors, and one buffe
 That was 78% of the gain over Grass on Bootstrap and 63% on Bulma. It is one design, so it cannot be
 copied into Grass in parts.
 
+## Using it from a package
+
+An npm package that takes the place of `sass` needs more than CSS. [`Options`](src/lib.rs) has what it can ask for,
+and who asks for none of it pays nothing. `../parity/engine` is a small package that does it all.
+
+| What the JavaScript API has | What to give the engine |
+|---|---|
+| `compileString` with `url` and `importer` | `entry`: an importer. The path that `compile` and `watch` take is the URL then, or empty. The engine never asks for that URL, only `load`s it |
+| `importers`, `loadPaths` | `importers`, `load_paths` |
+| `containingUrl` | `Context::containing_url`. If the importer is in another language, send it `Context::peek` with the question, and call `containing_url` when the answer says that someone looked |
+| `nonCanonicalScheme` | `Importer::is_non_canonical`. For an importer with `findFileUrl` that is every scheme but `file` |
+| `quietDeps`, `verbose` | `quiet_deps`, `messages: Messages::All` |
+| `silenceDeprecations`, `fatalDeprecations` | `silence`, `fatal`: names such as `slash-div`. The engine ignores others. A package has to check them, warn about them, and turn a version into names |
+| `futureDeprecations` | Nothing. Dart Sass 1.109.0 has no deprecation of that kind, so a package only checks the names |
+| `alertAscii`, `alertColor` | `Style::ascii`, `Style::color`. The engine does not look whether there is a terminal |
+| `loadedUrls` | `Output::loaded`, which starts with the URL of the entry |
+| `logger` | `Output::messages`, or `Failure::messages` if there is an error, all at once at the end |
+| `Exception` | `Failure::error`. Its kind is `Unsupported` if [the engine lacks something](#what-it-leaves-out) |
+| `sourceMap` | `source_map`. `Loaded::source_map_url` is the name of a file in it, also for the entry. Without that the map holds the text |
+
+A [`Message`](src/report.rs) has its text, the places it is about, and the calls that led there. Lines, columns and offsets
+count from zero and in UTF-16 units, as in JavaScript. The first place is the `span`. Others only have a label, for the drawing.
+`Message::text` draws all that Dart Sass prints, and `Message::stack` only the calls. Nothing is drawn before someone calls
+these.
+
+A dependency is what `quietDeps` means by it: a file that was not found relative to the one that loads it, and all that
+such a file loads. As in Dart Sass, `@warn` in it is reported anyway, and a fatal deprecation in it is no error. The one
+about selectors without white space is reported there too, and can be fatal.
+
+An importer that looks at the containing URL is asked again for each load, and any other one only once for each URL.
+[Two things differ from Dart Sass](#known-differences-from-dart-sass) in what importers are asked.
+
 ## Compiling again after an edit
 
 `watch` in [src/lib.rs](src/lib.rs) keeps everything that a compile found out, for as long as it runs. The
@@ -339,7 +375,9 @@ few files that count.
 
 `gates/chained-edits.sh` finds what single edits miss: errors that take several edits in a row. It writes small
 stylesheets that load each other, changes them at random up to 31 times, and compares every rebuild with a whole compile:
-CSS, errors, warnings, source map and what an importer was asked. It shrinks what is wrong to a small example. **Run it after
+CSS, errors, warnings, source map, the list of loaded files and what an importer was asked. The entry and the other files come
+from importers or not, and warnings about dependencies or `@import` are wanted or not. It shrinks what is wrong to a small
+example. **Run it after
 changes to the rebuild code**, which is `watch()` and all that is kept between compiles. Other changes don't need it, so
 `all.sh` leaves it out.
 
@@ -388,6 +426,12 @@ not guess. No case of sass-spec and none of the fifteen projects needs one:
 
 ## Known differences from Dart Sass
 
+**Importers are asked about an `@import` in a block when its file is read**, and Dart Sass asks when the block runs. So the order
+of questions can differ, and so can their number: a block that runs twice asks once, and one that never runs asks too.
+An importer can only change the CSS that way if it answers something else each time. The user accepted this on 2026-12-26.
+All other loads ask in the order of Dart Sass and as often, with one exception: if the entry has no URL, and an importer
+looks at the containing URL, Dart Sass can ask once more for what another file loaded too.
+
 Only odd input shows these:
 
 - The last digits of colors far outside of what a screen can show, of `math.sin()` and similar functions, and
@@ -412,7 +456,8 @@ Every check compares with Dart Sass 1.109.0.
 - **The fifteen projects**: CSS, messages and source maps, printed normally and compressed, and loaded in
   ten ways, such as with `@use`, with `@import` in a rule and with `meta.load-css()`. With two stylesheets that import Bulma
   and USWDS it is 297 in all.
-- **`cases/`**: 1,028 stylesheets of our own with the answers of Dart Sass, for what sass-spec does not cover.
+- **`cases/`**: 1,083 stylesheets of our own with the answers of Dart Sass, for what sass-spec does not cover, such as
+  colors and silent or fatal deprecations.
 - **The 500 most used stylesheets of npm packages**, once: the same CSS for all of them. They come from 75
   packages. 271 give no CSS by themselves, as they only define variables and mixins.
 

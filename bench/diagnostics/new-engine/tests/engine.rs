@@ -1972,6 +1972,23 @@ fn compiles_other_files_in_blocks_again() {
     assert_eq!(edited(BLOCKS, &two), [None; 2]);
 }
 
+/// Each compile asks once for the import in a block of a file that runs twice.
+/// Nothing else keeps that answer, as the importer looks at the file.
+#[test]
+fn asks_once_for_imports_in_a_file_that_runs_twice() {
+    let files = [
+        ("/a.scss", "@import 'd/x';\n@import 'd/x';\n"),
+        ("/d/_x.scss", "@use 'sass:map';\n@media print { @import 'n'; }\n"),
+        ("/_n.scss", ".n { o: p; }\n"),
+    ];
+    let files = files.map(|(path, text)| (path.to_owned(), text.as_bytes().to_vec()));
+    let host = Host::default();
+    let edits = [Vec::new()];
+    let importer = Disk { files: &files[1..], edits: &edits, host: &host };
+    let options = Options { importers: &[&importer], ..Options::default() };
+    assert_eq!(session(&files[..1], &options, &edits, &host)[1], (None, 0));
+}
+
 #[test]
 fn compiles_what_modules_forward_again() {
     // What a module passes on to others, and extends of several modules.

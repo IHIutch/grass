@@ -200,16 +200,24 @@ impl State {
             format!("{START}{}{VARIABLE}{}", uses.collect::<String>(), statements.collect::<String>())
         };
         let mut texts: Texts = self.files.iter().enumerate().map(|(i, file)| (path(i), text(file))).collect();
-        texts.insert("/_lib.scss".to_owned(), LIBRARY.to_owned());
+        texts.insert(format!("{LOAD_PATH}/_lib.scss"), LIBRARY.to_owned());
         texts
     }
 }
 
+/// Half of the files are here, which makes them dependencies of the others.
+const LOAD_PATH: &str = "/l";
+
 fn path(file: usize) -> String {
-    if file == 0 { ENTRY.to_owned() } else { format!("/_{}.scss", NAMES[file]) }
+    match file {
+        0 => ENTRY.to_owned(),
+        1..3 => format!("/_{}.scss", NAMES[file]),
+        _ => format!("{LOAD_PATH}/_{}.scss", NAMES[file]),
+    }
 }
 
-/// Finds and loads files, and notes what it is asked.
+/// Finds and loads files, and notes what it is asked. Only finds those in the
+/// load path by their full URL, or if it is asked for what is not relative.
 #[derive(Default)]
 struct Disk {
     texts: RefCell<Texts>,
@@ -220,8 +228,11 @@ impl Importer for Disk {
     fn canonicalize(&self, url: &str, context: &Context) -> Result<Option<String>, String> {
         let from = context.containing_url();
         self.asked.borrow_mut().push(format!("{url} from {from:?}, @import: {}", context.from_import));
-        let path = format!("/_{}.scss", url.trim_start_matches("file://").trim_start_matches('/'));
-        Ok(self.texts.borrow().contains_key(&path).then(|| format!("file://{path}")))
+        let full = url.strip_prefix("file://");
+        let (folder, name) = full.map_or(("", url), |path| path.rsplit_once('/').unwrap());
+        let paths = [folder, if full.is_none() { LOAD_PATH } else { folder }].map(|f| format!("{f}/_{name}.scss"));
+        let found = paths.iter().find(|path| self.texts.borrow().contains_key(*path));
+        Ok(found.map(|path| format!("file://{path}")))
     }
 
     fn load(&self, url: &str) -> Result<Option<Loaded>, String> {
@@ -236,8 +247,13 @@ impl Importer for Disk {
 /// What happened in a session, so that it can happen again.
 #[derive(Clone, PartialEq)]
 struct Session {
-    /// Whether an importer loads all files but the entry.
+    /// Whether an importer loads the entry and what is next to it.
+    entry: bool,
+    /// Whether an importer loads all files that nothing else loads.
     importer: bool,
+    quiet_deps: bool,
+    /// Whether nothing is said about each `@import`.
+    silence: bool,
     source_map: bool,
     compressed: bool,
     states: Vec<State>,
@@ -255,11 +271,17 @@ impl Session {
     /// whether the last one was without error. Stops at the first wrong result.
     fn run(&self, next: &mut dyn FnMut(bool, Work) -> Option<State>) -> Option<Wrong> {
         let disk = Disk::default();
+        let url = format!("file://{ENTRY}");
+        let entry = if self.entry { &url } else { ENTRY };
         let options = Options {
+            load_paths: &[LOAD_PATH.to_owned()],
             source_map: self.source_map,
             compressed: self.compressed,
             messages: Messages::Some,
+            quiet_deps: self.quiet_deps,
+            silence: if self.silence { &["import"] } else { &[] },
             importers: if self.importer { &[&disk] } else { &[] },
+            entry: if self.entry { Some(&disk) } else { None },
             ..Options::default()
         };
         // The engine only knows about files that no importer loads.
@@ -267,7 +289,8 @@ impl Session {
             let mut texts = state.texts();
             disk.texts.replace(texts.clone());
             disk.asked.take();
-            texts.retain(|path, _| !self.importer || path == ENTRY);
+            let is_hosted = |path: &str| self.importer && path != ENTRY || self.entry && !path.starts_with(LOAD_PATH);
+            texts.retain(|path, _| !is_hosted(path));
             texts
         };
         let tree = |texts: &Texts| {
@@ -278,9 +301,9 @@ impl Session {
         let mut wrong = None;
         let mut texts = start(&self.states[0]);
         let result = caught(|| {
-            new_engine::watch(&tree(&texts), ENTRY, &options, &mut |rebuilt, work| {
+            new_engine::watch(&tree(&texts), entry, &options, &mut |rebuilt, work| {
                 let asked = disk.asked.take();
-                let whole = new_engine::compile(&tree(&texts), ENTRY, &options);
+                let whole = new_engine::compile(&tree(&texts), entry, &options);
                 let should_ask = disk.asked.take();
                 let questions = if asked == should_ask { Ok(()) } else { Err("questions") };
                 if let Err(what) = same(&rebuilt, &whole).and(questions) {
@@ -323,7 +346,10 @@ impl Session {
 
     /// Leaves out all that is not needed for this to be wrong.
     fn shrink(&mut self, what: &str) {
+        self.attempt(what, |new| new.entry = false);
         self.attempt(what, |new| new.importer = false);
+        self.attempt(what, |new| new.quiet_deps = false);
+        self.attempt(what, |new| new.silence = false);
         self.attempt(what, |new| new.source_map = false);
         self.attempt(what, |new| new.compressed = false);
         let parts: [fn(&mut File) -> &mut Vec<String>; 2] = [|file| &mut file.uses, |file| &mut file.statements];
@@ -367,7 +393,10 @@ impl Session {
     fn show(&self) -> String {
         let mut text = String::new();
         for (on, how) in [
-            (self.importer, "An importer loads all files but the entry."),
+            (self.entry, "An importer loads the entry and what is next to it."),
+            (self.importer, "An importer loads the files that nothing else loads."),
+            (self.quiet_deps, "Nobody wants warnings about dependencies."),
+            (self.silence, "Nobody wants warnings about @import."),
             (self.source_map, "It makes a source map."),
             (self.compressed, "The CSS is compressed."),
         ] {
@@ -422,7 +451,10 @@ fn session(seed: u64, counts: &Counts) -> Option<String> {
     let mut writer = Writer(Random(seed));
     let files = writer.files();
     let mut session = Session {
+        entry: writer.below(2) == 0,
         importer: writer.below(2) == 0,
+        quiet_deps: writer.below(2) == 0,
+        silence: writer.below(3) == 0,
         source_map: writer.below(2) == 0,
         compressed: writer.below(3) == 0,
         states: vec![State { files, resent: None }],
@@ -498,7 +530,7 @@ pub fn run(seed: u64, sessions: usize) -> bool {
         println!(
             "Every file starts with this, and with its @use and @forward before the last line:\n{START}{VARIABLE}"
         );
-        println!("/_lib.scss:\n{LIBRARY}");
+        println!("{LOAD_PATH}/_lib.scss:\n{LIBRARY}");
     }
     let Counts { all, good, rebuilt } = counts;
     let (all, good, rebuilt) = (all.into_inner(), good.into_inner(), rebuilt.into_inner());
