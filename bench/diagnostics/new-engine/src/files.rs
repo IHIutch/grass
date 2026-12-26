@@ -254,7 +254,11 @@ impl<'a> Files<'a> {
         } else if scheme.is_none() {
             if self.from.0 != from {
                 let dir = file.rfind('/').map_or("", |i| if i == 0 { "/" } else { &file[..i] });
-                self.from = (from, normal(dir));
+                // All but the entry were found by a path that is normal. The
+                // signatures of the host have none.
+                let entry = self.sources.texts.iter().find(|t| !v.text(t.path).is_empty());
+                let entry = entry.is_none_or(|t| t.path == from);
+                self.from = (from, if entry { normal(dir) } else { dir.to_owned() });
             }
             // An empty URL is that of the file itself.
             let found = if path.is_empty() {
@@ -502,11 +506,14 @@ impl<'a> Lines<'a> {
         Lines { text, starts: starts.into() }
     }
 
-    pub fn line(&self, n: usize) -> &'a str {
-        let end = self.starts.get(n + 1).map_or(self.text.len(), |&next| next as usize);
-        let line = &self.text[self.starts[n] as usize..end];
-        // A carriage return that ends it stays.
-        line.strip_suffix('\n').unwrap_or(line)
+    /// The lines that a place is in. One that ends at the start of a line is not
+    /// in that, unless it is empty. Dart Sass then forgets a last line.
+    pub fn around(&self, start: usize, end: usize) -> &'a str {
+        let line = |at| self.starts.partition_point(|&s| s as usize <= at);
+        let (next, all) = (self.starts.get(line(end)), self.text.len());
+        let at_start = end > 0 && end == self.starts[line(end) - 1] as usize;
+        let to = if at_start && (end > start || next.is_none()) { end } else { next.map_or(all, |&to| to as usize) };
+        &self.text[self.starts[line(start) - 1] as usize..to]
     }
 
     pub fn at(&self, offset: usize) -> At {

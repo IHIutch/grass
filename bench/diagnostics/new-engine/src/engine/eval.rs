@@ -77,7 +77,7 @@ pub(super) struct Run {
     pub frames: Vec<Frame>,
     /// The files that are loading, and what loads each, if known.
     pub loading: Vec<(u32, Option<Span>)>,
-    /// All files that were, some of them more than once.
+    /// All that ran, some of them more than once.
     pub loaded: Vec<u32>,
     /// The modules that were loaded, and what did it first.
     pub loads: Vec<(u32, Span)>,
@@ -260,11 +260,11 @@ impl<'a> Engine<'a> {
             return error(message).map_err(|e| self.at_loads(e, others.into_iter().collect()));
         }
         self.run.loading.push((id, self.run.frames.last().map(|f| f.at)));
-        self.run.loaded.push(id);
         Ok(())
     }
 
     fn run_file(&mut self, id: u32, imported: bool) -> R<()> {
+        self.run.loaded.push(id);
         let env = self.vars.current.env;
         let known = || self.run.parsed.iter().position(|p| p.path == id && p.env == env);
         let number = if self.watch.is_some() {
@@ -410,6 +410,7 @@ impl<'a> Engine<'a> {
             // Another run has to say them too.
             self.ast.inlines[id as usize].notices = notices;
         }
+        self.run.loaded.push(path);
         let file = self.switch_file(path);
         match own {
             Some(own) => self.import_with_modules(0, body, own, Some(id))?,

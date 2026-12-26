@@ -19,14 +19,15 @@ mod values;
 mod vars;
 
 pub use files::FileTree;
-pub use report::Style;
+pub use report::{Call, Kind, Message, Point, Spot, Style};
 
 #[derive(Default)]
 pub struct Options<'a> {
     pub load_paths: &'a [String],
     /// Whether to leave out of the CSS what browsers don't need.
     pub compressed: bool,
-    /// How messages look.
+    /// How messages look. Those with a path or another message inside need it
+    /// before anyone asks for their text.
     pub style: Style,
     pub messages: Messages,
     /// Whether to make a source map.
@@ -62,8 +63,8 @@ pub struct SourceMap {
 pub struct Output {
     pub css: String,
     pub map: Option<SourceMap>,
-    /// In the order in which they came up, as Dart Sass prints them.
-    pub messages: Vec<String>,
+    /// In the order in which they came up.
+    pub messages: Vec<Message>,
     /// The URLs of the entry, if it has one, and of all files that were loaded,
     /// in that order.
     pub loaded: Vec<String>,
@@ -71,11 +72,9 @@ pub struct Output {
 
 /// Why there is no CSS.
 pub struct Failure {
-    /// The error in full, or what is not supported.
-    pub text: String,
-    pub unsupported: bool,
+    pub error: Message,
     /// Those that came before.
-    pub messages: Vec<String>,
+    pub messages: Vec<Message>,
 }
 
 /// What a compile that `watch` ran did.
@@ -192,7 +191,6 @@ fn compile_edited(
             clash = Some(e);
             continue;
         }
-        let text = if e.unsupported { e.message } else { engine.describe(&e) };
-        return Err(Failure { text, unsupported: e.unsupported, messages: engine.messages(false) });
+        return Err(Failure { error: engine.describe(*e), messages: engine.messages(false) });
     }
 }

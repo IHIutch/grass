@@ -2,17 +2,21 @@
 //! Whole projects and sass-spec are compared by the scripts in `gates/`.
 
 use new_engine::host::{Color, ColorSpace, Context, Importer, Loaded, Number, Separator, Syntax, Value};
-use new_engine::{Edits, FileTree, Messages, Options, Style, compile};
+use new_engine::{Edits, FileTree, Kind, Message, Messages, Options, Point, Style, compile};
 use std::cell::{Cell, RefCell};
+
+fn shown(message: &Message) -> String {
+    message.text(&Style::default())
+}
 
 fn run(files: &[(&str, &str)]) -> Result<String, String> {
     let mut tree = FileTree::default();
     for (path, text) in files {
         tree.insert(format!("/{path}"), text.as_bytes().to_vec());
     }
-    compile(&tree, &format!("/{}", files[0].0), &Options::default())
-        .map(|output| output.css)
-        .map_err(|e| if e.unsupported { format!("unsupported: {}", e.text) } else { e.text })
+    compile(&tree, &format!("/{}", files[0].0), &Options::default()).map(|output| output.css).map_err(|e| {
+        if e.error.kind == Kind::Unsupported { format!("unsupported: {}", e.error.message) } else { shown(&e.error) }
+    })
 }
 
 fn css(source: &str) -> String {
@@ -45,10 +49,8 @@ fn says_in_full(source: &str, messages: Messages) -> Vec<String> {
     tree.insert("/a.scss".to_owned(), source.as_bytes().to_vec());
     let style = Style { ascii: true, directory: "/".to_owned() };
     let options = Options { messages, style, ..Options::default() };
-    match compile(&tree, "/a.scss", &options) {
-        Ok(output) => output.messages,
-        Err(e) => e.messages,
-    }
+    let messages = compile(&tree, "/a.scss", &options).map_or_else(|e| e.messages, |output| output.messages);
+    messages.iter().map(|m| m.text(&options.style)).collect()
 }
 
 /// Every stylesheet in `cases/`, whose answers gates/answer.mjs got from Dart
@@ -83,9 +85,9 @@ fn answers_as_dart_sass() {
             };
             let (css, error, messages) = match compile(&tree, &format!("/{name}"), &options) {
                 Ok(output) => (output.css, String::new(), output.messages),
-                Err(e) => (String::new(), e.text + "\n", e.messages),
+                Err(e) => (String::new(), e.error.text(&options.style) + "\n", e.messages),
             };
-            let said: String = messages.iter().flat_map(|m| [m, "\n"]).collect();
+            let said: String = messages.iter().map(|m| m.text(&options.style) + "\n").collect();
             for (what, got) in [("output.css", css), ("error", error), ("warning", said)] {
                 let (expected, got) = (expected(what).replace('\r', ""), got.replace('\r', ""));
                 if expected != got {
@@ -200,7 +202,7 @@ fn refuses_what_it_does_not_support() {
 #[test]
 fn needs_an_entry_that_exists() {
     let error = compile(&FileTree::default(), "/a.scss", &Options::default()).map(|_| ()).unwrap_err();
-    assert_eq!((&error.text[..], error.unsupported), ("Error: no such file: /a.scss", false));
+    assert_eq!((&error.error.message[..], error.error.kind), ("no such file: /a.scss", Kind::Error));
 }
 
 /// The expectations are from Dart Sass 1.109.0.
@@ -972,7 +974,7 @@ fn asks_the_host_once() {
         let mut tree = FileTree::default();
         tree.insert("/a.scss".to_owned(), source.as_bytes().to_vec());
         let options = Options { functions: &[("next()", &next)], importers: &[&Colors], ..Options::default() };
-        let css = compile(&tree, "/a.scss", &options).map(|output| output.css).map_err(|e| e.text);
+        let css = compile(&tree, "/a.scss", &options).map(|output| output.css).map_err(|e| shown(&e.error));
         (css, count.get())
     };
     let source = "@use \"host:colors\";\n@function twice($x) { @return next() + $x; }\n\
@@ -1028,7 +1030,7 @@ fn passes_any_color_to_the_host_and_back() {
         let mut tree = FileTree::default();
         tree.insert("/a.scss".to_owned(), format!("a {{ b: same({source}) }}").into_bytes());
         let options = Options { functions: &[("same($color)", &same)], ..Options::default() };
-        let css = compile(&tree, "/a.scss", &options).map(|output| output.css).map_err(|e| e.text);
+        let css = compile(&tree, "/a.scss", &options).map(|output| output.css).map_err(|e| shown(&e.error));
         assert_eq!(css, Ok(format!("a {{\n  b: {expected};\n}}\n")));
         let Value::Color(color) = &seen.borrow()[i] else { panic!("{source} is not a color") };
         assert_eq!(color.space, space);
@@ -1085,7 +1087,7 @@ fn passes_any_value_to_the_host_and_back() {
         let options = Options { functions, ..Options::default() };
         compile(&tree, "/a.scss", &options)
             .map(|output| output.css)
-            .map_err(|e| e.text.lines().next().unwrap().to_owned())
+            .map_err(|e| shown(&e.error).lines().next().unwrap().to_owned())
     };
     let values = [
         "null",
@@ -1177,7 +1179,7 @@ fn asks_importers_for_urls_like_dart_sass() {
         tree.insert("/a.scss".to_owned(), format!("@use \"{base}\" as x;").into_bytes());
         let options = Options { importers: &[&host], ..Options::default() };
         let error = compile(&tree, "/a.scss", &options).map(|_| ()).unwrap_err();
-        (host.asked.take().split_off(1), error.text.lines().next().unwrap().to_owned())
+        (host.asked.take().split_off(1), shown(&error.error).lines().next().unwrap().to_owned())
     };
     let deep = "https://x.org/a/b/c?q#f";
     let relative = [
@@ -1224,7 +1226,7 @@ fn prints_compressed_css() {
         let mut tree = FileTree::default();
         tree.insert("/a.scss".to_owned(), source.as_bytes().to_vec());
         let options = Options { compressed: true, source_map: true, ..Options::default() };
-        let output = compile(&tree, "/a.scss", &options).map_err(|e| e.text).unwrap();
+        let output = compile(&tree, "/a.scss", &options).map_err(|e| shown(&e.error)).unwrap();
         (output.css, output.map.unwrap().mappings)
     };
     let source = "/* gone */\n/*! kept */\n$list: 0.50px, 1.0px;\n.a > .b,\n.c { margin: $list; color: #ff0000; background: rgba(0, 0, 0, 0.5); }\n\
@@ -1345,7 +1347,7 @@ fn session(
     let options = &Options { messages: Messages::Some, style, ..*options };
     let show = |result: Result<new_engine::Output, new_engine::Failure>| match result {
         Ok(o) => (o.css, o.messages, o.map.map(|m| (m.sources, m.mappings)), o.loaded, host.asked.take()),
-        Err(e) => (e.text, e.messages, None, Vec::new(), host.asked.take()),
+        Err(e) => (shown(&e.error), e.messages, None, Vec::new(), host.asked.take()),
     };
     let entry = &files[0].0;
     let mut tree = FileTree::default();
@@ -2013,7 +2015,7 @@ fn takes_the_entry_from_an_importer() {
     let without = "a { b: c; }";
     let entries = [&first[..], &second, &first, without, &second];
     for (entry, base) in [("file:///d/a.scss", "file:///d/"), ("mem:d/a", "mem:d/"), ("", "x:")] {
-        let shown = if base == "file:///d/" {
+        let path = if base == "file:///d/" {
             "/d/a.scss"
         } else if base == "x:" {
             "-"
@@ -2025,8 +2027,8 @@ fn takes_the_entry_from_an_importer() {
         let tree = FileTree::default();
         new_engine::watch(&tree, entry, &options, &mut |result, work| {
             let now = host.now.get();
-            let (output, asked) = (result.map_err(|e| e.text).unwrap(), host.asked.take());
-            let whole = compile(&tree, entry, &options).map_err(|e| e.text).unwrap();
+            let (output, asked) = (result.map_err(|e| shown(&e.error)).unwrap(), host.asked.take());
+            let whole = compile(&tree, entry, &options).map_err(|e| shown(&e.error)).unwrap();
             assert_eq!((&output.css, &output.messages, &output.loaded), (&whole.css, &whole.messages, &whole.loaded));
             assert_eq!(output.map.map(|m| (m.sources, m.mappings)), whole.map.map(|m| (m.sources, m.mappings)));
             assert_eq!(asked, host.asked.take());
@@ -2044,10 +2046,10 @@ fn takes_the_entry_from_an_importer() {
                 let load = format!("{question} from None");
                 let at = asked.iter().position(|a| *a == load).unwrap();
                 assert_eq!((&asked[0], &asked[at + 1]), (&format!("load {entry}"), &format!("load {base}b")));
-                let last = output.messages.split_at(output.messages.len() - 2).1;
+                let last: Vec<_> = output.messages[output.messages.len() - 2..].iter().map(shown).collect();
                 let column = entries[now].lines().last().unwrap().find("@warn").unwrap() + 1;
-                assert_eq!(last[0], format!("{shown}:5 DEBUG: d"));
-                assert_eq!(last[1], format!("WARNING: w\n    {shown} 5:{column}  root stylesheet\n"));
+                assert_eq!(last[0], format!("{path}:5 DEBUG: d"));
+                assert_eq!(last[1], format!("WARNING: w\n    {path} 5:{column}  root stylesheet\n"));
             }
             host.now.set(now + 1);
             (now + 1 < entries.len()).then(Vec::new)
@@ -2065,4 +2067,61 @@ fn finds_files_next_to_an_entry_with_dots_in_its_path() {
         let options = Options { functions, ..Options::default() };
         assert!(compile(&tree, "/x/../d/a.scss", &options).is_ok());
     }
+}
+
+/// What Dart Sass 1.109.0 passes to a logger, and what its exception has.
+#[test]
+fn gives_messages_and_errors_in_parts() {
+    let source = "/* é😀 */ @mixin m($x) {\n  a { b: $x/2; }\n}\n@include m(4px);\n@debug \"é\"; @warn \"w\";\n.p .q\n\
+                  [r] s[t]u { c: d; }\n.m > { &.n { c: d; } }\n";
+    let mut tree = FileTree::default();
+    tree.insert("/a.scss".to_owned(), source.as_bytes().to_vec());
+    let options = Options { messages: Messages::Some, ..Options::default() };
+    let failure = compile(&tree, "/a.scss", &options).map(|_| ()).unwrap_err();
+    let point = |p: Point| [p.offset, p.line, p.column];
+    let parts = |m: &Message| {
+        let first = m.message.lines().next().unwrap().to_owned();
+        let spots = m.spots.iter().map(|s| {
+            assert_eq!(s.url.as_deref(), Some("file:///a.scss"));
+            (point(s.start), point(s.end), s.text.clone(), s.context.clone(), s.label.clone())
+        });
+        (m.kind, first, spots.collect::<Vec<_>>(), m.stack(&options.style))
+    };
+    let spot = |start, end, text: &str, context: &str, label: Option<&str>| {
+        (start, end, text.to_owned(), context.to_owned(), label.map(str::to_owned))
+    };
+    let expected = [
+        (
+            Kind::Deprecation("slash-div"),
+            "Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.",
+            vec![spot([34, 1, 9], [38, 1, 13], "$x/2", "  a { b: $x/2; }\n", None)],
+            "/a.scss 2:10  m()\n/a.scss 4:1   root stylesheet\n",
+        ),
+        (
+            Kind::Debug,
+            "é",
+            vec![spot([61, 4, 0], [71, 4, 10], "@debug \"é\"", "@debug \"é\"; @warn \"w\";\n", None)],
+            "",
+        ),
+        (Kind::Warning, "w", vec![], "/a.scss 5:13  root stylesheet\n"),
+        (
+            Kind::Deprecation("adjacent-compounds"),
+            "Adjacent compound selectors must be separated by whitespace. This will be an error in Dart Sass 2.0.0. \
+             Suggestion:",
+            vec![spot([94, 6, 4], [99, 6, 9], "s[t]u", "[r] s[t]u { c: d; }\n", None)],
+            "",
+        ),
+        (
+            Kind::Error,
+            "Selector \".m >\" can't be used as a parent in a compound selector.",
+            vec![
+                spot([110, 7, 0], [114, 7, 4], ".m >", ".m > { &.n { c: d; } }\n", Some("outer selector")),
+                spot([117, 7, 7], [118, 7, 8], "&", ".m > { &.n { c: d; } }\n", Some("parent selector")),
+            ],
+            "/a.scss 8:1  root stylesheet\n",
+        ),
+    ];
+    let got: Vec<_> = failure.messages.iter().chain([&failure.error]).map(parts).collect();
+    let expected = expected.map(|(kind, message, spots, stack)| (kind, message.to_owned(), spots, stack.to_owned()));
+    assert_eq!(got, expected);
 }

@@ -1,10 +1,10 @@
 //! What a run tells the user on the way: `@warn`, `@debug` and deprecated
-//! uses of the language. Every message gets its final text at once, with the
-//! place and the calls that led there.
+//! uses of the language.
 
 use super::eval::*;
 use super::watch::Watch;
 use crate::program::*;
+use crate::report::{Kind, Message};
 use crate::sheet::{Bogus, BogusPart, Born};
 use crate::values::builtins::Builtin;
 use crate::values::deprecated::{Deprecation, adjacent_compounds, successor, use_instead};
@@ -21,7 +21,7 @@ const GONE: u32 = NONE - 1;
 
 /// What was said, and what a warning must not say again.
 pub(super) struct Said {
-    pub texts: Vec<String>,
+    pub texts: Vec<Message>,
     /// The path, start, length and text of warnings, and a number for each. The
     /// same place in two copies of a file is one place.
     seen: Table<(u32, u32, u32, u64), u32>,
@@ -49,7 +49,7 @@ pub(super) struct Say {
     pub number: u32,
     pub kind: Option<Deprecation>,
     /// If there was a reason to make one.
-    pub text: Option<String>,
+    pub text: Option<Message>,
     /// Whether the result of a function brought it along.
     pub repeated: bool,
 }
@@ -117,14 +117,14 @@ impl Said {
 
     /// What was said about places in a file that was edited does not count any
     /// more.
-    pub fn forget(&mut self, shown: &str, path: u32, watch: &mut Option<Box<Watch>>) {
+    pub fn forget(&mut self, url: &Option<String>, path: u32, watch: &mut Option<Box<Watch>>) {
         let mut gone = vec![false; self.count as usize];
         self.seen.retain(|key, number| {
             gone[*number as usize] = key.0 == path;
             key.0 != path
         });
         for say in watch.iter_mut().flat_map(|w| w.said()) {
-            let mentions = say.text.as_ref().is_some_and(|text| text.contains(shown));
+            let mentions = say.text.as_ref().is_some_and(|text| text.mentions(url));
             if mentions || say.number < GONE && gone[say.number as usize] {
                 say.number = GONE;
             }
@@ -153,13 +153,14 @@ impl Said {
 impl Engine<'_> {
     /// Everything that was said. At the end of a compile that is `done` it
     /// also says how many warnings were left out.
-    pub fn messages(&mut self, done: bool) -> Vec<String> {
+    pub fn messages(&mut self, done: bool) -> Vec<Message> {
         let left_out: u32 = self.said.counts.iter().map(|n| n.saturating_sub(self.said.limit)).sum();
         if done && left_out > 0 {
-            self.said.texts.push(format!(
-                "WARNING: {left_out} repetitive deprecation warnings omitted.\nRun in verbose mode to see all \
-                 warnings.\n"
-            ));
+            let message = format!(
+                "{left_out} repetitive deprecation warnings omitted.\nRun in verbose mode to see all warnings."
+            );
+            let (spots, calls) = (Vec::new(), Vec::new());
+            self.said.texts.push(Message { kind: Kind::Warning, message, spots, calls });
         }
         std::mem::take(&mut self.said.texts)
     }
@@ -172,9 +173,8 @@ impl Engine<'_> {
             // It was printed before.
             _ => drop(self.v.write(&mut text, v, Form::Css, true)),
         }
-        let trace = self.trace(Some(&Place::Source(at)));
-        let trace = self.style.trace(&self.v, &self.files.sources, &trace, "    ");
-        self.say_always(format!("WARNING: {text}{trace}\n"));
+        let calls = self.trace(Some(&Place::Source(at)));
+        self.say_always(Message { kind: Kind::Warning, message: text, spots: Vec::new(), calls });
     }
 
     /// The same for a `@debug`.
@@ -187,11 +187,11 @@ impl Engine<'_> {
                 text
             }
         };
-        let line = self.style.line(&self.v, &self.files.sources, at);
-        self.say_always(format!("{line} DEBUG: {text}"));
+        let spots = self.spots(&Marks::at(at));
+        self.say_always(Message { kind: Kind::Debug, message: text, spots, calls: Vec::new() });
     }
 
-    fn say_always(&mut self, text: String) {
+    fn say_always(&mut self, text: Message) {
         if self.vars.recorder.on {
             self.said.said.push(Say { number: NONE, kind: None, text: Some(text.clone()), repeated: false });
         }
@@ -228,22 +228,21 @@ impl Engine<'_> {
         } else if number != new {
             return;
         }
-        let Some(title) = self.title(kind) else { return };
-        let source = self.style.highlight(&self.v, &self.files.sources, &marks);
-        let trace = self.style.trace(&self.v, &self.files.sources, &self.trace(Some(&marks.place)), "    ");
-        let text = format!("{title}: {}\n\n{source}{trace}\n", text(self));
+        let Some(kind) = self.count(kind) else { return };
+        let (spots, calls) = (self.spots(&marks), self.trace(Some(&marks.place)));
+        let text = Message { kind, message: text(self), spots, calls };
         if let Some(say) = say {
             self.said.said[say].text = Some(text.clone());
         }
         self.said.texts.push(text);
     }
 
-    /// What a warning starts with, or None if there were enough of its kind.
-    fn title(&mut self, kind: Option<Deprecation>) -> Option<String> {
-        let Some(kind) = kind else { return Some("WARNING".to_owned()) };
+    /// Counts a warning. None if there were enough of its kind.
+    fn count(&mut self, kind: Option<Deprecation>) -> Option<Kind> {
+        let Some(kind) = kind else { return Some(Kind::Warning) };
         let count = &mut self.said.counts[kind as usize];
         *count += 1;
-        (*count <= self.said.limit).then(|| format!("DEPRECATION WARNING [{}]", kind.name()))
+        (*count <= self.said.limit).then(|| Kind::Deprecation(kind.name()))
     }
 
     /// Warns about white space missing in the selector `text` that was just
@@ -252,15 +251,11 @@ impl Engine<'_> {
     pub(super) fn say_adjacent(&mut self, text: u32, sel: Tpl, i: u32) {
         for (apart, place) in self.sheet.take_adjacent() {
             let (kind, message) = adjacent_compounds(&apart);
-            let title = self.title(kind);
+            let counted = self.count(kind);
             self.said.said.push(Say { number: NONE, kind, text: None, repeated: false });
-            let Some(title) = title else { continue };
+            let Some(kind) = counted else { continue };
             let span = self.source_of(self.v.text(text), place, sel, i);
-            let source = self.style.highlight(&self.v, &self.files.sources, &Marks::at(span));
-            let (path, _, at) = self.files.sources.place(span.0);
-            let path = self.style.path(self.v.text(path));
-            let (line, column) = (at.line + 1, at.column + 1);
-            let text = format!("{title} on line {line}, column {column} of {path}: \n{message}\n{source}\n");
+            let text = Message { kind, message, spots: self.spots(&Marks::at(span)), calls: Vec::new() };
             self.said.said.last_mut().unwrap().text = Some(text.clone());
             self.said.texts.push(text);
         }

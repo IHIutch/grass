@@ -8,6 +8,6 @@ fn main() {
     }
     match new_engine::compile(&files, &paths[0], &Default::default()) {
         Ok(output) => print!("{}", output.css),
-        Err(e) => eprintln!("{}", e.text),
+        Err(e) => eprintln!("{}", e.error.text(&Default::default())),
     }
 }

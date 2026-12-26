@@ -61,6 +61,11 @@ pub fn of_path(path: &str) -> String {
     out
 }
 
+/// The same, or None for a file that has no URL.
+pub fn of_file(path: &str) -> Option<String> {
+    (!path.is_empty()).then(|| of_path(path))
+}
+
 /// A URL that holds a whole text.
 pub fn of_text(text: &str) -> String {
     let mut out = "data:;charset=utf-8,".to_owned();
@@ -184,6 +189,18 @@ fn in_scheme(c: u8) -> bool {
 
 /// Whether a path has this character as it is.
 fn in_path(c: u8) -> bool {
+    const YES: [bool; 256] = {
+        let (mut yes, mut c) = ([false; 256], 0);
+        while c < 256 {
+            yes[c] = is_in_path(c as u8);
+            c += 1;
+        }
+        yes
+    };
+    YES[c as usize]
+}
+
+const fn is_in_path(c: u8) -> bool {
     matches!(c, b'0'..=b'9' | b'A'..=b'Z' | b'a'..=b'z' | b'-' | b'.' | b'_' | b'~' | b'!' | b'$' | b'&'..=b',')
         || matches!(c, b';' | b'=' | b':' | b'@' | b'/')
 }

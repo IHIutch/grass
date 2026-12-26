@@ -15,6 +15,7 @@ use crate::files::{File, Inlined};
 use crate::host::Syntax;
 use crate::program::*;
 use crate::sheet::{Map, Printed};
+use crate::url;
 use crate::values::*;
 use crate::vars::{Keeper, Namespaces, Record};
 use std::ops::Range;
@@ -201,8 +202,8 @@ impl<'a> Engine<'a> {
     /// Forgets what was said about files that have another text now.
     fn forget_changed(&mut self) {
         for path in std::mem::take(&mut self.files.known.as_mut().unwrap().changed) {
-            let shown = self.style.path(self.v.text(path));
-            self.said.forget(&shown, path, &mut self.watch);
+            let url = url::of_file(self.v.text(path));
+            self.said.forget(&url, path, &mut self.watch);
         }
     }
 

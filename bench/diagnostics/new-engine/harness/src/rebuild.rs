@@ -78,7 +78,7 @@ pub fn same(a: &Result<Output, Failure>, b: &Result<Output, Failure>) -> Result<
             let map = |o: &Output| o.map.as_ref().map(|m| (m.sources.clone(), m.mappings.clone()));
             if map(a) == map(b) { Ok(()) } else { Err("map") }
         }
-        (Err(a), Err(b)) if (&a.text, &a.messages) == (&b.text, &b.messages) => Ok(()),
+        (Err(a), Err(b)) if (&a.error, &a.messages) == (&b.error, &b.messages) => Ok(()),
         _ => Err("result"),
     }
 }
@@ -150,7 +150,7 @@ pub fn time(root: &std::path::Path, filter: &str, mode: Mode, importer: bool, ro
             for edit in &edits {
                 let truth = [project.compile(Edits::new()), project.compile(edit.files(false))];
                 if let (Err(e), true) = (&truth[1], edit.kind != "error") {
-                    panic!("{}: {}", edit.kind, e.text);
+                    panic!("{}: {}", edit.kind, e.error.message);
                 }
                 let mut times = [Vec::new(), Vec::new()];
                 let mut did = [Work::default(), Work::default()];

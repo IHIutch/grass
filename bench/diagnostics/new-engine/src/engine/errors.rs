@@ -3,6 +3,7 @@
 
 use super::eval::*;
 use crate::program::*;
+use crate::report::{Call, Kind, Message, Spot};
 use crate::sheet::{Written, find_name};
 use crate::values::builtins::Builtin;
 use crate::values::signatures;
@@ -26,25 +27,41 @@ impl ClashPlaces {
 }
 
 impl<'a> Engine<'a> {
-    /// An error as people read it, with the calls that led to it.
-    pub fn describe(&self, e: &Error) -> String {
-        let inner = e.marks.as_ref().filter(|_| !e.in_trace).map(|marks| &marks.place);
-        self.style.error(&self.v, &self.files.sources, e, &self.trace(inner))
+    /// An error with the calls that led to it.
+    pub fn describe(&self, e: Error) -> Message {
+        if e.unsupported {
+            return Message { kind: Kind::Unsupported, message: e.message, spots: Vec::new(), calls: Vec::new() };
+        }
+        let calls = self.trace(e.marks.as_ref().filter(|_| !e.in_trace).map(|marks| &marks.place));
+        // A list of files.
+        let lines = e.message.split('\n').map(|line| match line.strip_prefix("  /") {
+            Some(path) => format!("  {}", self.style.path(&format!("/{path}"))),
+            None => line.to_owned(),
+        });
+        let message = lines.collect::<Vec<_>>().join("\n");
+        Message { kind: Kind::Error, message, spots: e.marks.map_or(Vec::new(), |marks| self.spots(&marks)), calls }
+    }
+
+    /// The places that a message is about.
+    pub(super) fn spots(&self, marks: &Marks) -> Vec<Spot> {
+        let spot = |place: &Place, label: Option<&str>| Spot::of(&self.v, &self.files.sources, place, label);
+        let others = marks.others.iter().map(|(place, label)| spot(place, Some(label)));
+        std::iter::once(spot(&marks.place, marks.label.as_deref())).chain(others).collect()
     }
 
     /// The message about an argument that is not a selector shows its text.
     pub(super) fn in_argument(&self, mut e: Box<Error>) -> Box<Error> {
-        if let Some(Marks { place: place @ Place::Text { name: None, .. }, .. }) = &e.marks {
-            let trace = [(place.clone(), "root stylesheet".to_owned())];
-            let shown = self.style.error(&self.v, &self.files.sources, &e, &trace);
-            e.message = shown["Error: ".len()..].to_owned();
+        if let Some(marks @ Marks { place: place @ Place::Text { name: None, .. }, .. }) = &e.marks {
+            let calls = vec![Call::at(&self.v, &self.files.sources, place, "root stylesheet".to_owned())];
+            let shown = Message { kind: Kind::Error, message: e.message, spots: self.spots(marks), calls };
+            e.message = shown.text(self.style)["Error: ".len()..].to_owned();
             e.marks = None;
         }
         e
     }
 
     /// The calls running now, innermost first, after a place in the last one.
-    pub(super) fn trace(&self, inner: Option<&Place>) -> Vec<(Place, String)> {
+    pub(super) fn trace(&self, inner: Option<&Place>) -> Vec<Call> {
         let frames = &self.run.frames;
         let member = |i: usize| match i.checked_sub(1).map(|i| frames[i].runs) {
             None => "root stylesheet".to_owned(),
@@ -55,9 +72,9 @@ impl<'a> Engine<'a> {
             Some(Member::Import) => "@import".to_owned(),
             Some(Member::Meta(name)) => format!("{name}()"),
         };
-        let mut trace: Vec<_> = inner.map(|place| (place.clone(), member(frames.len()))).into_iter().collect();
-        trace.extend((0..frames.len()).rev().map(|i| (Place::Source(frames[i].at), member(i))));
-        trace
+        let call = |place: &Place, i: usize| Call::at(&self.v, &self.files.sources, place, member(i));
+        let outer = (0..frames.len()).rev().map(|i| call(&Place::Source(frames[i].at), i));
+        inner.map(|place| call(place, frames.len())).into_iter().chain(outer).collect()
     }
 
     /// Places an error at the last load.

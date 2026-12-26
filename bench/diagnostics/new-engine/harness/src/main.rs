@@ -142,8 +142,7 @@ impl Input {
     /// The CSS of an engine. The map stays as the engine gives it.
     fn compile(&self, engine: &str) -> Result<String, String> {
         if engine == "new" {
-            let (entry, directory) = (Path::new(&self.entry), Path::new(&self.directory));
-            return self.run(entry, directory, self.mode, self.compressed).map(|output| output.css).map_err(|e| e.text);
+            return self.with_options(new_engine::compile).map(|output| output.css).map_err(|e| e.error.message);
         }
         let logger = Collector::default();
         let mut options = grass_compiler::Options::default().fs(&self.grass).source_map(self.mode == Mode::Map);
@@ -157,18 +156,6 @@ impl Input {
         let (css, _map) =
             grass_compiler::from_path_with_source_map(&self.entry, &options).map_err(|e| e.to_string())?;
         Ok(css)
-    }
-
-    /// Messages show paths from `directory`.
-    fn run(
-        &self,
-        entry: &Path,
-        directory: &Path,
-        mode: Mode,
-        compressed: bool,
-    ) -> Result<new_engine::Output, new_engine::Failure> {
-        let options = self.options(directory, mode, compressed);
-        new_engine::compile(&self.new, entry.to_str().unwrap(), &options)
     }
 
     /// Hands the files, the entry and the options to `f`.
@@ -200,16 +187,20 @@ impl Input {
     }
 
     fn answer_as(&self, entry: &Path, directory: &Path, mode: Mode, compressed: bool) -> Answer {
-        match self.run(entry, directory, mode, compressed) {
+        let options = self.options(directory, mode, compressed);
+        let texts =
+            |messages: Vec<new_engine::Message>| messages.iter().map(|m| m.text(&options.style)).collect::<Vec<_>>();
+        match new_engine::compile(&self.new, entry.to_str().unwrap(), &options) {
             Ok(output) => {
                 let map = output
                     .map
                     .map(|map| map.sources.iter().chain([&map.mappings]).cloned().collect::<Vec<_>>().join("\n"));
-                Answer { css: Ok(output.css), messages: output.messages, map: map.unwrap_or_default() }
+                Answer { css: Ok(output.css), messages: texts(output.messages), map: map.unwrap_or_default() }
             }
             Err(e) => {
-                let refused = if e.unsupported { "unsupported: " } else { "" };
-                Answer { css: Err(format!("{refused}{}", e.text)), messages: e.messages, map: String::new() }
+                let refused = if e.error.kind == new_engine::Kind::Unsupported { "unsupported: " } else { "" };
+                let error = format!("{refused}{}", e.error.text(&options.style));
+                Answer { css: Err(error), messages: texts(e.messages), map: String::new() }
             }
         }
     }

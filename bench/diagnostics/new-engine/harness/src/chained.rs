@@ -18,7 +18,7 @@ use crate::{
     rebuild::same,
 };
 use new_engine::host::{Context, Importer, Loaded, Syntax};
-use new_engine::{Edits, Failure, FileTree, Messages, Options, Output, Work};
+use new_engine::{Edits, Failure, FileTree, Message, Messages, Options, Output, Style, Work};
 
 const ENTRY: &str = "/a.scss";
 
@@ -392,7 +392,8 @@ impl Session {
 
 /// The part of a result that is wrong.
 fn show(result: &Result<Output, Failure>, asked: &[String], what: &str) -> String {
-    let messages = |messages: &[String]| messages.join("\n");
+    let text = |message: &Message| message.text(&Style::default());
+    let messages = |messages: &[Message]| messages.iter().map(text).collect::<Vec<_>>().join("\n");
     match (what, result) {
         ("questions", _) => asked.join("\n"),
         ("messages", Ok(output)) => messages(&output.messages),
@@ -401,7 +402,7 @@ fn show(result: &Result<Output, Failure>, asked: &[String], what: &str) -> Strin
             output.map.as_ref().map_or(String::new(), |map| format!("{}\n{}", map.sources.join("\n"), map.mappings))
         }
         (_, Ok(output)) => output.css.trim_end().to_owned(),
-        (_, Err(failure)) => format!("{}\n{}", failure.text, messages(&failure.messages)),
+        (_, Err(failure)) => format!("{}\n{}", text(&failure.error), messages(&failure.messages)),
     }
 }
 
