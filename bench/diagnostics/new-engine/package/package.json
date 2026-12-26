@@ -11,9 +11,13 @@
   "exports": {
     ".": {
       "types": "./types/index.d.ts",
-      "require": "./index.cjs",
-      "default": "./index.mjs"
+      "node": {
+        "require": "./index.cjs",
+        "default": "./index.mjs"
+      },
+      "workerd": "./workers.mjs",
+      "default": "./browser.mjs"
     }
   },
-  "files": ["index.cjs", "index.mjs", "lib", "types", "engine.node"]
+  "files": ["*.cjs", "*.mjs", "lib", "types", "engine.node", "engine.wasm"]
 }

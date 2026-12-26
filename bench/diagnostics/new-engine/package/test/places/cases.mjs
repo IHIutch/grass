@@ -46,17 +46,15 @@ async function look(run) {
   }
 }
 
-/** All cases, by name. `files` are those of USWDS. */
-export async function results(sass, files) {
+/** All cases, by name. The second is the project USWDS, see files.mjs. */
+export async function results(sass, {files, entry: uswds}) {
   const all = {};
-  const uswds = '@use "uswds-core" with ($theme-show-compile-warnings: false, $theme-show-notifications: false); @forward "uswds";';
   const add = async (name, run) => (all[name] = await look(run));
   await add('USWDS', () => project(sass, files, uswds));
   // Otherwise the comparison would be one of errors.
   if (!all.USWDS.includes('.usa-accordion')) throw new Error(`USWDS doesn't compile: ${all.USWDS.slice(0, 1000)}`);
   await add('USWDS, compressed', () => project(sass, files, uswds, undefined, {style: 'compressed'}));
-  await add('USWDS with promises', () => project(sass, files, uswds, () => undefined));
-  const theme = color => uswds.replace('with (', `with ($theme-color-primary: "${color}", `);
+  const theme = color => uswds.replace('with (', `with ($theme-color-primary: "${color}", `).replace('"uswds"', '"usa-button"');
   await add('three at once', () =>
     Promise.all([
       project(sass, files, theme('red-50v'), () => undefined),
@@ -79,6 +77,9 @@ export async function results(sass, files) {
       await add(`${name}, url ${url}`, () => sass.compileString(source, {url: url && new URL(url), importers: [memory(own)], sourceMap: true}));
       await add(`${name}, url ${url}, later`, () => sass.compileStringAsync(source, {url: url && new URL(url), importers: [memory(own, pause)]}));
     }
+    // One on the server of the page.
+    const page = globalThis.location?.href;
+    if (page) await add(`page, ${name}`, () => sass.compileString(source, {url: new URL('/a/b.scss', page), importers: [memory(own)]}));
     if (name !== 'nothing found') await add(`${name}, silent`, () => sass.compileString(source, {importers: [memory(own)], logger: sass.Logger.silent}));
   }
   const fail = () => {
@@ -112,15 +113,21 @@ export async function results(sass, files) {
   });
   await add('compile()', () => sass.compile('a.scss'));
   await add('compileAsync()', () => sass.compileAsync('a.scss'));
-  await add('NodePackageImporter', () => new sass.NodePackageImporter());
   // `sass` also exports a few that end in `_` and are its own, and `load`.
   await add('names', () => Object.keys(sass).filter(name => sass[name] !== undefined && !/_$|^(load|default)$/.test(name)).sort());
   return all;
 }
 
 /** What only this package has to do: say what lacks files, and go on after a crash. Returns what is wrong. */
-export async function checks(sass) {
+export async function checks(sass, {files, entry}) {
   const wrong = [];
+  // `sass` would need many seconds for this one.
+  if ((await project(sass, files, entry, () => undefined)) !== (await project(sass, files, entry))) wrong.push('USWDS with promises');
+  try {
+    wrong.push(`NodePackageImporter: ${new sass.NodePackageImporter()}`);
+  } catch ({message}) {
+    if (!message.includes('without a filesystem')) wrong.push(`NodePackageImporter: ${message}`);
+  }
   const lacks = {loadPaths: {loadPaths: ['a']}, findFileUrl: {importers: [{findFileUrl: () => null}]}};
   for (const [name, options] of Object.entries(lacks)) {
     for (const compile of [sass.compileString, sass.compileStringAsync]) {

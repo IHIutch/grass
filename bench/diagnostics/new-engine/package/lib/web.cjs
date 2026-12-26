@@ -11,7 +11,8 @@ class NodePackageImporter {
 module.exports = engine =>
   Object.assign(require('./platform.cjs'), {
     hasDisk: false,
-    directory: () => '',
+    /** Where the page is. */
+    directory: () => /^https?:[^?#]*\//.exec(globalThis.location?.href)?.[0] ?? '',
     loadPaths: () => [],
     isTerminal: () => false,
     print: text => console.error(text),

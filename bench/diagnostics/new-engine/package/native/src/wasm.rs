@@ -1,7 +1,7 @@
 //! The border to JavaScript elsewhere. An instance runs one compile at a time. A text
 //! of JSON goes over through `TEXT`: JavaScript asks for its place and fills it.
 
-use crate::{Answer, Answered, Done, Given, Question, Settings, Syntax, run, syntax};
+use crate::{Answer, Answered, Done, Given, Question, Settings, Style, Syntax, run, syntax};
 use serde::{Deserialize, Serialize};
 use std::cell::{Cell, RefCell};
 use std::hash::RandomState;
@@ -106,4 +106,25 @@ mod number {
             Written::Odd([name]) => name.parse().map_err(serde::de::Error::custom),
         }
     }
+}
+
+/// How Dart Sass shows a URL in a browser: relative to the page if it is on the same
+/// server, or else all of it. With a directory for files, the engine knows the name.
+pub fn name(url: &str, style: &Style) -> String {
+    let page = &style.directory;
+    let start = page.find("//").map_or(0, |at| at + 2);
+    let (server, directory) = page.split_at(page[start..].find('/').map_or(0, |at| start + at));
+    match url.strip_prefix(server) {
+        Some(path) if !server.is_empty() && path.starts_with('/') => {
+            Style { directory: directory.to_owned(), ..Style::default() }.path(path)
+        }
+        _ if page.starts_with('/') => url.to_owned(),
+        // The engine would show a path. `whole` puts the letter back.
+        _ if url.starts_with("file:") => format!("\0{}", &url[1..]),
+        _ => url.to_owned(),
+    }
+}
+
+pub fn whole(text: String) -> String {
+    text.replace("\0ile:", "file:")
 }

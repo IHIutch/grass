@@ -42,6 +42,7 @@ pub struct Settings {
     pub include_sources: bool,
     pub ascii: bool,
     pub color: bool,
+    /// What messages show paths relative to. In a browser it is the URL of the page.
     pub directory: String,
     pub quiet_deps: bool,
     pub verbose: bool,
@@ -377,13 +378,22 @@ fn said(mut message: Message, shared: &Shared, style: &Style, drawn: bool) -> Sa
             call.url = Some(name.clone());
         }
     }
+    let span = place(&message);
+    #[cfg(target_arch = "wasm32")]
+    for url in message.calls.iter_mut().map(|call| &mut call.url).chain(message.spots.iter_mut().map(|s| &mut s.url)) {
+        *url = url.as_ref().map(|url| wasm::name(url, style));
+    }
+    #[cfg(target_arch = "wasm32")]
+    let whole = wasm::whole;
+    #[cfg(not(target_arch = "wasm32"))]
+    let whole = std::convert::identity::<String>;
     let deprecation = if let Kind::Deprecation(name) = message.kind { Some(name.to_owned()) } else { None };
     Said {
         debug: message.kind == Kind::Debug,
         deprecation,
-        text: if drawn { message.text(style) } else { String::new() },
-        span: place(&message),
-        stack: (!message.calls.is_empty() || message.kind == Kind::Error).then(|| message.stack(style)),
+        text: if drawn { whole(message.text(style)) } else { String::new() },
+        span,
+        stack: (!message.calls.is_empty() || message.kind == Kind::Error).then(|| whole(message.stack(style))),
         message: message.message,
     }
 }
