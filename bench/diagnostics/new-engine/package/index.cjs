@@ -13,7 +13,7 @@ const channel = require('node:diagnostics_channel').channel('sass:compile');
 function finish(done, compile) {
   channel.publish(done);
   say(done.said, compile.logger);
-  if (done.error) throw new Exception(done.error);
+  if (done.error) throw new Exception(done.error, compile.thrown);
   if (done.failed !== undefined) throw new Error(done.failed);
   const result = {css: done.css, loadedUrls: done.loaded.map(url => new URL(url))};
   if (compile.settings.sourceMap) {

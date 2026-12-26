@@ -7,9 +7,12 @@ const spanOf = span => span && {...span, url: span.url ? new URL(span.url) : nul
 class Exception extends Error {
   #error;
   #span;
-  constructor(error) {
+  /** `thrown` is the last error of an importer or a function. */
+  constructor(error, thrown) {
     super(error.text.replace(/^Error: /, ''));
     this.#error = error;
+    const calls = thrown?.message === error.message ? thrown.stack.indexOf('\n    at') : -1;
+    if (calls >= 0) this.stack = `Error: ${this.message}${thrown.stack.slice(calls)}`;
   }
   get sassMessage() {
     return this.#error.message;

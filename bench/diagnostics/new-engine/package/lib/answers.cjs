@@ -19,6 +19,13 @@ function describe(error, isRejected) {
   }
 }
 
+/** The same, and keeps the stack of what was thrown for the error of the compile. */
+function noted(compile, error, isRejected) {
+  const message = describe(error, isRejected);
+  if (!isRejected && typeof error?.stack === 'string') compile.thrown = {message, stack: error.stack};
+  return message;
+}
+
 function kindOf(value) {
   if (value == null) return `${typeof value}: null`;
   if (typeof value === 'number' || typeof value === 'boolean') return `${typeof value}: ${value}`;
@@ -63,7 +70,7 @@ function call(compile, question, answer) {
   const [signature, run] = compile.functions[question.number];
   const name = signature.slice(0, signature.indexOf('('));
   const {readValues, writeValue} = values();
-  const fail = (error, isRejected) => answer(describe(error, isRejected));
+  const fail = (error, isRejected) => answer(noted(compile, error, isRejected));
   let lists;
   const finish = value => {
     try {
@@ -108,7 +115,7 @@ function ask(compile, question, answer) {
   const importer = compile.importers[question.number];
   if (importer instanceof NodePackageImporter) return findPackage(importer, question, answer);
   let looked = false;
-  const fail = (error, isRejected) => answer(describe(error, isRejected), undefined, undefined, undefined, looked);
+  const fail = (error, isRejected) => answer(noted(compile, error, isRejected), undefined, undefined, undefined, looked);
   const finish = result => {
     try {
       if (question.kind === 'load') return answer(undefined, ...checkLoaded(result));

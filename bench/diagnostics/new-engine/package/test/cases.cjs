@@ -392,6 +392,7 @@ module.exports = directory => {
   for (const options of [{}, {silenceDeprecations: ['color-4-api']}, {fatalDeprecations: ['color-4-api']}]) {
     call(`old getter ${shown(options)}`, 'a{b:foo(red)}', ({SassNumber}) => ({'foo($a)': ([a]) => new SassNumber(a.red)}), options);
   }
+  call('changes only alpha', 'a{b:foo(red)}', () => ({'foo($a)': ([a]) => a.change({alpha: 0.5})}));
   add('old getter without a compile', ({SassColor}) => new SassColor({red: 1, green: 2, blue: 3}).green);
 
   // Deprecations.

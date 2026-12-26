@@ -69,6 +69,36 @@ export const edits = [
   ['back to the start', start],
 ];
 
+const own = (rule = '', size = 24) => `@use "theme/settings";
+@use "pkg:bootstrap/scss/bootstrap" with ($primary: settings.$brand);
+
+.own {
+  width: to-rem(${size});
+  border-color: faded(settings.$brand, 1, 2);
+${rule}}
+`;
+/** The same project if it loads Bootstrap as a package and calls functions of its `vite.config.js`. */
+export const withFunctions = {
+  start: {...start, 'src/main.scss': own()},
+  edits: [
+    ['a rule', {'src/main.scss': own('  color: red;\n')}],
+    ['an argument of a function', {'src/main.scss': own('  color: red;\n', 40)}],
+    ['an argument that makes it throw', {'src/main.scss': own('  color: red;\n', -8)}],
+    ['its repair', {'src/main.scss': own()}],
+  ],
+  config: name => `import * as sass from '${name}';
+export const functions = {
+  'to-rem($pixels)': ([pixels]) => {
+    const {value} = pixels.assertNumber('pixels');
+    if (value < 0) throw new Error(\`\${value} is no size\`);
+    return new sass.SassNumber(value / 16, 'rem');
+  },
+  'faded($color, $steps...)': async ([color, steps]) => color.change({alpha: 1 / (1 + steps.asList.size), space: color.space}),
+};
+export const importers = [new sass.NodePackageImporter()];
+`,
+};
+
 const vue = `<template><p class="one two">x</p></template>
 <style lang="scss" scoped>
 @use "theme/settings" as *;

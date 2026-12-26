@@ -2,9 +2,12 @@
 // installed, and says what differs: the files of a build, the answers of the
 // dev server after each edit, what Vite prints and what its error page gets.
 //   node use.mjs PACKAGE...     each one `sass`, `sass-embedded` or a `.tgz`
+//   node use.mjs --functions PACKAGE...
 //   node use.mjs --times PACKAGE...
 // Each package gets a project of its own, and all run at the same time. The
 // first is what the others are compared with, and `--show` prints differences.
+// With `--functions`, the project calls functions of its `vite.config.js` and
+// loads Bootstrap with `pkg:`.
 // `--times` measures how long an edit takes until the page has its new style,
 // one package after the other.
 import {execFile, spawn} from 'node:child_process';
@@ -12,8 +15,11 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {promisify} from 'node:util';
-import {edits, start, vite, write} from './project.mjs';
+import * as project from './project.mjs';
 
+const hasFunctions = process.argv.includes('--functions');
+const {edits, start} = hasFunctions ? project.withFunctions : project;
+const {vite, write} = project;
 const work = fs.realpathSync(process.env.PARITY_WORK ?? path.join(os.homedir(), '.cache/grass-parity'));
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const median = all => all.toSorted((a, b) => a - b)[all.length >> 1];
@@ -24,10 +30,16 @@ async function install(name, port) {
   fs.rmSync(root, {recursive: true, force: true});
   fs.mkdirSync(root, {recursive: true});
   fs.cpSync(path.join(work, 'vite'), root, {recursive: true, verbatimSymlinks: true, mode: fs.constants.COPYFILE_FICLONE});
-  write(root, {...start, ...vite(port, false)});
   const file = path.join(root, 'package.json');
   const all = JSON.parse(fs.readFileSync(file, 'utf8'));
   const [key, value] = name.endsWith('.tgz') ? ['sass', `file:${path.resolve(name)}`] : [name, '1.109.0'];
+  const files = {...start, ...vite(port, false)};
+  if (hasFunctions) {
+    files['functions.js'] = project.withFunctions.config(key);
+    const config = files['vite.config.js'].replace('scss: {', 'scss: {functions, importers, ');
+    files['vite.config.js'] = `import {functions, importers} from './functions.js';\n${config}`;
+  }
+  write(root, files);
   fs.writeFileSync(file, JSON.stringify({...all, devDependencies: {[key]: value}}, null, 2));
   await promisify(execFile)('npm', ['install', '--prefer-offline', '--no-audit', '--no-fund', '--silent'], {cwd: root});
   return {root, port};
@@ -51,7 +63,8 @@ function run({root}, ...args) {
 
 /**
  * Without what differs from run to run: places, times, and the order of messages
- * and files. Without the stack in the code of the compiler too.
+ * and files. Without the stack in the code of the compiler too, and in Node.js
+ * where that calls the functions.
  */
 const plain = ({root, port}, text) =>
   text
@@ -61,7 +74,7 @@ const plain = ({root, port}, text) =>
     .replace(/[\d.]+ ?m?s\b/g, 'TIME')
     .replace(/\bt=\d+/g, 't=0')
     .replace(/(?<=hmr update ).*/g, names => names.split(', ').sort().join(', '))
-    .replace(/(\n|\\n|") *at [^\n]*?node_modules\/sass[^\n]*?:\d+:\d+\)?(?=\n|\\n|"|$)/g, '$1')
+    .replace(/(\n|\\n|") *at [^\n]*?(?:node_modules\/sass|node:async_hooks)[^\n]*?:\d+:\d+\)?(?=\n|\\n|"|$)/g, '$1')
     .replace(/(\\n)+(?=")/g, '');
 const messages = (project, text) =>
   [...new Set(plain(project, text).split(/\n(?=TIME )/).map(part => part.trim()))].filter(Boolean).sort().join('\n\n');
