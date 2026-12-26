@@ -1,6 +1,9 @@
 // Runs Vite and webpack on a small project with a recorder in place of `sass`,
 // in a production build and on a dev server with edits, and writes what they
 // called to $PARITY_WORK/recordings. usage: node record.mjs [NAME...]
+//
+// PARITY_SASS names another package than `sass` to try, and PARITY_RECORDINGS
+// another folder to write to. See compare.mjs.
 import {spawn} from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -10,7 +13,7 @@ import {edits, start, write} from './project.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const work = fs.realpathSync(process.env.PARITY_WORK ?? path.join(os.homedir(), '.cache/grass-parity'));
-const recordings = path.join(work, 'recordings');
+const recordings = process.env.PARITY_RECORDINGS ?? path.join(work, 'recordings');
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 const names = [
@@ -124,7 +127,7 @@ function run(root, bin, args, file, env = {}) {
     cwd: root,
     env: {
       ...process.env,
-      PARITY_SASS: path.join(work, 'dart/node_modules/sass'),
+      PARITY_SASS: process.env.PARITY_SASS ?? path.join(work, 'dart/node_modules/sass'),
       PARITY_RECORD: file,
       NO_COLOR: '1',
       ...env,

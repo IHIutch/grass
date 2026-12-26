@@ -94,7 +94,7 @@ function begin(call, source, options, compiler) {
   const wrapped = {...options};
   if (options?.importers) {
     wrapped.importers = options.importers.map((of, at) =>
-      of instanceof real.NodePackageImporter ? of : importer(id, at, of));
+      real.NodePackageImporter && of instanceof real.NodePackageImporter ? of : importer(id, at, of));
   }
   if (options?.importer) wrapped.importer = importer(id, 'own', options.importer);
   const {logger} = options ?? {};

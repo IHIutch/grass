@@ -1,0 +1,11 @@
+# A command that only does `sass INPUT`, to time a finished one.
+[package]
+name = "command"
+version = "0.0.0"
+edition = "2021"
+rust-version = "1.88"
+publish = false
+
+[dependencies]
+new-engine = { path = ".." }
+mimalloc = { version = "0.1", default-features = false }

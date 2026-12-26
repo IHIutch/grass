@@ -21,5 +21,10 @@ install() {
 }
 install dart sass@1.109.0 sass-embedded@1.109.0
 install dart2 sass@2.3.0
+# The build tools with what a small project needs, for `tools` and `engine`.
+install vite vite@8.4.6 vue@3 @vitejs/plugin-vue bootstrap@5.3.9 &
+install webpack webpack@5.114.4 webpack-cli@8 webpack-dev-server@6.4.1 sass-loader@17.2.0 css-loader@7 style-loader@4 \
+  mini-css-extract-plugin@2 bootstrap@5.3.9 &
+wait
 [ -d sass-spec/node_modules ] || (cd sass-spec && npm install --silent --no-audit --no-fund)
 echo "$work"
