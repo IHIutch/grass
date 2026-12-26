@@ -406,7 +406,7 @@ Every check compares with Dart Sass 1.109.0.
 - **The fifteen projects**: CSS, messages and source maps, printed normally and compressed, and loaded in
   ten ways, such as with `@use`, with `@import` in a rule and with `meta.load-css()`. With two stylesheets that import Bulma
   and USWDS it is 297 in all.
-- **`cases/`**: 1,027 stylesheets of our own with the answers of Dart Sass, for what sass-spec does not cover.
+- **`cases/`**: 1,028 stylesheets of our own with the answers of Dart Sass, for what sass-spec does not cover.
 - **The 500 most used stylesheets of npm packages**, once: the same CSS for all of them. They come from 75
   packages. 271 give no CSS by themselves, as they only define variables and mixins.
 
