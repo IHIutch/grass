@@ -62,6 +62,10 @@ function answerTo(compile, question) {
   return given ?? later;
 }
 
+/** The same for the same question. */
+const keyOf = ({kind, number, url, fromImport, containing}) =>
+  JSON.stringify(kind === 'load' ? [kind, url] : [kind, number, url, fromImport, containing]);
+
 // What someone gets after a bug in the engine, or if a stylesheet needs more
 // stack than there is. That instance is lost, and the next compile gets another.
 const crashed = {failed: 'The compiler crashed.', said: [], loaded: []};
@@ -95,9 +99,59 @@ module.exports = engine => {
     return done;
   }
 
+  /**
+   * For browsers that can't do that. What is a promise yet counts as an empty file, so
+   * that the compile goes on and asks for more. Then it starts over with all answers so
+   * far, until none is missing. As a new instance with the same seed has the same random
+   * numbers, it asks the same again.
+   */
+  async function runAgain(compile, module) {
+    const seed = randomSeed();
+    const answers = new Map();
+    /** The answer or a promise for it. What was found is loaded next, so it asks for that at once. */
+    const find = (key, question) => {
+      if (answers.has(key)) return answers.get(key);
+      const given = answerTo(compile, question);
+      answers.set(key, given);
+      if (!(given instanceof Promise)) return given;
+      const settle = async given => {
+        answers.set(key, given);
+        const next = {...question, kind: 'load', url: given[1]};
+        if (question.kind !== 'canonicalize' || !next.url || next.url === compile.settings.url) return;
+        await find(`${keyOf(next)} 1`, next);
+      };
+      const later = given.then(settle);
+      answers.set(key, later);
+      return later;
+    };
+    for (;;) {
+      const missing = [];
+      const times = new Map();
+      const done = new Instance(module, false, seed).run(compile, question => {
+        const isCall = question.kind === 'call';
+        // Without all files, a function could get the wrong values.
+        if (isCall && missing.length > 0) return listed('not yet');
+        if (question.url.startsWith('missing:')) return listed(undefined, '');
+        // An importer that looks at the containing URL can get the same question again.
+        const same = isCall ? 'call' : keyOf(question);
+        times.set(same, (times.get(same) ?? 0) + 1);
+        const given = find(`${same} ${times.get(same)}`, question);
+        if (!(given instanceof Promise)) return given;
+        missing.push(given);
+        if (isCall) return listed('not yet');
+        return listed(undefined, question.kind === 'load' ? '' : `missing:${missing.length}`);
+      });
+      if (missing.length === 0) return done;
+      await missing[0];
+      // Others may be there at the same time.
+      await Promise.race([Promise.all(missing), new Promise(resolve => setTimeout(resolve))]);
+    }
+  }
+
   async function runAsync(compile) {
     const module = await engine.later();
-    return runAndWait(compile, module).catch(() => crashed);
+    const run = typeof WebAssembly.Suspending === 'function' ? runAndWait : runAgain;
+    return run(compile, module).catch(() => crashed);
   }
 
   return {runSync, runAsync};
