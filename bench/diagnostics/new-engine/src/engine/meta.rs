@@ -63,7 +63,7 @@ impl<'a> Engine<'a> {
         let (_, name) = string(&self.v, a[0], "name")?;
         let given = a.get(if ask == Ask::GetFunction { 2 } else { 1 }).filter(|v| !v.is_unset());
         let of_module = |engine: &mut Self| match given {
-            Some(&module) => engine.module_of(module, Some(function).filter(|_| ask != Ask::GetMixin)).map(Some),
+            Some(&module) => engine.module_of(module, (ask != Ask::GetMixin).then_some(function)).map(Some),
             None => Ok(None),
         };
         // In the order that Dart Sass looks at them, which it warns in.

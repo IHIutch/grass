@@ -2,7 +2,7 @@
 # Runs every test of the engine in Miri, which finds undefined behavior, under
 # both models of what references may do. usage: miri.sh [TEST...]
 # It splits cases/ into parts of eight, which are named by numbers.
-# It is slow, so all.sh leaves it out.
+# It is slow, so all.sh leaves it out. The nightly may be older than our Rust.
 cd "$(dirname "$0")/.." || exit 1
 cargo=$HOME/.cargo/bin/cargo
 # Results of functions such as `sin` are the usual ones, not inexact on purpose.
@@ -10,7 +10,7 @@ flags="-Zmiri-disable-isolation -Zmiri-deterministic-floats"
 export flags MIRIFLAGS=$flags
 tests=("$@")
 # Built once, so that the tests below only run.
-out=$("$cargo" +nightly miri test -q --test engine -- --list) || exit 1
+out=$("$cargo" +nightly miri test -q --ignore-rust-version --test engine -- --list) || exit 1
 rm -rf target/miri-cases; mkdir -p target/miri-cases target/miri-log
 cat cases/*.hrx | awk '/^<===> /{
   split($2, name, "/")
@@ -23,7 +23,7 @@ one() {
   test=$1
   if [[ $1 = [0-9]* ]]; then export CASES=$PWD/target/miri-cases/$1; test=answers_as_dart_sass; fi
   log=target/miri-log/$1$2
-  if "$HOME/.cargo/bin/cargo" +nightly miri test -q --test engine -- --exact "$test" > "$log" 2>&1; then exit 0; fi
+  if "$HOME/.cargo/bin/cargo" +nightly miri test -q --ignore-rust-version --test engine -- --exact "$test" > "$log" 2>&1; then exit 0; fi
   echo "FAILS $1 $2"
   grep -m3 -A6 '^error\|panicked' "$log"
   exit 1

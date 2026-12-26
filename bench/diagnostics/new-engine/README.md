@@ -464,7 +464,8 @@ Every check compares with Dart Sass 1.109.0.
 ## Run it again
 
 Measured on an Apple M1 Pro with macOS 15.6.1. The scripts need macOS for `lockf` and its instruction
-counts. Builds and timings wait for `/tmp/grass-heavy.lock`, so that no two of them run at once. Do
+counts. [rust-toolchain.toml](rust-toolchain.toml) says which Rust everything here takes, and `rustup` fetches it.
+Builds and timings wait for `/tmp/grass-heavy.lock`, so that no two of them run at once. Do
 not run the checks while something is being timed.
 
 ```sh
@@ -473,7 +474,7 @@ gates/all.sh /path/to/bench/real-world/.cache  # sass-spec, projects, tests, Cli
 gates/crash.sh 7 60                            # damaged stylesheets from seed 7 for 60 seconds
 gates/chained-edits.sh                         # after changes to rebuilds only: random edits from a new seed (1 min)
 gates/miri.sh                                  # memory safety; needs nightly Rust (45 min, and 35 more for the tests of rebuilds)
-gates/size.sh                                  # tokens, lines, program and lines that no check runs
+gates/size.sh                                  # tokens, lines, program and lines that no check runs; needs `rustup component add llvm-tools`
 gates/bloat.mjs 7 200                          # 200 changes from seed 7; needs cargo-mutants (5 min)
 ./check.sh && node gates/times.mjs             # the times above (2 min)
 target/release/compare cost --root target/expected   # the instructions above

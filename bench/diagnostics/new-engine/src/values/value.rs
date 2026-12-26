@@ -575,7 +575,7 @@ impl<'a> Values<'a> {
         }
         let (d1, s1) = self.unit_scale(from)?;
         let (d2, s2) = self.unit_scale(to)?;
-        (d1 == d2).then(|| s2 / s1)
+        (d1 == d2).then_some(s2 / s1)
     }
 
     /// Whether two numbers can be compared or added.

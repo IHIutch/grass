@@ -122,8 +122,7 @@ With Bootstrap 5.3.9 on one Apple computer with 10 cores, medians, without profi
 ## Commands
 
 ```bash
-rustup target add wasm32-unknown-unknown --toolchain 1.88.0 # once
-./build.sh                                    # engine.node for this system, and engine.wasm
+./build.sh                                    # engine.node for this system, and engine.wasm; needs `rustup`
 node test/same.mjs DIRECTORY_OF_SASS          # about 2,500 cases with Dart Sass and with this package
 node test/edits.mjs DIRECTORY_OF_SASS         # edits on disk, with compilers that stay
 node test/life.mjs 20                         # programs that end, fail or wait while threads work

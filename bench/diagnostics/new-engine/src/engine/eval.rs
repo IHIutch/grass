@@ -1600,7 +1600,7 @@ impl<'a> Engine<'a> {
         }
         let id = self.callee(Kind::Mixin, &call)?;
         if id & MEMBER != 0 {
-            return self.include_built_in(&call, Some(id & !MEMBER).filter(|_| id != NONE));
+            return self.include_built_in(&call, (id != NONE).then_some(id & !MEMBER));
         }
         if call.content != NONE && !self.ast.callables[id as usize].has_content {
             return self.misfit("Mixin doesn't accept a content block.", call.span, id);

@@ -24,7 +24,9 @@ perl -0777 -e '
   printf "largest: %s\n", join ", ", map { "$_->[1] $_->[0]" } (sort { $b->[0] <=> $a->[0] } @files)[0 .. 5];
 '
 out=target/size; mkdir -p $out
-bin=$(ls -d "$HOME"/.rustup/toolchains/1.97.0-*/lib/rustlib/*/bin) || exit 1
+bin=$(ls "$("$HOME/.cargo/bin/rustc" --print sysroot)"/lib/rustlib/*/bin/llvm-profdata) ||
+  { echo "needs \`rustup component add llvm-tools\` in this folder"; exit 1; }
+bin=$(dirname "$bin")
 {
   "$cargo" build -q --release -p new-engine --example compile && strip -o $out/engine target/release/examples/compile &&
     echo "stripped program: $(stat -f %z $out/engine) bytes"
@@ -32,7 +34,7 @@ bin=$(ls -d "$HOME"/.rustup/toolchains/1.97.0-*/lib/rustlib/*/bin) || exit 1
 (
   export RUSTFLAGS=-Cinstrument-coverage LLVM_PROFILE_FILE=$PWD/$out/%p-%m.profraw
   rm -f $out/*.profraw
-  "$cargo" +1.97.0 build -q --profile spec -p harness --target-dir $out || exit 1
+  "$cargo" build -q --profile spec -p harness --target-dir $out || exit 1
   "$out/spec/compare" spec --root target/sass-spec/spec > /dev/null
   "$out/spec/compare" projects --root target/expected > /dev/null
   "$bin/llvm-profdata" merge -sparse $out/*.profraw -o $out/all.profdata

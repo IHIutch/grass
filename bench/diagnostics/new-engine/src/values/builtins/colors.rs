@@ -614,7 +614,7 @@ pub fn update(e: &mut Values, a: &[V], how: Update) -> R<V> {
     let original = color(e, a[0], "color")?;
     let (mut space, mut alpha) = (None, None);
     let mut channels: Vec<(&str, V)> = Vec::new();
-    for pair in a[1..].chunks_exact(2) {
+    for pair in a[1..].as_chunks::<2>().0 {
         let K::Str(_, name) = pair[0].k() else { unreachable!() };
         match e.text(name) {
             "space" => space = Some(self::space(e, pair[1])),

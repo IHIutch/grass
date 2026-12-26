@@ -251,7 +251,7 @@ command; those that time something or build take the lock that other checks use.
 
 ```bash
 ./setup.sh                                        # sass-spec, the npm packages and the build tools
-../new-engine/package/build.sh                    # the npm package, which is PACKAGE_DIR; needs Rust 1.88
+../new-engine/package/build.sh                    # the npm package, which is PACKAGE_DIR; needs `rustup`
 node js-api/run.mjs PACKAGE_DIR [--failures]      # the score of any package with the API of `sass`
 node cli/run.mjs PROGRAM [ARGUMENT...]            # the situations of the command line, for any program
 node tools/record.mjs && node tools/summarize.mjs # what Vite and webpack call

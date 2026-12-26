@@ -789,7 +789,7 @@ impl<'e, 'a> Extender<'e, 'a> {
 
     /// The same for two type or universal selectors.
     fn unify_names(&mut self, one: u32, two: u32) -> Option<u32> {
-        let either = |a, b, any| if a == b || b == any { Some(a) } else { Some(b).filter(|_| a == any) };
+        let either = |a, b, any| if a == b || b == any { Some(a) } else { (a == any).then_some(b) };
         let ((namespace, name), (other, other_name)) = (self.qualified(one), self.qualified(two));
         let namespace = either(namespace, other, Some("*"))?;
         let name = either(Some(name), Some(other_name), Some("*"))??;

@@ -1,0 +1,7 @@
+# The Rust of the engine, its checks and the package. Grass has its own.
+# Only gates/miri.sh takes another one, nightly.
+[toolchain]
+channel = "1.101.0"
+profile = "minimal"
+components = ["clippy"]
+targets = ["wasm32-unknown-unknown"]

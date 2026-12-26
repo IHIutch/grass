@@ -162,7 +162,7 @@ impl Builder<'_> {
             match self.ast.stmts[i as usize] {
                 Stmt::SetLocal(slot, e) => {
                     let (from, unit) = self.value(e)?;
-                    let i = self.var(slot, Some(unit).filter(|_| self.nested == 0))?;
+                    let i = self.var(slot, (self.nested == 0).then_some(unit))?;
                     let var = &mut self.vars[i];
                     if var.unit != unit {
                         return None;

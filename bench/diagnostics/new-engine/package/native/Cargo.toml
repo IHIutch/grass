@@ -6,7 +6,7 @@
 name = "native"
 version = "0.0.0"
 edition = "2021"
-rust-version = "1.88"
+rust-version = "1.101"
 publish = false
 
 [lib]
@@ -47,3 +47,5 @@ napi-build = "2"
 lto = true
 codegen-units = 1
 strip = true
+# So that no path of the computer that builds it is in the package.
+trim-paths = "all"
