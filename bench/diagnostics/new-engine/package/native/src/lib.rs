@@ -600,10 +600,12 @@ fn run(mut settings: Settings, line: Line, keep: bool) {
     });
 }
 
-/// Lets the allocator look at what it has.
+/// Lets the allocator give back what it doesn't need. It only looks when a block
+/// is freed that is larger than the 32 MB it manages at once. Nobody writes to
+/// this one, so it takes no memory.
 #[napi]
 pub fn tidy() {
-    drop(std::hint::black_box(Vec::<u8>::with_capacity(8 << 20)));
+    drop(std::hint::black_box(Vec::<u8>::with_capacity(64 << 20)));
 }
 
 /// The end of a thread that JavaScript has.

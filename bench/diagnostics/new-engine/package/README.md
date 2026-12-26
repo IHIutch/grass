@@ -39,9 +39,9 @@ With Bootstrap 5.3.9 on one Apple computer with 10 cores, medians, without profi
 | A stylesheet of one rule | 0.07 ms | 24 ms | 0.19 ms |
 | **Vite's dev server**, from writing an edited file until the page has the style | 180 ms | 330 ms | 1,100 ms |
 | Of that after Vite saw the edit | 63 ms | 215 ms | 995 ms |
-| Memory after 1, 10 and 40 whole compiles | 22, 28, 30 MB | 38, 40, 42 MB | 195, 243, 248 MB |
-| Memory of a compiler after 1, 10 and 50 entries with an edit each | 29, 119, 340 MB | 108, 96, 100 MB | 272, 282, 331 MB |
-| After its `dispose()` | 26 MB | 43 MB | 331 MB |
+| Memory after 1, 10 and 40 whole compiles | 23, 24, 21 MB | 38, 40, 42 MB | 195, 243, 248 MB |
+| Memory of a compiler after 1, 10 and 50 entries with an edit each | 29, 105, 200 MB | 108, 96, 100 MB | 272, 282, 331 MB |
+| After its `dispose()` | 33 MB | 43 MB | 331 MB |
 
 - **What is left in Vite is mostly Vite.** It takes about 115 ms to see an edit. Of the 63 ms after that a compile takes
   32, and 26 of them are Vite's own importers, which read and rewrite 90 files each time. The rest works on the CSS.
@@ -60,7 +60,8 @@ With Bootstrap 5.3.9 on one Apple computer with 10 cores, medians, without profi
   for both, and 10 with one session.
 - **A limit of 256 MB**, estimated from the size of the texts and the CSS. Whoever was used least recently goes first.
 - **As many compiles at once as there are cores.** Those that wait for a promise don't count, so they can't block others.
-- **The allocator is mimalloc.** That of macOS makes compiles 20% slower.
+- **The allocator is mimalloc.** That of macOS makes compiles 20% slower. On macOS it is version 2: version 3 keeps its data in
+  two fixed places of each thread, so two addons that contain it overwrite each other, and Node.js crashes.
 
 - **The classes of values are those of `sass-embedded`**, which has the MIT license. The lines that load two other files are
   changed, and one that made `change({alpha: 0.5})` of a color print a deprecation. Where else they differ from `sass`, this
@@ -81,6 +82,7 @@ With Bootstrap 5.3.9 on one Apple computer with 10 cores, medians, without profi
 node test/same.mjs DIRECTORY_OF_SASS          # about 2,500 cases with Dart Sass and with this package
 node test/edits.mjs DIRECTORY_OF_SASS         # edits on disk, with compilers that stay
 node test/life.mjs 20                         # programs that end, fail or wait while threads work
+node test/beside.mjs DIRECTORY_OF_GRASS       # next to another addon with mimalloc, `ihiutch-grass@0.15.0`
 node test/projects.mjs DIRECTORY_OF_SASS CORPUS # the fifteen projects of the engine
 tsc --noEmit --strict --module nodenext --target esnext --typeRoots none test/types.mts
 node ../../parity/js-api/run.mjs "$PWD"       # the tests of the API in sass-spec
