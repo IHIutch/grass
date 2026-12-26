@@ -297,7 +297,7 @@ impl<'a> Values<'a> {
                 let id = self.intern(text);
                 self.text(id).as_bytes()
             }
-            Err(_) => self.strs.bytes(bytes),
+            Err(_) => in_arena(self.grown(std::ptr::NonNull::dangling().as_ptr(), 0, bytes), bytes.len() as u32),
         }
     }
 

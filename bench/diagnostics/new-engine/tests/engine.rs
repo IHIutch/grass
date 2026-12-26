@@ -1291,25 +1291,57 @@ fn edited_as(compressed: bool, files: &[(&str, &str)], new: &[(&str, Option<&str
     [whole[1], whole[0]]
 }
 
+/// The files of several tests.
+const MODULES: &[(&str, &str)] = &[
+    (
+        "a.scss",
+        "@use 'b' with ($size: 3px);\n@use 'c';\n@use 'b' as other;\n.x {\n  width: b.$size;\n  @extend %p;\n}\n\
+         .y { @include c.m; }\n.last { a: b.double(2px); }\n",
+    ),
+    (
+        "_b.scss",
+        "$size: 1px !default;\n$twice: $size * 2;\n@function double($x) {\n  @return $x * 2 + $twice;\n}\n%p {\n  \
+         color: red;\n}\n.b {\n  height: $twice; /* same line */\n}\n",
+    ),
+    (
+        "_c.scss",
+        "@use 'b';\n@use 'sass:map';\n$all: (a: 1, b: b.$size);\n@mixin m($k: b) {\n  z: map.get($all, $k);\n}\n\
+         @each $k, $v in $all {\n  .c-#{$k} {\n    v: $v;\n    w: b.double($v);\n  }\n}\n",
+    ),
+];
+
+const OLD: &[(&str, &str)] = &[
+    (
+        "a.scss",
+        "$a: 1px;\n@import 'b';\n.x { a: $a; b: $b; }\n$a: 9px;\n.y { a: $a; c: twice($a); }\n@import 'c';\n.z { \
+         @extend .b; }\n",
+    ),
+    (
+        "_b.scss",
+        "$b: $a + 1 !default;\n@function twice($x) {\n  @warn 'twice';\n  @return $x*2/1;\n}\n.b { a: twice($b); }\n\
+         @media (width > $a) {\n  .m { a: b }\n  .n { @extend .m; }\n}\n",
+    ),
+    (
+        "_c.scss",
+        "@if $a == 9px {\n  .nine { d: $b; }\n}\n@mixin m { e: 1 }\n.c { @include m; }\n@mixin m { e: 2 }\n.d { @include m }",
+    ),
+];
+
+const BLOCKS: &[(&str, &str)] = &[
+    (
+        "a.scss",
+        "@use 'sass:meta';\n@use 'm';\n@use 'n' as *;\n.a { @import 'i'; }\n.b { @include meta.load-css('l'); }\n\
+         .c { @include m.pass { d: m.$x; } }\n.d { e: abs(-1); f: m.f(); }\n@media print { .e { @include m.pass { @extend .n; } } }\n",
+    ),
+    ("_i.scss", "$i: 1;\n.i { j: $i; }\n@import 'k';\n"),
+    ("_k.scss", "/* k */\n.k { l: $i }"),
+    ("_l.scss", "@use 'm';\n@import 'o.css';\n.l { m: m.$x }\n"),
+    ("_m.scss", "$x: 1;\n@mixin pass { $x: 5 !global; g: $x; @content; }\n@function f() { @return $x; }\n"),
+    ("_n.scss", "@function abs($x) { @return 'mine' $x; }\n@media print { .n { o: p } }\n"),
+];
+
 #[test]
-fn compiles_again_after_an_edit() {
-    let modules: &[(&str, &str)] = &[
-        (
-            "a.scss",
-            "@use 'b' with ($size: 3px);\n@use 'c';\n@use 'b' as other;\n.x {\n  width: b.$size;\n  @extend %p;\n}\n\
-             .y { @include c.m; }\n.last { a: b.double(2px); }\n",
-        ),
-        (
-            "_b.scss",
-            "$size: 1px !default;\n$twice: $size * 2;\n@function double($x) {\n  @return $x * 2 + $twice;\n}\n%p {\n  \
-             color: red;\n}\n.b {\n  height: $twice; /* same line */\n}\n",
-        ),
-        (
-            "_c.scss",
-            "@use 'b';\n@use 'sass:map';\n$all: (a: 1, b: b.$size);\n@mixin m($k: b) {\n  z: map.get($all, $k);\n}\n\
-             @each $k, $v in $all {\n  .c-#{$k} {\n    v: $v;\n    w: b.double($v);\n  }\n}\n",
-        ),
-    ];
+fn compiles_modules_again() {
     for (file, from, to) in [
         ("a.scss", "width: b.$size", "width: b.$size + 1"),
         ("a.scss", "@extend %p;", ""),
@@ -1324,6 +1356,14 @@ fn compiles_again_after_an_edit() {
         ("_c.scss", "a: 1", "a: 4px"),
         ("_c.scss", "z: map", "zz: map"),
         ("_c.scss", ".c-#{$k}", ".d-#{$k}"),
+    ] {
+        assert_eq!(edits(MODULES, file, from, to), [None; 2], "{from} {to}");
+    }
+}
+
+#[test]
+fn compiles_other_names_and_loads_again() {
+    for (file, from, to) in [
         // Names that are new, gone or something else.
         ("_b.scss", "$twice: $size * 2;", "$twice: $size * 2; $new: 1;"),
         ("_b.scss", "@function double($x) {", "@mixin m { a: b }\n@function double($x) {"),
@@ -1337,24 +1377,12 @@ fn compiles_again_after_an_edit() {
         // A module that prints nothing, and one that does after all.
         ("_c.scss", "@each $k, $v in $all {\n  .c-#{$k} {\n    v: $v;\n    w: b.double($v);\n  }\n}\n", ""),
     ] {
-        assert_eq!(edits(modules, file, from, to), [None; 2], "{from} {to}");
+        assert_eq!(edits(MODULES, file, from, to), [None; 2], "{from} {to}");
     }
-    let old: &[(&str, &str)] = &[
-        (
-            "a.scss",
-            "$a: 1px;\n@import 'b';\n.x { a: $a; b: $b; }\n$a: 9px;\n.y { a: $a; c: twice($a); }\n@import 'c';\n.z { \
-             @extend .b; }\n",
-        ),
-        (
-            "_b.scss",
-            "$b: $a + 1 !default;\n@function twice($x) {\n  @warn 'twice';\n  @return $x*2/1;\n}\n.b { a: twice($b); }\n\
-             @media (width > $a) {\n  .m { a: b }\n  .n { @extend .m; }\n}\n",
-        ),
-        (
-            "_c.scss",
-            "@if $a == 9px {\n  .nine { d: $b; }\n}\n@mixin m { e: 1 }\n.c { @include m; }\n@mixin m { e: 2 }\n.d { @include m }",
-        ),
-    ];
+}
+
+#[test]
+fn compiles_imports_again() {
     for (file, from, to) in [
         ("a.scss", "$a: 1px", "$a: 2px"),
         ("a.scss", "$a: 9px", "$a: 8px"),
@@ -1372,25 +1400,35 @@ fn compiles_again_after_an_edit() {
         ("_b.scss", "$b: $a", "@import 'x.css';\n$b: $a"),
         ("_b.scss", ".b {", "/* c */ .b {"),
     ] {
-        assert_eq!(edits(old, file, from, to), [None; 2], "{from} {to}");
+        assert_eq!(edits(OLD, file, from, to), [None; 2], "{from} {to}");
     }
+    // These start from nothing, and still give the same.
+    edits(OLD, "_b.scss", "twice($x)", "abs($x)");
+}
+
+#[test]
+fn compiles_again_after_an_error() {
     // An error starts from nothing, but the edit after it does not.
     for (files, file, from, to) in [
-        (old, "_c.scss", ".c {", ".c "),
-        (old, "_c.scss", "e: 2", "e: 2; @error 'no';"),
-        (old, "_c.scss", ".c {", ".c#{'%%'} {"),
-        (old, "_b.scss", "twice($x)", "other($x) { @return 1 } @function twice()"),
-        (modules, "_b.scss", "$twice: $size * 2;", ""),
-        (modules, "_c.scss", "@use 'b';", "@use 'none';"),
-        (modules, "_c.scss", "@use 'b';", ""),
-        (modules, "a.scss", "@extend %p", "@extend %q"),
-        (modules, "a.scss", "$size: 3px", "$none: 3px"),
+        (OLD, "_c.scss", ".c {", ".c "),
+        (OLD, "_c.scss", "e: 2", "e: 2; @error 'no';"),
+        (OLD, "_c.scss", ".c {", ".c#{'%%'} {"),
+        (OLD, "_b.scss", "twice($x)", "other($x) { @return 1 } @function twice()"),
+        (MODULES, "_b.scss", "$twice: $size * 2;", ""),
+        (MODULES, "_c.scss", "@use 'b';", "@use 'none';"),
+        (MODULES, "_c.scss", "@use 'b';", ""),
+        (MODULES, "a.scss", "@extend %p", "@extend %q"),
+        (MODULES, "a.scss", "$size: 3px", "$none: 3px"),
     ] {
         assert_eq!(edits(files, file, from, to), [Some("an error"), None], "{from} {to}");
     }
+}
+
+#[test]
+fn compiles_again_when_files_come_and_go() {
     // Files that come and go.
-    assert_eq!(edited(modules, &[("_b.scss", None)]), [Some("an error"), None]);
-    assert_eq!(edited(modules, &[("b.scss", Some("a { b: c }"))]), [Some("an error"), None]);
+    assert_eq!(edited(MODULES, &[("_b.scss", None)]), [Some("an error"), None]);
+    assert_eq!(edited(MODULES, &[("b.scss", Some("a { b: c }"))]), [Some("an error"), None]);
     let more: &[(&str, &str)] = &[
         ("a.scss", "@use 'x/b';\n@import 'c';\nd { e: b.$a }"),
         ("x/_index.scss", ""),
@@ -1400,6 +1438,10 @@ fn compiles_again_after_an_edit() {
     for new in [("x/_b.scss", "$a: 2;\nb { c: $a }"), ("_c.import.scss", "i { j: k }"), ("unused.scss", "l { m: n }")] {
         assert_eq!(edited(more, &[(new.0, Some(new.1))]), [None; 2], "{new:?}");
     }
+}
+
+#[test]
+fn compiles_assignments_to_other_modules_again() {
     // Assignments to a variable of another module.
     let star: &[(&str, &str)] = &[
         (
@@ -1419,20 +1461,10 @@ fn compiles_again_after_an_edit() {
     ] {
         assert_eq!(edits(star, file, from, to), [None; 2], "{from} {to}");
     }
-    // What a block loads, what is passed to a mixin, and what hides a built-in
-    // function.
-    let blocks: &[(&str, &str)] = &[
-        (
-            "a.scss",
-            "@use 'sass:meta';\n@use 'm';\n@use 'n' as *;\n.a { @import 'i'; }\n.b { @include meta.load-css('l'); }\n\
-             .c { @include m.pass { d: m.$x; } }\n.d { e: abs(-1); f: m.f(); }\n@media print { .e { @include m.pass { @extend .n; } } }\n",
-        ),
-        ("_i.scss", "$i: 1;\n.i { j: $i; }\n@import 'k';\n"),
-        ("_k.scss", "/* k */\n.k { l: $i }"),
-        ("_l.scss", "@use 'm';\n@import 'o.css';\n.l { m: m.$x }\n"),
-        ("_m.scss", "$x: 1;\n@mixin pass { $x: 5 !global; g: $x; @content; }\n@function f() { @return $x; }\n"),
-        ("_n.scss", "@function abs($x) { @return 'mine' $x; }\n@media print { .n { o: p } }\n"),
-    ];
+}
+
+#[test]
+fn compiles_what_blocks_load_again() {
     for (file, from, to) in [
         ("_i.scss", "$i: 1", "$i: 2"),
         ("_i.scss", "@import 'k';\n", ""),
@@ -1449,20 +1481,28 @@ fn compiles_again_after_an_edit() {
         ("a.scss", "d: m.$x;", "d: m.$x; @at-root .dd { a: b }"),
         ("a.scss", "@use 'sass:meta';", "\u{feff}@use 'sass:meta';"),
     ] {
-        assert_eq!(edits(blocks, file, from, to), [None; 2], "{from} {to}");
+        assert_eq!(edits(BLOCKS, file, from, to), [None; 2], "{from} {to}");
     }
+}
+
+#[test]
+fn compiles_other_files_in_blocks_again() {
     for (file, from, to) in [("_m.scss", "$x: 1;", "@use 'a';\n$x: 1;"), ("_k.scss", ".k {", "@import 'i'; .k {")] {
-        assert_eq!(edits(blocks, file, from, to), [Some("an error"), None], "{from} {to}");
+        assert_eq!(edits(BLOCKS, file, from, to), [Some("an error"), None], "{from} {to}");
     }
     for file in ["_i.scss", "_k.scss", "_l.scss", "_n.scss"] {
         for text in ["", "\n", "// a", ".x { y: z }"] {
-            let whole = edited(blocks, &[(file, Some(text))]);
+            let whole = edited(BLOCKS, &[(file, Some(text))]);
             assert_eq!(whole[1], None, "{file} {text}");
         }
     }
     let two =
         [("_m.scss", Some("$x: 7;\n@mixin pass { @content; }\n@function f() { @return 1; }")), ("_k.scss", Some(""))];
-    assert_eq!(edited(blocks, &two), [None; 2]);
+    assert_eq!(edited(BLOCKS, &two), [None; 2]);
+}
+
+#[test]
+fn compiles_what_modules_forward_again() {
     // What a module passes on to others, and extends of several modules.
     let chain: &[(&str, &str)] = &[
         (
@@ -1506,6 +1546,10 @@ fn compiles_again_after_an_edit() {
     ] {
         assert_eq!(edits(chain, file, from, to)[1], None, "{from} {to}");
     }
+}
+
+#[test]
+fn compiles_the_indented_syntax_again() {
     let indented: &[(&str, &str)] = &[
         (
             "a.sass",
@@ -1524,6 +1568,4 @@ fn compiles_again_after_an_edit() {
     ] {
         assert_eq!(edits(indented, file, from, to), [None; 2], "{from} {to}");
     }
-    // These start from nothing, and still give the same.
-    edits(old, "_b.scss", "twice($x)", "abs($x)");
 }
