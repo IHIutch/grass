@@ -15,9 +15,13 @@
 //! | 11 | operation in one | operator, left, right |
 //! | 12, 13, 14 | function, mixin, module | its place in the references of the compile |
 
+#[cfg(target_arch = "wasm32")]
+pub use crate::wasm::{Null, Part, Part as Either3};
+#[cfg(not(target_arch = "wasm32"))]
 use napi::bindgen_prelude::{Either3, Null};
 use new_engine::host::{Arguments, Color, ColorSpace, Number, Reference, Referent, Separator, Value};
 
+#[cfg(not(target_arch = "wasm32"))]
 pub type Part = Either3<f64, String, Null>;
 
 const SEPARATORS: [Separator; 4] = [Separator::Comma, Separator::Space, Separator::Slash, Separator::Undecided];

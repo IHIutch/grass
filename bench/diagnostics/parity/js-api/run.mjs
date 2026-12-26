@@ -62,7 +62,7 @@ const runNext = async () => {
     const out = path.join(dir, file.replaceAll('/', '~') + '.jsonl');
     const child = spawn(
       process.execPath,
-      ['--no-experimental-strip-types', path.join(here, 'worker.cjs'), suite, sass, file, out],
+      [...process.execArgv, '--no-experimental-strip-types', path.join(here, 'worker.cjs'), suite, sass, file, out],
       {stdio: ['ignore', 'pipe', 'pipe']},
     );
     let printed = '';

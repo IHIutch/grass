@@ -1,5 +1,5 @@
 // The deprecations of Dart Sass 1.109.0, and the options that choose some.
-const {inspect} = require('node:util');
+const platform = require('./platform.cjs');
 
 class Version {
   constructor(major, minor, patch) {
@@ -71,7 +71,7 @@ Object.defineProperty(deprecations, 'dartSass2', {value: dartSass2});
 function choose(chosen, warn) {
   return (Array.isArray(chosen) ? chosen : chosen == null ? [] : [chosen]).flatMap(one => {
     const id = typeof one === 'string' ? one : one?.id;
-    if (id === undefined) warn(`Unknown deprecation value "${inspect(one)}".`);
+    if (id === undefined) warn(`Unknown deprecation value "${platform.show(one)}".`);
     else if (!Object.hasOwn(deprecations, id) || id === 'dartSass2') warn(`Invalid deprecation "${id}".`);
     else return [id];
     return [];

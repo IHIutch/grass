@@ -1,32 +1,37 @@
-//! Compiles for JavaScript. Each runs on a thread of its own, which ends with it
-//! or stays as a session that remembers what the last compile did. Everything
-//! that JavaScript decides is a question to it: the thread sends the question and
-//! waits for the answer, which may come at any time. So promises need nothing from
-//! the engine.
+//! Compiles for JavaScript. Everything that JavaScript decides is a question to it.
+//! How questions and answers get there is the only difference between the addon for
+//! Node.js (node.rs) and WebAssembly (wasm.rs).
 
 mod disk;
+#[cfg(not(target_arch = "wasm32"))]
+mod node;
 mod values;
+#[cfg(target_arch = "wasm32")]
+mod wasm;
 
 use disk::Disk;
-use napi::bindgen_prelude::*;
-use napi::threadsafe_function::{ThreadsafeFunction, ThreadsafeFunctionCallMode};
-use napi_derive::napi;
 use new_engine::host::{self, Context, Importer, Loaded, Reference, Syntax, Value};
 use new_engine::{Failure, FileTree, Kind, Message, Messages, Options, Output, Spot, Style, Work, compile, watch};
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::{Receiver, Sender, channel};
 use values::{Part, Reader, Writer};
 
-type Answered<T> = std::result::Result<T, String>;
+type Answered<T> = Result<T, String>;
 
-#[cfg(not(feature = "system"))]
-#[global_allocator]
-static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
+/// Makes structs that JavaScript sees as objects.
+macro_rules! objects {
+    ($($(#[$more:meta])* pub struct $name:ident $fields:tt)*) => {$(
+        #[cfg_attr(not(target_arch = "wasm32"), napi_derive::napi(object))]
+        #[cfg_attr(target_arch = "wasm32", derive(serde::Serialize, serde::Deserialize))]
+        #[cfg_attr(target_arch = "wasm32", serde(rename_all = "camelCase"))]
+        $(#[$more])*
+        pub struct $name $fields
+    )*};
+}
 
+objects! {
 /// Everything that stays the same as long as a session lives.
-#[napi(object)]
 pub struct Settings {
     /// The path of the entry if it is a file, or else its URL, which may be empty.
     pub file: Option<String>,
@@ -52,7 +57,6 @@ pub struct Settings {
 }
 
 /// How to find modules.
-#[napi(object)]
 #[derive(Clone)]
 pub struct Way {
     /// `importer`, `finder`, `disk` or `nothing`.
@@ -63,14 +67,12 @@ pub struct Way {
     pub directory: Option<String>,
 }
 
-#[napi(object)]
 pub struct Point {
     pub offset: u32,
     pub line: u32,
     pub column: u32,
 }
 
-#[napi(object)]
 pub struct Place {
     pub url: Option<String>,
     pub start: Point,
@@ -79,7 +81,6 @@ pub struct Place {
     pub context: String,
 }
 
-#[napi(object)]
 pub struct Said {
     pub debug: bool,
     pub deprecation: Option<String>,
@@ -91,7 +92,6 @@ pub struct Said {
 }
 
 /// What an importer or a function has to answer.
-#[napi(object)]
 #[derive(Default)]
 pub struct Question {
     /// `canonicalize`, `findFileUrl`, `load` or `call`.
@@ -106,7 +106,6 @@ pub struct Question {
 }
 
 /// The result of a compile.
-#[napi(object)]
 #[derive(Default)]
 pub struct Done {
     /// None if there was an error.
@@ -130,19 +129,22 @@ pub struct Done {
     pub statements: u32,
     pub ran: u32,
 }
-
-type Event = Either<Question, Done>;
-type Tell = ThreadsafeFunction<Event, (), Event, Status, false, true>;
-
-/// What JavaScript says.
-enum Word {
-    /// Compile this, or the file again if there is no text.
-    Start(Option<String>, Syntax),
-    Answer(Answer),
 }
 
+/// The way to JavaScript.
+trait Line {
+    /// Waits for the next text to compile, which is that of the file if there is
+    /// none here. None if there is nothing more to do.
+    fn next(&self) -> Option<(Option<String>, Syntax)>;
+    fn ask(&self, question: Question) -> Answered<Answer>;
+    fn finish(&self, done: Done);
+}
+
+/// An answer as JavaScript gives it: an error, or else what `Answer` has.
+type Given =
+    (Option<String>, Option<String>, Option<String>, Option<String>, Option<bool>, Option<Vec<Part>>, Option<bool>);
+
 struct Answer {
-    error: Option<String>,
     /// The URL or the text, if there is one.
     found: Option<String>,
     syntax: Syntax,
@@ -156,6 +158,14 @@ struct Answer {
     values: Option<Vec<Part>>,
 }
 
+impl Answer {
+    fn new((error, found, language, source_map_url, looked, values, exact): Given) -> Answered<Self> {
+        let (looked, exact) = (looked == Some(true), exact == Some(true));
+        let syntax = syntax(language.as_deref());
+        error.map_or(Ok(Answer { found, syntax, source_map_url, looked, exact, values }), Err)
+    }
+}
+
 fn syntax(name: Option<&str>) -> Syntax {
     match name {
         Some("indented" | "sass") => Syntax::Sass,
@@ -164,56 +174,9 @@ fn syntax(name: Option<&str>) -> Syntax {
     }
 }
 
-enum Out {
-    /// To the event loop, or to `wait` while JavaScript stands still.
-    Later(Tell),
-    Now(Sender<Event>),
-}
-
-/// The end of the thread that talks to JavaScript.
-struct Line {
-    out: Out,
-    words: Receiver<Word>,
-    /// Whether JavaScript waits for the result of a compile.
-    owes: Cell<bool>,
-}
-
-impl Line {
-    fn tell(&self, event: Event) {
-        match &self.out {
-            Out::Later(tell) => _ = tell.call(event, ThreadsafeFunctionCallMode::NonBlocking),
-            Out::Now(out) => _ = out.send(event),
-        }
-    }
-
-    fn ask(&self, question: Question) -> Answered<Answer> {
-        self.tell(Either::A(question));
-        match self.words.recv() {
-            Ok(Word::Answer(Answer { error: Some(error), .. })) => Err(error),
-            Ok(Word::Answer(answer)) => Ok(answer),
-            _ => Err("The compile was given up.".to_owned()),
-        }
-    }
-
-    fn finish(&self, done: Done) {
-        self.owes.set(false);
-        self.tell(Either::B(done));
-    }
-}
-
-impl Drop for Line {
-    /// After a bug in the engine.
-    fn drop(&mut self) {
-        if self.owes.get() {
-            let failed = Some("The compiler crashed.".to_owned());
-            self.finish(Done { failed, crashed: true, ..Done::default() });
-        }
-    }
-}
-
-/// What all importers of a thread share.
+/// What all importers of a compile share.
 struct Shared {
-    line: Line,
+    line: Box<dyn Line>,
     disk: Disk,
     /// The entry, which its importer loads.
     url: String,
@@ -426,13 +389,7 @@ fn said(mut message: Message, shared: &Shared, style: &Style, drawn: bool) -> Sa
 }
 
 /// What JavaScript gets for a result.
-fn done(
-    result: std::result::Result<Output, Failure>,
-    work: Work,
-    settings: &Settings,
-    shared: &Shared,
-    style: &Style,
-) -> Done {
+fn done(result: Result<Output, Failure>, work: Work, settings: &Settings, shared: &Shared, style: &Style) -> Done {
     let all = |messages: Vec<Message>| messages.into_iter().map(|m| said(m, shared, style, settings.drawn)).collect();
     let mut done = match result {
         Ok(mut output) => {
@@ -506,7 +463,7 @@ fn with_output(output: Output, settings: &Settings, shared: &Shared) -> Done {
 }
 
 /// Compiles for as long as JavaScript wants, or once if there is no session.
-fn run(mut settings: Settings, line: Line, keep: bool) {
+fn run(mut settings: Settings, line: Box<dyn Line>, keep: bool) {
     let disk = Disk::default();
     let file = settings.file.take().map(PathBuf::from);
     let path = file.as_ref().map(|file| disk.canonical(file));
@@ -531,8 +488,7 @@ fn run(mut settings: Settings, line: Line, keep: bool) {
     };
     // Waits for the next compile, and reads what does not come from JavaScript.
     let next = || loop {
-        let Ok(Word::Start(text, syntax)) = shared.line.words.recv() else { return false };
-        shared.line.owes.set(true);
+        let Some((text, syntax)) = shared.line.next() else { return false };
         shared.disk.forget();
         shared.size.set(0);
         shared.references.borrow_mut().clear();
@@ -598,85 +554,4 @@ fn run(mut settings: Settings, line: Line, keep: bool) {
         tell(result, work);
         next().then(Vec::new)
     });
-}
-
-/// Lets the allocator give back what it doesn't need. It only looks when a block
-/// is freed that is larger than the 32 MB it manages at once. Nobody writes to
-/// this one, so it takes no memory.
-#[napi]
-pub fn tidy() {
-    drop(std::hint::black_box(Vec::<u8>::with_capacity(64 << 20)));
-}
-
-/// The end of a thread that JavaScript has.
-#[napi]
-pub struct Thread {
-    words: Option<Sender<Word>>,
-    events: Option<Receiver<Event>>,
-}
-
-#[napi]
-impl Thread {
-    /// `keep` makes a session. Without `tell`, someone has to call `wait` for
-    /// each event.
-    #[napi(constructor)]
-    pub fn new(settings: Settings, keep: bool, tell: Option<Function<Event, ()>>) -> Result<Self> {
-        let (sender, words) = channel();
-        let (out, events) = match tell {
-            Some(tell) => {
-                // Weak, so that it alone doesn't keep the program alive.
-                let tell = tell.build_threadsafe_function().callee_handled::<false>().weak::<true>().build()?;
-                (Out::Later(tell), None)
-            }
-            None => {
-                let (sender, events) = channel();
-                (Out::Now(sender), Some(events))
-            }
-        };
-        let work = move || run(settings, Line { out, words, owes: Cell::new(false) }, keep);
-        // The system gives a thread only the part of its stack that it uses.
-        std::thread::Builder::new().name("sass".to_owned()).stack_size(64 << 20).spawn(work)?;
-        Ok(Thread { words: Some(sender), events })
-    }
-
-    fn say(&self, word: Word) {
-        if let Some(words) = &self.words {
-            // A thread that is gone said so.
-            let _ = words.send(word);
-        }
-    }
-
-    /// Compiles a text, or without one the file.
-    #[napi]
-    pub fn start(&self, text: Option<String>, language: Option<String>) {
-        self.say(Word::Start(text, syntax(language.as_deref())));
-    }
-
-    #[napi]
-    pub fn answer(
-        &self,
-        error: Option<String>,
-        found: Option<String>,
-        language: Option<String>,
-        source_map_url: Option<String>,
-        looked: Option<bool>,
-        values: Option<Vec<Part>>,
-        exact: Option<bool>,
-    ) {
-        let (looked, exact) = (looked == Some(true), exact == Some(true));
-        let syntax = syntax(language.as_deref());
-        self.say(Word::Answer(Answer { error, found, syntax, source_map_url, looked, exact, values }));
-    }
-
-    #[napi]
-    pub fn wait(&self) -> Result<Event> {
-        let events = self.events.as_ref().ok_or_else(|| Error::from_reason("events go to a function"))?;
-        events.recv().map_err(|_| Error::from_reason("The compiler crashed."))
-    }
-
-    /// Ends the thread once it has nothing to do, which frees what it kept.
-    #[napi]
-    pub fn close(&mut self) {
-        self.words = None;
-    }
 }

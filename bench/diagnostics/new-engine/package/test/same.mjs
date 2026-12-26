@@ -1,5 +1,6 @@
 // Does the same with Dart Sass and with this package, and shows what differs:
 //   node test/same.mjs DIRECTORY_OF_SASS [PACKAGE]
+// The package can be wasm.cjs next to this file.
 import {createRequire} from 'node:module';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -42,11 +43,19 @@ async function look(run, sass) {
   return {result: JSON.parse(JSON.stringify(result) ?? 'null'), printed: printed.join('')};
 }
 
-const count = {same: 0, known: 0, other: 0};
+/** Whether it says that it has no files, or just finds none, as WebAssembly must. */
+const isWasm = ours.endsWith('wasm.cjs');
+const lacksDisk = ({result}) => isWasm && /only available in Node\.js|without a filesystem|find stylesheet/.test(result?.error);
+
+const count = {same: 0, known: 0, disk: 0, other: 0};
 for (const {name, run} of cases(directory)) {
   const [theirs, mine] = [await look(run, packages[0]), await look(run, packages[1])];
   if (isDeepStrictEqual(theirs, mine)) {
     count.same++;
+    continue;
+  }
+  if (lacksDisk(mine)) {
+    count.disk++;
     continue;
   }
   const reason = known.find(([pattern]) => new RegExp(pattern).test(name.replaceAll(directory, '')))?.[1];

@@ -1,7 +1,8 @@
 // Errors and warnings as JavaScript sees them.
 const {deprecations} = require('./deprecations.cjs');
+const platform = require('./platform.cjs');
 
-const spanOf = span => span && {...span, url: span.url ? new URL(span.url) : null};
+const spanOf = span => (span ? {...span, url: span.url ? new URL(span.url) : null} : undefined);
 
 /** What is wrong with a stylesheet. */
 class Exception extends Error {
@@ -29,19 +30,18 @@ class Exception extends Error {
 }
 
 const Logger = {silent: {warn() {}, debug() {}}};
-const print = text => process.stderr.write(`${text}\n`);
 
 /** Passes on what a compile said. Without a function for it, it is printed. */
 function say(said, logger) {
   for (const {debug, deprecation, message, text, span, stack} of said) {
     if (debug) {
       if (logger?.debug) logger.debug(message, {span: spanOf(span)});
-      else print(text);
+      else platform.print(text);
     } else if (logger?.warn) {
-      const type = {deprecation: deprecation !== undefined, deprecationType: deprecations[deprecation] ?? null};
+      const type = {deprecation: deprecation != null, deprecationType: deprecations[deprecation] ?? null};
       logger.warn(message, {...type, span: spanOf(span), stack: stack ?? 'null'});
     } else {
-      print(text);
+      platform.print(text);
     }
   }
 }

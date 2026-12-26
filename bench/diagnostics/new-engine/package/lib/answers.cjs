@@ -1,6 +1,6 @@
 // What importers and functions answer to the questions of a compile.
 const {syntaxOf} = require('./options.cjs');
-const {NodePackageImporter, findInPackages} = require('./packages.cjs');
+const platform = require('./platform.cjs');
 
 // Only a function needs the classes of values, which take time to load.
 let loaded;
@@ -102,7 +102,7 @@ function findPackage(importer, question, answer) {
     return question.containing;
   };
   try {
-    const {url, isExact} = findInPackages(importer, question, from);
+    const {url, isExact} = platform.findInPackages(importer, question, from);
     answer(undefined, url, undefined, undefined, looked, undefined, isExact);
   } catch (error) {
     answer(describe(error, false), undefined, undefined, undefined, looked);
@@ -113,7 +113,7 @@ function findPackage(importer, question, answer) {
 function ask(compile, question, answer) {
   if (question.kind === 'call') return call(compile, question, answer);
   const importer = compile.importers[question.number];
-  if (importer instanceof NodePackageImporter) return findPackage(importer, question, answer);
+  if (importer instanceof platform.NodePackageImporter) return findPackage(importer, question, answer);
   let looked = false;
   const fail = (error, isRejected) => answer(noted(compile, error, isRejected), undefined, undefined, undefined, looked);
   const finish = result => {
@@ -136,7 +136,7 @@ function ask(compile, question, answer) {
         fromImport: question.fromImport,
         get containingUrl() {
           looked = true;
-          return containing === undefined ? null : new URL(containing);
+          return containing == null ? null : new URL(containing);
         },
       });
     }

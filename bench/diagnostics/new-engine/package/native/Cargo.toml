@@ -1,4 +1,5 @@
-# The half of the package that is an addon for Node.js. See ../README.md.
+# The half of the package that is an addon for Node.js, or WebAssembly for other
+# places. See ../README.md.
 [workspace]
 
 [package]
@@ -17,10 +18,17 @@ system = []
 
 [dependencies]
 new-engine = { path = "../.." }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+serde = { version = "1", features = ["derive"] }
+# Reads numbers as JavaScript wrote them, to the last digit.
+serde_json = { version = "1", features = ["float_roundtrip"] }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 napi = { version = "3.17.0", features = ["napi8"] }
 napi-derive = "3.8.0"
 
-[target.'cfg(not(any(target_os = "linux", target_vendor = "apple")))'.dependencies]
+[target.'cfg(not(any(target_os = "linux", target_vendor = "apple", target_arch = "wasm32")))'.dependencies]
 mimalloc = { version = "0.1", default-features = false }
 
 # Version 3 keeps its data in fixed places of each thread there, so two addons that
