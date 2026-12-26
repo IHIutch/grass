@@ -14,7 +14,7 @@ use napi_derive::napi;
 use new_engine::host::{self, Context, Importer, Loaded, Reference, Syntax, Value};
 use new_engine::{Failure, FileTree, Kind, Message, Messages, Options, Output, Spot, Style, Work, compile, watch};
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use values::{Part, Reader, Writer};
@@ -224,6 +224,11 @@ struct Shared {
     /// What the stack of a message calls a file if a stylesheet loaded it by a URL
     /// with another scheme, such as `pkg:`, and the length of the path there.
     names: RefCell<HashMap<String, (usize, String)>>,
+    /// The importers that looked at the containing URL when they were asked last for
+    /// a URL: this, whether an `@import` loads it, and their numbers.
+    looked: RefCell<HashSet<(String, bool, u32)>>,
+    /// The number of the importer of the entry, which only gets relative URLs.
+    entry_importer: u32,
     /// The functions, mixins and modules that JavaScript got in this compile.
     references: RefCell<Vec<Reference>>,
 }
@@ -246,8 +251,16 @@ impl Remote<'_> {
         });
         self.shared.disk.forget();
         // An error could come from what the importer read there.
-        if answer.as_ref().map_or(true, |answer| answer.looked) {
-            context.map(Context::containing_url);
+        let looked = answer.as_ref().map_or(true, |answer| answer.looked);
+        if let Some(context) = context {
+            let question = || (url.to_owned(), context.from_import, self.number);
+            let mut all = self.shared.looked.borrow_mut();
+            // Without a containing URL there was nothing to see.
+            if looked && context.containing_url().is_some() {
+                all.insert(question());
+            } else if !all.is_empty() {
+                all.remove(&question());
+            }
         }
         answer
     }
@@ -267,9 +280,17 @@ fn split(url: &str) -> (&str, &str) {
 }
 
 impl Remote<'_> {
-    /// Keeps the shortest URL of a file for messages, with its real name.
-    fn name(&self, url: &str, found: &str) {
-        if matches!(disk::scheme(url), None | Some("file")) || disk::scheme(url) == disk::scheme(found) {
+    /// Keeps the shortest URL of a file for messages, with its real name. Dart Sass
+    /// takes only URLs that mean the same everywhere: they are not relative, and no
+    /// importer that was asked looked at the containing URL. The engine doesn't say
+    /// what was relative, but such a URL has the scheme of the file that it leads to.
+    fn name(&self, url: &str, import: bool, found: &str) {
+        let is_relative = matches!(disk::scheme(url), None | Some("file")) || disk::scheme(url) == disk::scheme(found);
+        if is_relative || self.number == self.shared.entry_importer {
+            return;
+        }
+        let looked = self.shared.looked.borrow();
+        if !looked.is_empty() && (0..=self.number).any(|number| looked.contains(&(url.to_owned(), import, number))) {
             return;
         }
         let ((start, path), (_, real)) = (split(url), split(found));
@@ -310,7 +331,7 @@ impl Remote<'_> {
 impl Importer for Remote<'_> {
     fn canonicalize(&self, url: &str, context: &Context) -> Answered<Option<String>> {
         let found = self.find(url, context)?;
-        found.iter().for_each(|found| self.name(url, found));
+        found.iter().for_each(|found| self.name(url, context.from_import, found));
         Ok(found)
     }
 
@@ -495,6 +516,7 @@ fn run(mut settings: Settings, line: Line, keep: bool) {
     let texts = settings.include_sources.then(Default::default);
     let entry = RefCell::new((String::new(), Syntax::Scss));
     let url = settings.url.clone();
+    let entry_importer = settings.importers.len() as u32 - 1;
     let shared = Shared {
         line,
         disk,
@@ -503,6 +525,8 @@ fn run(mut settings: Settings, line: Line, keep: bool) {
         texts,
         size: Cell::new(0),
         names: Default::default(),
+        looked: Default::default(),
+        entry_importer,
         references: Default::default(),
     };
     // Waits for the next compile, and reads what does not come from JavaScript.
@@ -513,6 +537,7 @@ fn run(mut settings: Settings, line: Line, keep: bool) {
         shared.size.set(0);
         shared.references.borrow_mut().clear();
         shared.names.borrow_mut().clear();
+        shared.looked.borrow_mut().clear();
         shared.texts.iter().for_each(|texts| texts.borrow_mut().clear());
         let unread = match (text, &path) {
             (Some(text), _) => {

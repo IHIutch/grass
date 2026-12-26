@@ -9,8 +9,11 @@
   ["call (same|makes) clamp(.*--a|$)", "clamp() with one argument, which CSS allows and only the API of Dart Sass doesn't"],
   ["call makes function", "`new SassFunction()` is missing"],
   ["^keeps meta.get-module", "A module of an earlier compile is always an error here, and in Dart Sass only when it is used"],
-  ["changes only alpha", "`change({alpha})` of a color warns in `sass-embedded`, though nothing is wrong"],
-  ["old getter", "The classes of `sass-embedded` warn in other words, at once, and without a place in the stylesheet"],
+  ["old getter", "The classes of `sass-embedded` warn in other words, at once, without a place in the stylesheet, and on the console instead of to the `logger`"],
+  ["^calls (by its path and then|by another file and then|through a path), from no url with a path", "A file that is loaded by a path first and then by `pkg:` from an entry without a URL: Dart Sass changes its name in between, and here all messages have the later one"],
+  ["changes .* { alpha: 2 }$", "The classes of `sass-embedded` have other words for a number that is out of range"],
+  ["changes .* { hue: undefined }$", "A channel of another space that is there but undefined is an error in the classes of `sass-embedded`"],
+  ["^calls moved", "An absolute URL whose scheme is that of the file, or a relative one whose scheme isn't: the native half takes one for the other, and the stack has another name for the file"],
   ["^package addresses.*A:80", "The engine refuses a host with one of the usual ports"],
   ["^package manifest (\\[\\]|5|\"a\"|true) ", "A `package.json` without an object: Dart Sass names its own classes"],
   ["^packages of (number|symbol|object|boolean)", "The wrong type of a value: Dart Sass fails at it in other words"]

@@ -61,6 +61,10 @@ const texts = {
   },
   packages: (compile, {loadPaths, ...options}, sass) =>
     compile('@use "pkg:p"; .after { a: b; }', {...options, importers: [new sass.NodePackageImporter(directory)]}),
+  'packages from a file': (compile, {loadPaths, ...options}, sass) => {
+    const [url, importers] = [pathToFileURL('other.scss'), [new sass.NodePackageImporter(directory)]];
+    return compile('@use "pkg:p"; .after { a: b; }', {...options, url, importers});
+  },
   // Its functions answer something else after each edit, or fail.
   functions: (compile, options, {SassNumber, SassList}) => {
     const size = ([x, more]) => {

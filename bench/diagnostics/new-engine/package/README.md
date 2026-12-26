@@ -62,19 +62,23 @@ With Bootstrap 5.3.9 on one Apple computer with 10 cores, medians, without profi
 - **As many compiles at once as there are cores.** Those that wait for a promise don't count, so they can't block others.
 - **The allocator is mimalloc.** That of macOS makes compiles 20% slower.
 
-- **The classes of values are those of `sass-embedded`**, which has the MIT license. Only the lines that load two other
-  files are changed. Where they differ from `sass`, this package does too: `change({alpha: 0.5})` of a color prints a
-  deprecation that `sass` doesn't have, and old ones like `color.red` come without the place in the stylesheet.
+- **The classes of values are those of `sass-embedded`**, which has the MIT license. The lines that load two other files are
+  changed, and one that made `change({alpha: 0.5})` of a color print a deprecation. Where else they differ from `sass`, this
+  package does too: deprecations like that of `color.red` go to the console, not to the `logger`, and without the place in
+  the stylesheet.
 - **Nobody pays for the classes without functions.** `require` loads them when someone asks for the first one. `import`
   can't wait for that, so it always loads them.
 - **A value goes to JavaScript as one flat list** with those of the whole call, not as an object for each.
+- **Messages call a file by the URL that loaded it**, such as `pkg:library/_colors.scss`, only where `sass` does: if no importer
+  looked at the URL of the stylesheet that loads it. `NodePackageImporter` always looks, so that is only for a text
+  without a `url`. Otherwise a message has the path.
 - **`package.json` files are read again in each compile**, so an edit or an `npm install` counts at once.
 
 ## Commands
 
 ```bash
 ./build.sh                                    # engine.node for this system
-node test/same.mjs DIRECTORY_OF_SASS          # about 1,800 cases with Dart Sass and with this package
+node test/same.mjs DIRECTORY_OF_SASS          # about 2,500 cases with Dart Sass and with this package
 node test/edits.mjs DIRECTORY_OF_SASS         # edits on disk, with compilers that stay
 node test/life.mjs 20                         # programs that end, fail or wait while threads work
 node test/projects.mjs DIRECTORY_OF_SASS CORPUS # the fifteen projects of the engine

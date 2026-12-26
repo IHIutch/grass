@@ -271,6 +271,108 @@ module.exports = directory => {
     add(`packages of ${typeof value} ${String(value)}`, sass => sass.compileString('@use "pkg:p"', {importers: [new sass.NodePackageImporter(value)]}));
   }
 
+  // What the stack of a message calls a file: each one warns, and has a mixin that fails.
+  const talks = file => `@warn "${file}"; @mixin fail { b: 1px + 1s; } @mixin old { b: mix(red, blue); }`;
+  const inNames = {
+    'a/_local.scss': '@use "pkg:m/part"; @use "pkg:e/x"; @use "near"; @mixin fail { @include part.fail; } @warn "local";',
+    'a/_near.scss': talks('near'),
+    'a/_through.scss': '@use "../node_modules/m/part"; @use "pkg:m/more"; @warn "through";',
+    'a/entry-main.scss': '@use "pkg:m" as q; a { @include q.old; @include q.fail; }',
+    'a/entry-part.scss': '@use "pkg:m/part" as q; a { @include q.fail; }',
+    'a/entry-import.scss': '@import "pkg:m/part", "pkg:e"; a { @include fail; }',
+    'node_modules/m/package.json': '{"sass": "deep/_main.scss"}',
+    'node_modules/m/deep/_main.scss': `@use "../part" as p; ${talks('main')}`,
+    'node_modules/m/_part.scss': talks('part'),
+    'node_modules/m/_more.scss': `@use "part" as p; @use "pkg:i" as i; ${talks('more')}`,
+    'node_modules/e/package.json': '{"exports": {".": {"sass": "./src/_e.scss"}, "./x": "./src/_x.scss"}}',
+    'node_modules/e/src/_e.scss': talks('e'),
+    'node_modules/e/src/_x.scss': talks('x'),
+    'node_modules/i/package.json': '{}',
+    'node_modules/i/_index.scss': talks('index'),
+    'node_modules/i/sub/_index.scss': talks('sub'),
+  };
+  for (const [file, text] of Object.entries(inNames)) {
+    fs.mkdirSync(path.dirname(path.join(directory, 'names', file)), {recursive: true});
+    fs.writeFileSync(path.join(directory, 'names', file), text);
+  }
+  const inA = file => url(`names/a/${file}`);
+  const found = address => url(`names/node_modules/${address.replace(/^\w+:/, '').replace(/(\w+)$/, '_$1.scss')}`);
+  const looks = (find, more) => ({
+    canonicalize: (address, context) => (void context.containingUrl, find(address)),
+    load: file => ({contents: fs.readFileSync(file, 'utf8'), syntax: 'scss'}),
+    ...more,
+  });
+  const none = address => (address.startsWith('file:') ? new URL(address) : null);
+  const ofK = address => (address.startsWith('k:') ? found(address) : none(address));
+  /** Importers that answer for `pkg:` or `k:` URLs, and some that were asked before them. */
+  const importersOf = {
+    package: (sass, root) => [new sass.NodePackageImporter(root)],
+    finder: () => [{findFileUrl: address => (address.includes(':') ? found(address) : null)}],
+    'finder that looks': () => [{findFileUrl: (address, {containingUrl}) => (address.includes(':') || containingUrl === 5 ? found(address) : null)}],
+    'looks at nothing': () => [looks(ofK)],
+    looks: () => [looks(ofK, {nonCanonicalScheme: ['k', 'pkg']})],
+    'only asks': () => [{...looks(ofK, {nonCanonicalScheme: 'k'}), canonicalize: ofK}],
+    'asks after one that looks': () => [looks(none, {nonCanonicalScheme: ['k', 'pkg']}), {findFileUrl: address => (address.includes(':') ? found(address) : null)}],
+    'asks before one that looks': () => [{findFileUrl: address => (address.includes(':') ? found(address) : null)}, looks(none, {nonCanonicalScheme: ['k', 'pkg']})],
+    'package after one that looks at nothing': (sass, root) => [looks(none), new sass.NodePackageImporter(root)],
+  };
+  const entries = {
+    'no url': {},
+    'a file': {url: inA('entry.scss')},
+    'another url': {url: 'u:x'},
+    'an importer': {url: 'u:x/y', importer: {canonicalize: address => (address.startsWith('u:') ? inA(`_${address.slice(4)}.scss`) : null), load: looks(none).load}},
+    'an importer for files': {url: inA('entry.scss'), importer: looks(none)},
+    'a finder': {url: inA('entry.scss'), importer: {findFileUrl: address => inA(address)}},
+  };
+  const said = {silenceDeprecations: ['import']};
+  const fails = '@use "$" as q; a { @include q.old; @include q.fail; }';
+  const uses = address => fails.replace('$', address);
+  for (const [who, make] of Object.entries(importersOf)) {
+    const isPackage = who.startsWith('package');
+    const sources = isPackage
+      ? [...['pkg:m', 'pkg:m/part', 'pkg:e', 'pkg:e/x', 'pkg:i', 'pkg:i/sub'].map(uses), '@import "pkg:m/part", "pkg:i"; a { @include fail; }']
+      : [...['k:m/part', 'pkg:m/more', 'k:e/src/x'].map(uses), '@import "k:m/part", "k:e/src/x"; a { @include fail; }'];
+    for (const [from, more] of Object.entries(entries)) {
+      for (const source of sources) {
+        const options = sass => ({...said, ...more, importers: make(sass, 'names/a')});
+        add(`calls ${who}, from ${from}: ${source}`, sass => sass.compileString(source, options(sass)));
+        add(`later calls ${who}, from ${from}: ${source}`, sass => sass.compileStringAsync(source, options(sass)));
+      }
+    }
+  }
+  // A file that is loaded in several ways.
+  const several = {
+    'by its path and then': '@use "../node_modules/m/part" as p; @use "pkg:m/part" as q; a { @include q.fail; }',
+    'and then by its path': '@use "pkg:m/part" as q; @use "../node_modules/m/part" as p; a { @include p.fail; }',
+    'by two URLs': '@use "pkg:m/deep/../part" as p; @use "pkg:m/part" as q; a { @include q.fail; }',
+    'by another file': '@use "local"; a { @include local.fail; }',
+    'by another file and then': '@use "local"; @use "pkg:m/part" as q; a { @include q.fail; }',
+    'through a path': '@use "through"; @use "pkg:m/more" as q; a { @include q.fail; }',
+    'and as `u:`': '@use "near" as n; a { @include n.fail; }',
+  };
+  for (const [how, source] of Object.entries(several)) {
+    for (const [from, more] of Object.entries({...entries, 'no url with a path': {loadPaths: ['names/a']}})) {
+      add(`calls ${how}, from ${from}`, sass => sass.compileString(source, {...said, ...more, importers: [new sass.NodePackageImporter('names/a')]}));
+    }
+  }
+  // URLs that only look relative to us, and one that only doesn't.
+  const moved = {
+    'a `file:` URL of a directory': [inA('../node_modules/i/sub').href, {loadPaths: ['.']}],
+    'the same scheme in another directory': ['u:x', {importers: [{canonicalize: address => new URL(address.replace(/x$/, 'far/away')), load: () => ({contents: '@warn x', syntax: 'scss'})}]}],
+    'a relative URL to another scheme': ['u:a/x', {importers: [{
+      canonicalize: address => new URL(address.replace('u:a/y', 'v:b/z')),
+      load: address => ({contents: address.href === 'u:a/x' ? '@use "y"' : '@warn y', syntax: 'scss'}),
+    }]}],
+  };
+  for (const [how, [address, options]] of Object.entries(moved)) {
+    add(`calls moved, ${how}`, sass => sass.compileString(`@use "${address}" as q`, options));
+  }
+  for (const entry of ['main', 'part', 'import']) {
+    const options = sass => ({...said, importers: [new sass.NodePackageImporter()]});
+    add(`calls from the file ${entry}`, sass => sass.compile(`names/a/entry-${entry}.scss`, options(sass)));
+    add(`later calls from the file ${entry}`, sass => sass.compileAsync(`names/a/entry-${entry}.scss`, options(sass)));
+  }
+
   // Functions.
   const call = (name, source, functions, options) => {
     const make = typeof functions === 'function' ? functions : () => functions;
@@ -392,7 +494,31 @@ module.exports = directory => {
   for (const options of [{}, {silenceDeprecations: ['color-4-api']}, {fatalDeprecations: ['color-4-api']}]) {
     call(`old getter ${shown(options)}`, 'a{b:foo(red)}', ({SassNumber}) => ({'foo($a)': ([a]) => new SassNumber(a.red)}), options);
   }
-  call('changes only alpha', 'a{b:foo(red)}', () => ({'foo($a)': ([a]) => a.change({alpha: 0.5})}));
+  for (const color of ['red', '#abcdef80', 'hsl(120deg 20% 30%)', 'hwb(120deg 20% 30%)', 'rgb(1 2 none)', 'lab(50% 1 2)']) {
+    for (const change of [{alpha: 0.5}, {alpha: undefined}, {}, {space: 'hsl'}, {alpha: 0.5, space: 'hwb'}, {alpha: 2}, {hue: undefined}]) {
+      call(`changes ${color} ${shown(change)}`, `a{b:foo(${color})}`, () => ({'foo($a)': ([a]) => a.change(change)}));
+    }
+  }
+  // Which deprecations it prints: the words around them differ.
+  const colors = {red: 'red', hsl: 'hsl(1deg 2% 3%)', hwb: 'hwb(1deg 2% 3%)', missing: 'rgb(1 2 none)', lab: 'lab(50% 1 2)'};
+  for (const [name, color] of Object.entries(colors)) {
+    for (const change of [{alpha: 0.5}, {alpha: null}, {}, {red: 5}, {hue: 5}, {whiteness: 5}, {hue: 5, space: 'hsl'}, {red: null}]) {
+      add(`deprecations of a changed ${name} ${shown(change)}`, sass => {
+        const [{warn}, {write}] = [console, process.stderr];
+        const seen = new Set();
+        console.warn = process.stderr.write = text => String(text).replace(/\[([\w-]+)\]/, (_, id) => seen.add(id));
+        try {
+          const {css} = sass.compileString(`a{b:foo(${color})}`, {functions: {'foo($a)': ([a]) => a.change(change)}});
+          return {css, seen: [...seen].sort()};
+        } catch {
+          return {seen: [...seen].sort()};
+        } finally {
+          console.warn = warn;
+          process.stderr.write = write;
+        }
+      });
+    }
+  }
   add('old getter without a compile', ({SassColor}) => new SassColor({red: 1, green: 2, blue: 3}).green);
 
   // Deprecations.

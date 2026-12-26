@@ -680,7 +680,7 @@ class SassColor extends index_1.Value {
             isNumberOrNull(options.blue)) {
             space = 'rgb';
         }
-        if (space !== this.space)
+        if (space && space !== this.space)
             emitColor4ApiChangeSpaceDeprecation();
         return space ?? this.space;
     }
