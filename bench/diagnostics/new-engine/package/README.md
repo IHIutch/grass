@@ -24,7 +24,10 @@ the old API with `render`.
 node test/same.mjs DIRECTORY_OF_SASS          # about 480 cases with Dart Sass and with this package
 node test/edits.mjs DIRECTORY_OF_SASS         # edits on disk, with compilers that stay
 node test/life.mjs 20                         # programs that end, fail or wait while threads work
+node test/projects.mjs DIRECTORY_OF_SASS CORPUS # the fifteen projects of the engine
+tsc --noEmit --strict --module nodenext --target esnext --typeRoots none test/types.mts
 node ../../parity/js-api/run.mjs "$PWD"       # the tests of the API in sass-spec
+npm pack && node ../../parity/tools/use.mjs sass sass-1.109.0.tgz # Vite with the installed file
 ```
 
 [known.json](test/known.json) holds what the first test may find, with reasons. `ALL=1` shows it.

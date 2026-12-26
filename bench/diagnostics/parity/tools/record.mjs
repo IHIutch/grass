@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {edits, start, write} from './project.mjs';
+import {edits, start, vite, write} from './project.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const work = fs.realpathSync(process.env.PARITY_WORK ?? path.join(os.homedir(), '.cache/grass-parity'));
@@ -40,36 +40,9 @@ function stand(project, name = 'sass') {
   fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({name, version: '1.109.0', exports}));
 }
 
-const vue = `<template><p class="one two">x</p></template>
-<style lang="scss" scoped>
-@use "theme/settings" as *;
-.one { color: $brand; }
-</style>
-<style lang="scss" scoped>
-@use "theme/settings" as *;
-.two { margin: $gap; }
-</style>
-`;
-
 /** What each tool needs next to the stylesheets. */
 const tools = {
-  vite: (port, maps) => ({
-    'index.html':
-      '<link rel="stylesheet" href="/src/main.scss"><div id="app"></div><script type="module" src="/src/main.js"></script>\n',
-    'src/main.js':
-      "import './main.scss';\nimport {createApp} from 'vue';\nimport App from './App.vue';\ncreateApp(App).mount('#app');\n",
-    'src/App.vue': vue,
-    'vite.config.js': `import vue from '@vitejs/plugin-vue';
-export default {
-  plugins: [vue()],
-  server: {host: '127.0.0.1', port: ${port}, strictPort: true},
-  css: {
-    devSourcemap: ${maps},
-    preprocessorOptions: {scss: {loadPaths: ['src'], quietDeps: true, silenceDeprecations: ['import']}},
-  },
-};
-`,
-  }),
+  vite,
   webpack: port => ({
     // Vite moves a `url()` along with its file, webpack alone doesn't.
     'src/tile.svg': start['src/theme/tile.svg'],

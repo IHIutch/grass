@@ -69,6 +69,36 @@ export const edits = [
   ['back to the start', start],
 ];
 
+const vue = `<template><p class="one two">x</p></template>
+<style lang="scss" scoped>
+@use "theme/settings" as *;
+.one { color: $brand; }
+</style>
+<style lang="scss" scoped>
+@use "theme/settings" as *;
+.two { margin: $gap; }
+</style>
+`;
+
+/** What Vite needs next to the stylesheets. */
+export const vite = (port, maps) => ({
+  'index.html':
+    '<link rel="stylesheet" href="/src/main.scss"><div id="app"></div><script type="module" src="/src/main.js"></script>\n',
+  'src/main.js':
+    "import './main.scss';\nimport {createApp} from 'vue';\nimport App from './App.vue';\ncreateApp(App).mount('#app');\n",
+  'src/App.vue': vue,
+  'vite.config.js': `import vue from '@vitejs/plugin-vue';
+export default {
+  plugins: [vue()],
+  server: {host: '127.0.0.1', port: ${port}, strictPort: true},
+  css: {
+    devSourcemap: ${maps},
+    preprocessorOptions: {scss: {loadPaths: ['src'], quietDeps: true, silenceDeprecations: ['import']}},
+  },
+};
+`,
+});
+
 export function write(root, files) {
   // A partial first, so that whoever loads it finds it.
   const names = Object.keys(files).sort((a, b) => b.length - a.length);
