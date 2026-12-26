@@ -35,6 +35,7 @@ async function install(name, port) {
 
 const running = new Set();
 process.on('exit', () => running.forEach(child => child.kill('SIGKILL')));
+for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => process.exit(1));
 function run({root}, ...args) {
   const child = spawn(process.execPath, [path.join(root, 'node_modules/vite/bin/vite.js'), ...args], {
     cwd: root,
@@ -86,11 +87,11 @@ const styles = [
   ['/src/App.vue?vue&type=style&index=1&scoped=true&lang.scss'],
 ];
 /** Loads what a browser loads. */
-async function page(project) {
+async function page(project, loaded = styles) {
   await get(project, '/', 'text/html');
   await get(project, '/src/main.js');
   await get(project, '/src/App.vue');
-  return Promise.all(styles.map(of => get(project, ...of)));
+  return Promise.all(loaded.map(of => get(project, ...of)));
 }
 
 /** A dev server with a page that listens like the client of Vite. */
@@ -146,18 +147,22 @@ async function develop(project) {
 
 /** From writing a file until the page has all that Vite told it to load again. */
 async function wait(project) {
+  // Most pages only load their styles from a script.
+  const html = path.join(project.root, 'index.html');
+  fs.writeFileSync(html, fs.readFileSync(html, 'utf8').replace(/<link.*?>/, ''));
   const it = await serve(project);
-  await page(project);
+  await page(project, styles.slice(1));
   await sleep(1000);
   const [main, settings] = ['src/main.scss', 'src/theme/_settings.scss'].map(name => [name, start[name]]);
   const kinds = {
     'a rule in the entry': i => [main[0], main[1].replace('@extend', `width: ${i}px;\n  @extend`)],
     'a variable of all files': i => [settings[0], settings[1].replace('1.5rem', `${i}px`)],
   };
-  const result = {};
+  const result = [];
   for (const [name, edit] of Object.entries(kinds)) {
     const [all, compiled] = [[], []];
-    for (let i = 1; i <= rounds + 3; i++) {
+    const start = performance.now();
+    for (let i = 1; i <= 8 || (i <= 30 && performance.now() - start < 10_000); i++) {
       const told = new Promise(resolve => (it.heard = message => message.type === 'update' && resolve(message)));
       const [file, text] = edit(i);
       const from = performance.now();
@@ -176,17 +181,16 @@ async function wait(project) {
       if (i > 3) (all.push(to - from), compiled.push(to - heard));
       await sleep(150);
     }
-    result[name] = `${median(all).toFixed(0)} ms, ${median(compiled).toFixed(1)} ms of it after Vite saw the edit`;
+    result.push(`${name}: ${median(all).toFixed(0)} ms, ${median(compiled).toFixed(1)} ms of it after Vite saw the edit`);
   }
   await it.stop();
   return result;
 }
 
 const names = process.argv.slice(2).filter(name => !name.startsWith('--'));
-const rounds = 15;
 const all = await Promise.all(names.map((name, i) => install(name, 5380 + i)));
 if (process.argv.includes('--times')) {
-  for (const [i, name] of names.entries()) console.log(path.basename(name), await wait(all[i]));
+  for (const [i, name] of names.entries()) console.log([path.basename(name), ...(await wait(all[i]))].join('\n  '));
 } else {
   const results = await Promise.all(
     all.map(async project => {
