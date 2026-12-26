@@ -65,7 +65,7 @@ node test/life.mjs 20                         # programs that end, fail or wait 
 node test/projects.mjs DIRECTORY_OF_SASS CORPUS # the fifteen projects of the engine
 tsc --noEmit --strict --module nodenext --target esnext --typeRoots none test/types.mts
 node ../../parity/js-api/run.mjs "$PWD"       # the tests of the API in sass-spec
-npm pack && node ../../parity/tools/use.mjs sass sass-1.109.0.tgz # Vite with the installed file
+npm pack --pack-destination /tmp && node ../../parity/tools/use.mjs sass /tmp/sass-1.109.0.tgz # Vite, installed
 ```
 
 [known.json](test/known.json) holds what the first test may find, with reasons. `ALL=1` shows it.
