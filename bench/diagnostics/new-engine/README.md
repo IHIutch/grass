@@ -420,7 +420,7 @@ not run the checks while something is being timed.
 cd bench/diagnostics/new-engine
 gates/all.sh /path/to/bench/real-world/.cache  # sass-spec, projects, tests, Clippy (1 min, first time 5)
 gates/crash.sh 7 60                            # damaged stylesheets from seed 7 for 60 seconds
-gates/miri.sh                                  # memory safety; needs nightly Rust (45 min)
+gates/miri.sh                                  # memory safety; needs nightly Rust (45 min, and 35 more for the tests of rebuilds)
 gates/size.sh                                  # tokens, lines, program and lines that no check runs
 gates/bloat.mjs 7 200                          # 200 changes from seed 7; needs cargo-mutants (5 min)
 ./check.sh && node gates/times.mjs             # the times above (2 min)
