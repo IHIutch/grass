@@ -1364,8 +1364,10 @@ fn session(
     host.start(0);
     new_engine::watch(&tree, entry, options, &mut |result, work| {
         let (now, result) = (done.len(), show(result));
-        assert_eq!(result.0, expected[now].0, "{edits:?} {now}");
-        assert_eq!(result, expected[now], "{edits:?} {now}");
+        let edit =
+            || edits[now.max(1) - 1].iter().map(|(path, text)| (path, text.as_deref().map(String::from_utf8_lossy)));
+        assert_eq!(result.0, expected[now].0, "{:?} {now}", edit().collect::<Vec<_>>());
+        assert_eq!(result, expected[now], "{:?} {now}", edit().collect::<Vec<_>>());
         done.push((work.whole, work.ran));
         host.start(now + 1);
         edits.get(now).cloned()
@@ -1527,6 +1529,132 @@ fn compiles_what_importers_load_again() {
         let done = session(&files, &options, &vec![Edits::new(); 10], &host);
         let errors: Vec<_> = (0..done.len()).filter(|&now| done[now].0 == Some("an error")).collect();
         assert_eq!((errors, done.iter().filter(|done| done.0.is_some()).count()), (vec![3, 6], 3), "{load} {done:?}");
+    }
+}
+
+/// Files that use modules, or forward them, and one that imports them in blocks
+/// and between other statements.
+const IMPORTS: &[(&str, &str)] = &[
+    (
+        "a.scss",
+        "$size: 3px;\n$own: 1;\n@function f() { @return own; }\n@import 'lib';\n.x { a: $size; b: $own; c: f(); @include m; }\n\
+         $size: 5px;\n.y { a: $size; b: twice($twice); }\n@import 'other';\n.z { a: $size; b: $twice; @extend .lib; }\n\
+         .w { .n { o: p; }\n  @import 'inner';\n  q: $size; }\n.v { @extend .n; }\n",
+    ),
+    ("_lib.scss", "@forward 'b';\n@forward 'c' hide $hidden;\n@use 'b';\n.lib { d: b.$size; }\n"),
+    (
+        "_b.scss",
+        "$size: 1px !default;\n$twice: $size * 2;\n@function twice($x) { @return $x * 2; }\n@mixin m { e: $size; }\n\
+         .b { f: $twice; }\n",
+    ),
+    ("_c.scss", "$own: 2 !default;\n$hidden: 3;\n@function f() { @return c; }\n.c { g: $own; }\n"),
+    ("_other.scss", "@use 'c';\n@forward 'd';\n.other { h: c.$own; }\n"),
+    ("_d.scss", "$twice: d;\n@function round($x) { @return d; }\n.d { i: $twice; }\n"),
+    ("_inner.scss", "@use 'c';\n@use 'e';\n.inner { j: c.$own; k: e.$e; }\n"),
+    ("_e.scss", "$e: 1;\n.e { l: m; }\n"),
+];
+
+#[test]
+fn compiles_imports_of_modules_again() {
+    for (file, from, to) in [
+        ("a.scss", "$size: 3px", "$size: 4px"),
+        ("a.scss", "$size: 3px;\n", ""),
+        ("a.scss", "$own: 1;\n", ""),
+        ("a.scss", "$size: 5px", "$size: 6px"),
+        ("a.scss", "$size: 5px", "$else: 6px"),
+        ("a.scss", ".x {", "$size: 7px;\n.x {"),
+        ("a.scss", "b: $own", "b: $own + 1"),
+        ("a.scss", "@import 'lib';\n", "@import 'lib';\n@import 'other';\n"),
+        ("a.scss", "@function f() { @return own; }\n", ""),
+        ("a.scss", "q: $size", "q: round($size)"),
+        ("_lib.scss", ".lib {", ".new { r: s }\n.lib {"),
+        ("_lib.scss", " hide $hidden", ""),
+        ("_lib.scss", " hide $hidden", " hide $own"),
+        ("_lib.scss", " hide $hidden", " hide f"),
+        ("_lib.scss", "@forward 'c' hide $hidden;\n", ""),
+        ("_b.scss", "$size * 2", "$size * 3"),
+        ("_b.scss", "$size: 1px !default", "$size: 1px"),
+        ("_b.scss", "$x * 2", "$x * 4"),
+        ("_b.scss", "e: $size", "e: $twice"),
+        ("_b.scss", ".b {", ".b, .bb {"),
+        ("_b.scss", ".b {", "$own: 8;\n.b {"),
+        ("_c.scss", "$own: 2", "$own: 4"),
+        ("_c.scss", "$hidden: 3", "$hidden: 3; $new: 4"),
+        ("_other.scss", "@forward 'd';\n", ""),
+        ("_other.scss", "@forward 'd';\n", "@forward 'd' as d-*;\n"),
+        ("_d.scss", "$twice: d", "$size: d"),
+        ("_d.scss", "@function round($x) { @return d; }\n", ""),
+        ("_inner.scss", ".inner {", ".inner, .in {"),
+        ("_inner.scss", "e.$e", "e.$e + 1"),
+        ("_inner.scss", "@use 'e';", "@use 'd' as e;"),
+        ("_e.scss", "$e: 1", "$e: 2"),
+        ("_e.scss", "l: m", "l: n"),
+    ] {
+        let wrong = ["@import 'lib';\n@import 'other';\n", "e: $twice", "$own: 8;\n.b {", "$size: d", "@use 'd' as e;"];
+        let expected = [wrong.contains(&to).then_some("an error"), None];
+        assert_eq!(edits(IMPORTS, file, from, to), expected, "{from} {to}");
+    }
+}
+
+/// A name can come from an `@import`, a `@use` or a `@forward`, before or after
+/// the statement that uses it.
+#[test]
+fn finds_imported_names_again() {
+    let files = [
+        (
+            "a.scss",
+            "@use 'star' as *;\n@use 'both';\n@use 'two';\n.p { a: $x; b: variable-exists(y); c: both.$x both.$z; }\n\
+             @import 'f';\n.q { a: $x; b: variable-exists(y); }\n",
+        ),
+        ("_star.scss", "@forward 'one';\n"),
+        ("_both.scss", "@forward 'one';\n@forward 'three';\n@import 'f';\n.both { a: $x $y; }\n"),
+        ("_f.scss", "@forward 'two';\n"),
+        ("_one.scss", "$x: 1;\n"),
+        ("_two.scss", "$x: 2;\n$y: 2;\n"),
+        ("_three.scss", "$z: 3;\n"),
+    ];
+    for (file, from, to) in [
+        ("a.scss", ".p {", ".p, .pp {"),
+        ("a.scss", "@import 'f';", "@import 'f', 'three';"),
+        ("a.scss", "@import 'f';", "@import 'star';\n$y: 1;"),
+        ("_star.scss", "'one'", "'two'"),
+        ("_f.scss", "'two'", "'one'"),
+        ("_f.scss", "'two'", "'two' hide $x"),
+        ("_both.scss", "@import 'f';\n", ""),
+        ("_both.scss", "@import 'f'", "$x: 5;\n@import 'f';\n$x: 6"),
+        ("_both.scss", "@import 'f';", "@forward 'two';"),
+        ("_both.scss", "@forward 'one';\n", ""),
+        ("_both.scss", ".both {", ".both, .b {"),
+        ("_one.scss", "$x", "$y"),
+        ("_two.scss", "$x: 2", "$x: 1"),
+        ("_two.scss", "$x: 2;\n", ""),
+        ("_three.scss", "$z: 3", "$z: 3;\n$x: 3"),
+    ] {
+        // These leave a name without a variable, or give it two.
+        let wrong = match file {
+            "_f.scss" | "_one.scss" => true,
+            "_both.scss" => from.starts_with("@import") && !to.starts_with('$'),
+            _ => to.is_empty() || to.ends_with("$x: 3"),
+        };
+        assert_eq!(edits(&files, file, from, to), [wrong.then_some("an error"), None], "{file} {from} {to}");
+    }
+}
+
+/// What a block loads prints between its own rules, and an `@extend` finds all
+/// of them.
+#[test]
+fn extends_what_stands_before_a_load_in_a_block() {
+    let files = [
+        (
+            "a.scss",
+            "@use 'sass:meta';\n.a { .n { b: c; }\n  @include meta.load-css('l'); }\n.d { @extend .n; }\n.n { p: q; }",
+        ),
+        ("_l.scss", "@import 'm';\n.l { e: f; }"),
+        ("_m.scss", "@use 'o';\n.m { g: h; }"),
+        ("_o.scss", ".o { i: j; }"),
+    ];
+    for (file, from, to) in [("a.scss", ".d {", ".k, .d {"), ("_o.scss", "i: j", "i: k"), ("_m.scss", "g: h", "g: i")] {
+        assert_eq!(edits(&files, file, from, to), [None; 2], "{from}");
     }
 }
 

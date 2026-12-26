@@ -302,12 +302,14 @@ impl<'a> Engine<'a> {
     /// Runs an imported file that uses modules. `inline` is the `@import` if
     /// that is in a block. Otherwise the file has a number in `Run::parsed`.
     fn import_with_modules(&mut self, number: usize, block: Block, own: Own, inline: Option<u32>) -> R<()> {
-        if own.user && inline.is_some() {
-            self.vars.recorder.lost = Some("an @import in a block of a file that uses modules");
+        let settled = self.vars.links.settled;
+        if inline.is_some() {
+            // Nobody finds its names again after an edit, so nothing keeps them.
+            self.vars.recorder.record.vague = true;
+            self.vars.links.settled = false;
         }
         let mut config = None;
         if own.forwards {
-            self.vars.recorder.lost = Some("an @import of a file with @forward");
             let mut locals = Vec::new();
             if let Some(id) = inline {
                 let visible = self.ast.inlines[id as usize].visible;
@@ -332,7 +334,8 @@ impl<'a> Engine<'a> {
             None => self.statements_of(number, block)?,
         }
         let part = own.user.then(|| self.sheet.end_part());
-        let forwarded = self.vars.end_import(own.env, before, inline.is_some());
+        self.vars.links.settled = settled;
+        let forwarded = self.vars.end_import(&mut self.v, own.env, before, inline.is_some());
         if let (Some((count, names)), Some(id)) = (forwarded, inline) {
             let Inline { here, callables_here, visible, before, again, .. } = self.ast.inlines[id as usize];
             let callables = self.ast.parts(callables_here).chunks(2).any(|c| {
@@ -362,9 +365,15 @@ impl<'a> Engine<'a> {
         }
         match part {
             Some(part) => {
-                self.sheet.start_piece();
+                // In a statement this belongs to what that prints.
+                let alone = self.watch.as_ref().is_some_and(|watch| !watch.inside);
+                if alone {
+                    self.sheet.start_piece();
+                }
                 let done = self.sheet.print_part(&mut self.v, part, !self.run.prefix.is_empty());
-                self.sheet.end_piece();
+                if alone {
+                    self.sheet.end_piece();
+                }
                 done.map_err(|e| self.at_print(e))
             }
             None => Ok(()),

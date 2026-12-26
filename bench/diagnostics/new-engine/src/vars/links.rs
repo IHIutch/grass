@@ -2,7 +2,7 @@
 //! compile after an edit loads every module again. Where such a name stands for
 //! something else then, whatever looked at it has to run again.
 
-use super::modules::{UNKNOWN, Used};
+use super::modules::{Shown, UNKNOWN, Used};
 use super::recorder::{FUNCTION, MIXIN};
 use super::{Member, NsRef, Vars};
 use crate::values::builtins::BUILTINS;
@@ -40,8 +40,8 @@ pub struct Links {
     pub pass: u32,
     pub moved: Table<u32, u32>,
     /// The functions that are named like a built-in one, by slot, and a hash of
-    /// all that defined one or brought one in sight so far. Nobody notes the
-    /// look at such a name.
+    /// all that defined one or brought one in sight so far, and of all that
+    /// `@import`s brought in sight. Nobody notes the look at such a name.
     hiding: Vec<u32>,
     pub hides: u64,
 }
@@ -61,9 +61,19 @@ impl Links {
         (self.hides, self.settled) = (0, false);
     }
 
-    /// Notes what `as *` supplied.
+    /// Notes what `as *` or an `@import` supplied.
     pub fn star(&mut self, env: u32, member: Member, own: u32, found: [u32; 2]) {
-        self.starred.insert((env, member, own), found);
+        let known = self.starred.entry((env, member, own)).or_insert(found);
+        if *known != found {
+            // It depends on the statement, so this is never what it is at the end.
+            *known = [UNKNOWN, NONE];
+        }
+    }
+
+    /// An `@import` brings these names in sight of the statements after it.
+    pub(super) fn imports(&mut self, forwarded: &[Shown]) {
+        let of = |shown: &Shown| u64::from(shown.sym) << 32 | u64::from(shown.slot | kind(shown.member));
+        self.hides = forwarded.iter().fold(mix(self.hides, 1), |hash, shown| mix(hash, of(shown)));
     }
 
     /// A function with the name of a built-in one is defined.

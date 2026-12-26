@@ -45,6 +45,10 @@ function jobs(corpus) {
       Object.entries(ways).forEach(([way, how], i) =>
         add(way, path.join(path.dirname(entry), 'way.scss'), how.replaceAll('%', url) + '\n', i % 2 ? 'compressed' : 'expanded'));
     }
+    // As people load it who still use `@import`. Only the checks take this one,
+    // and count its edits as those of another project.
+    const old = here(`entries/${folder}-by-import.scss`);
+    if (fs.existsSync(old)) all.push({name: `${name}-by-import, imported`, root, entry: 'by-import.scss', load, style: 'expanded', text: fs.readFileSync(old, 'utf8')});
     if (name === 'Bootstrap') add('inspect()', entry, read('entries/inspect.scss'));
     // "from <load path> as: <stylesheet with % for the setting>"
     const [, from, sheet] = how?.match(/^from (\S+) as: (.*)/) ?? [];

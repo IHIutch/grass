@@ -36,14 +36,15 @@ pub fn apply(tree: &mut FileTree, edits: Edits) {
     }
 }
 
-/// Those of a project. Lines of the same kind are one edit of several files.
+/// Those of a project, which count for its import too. Lines of the same kind
+/// are one edit of several files.
 pub fn of(job: &Job) -> Vec<Edit> {
     let all = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../gates/edits.txt")).unwrap();
     let name = job.name.split(',').next().unwrap();
     let mut edits: Vec<Edit> = Vec::new();
     for line in all.lines() {
         let [project, kind, file, from, to] = line.splitn(5, '|').collect::<Vec<_>>()[..] else { panic!("{line}") };
-        if project.trim() != name {
+        if ![name, name.trim_end_matches("-by-import")].contains(&project.trim()) {
             continue;
         }
         let path = job.root.join(file.trim());

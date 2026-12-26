@@ -15,10 +15,6 @@ use super::{Member, Record, Vars};
 use crate::values::sass_modules::{builtin_functions, builtin_mixins, builtin_variables};
 use crate::values::*;
 
-/// Name lookups of what a module got from the `@forward`s of files that it
-/// imports use this id space.
-const IMPORTED: u32 = 1 << 27;
-
 /// `ns.name` in an environment.
 #[derive(Clone, Copy)]
 pub struct NsRef {
@@ -154,9 +150,9 @@ pub(super) const UNKNOWN: u32 = NONE - 1;
 /// A member that a file forwards, under the name that its users see.
 #[derive(Clone, Copy)]
 pub(super) struct Shown {
-    member: Member,
-    sym: u32,
-    slot: u32,
+    pub(super) member: Member,
+    pub(super) sym: u32,
+    pub(super) slot: u32,
     /// Which of the `rules` it comes from.
     by: u32,
 }
@@ -299,7 +295,7 @@ impl Vars {
         let env = &mut self.envs[env as usize];
         let new = Env { module: env.module, stamp: self.stamps, last: env.last.take(), ..Env::default() };
         let old = std::mem::replace(env, new);
-        if old.done && !old.unsettled {
+        if old.done && !old.unsettled && !old.imports {
             env.last = Some(Box::new(old));
         }
     }
@@ -457,7 +453,13 @@ impl Vars {
     /// Ends it, and brings what it forwards in sight of the running code. For
     /// an `@import` in a block that returns their names, and what to give to
     /// `drop_forwards` when the block ends.
-    pub fn end_import(&mut self, env: u32, before: Importing, in_block: bool) -> Option<(usize, Vec<(Member, u32)>)> {
+    pub fn end_import(
+        &mut self,
+        v: &mut Values,
+        env: u32,
+        before: Importing,
+        in_block: bool,
+    ) -> Option<(usize, Vec<(Member, u32)>)> {
         self.current = before.current;
         if let Some(config) = before.config {
             self.config = config;
@@ -471,6 +473,8 @@ impl Vars {
         if in_block {
             return Some(self.nest_forwards(env));
         }
+        // These did not clash the last time.
+        let _ = self.show_waiting(v, false);
         self.import_forwards(env);
         None
     }
@@ -522,13 +526,14 @@ impl Vars {
         to.rules.extend(rules);
         to.imports = true;
         to.unsettled |= unsettled;
+        self.links.imports(&forwarded);
         for shown in forwarded {
             // It hides the one that was there.
             to.show(Shown { by: first + shown.by, ..shown });
             let Shown { member, sym, slot, .. } = shown;
-            self.slots.alias(IMPORTED | module, member, sym, slot);
+            self.slots.import(module, member, sym, slot);
             self.all[module as usize].imported.push(shown);
-            if let Some(own) = self.slots.known(module, member, sym) {
+            if let Some(own) = self.slots.known(module, member, sym).filter(|&own| self.slots.defined(member, own)) {
                 self.slots.remove(member, own);
             }
         }
@@ -890,9 +895,7 @@ impl Vars {
     pub(super) fn look(&self, v: &Values, env: u32, member: Member, sym: u32) -> R<u32> {
         let Env { module, stars, .. } = &self.envs[env as usize];
         let mut found = NONE;
-        if let Some(imported) =
-            self.slots.known(IMPORTED | module, member, sym).filter(|&s| self.slots.defined(member, s))
-        {
+        if let Some(imported) = self.slots.imported(*module, member, sym).filter(|&s| self.slots.defined(member, s)) {
             found = imported;
         } else {
             for &(star, _) in stars {

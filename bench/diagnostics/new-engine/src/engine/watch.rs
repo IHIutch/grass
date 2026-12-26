@@ -78,7 +78,7 @@ struct Unit {
 pub(super) struct Watch<'a> {
     sources: Vec<Source<'a>>,
     /// Whether a statement is running that loads nothing.
-    inside: bool,
+    pub inside: bool,
     /// How many statements there are, and how many ran.
     pub all: usize,
     pub ran: usize,

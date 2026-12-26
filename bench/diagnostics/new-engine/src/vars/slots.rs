@@ -39,6 +39,7 @@ fn key(module: u32, member: Member, name: u32) -> u64 {
 pub struct Slots {
     /// By `key`.
     names: Table<u64, u32>,
+    imported: Table<u64, u32>,
     globals: Vec<Global>,
     functions: Vec<u32>,
     mixins: Vec<u32>,
@@ -62,6 +63,7 @@ impl Slots {
         self.functions.fill(NONE);
         self.mixins.fill(NONE);
         self.order.clear();
+        self.imported.clear();
     }
 
     // ---- names ----------------------------------------------------------
@@ -93,9 +95,14 @@ impl Slots {
         self.names.get(&key(module, member, name)).copied()
     }
 
-    /// Makes a name an alias of an existing slot.
-    pub fn alias(&mut self, module: u32, member: Member, name: u32, slot: u32) {
-        self.names.insert(key(module, member, name), slot);
+    /// Gives a module the member of another one that a file which it imports
+    /// forwards.
+    pub fn import(&mut self, module: u32, member: Member, name: u32, slot: u32) {
+        self.imported.insert(key(module, member, name), slot);
+    }
+
+    pub fn imported(&self, module: u32, member: Member, name: u32) -> Option<u32> {
+        self.imported.get(&key(module, member, name)).copied()
     }
 
     /// The names and slots of the variables of a module.

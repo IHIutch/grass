@@ -61,6 +61,13 @@ impl Project<'_> {
     }
 }
 
+/// Each project as it is, and those that a stylesheet loads with `@import`.
+fn jobs(root: &std::path::Path, filter: &str) -> Vec<projects::Job> {
+    let mut jobs = projects::jobs(root, filter);
+    jobs.retain(|job| [", expanded", ", imported"].iter().any(|end| job.name.ends_with(end)));
+    jobs
+}
+
 fn same(a: &Result<Output, Failure>, b: &Result<Output, Failure>) -> Result<(), &'static str> {
     match (a, b) {
         (Ok(a), Ok(b)) if a.css != b.css => Err("CSS"),
@@ -115,10 +122,10 @@ pub fn time(root: &std::path::Path, filter: &str, mode: Mode, importer: bool, ro
             std::thread::sleep(std::time::Duration::from_millis(500));
         }
     };
-    for job in projects::jobs(root, ", expanded").iter().filter(|job| job.name.contains(filter)) {
+    for job in jobs(root, filter) {
         let mut input = Input { mode, ..Input::default() };
         job.load(&mut input);
-        let edits = edits::of(job);
+        let edits = edits::of(&job);
         Project::with(&input, importer, |project| {
             let since = |start: Instant| start.elapsed().as_secs_f64() * 1e3 - project.asked().1;
             print!("{}: ", job.name.split(',').next().unwrap());
@@ -184,10 +191,10 @@ pub fn time(root: &std::path::Path, filter: &str, mode: Mode, importer: bool, ro
 /// Makes this many edits in one session, all of gates/edits.txt in turn or
 /// those of a kind. Prints a few times what one took and what the session keeps.
 pub fn long(root: &std::path::Path, filter: &str, kind: &str, mode: Mode, rounds: usize) {
-    for job in projects::jobs(root, ", expanded").iter().filter(|job| job.name.contains(filter)) {
+    for job in jobs(root, filter) {
         let mut input = Input { mode, ..Input::default() };
         job.load(&mut input);
-        let mut edits = edits::of(job);
+        let mut edits = edits::of(&job);
         edits.retain(|edit| edit.kind != "error" && edit.kind.contains(kind));
         println!("{}", job.name.split(',').next().unwrap());
         input.with_options(|tree, entry, options| {
@@ -218,7 +225,7 @@ const SESSIONS: usize = 24;
 /// Makes edits in every file of the projects, in a few long sessions, and says
 /// which did not give what a whole compile gives.
 pub fn everywhere(root: &std::path::Path, filter: &str, mode: Mode, importer: bool) -> bool {
-    let jobs: Vec<_> = projects::jobs(root, ", expanded").into_iter().filter(|j| j.name.contains(filter)).collect();
+    let jobs = jobs(root, filter);
     let next = std::sync::atomic::AtomicUsize::new(0);
     let done = std::sync::Mutex::new(vec![Vec::new(); jobs.len()]);
     let work = || loop {

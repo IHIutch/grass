@@ -14,6 +14,7 @@ Bulma | name | sass/components/card.scss | max-width: 100%; | max-width: 100%;\n
 Bulma | mixin | sass/utilities/mixins.scss | content: " "; | content: "";
 Bulma | load | sass/components/card.scss | @use "../utilities/extends"; | @use "../utilities/extends";\n@use "../utilities/controls";
 Bulma | error | sass/components/card.scss | max-width: 100%; | max-width: 100% {
+Bulma-by-import | before | by-import.scss | $block-spacing: 1.25rem; | $block-spacing: 1.5rem;
 Grafana | value | public/sass/_grafana.scss | margin: 0; | margin: 1px;
 Grafana | rule | public/sass/_grafana.scss | | .grafana-note {\n  margin: 0 auto;\n}\n
 Grafana | shared | public/sass/_variables.dark.generated.scss | $gray-2: #8e8e8e; | $gray-2: #8f8e8e;
@@ -62,6 +63,7 @@ USWDS | name | packages/usa-tag/src/styles/_usa-tag.scss | | .usa-tag-note {\n  
 USWDS | mixin | packages/uswds-core/src/styles/mixins/helpers/set-text-and-bg.scss | background-color: | background:
 USWDS | load | packages/usa-tag/src/styles/_usa-tag.scss | @use "uswds-core" as *; | @use "uswds-core" as *;\n@use "usa-icon/src/styles" as icons;
 USWDS | error | packages/usa-tag/src/styles/_usa-tag.scss | margin-right: 0; | margin-right: units(;
+USWDS-by-import | before | by-import.scss | $theme-column-gap-lg: 4; | $theme-column-gap-lg: 3;
 Vuetify | value | packages/vuetify/src/styles/elements/_global.sass | overflow-x: hidden | overflow-x: clip
 Vuetify | rule | packages/vuetify/src/styles/utilities/_screenreaders.sass | | \n.d-note\n  margin: 0 auto\n
 Vuetify | shared | packages/vuetify/src/styles/settings/_variables.scss | $border-radius-root: 4px !default; | $border-radius-root: 5px !default;
