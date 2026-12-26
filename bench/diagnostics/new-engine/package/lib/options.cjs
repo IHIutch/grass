@@ -3,6 +3,9 @@ const path = require('node:path');
 const {readDeprecations} = require('./deprecations.cjs');
 const {Logger, say} = require('./messages.cjs');
 
+/** The settings of all compiles that run now. */
+const running = new Set();
+
 const absolute = file => (path.isAbsolute(file) ? file : process.cwd() + path.sep + file);
 
 function oneOf(names, value, what) {
@@ -90,4 +93,4 @@ function readOptions(entry, options) {
   return compile;
 }
 
-module.exports = {readOptions, syntaxOf};
+module.exports = {readOptions, syntaxOf, running};

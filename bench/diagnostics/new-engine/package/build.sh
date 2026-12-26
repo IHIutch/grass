@@ -8,3 +8,5 @@ case $(uname) in Darwin) library=libnative.dylib ;; Linux) library=libnative.so 
 # A new file, since a program may run the old one.
 cp "native/target/release/$library" engine.node.new
 mv engine.node.new engine.node
+# What npm installs next to the package for others.
+[ -d node_modules ] || npm install --silent --no-package-lock --no-audit --no-fund

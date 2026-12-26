@@ -1,5 +1,6 @@
 // What someone writes in TypeScript with this package. It only has to compile:
 //   tsc --noEmit --strict --module nodenext --target esnext --typeRoots none test/types.mts
+import {OrderedMap} from 'immutable';
 import * as sass from 'sass';
 import type {CompileResult, Exception, FileImporter, Importer, Logger, Options, StringOptions} from 'sass';
 
@@ -41,13 +42,29 @@ try {
 } catch (error) {
   if (error instanceof sass.Exception) console.log(error.sassMessage, error.span.start.column, error.sassStack);
 }
+
+const number: sass.SassNumber = new sass.SassNumber(1, {numeratorUnits: ['px']}).convert(['in'], []);
+const name: sass.SassString = new sass.SassString('a', {quotes: false});
+const list: sass.SassList = new sass.SassList([number, name, sass.sassNull], {separator: ' ', brackets: true});
+const map: sass.SassMap = new sass.SassMap(OrderedMap([[name, list]]));
+const color: sass.SassColor = new sass.SassColor({lightness: 0.5, a: 0.1, b: null, space: 'oklab'}).toSpace('rgb');
+const sum = new sass.CalculationOperation('+', number, new sass.CalculationInterpolation('b'));
+const calculation: sass.SassCalculation = sass.SassCalculation.min([sum, number]);
+const names: sass.SassArgumentList = new sass.SassArgumentList([number], {color}, ',');
+const yes: sass.SassBoolean = names.keywords.has('color') ? sass.sassTrue : sass.sassFalse;
+const all: sass.Value[] = [number, name, list, map, color, calculation, names, yes];
+const what = (value: sass.Value): sass.Value | null => {
+  if (value instanceof sass.SassFunction || value instanceof sass.SassMixin || value instanceof sass.SassModule) return null;
+  const channel: number = value.assertColor('color').channel('red', {space: 'rgb'});
+  return new sass.SassNumber(channel).coerceToMatch(value.assertNumber()) ?? value.realNull;
+};
 const place = ({span}: Exception): string => `${span.url}:${span.start.line}`;
-void [promise, urls, mappings, place];
+void [promise, urls, mappings, place, all, what];
 
 // @ts-expect-error Functions are missing.
 sass.compileString('', {functions: {}});
-// @ts-expect-error Values are missing.
-void sass.SassColor;
+// @ts-expect-error Only Sass can make one.
+void new sass.SassFunction('f($a)', args => args[0]);
 // @ts-expect-error `pkg:` URLs are missing.
 void new sass.NodePackageImporter();
 // @ts-expect-error The old API is missing.

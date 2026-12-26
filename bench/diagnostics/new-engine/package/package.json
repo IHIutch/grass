@@ -5,6 +5,7 @@
   "description": "The JavaScript API of Dart Sass on another compiler. A research package that is not published.",
   "license": "MIT",
   "engines": {"node": ">=20.19.0"},
+  "dependencies": {"colorjs.io": "^0.7.0", "immutable": "^5.1.5"},
   "main": "index.cjs",
   "types": "types/index.d.ts",
   "exports": {
