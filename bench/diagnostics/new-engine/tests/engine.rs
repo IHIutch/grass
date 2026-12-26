@@ -1650,7 +1650,7 @@ fn compiles_imports_in_imports_again() {
             "_y.scss",
             "/* y */\n@use 'n';\n@import url(y.css);\n.y { @extend .n; d: e; }\n@media print { .y { f: g; } }\n",
         ),
-        ("_m.scss", "@import url(m.css);\n/* m */\n.m { h: i; }\n.k .m { j: k; }\n"),
+        ("_m.scss", "@import url(m.css);\n/* m */\n.m { h: i; @media print { h: j; } }\n.k .m { j: k; }\n"),
         ("_n.scss", "@use 'm';\n/* n */\n.n { @extend .m; l: m; }\n@media print { .n { n: o; } }\n"),
     ];
     for (file, from, to) in [

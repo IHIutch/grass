@@ -204,11 +204,16 @@ impl Out {
         self.nodes[node as usize].last
     }
 
+    /// The rules that get a new selector, copies included, with that.
+    pub fn changes(&self, changed: &Changed) -> Vec<(u32, u32)> {
+        let copies = self.copies.iter().filter_map(|&copy| Some((copy, *changed.get(&self.nodes[copy as usize].b)?)));
+        changed.iter().map(|(&rule, &new)| (rule, new)).chain(copies).collect()
+    }
+
     /// Gives rules new selectors. Returns those that got another one, with the
     /// one before that.
     pub fn change(&mut self, changed: &Changed) -> Vec<(u32, u32)> {
-        let copies = self.copies.iter().filter_map(|&copy| Some((copy, *changed.get(&self.nodes[copy as usize].b)?)));
-        let new: Vec<_> = changed.iter().map(|(&rule, &new)| (rule, new)).chain(copies).collect();
+        let new = self.changes(changed);
         let set = |(rule, new)| (rule, std::mem::replace(&mut self.nodes[rule as usize].a, new));
         new.into_iter().map(set).collect()
     }

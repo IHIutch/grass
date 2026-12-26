@@ -70,7 +70,7 @@ impl Sheet {
             return all.nodes.into_iter().try_for_each(|node| self.again(v, node, &changed));
         }
         let mut selectors: Table<u32, u64> = Table::default();
-        for (&rule, &new) in &changed {
+        for (rule, new) in self.out.changes(&changed) {
             let hash = selectors.entry(self.out.outermost(rule)).or_default();
             *hash = hash.wrapping_add(mix(rule.into(), new.into()));
         }

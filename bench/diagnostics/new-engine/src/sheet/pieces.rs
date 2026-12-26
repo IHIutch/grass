@@ -51,23 +51,14 @@ impl Sheet {
         size_of_val(&self.out.nodes[..]) + self.out.text.len()
     }
 
-    /// Starts another piece.
+    /// Starts another piece, in a compile that others may follow.
     pub fn start_piece(&mut self) -> Before {
-        if self.pieces.is_some() {
-            self.since = (self.out.nodes.len() as u32, self.extends.len());
-        }
+        self.since = (self.out.nodes.len() as u32, self.extends.len());
         Before { last: self.out.last_child(self.modules.root()), late: self.modules.late().len() }
     }
 
     fn piece(&self) -> Piece {
         Piece { nodes: self.since.0..self.out.nodes.len() as u32, extends: self.since.1..self.extends.len() }
-    }
-
-    /// Ends the piece.
-    pub fn end_piece(&mut self) {
-        let piece = self.piece();
-        self.since = (piece.nodes.end, piece.extends.end);
-        self.add_piece(piece);
     }
 
     fn add_piece(&mut self, piece: Piece) {
@@ -84,7 +75,8 @@ impl Sheet {
     /// Ends the piece of a statement and returns that.
     pub fn printed_since(&mut self, before: &Before) -> Printed {
         let piece = self.piece();
-        self.end_piece();
+        self.since = (piece.nodes.end, piece.extends.end);
+        self.add_piece(piece.clone());
         let root = self.modules.root();
         let late = &self.modules.late()[before.late..];
         let mut printed = Printed { piece, chain: (NONE, NONE), loose: Vec::new() };
