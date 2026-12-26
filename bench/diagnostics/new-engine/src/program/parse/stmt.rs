@@ -1221,7 +1221,7 @@ impl<'a> Parser<'_, 'a> {
         loop {
             let body = self.block(true)?;
             clauses.extend([cond, body.start, body.len]);
-            if !if self.indent.on { self.else_at(depth)? } else { self.scan_else()? } {
+            if cond == NONE || !if self.indent.on { self.else_at(depth)? } else { self.scan_else()? } {
                 break;
             }
             self.ws()?;

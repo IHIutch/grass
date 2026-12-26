@@ -1160,3 +1160,40 @@ a {
 .else {
   d: e;
 }
+<===> elseif-after-else/input.sass
+@if false
+  a
+    b: c
+@else
+  d
+    e: f
+@elseif true
+  g
+    h: i
+<===> elseif-after-else/output.css
+d {
+  e: f;
+}
+
+@elseif true {
+  g {
+    h: i;
+  }
+}
+<===> else-if-after-else/input.sass
+@if false
+  a
+    b: c
+@else
+  d
+    e: f
+@else if true
+  g
+    h: i
+<===> else-if-after-else/error
+Error: This at-rule is not allowed here.
+  ,
+7 | @else if true
+  | ^^^^^^^^^^^^^
+  '
+  input.sass 7:1  root stylesheet

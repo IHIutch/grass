@@ -1973,3 +1973,11 @@ More info and automated migrator: https://sass-lang.com/d/slash-div
     input.scss 1:39  old()
     input.scss 2:6   root stylesheet
 
+<===> elseif-after-else/input.scss
+@if false {} @else {} @elseif true { a { b: c } }
+<===> elseif-after-else/output.css
+@elseif true {
+  a {
+    b: c;
+  }
+}

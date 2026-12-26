@@ -6759,3 +6759,12 @@ Error: (a: 1) isn't a valid CSS value.
   '
   input.scss 1:27  f()
   input.scss 3:8   root stylesheet
+<===> else-after-else/input.scss
+@if false {} @else {} @else { a { b: c } }
+<===> else-after-else/error
+Error: This at-rule is not allowed here.
+  ,
+1 | @if false {} @else {} @else { a { b: c } }
+  |                       ^^^^^^
+  '
+  input.scss 1:23  root stylesheet
