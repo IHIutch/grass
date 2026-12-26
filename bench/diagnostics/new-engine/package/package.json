@@ -1,0 +1,18 @@
+{
+  "name": "sass",
+  "version": "1.109.0",
+  "private": true,
+  "description": "The JavaScript API of Dart Sass on another compiler. A research package that is not published.",
+  "license": "MIT",
+  "engines": {"node": ">=20.19.0"},
+  "main": "index.cjs",
+  "types": "types/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./types/index.d.ts",
+      "require": "./index.cjs",
+      "default": "./index.mjs"
+    }
+  },
+  "files": ["index.cjs", "index.mjs", "lib", "types", "engine.node"]
+}

@@ -1,0 +1,6 @@
+[
+  ["^(later )?file (use-bad|bad|char)", "A file that is not UTF-8: an importer has no way to name a place in it"],
+  ["^later file (nope|_hidden)", "Only toString() of an error of the file system has the path in Dart Sass"],
+  ["^(later )?load |^(contents|syntax|sourceMapUrl) |^not absolute", "The wrong type of a value: Dart Sass names its own classes"],
+  ["(throws|rejects) bare", "An error that has no text: Dart Sass itself fails at it"]
+]

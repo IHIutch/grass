@@ -1,0 +1,36 @@
+# The half of the package that is an addon for Node.js. See ../README.md.
+[workspace]
+
+[package]
+name = "native"
+version = "0.0.0"
+edition = "2021"
+rust-version = "1.88"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[features]
+# The allocator of the system, to see what the other one keeps.
+system = []
+
+[dependencies]
+new-engine = { path = "../.." }
+napi = { version = "3.17.0", features = ["napi8"] }
+napi-derive = "3.8.0"
+
+[target.'cfg(not(target_os = "linux"))'.dependencies]
+mimalloc = { version = "0.1", default-features = false }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+mimalloc = { version = "0.1", default-features = false, features = ["local_dynamic_tls"] }
+
+[build-dependencies]
+napi-build = "2"
+
+# A bug in the engine must not end Node.js, so a panic unwinds.
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
