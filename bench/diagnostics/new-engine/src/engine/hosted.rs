@@ -15,15 +15,10 @@ pub(super) struct Hosted<'a> {
     /// Their names. They are the first callables, in the same order.
     names: Vec<u32>,
     /// How many calls there were.
-    calls: usize,
+    pub calls: usize,
 }
 
 impl<'a> Hosted<'a> {
-    /// Whether the host has any functions.
-    pub fn any(&self) -> bool {
-        !self.host.functions.is_empty()
-    }
-
     pub fn new(host: &'a Host<'a>) -> Self {
         Hosted { host, names: Vec::new(), calls: 0 }
     }
@@ -42,7 +37,8 @@ impl<'a> Hosted<'a> {
 impl<'a> Engine<'a> {
     pub(super) fn add_host_functions(&mut self) -> R<()> {
         let env = self.vars.current.env;
-        for (signature, _) in self.hosted.host.functions {
+        // An earlier compile may have them already.
+        for (signature, _) in &self.hosted.host.functions[self.hosted.names.len()..] {
             // The path of a file that has none.
             let path = self.v.intern("");
             let base = self.files.sources.add(path, signature);
@@ -58,7 +54,7 @@ impl<'a> Engine<'a> {
     /// Calls the function `f` of the host.
     pub(super) fn call_host(&mut self, f: u32, list: ArgList, at: Span) -> R<V> {
         // It may count calls or read a file.
-        self.vars.impure();
+        self.vars.varies();
         let base = self.run.stack.len();
         let (_, count) = self.bind_list(f, base, list, at)?;
         let old_base = std::mem::replace(&mut self.run.base, base);

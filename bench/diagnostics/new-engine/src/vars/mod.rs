@@ -312,6 +312,12 @@ impl Vars {
         self.results.impure();
     }
 
+    /// What runs now may do something else each time.
+    pub fn varies(&mut self) {
+        self.results.impure();
+        self.recorder.record.vague = true;
+    }
+
     /// Drops the results of functions, which would not be the same now.
     pub fn forget_results(&mut self) {
         self.results.forget();

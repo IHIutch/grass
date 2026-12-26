@@ -177,9 +177,6 @@ impl<'a> Engine<'a> {
         self.vars.recorder.on = true;
         self.files.known = Some(Default::default());
         self.watch = Some(Box::default());
-        if self.hosted.any() {
-            self.vars.recorder.lost = Some("functions of the host");
-        }
     }
 
     /// Why the next compile cannot use this one, if so.

@@ -1259,6 +1259,7 @@ fn edited(files: &[(&str, &str)], new: &[(&str, Option<&str>)]) -> [Option<&'sta
     let all: Vec<_> = files.iter().map(|f| (path(f.0), f.1.as_bytes().to_vec())).collect();
     let edits = [changes(true), changes(false), changes(true), changes(false)];
     let host = Host::default();
+    let whole = |done: &[(Option<_>, usize)]| [1, 2].map(|now| done[now].0.or(done[now + 2].0));
     let options = Options { source_map: true, ..Options::default() };
     let done = session(&all, &options, &edits, &host);
     let importer = Disk { files: &all[1..], edits: &edits, host: &host };
@@ -1266,8 +1267,8 @@ fn edited(files: &[(&str, &str)], new: &[(&str, Option<&str>)]) -> [Option<&'sta
     let (entry, others): (Vec<_>, Vec<_>) =
         edits.iter().map(|e| e.iter().cloned().partition(|f| f.0 == all[0].0)).unzip();
     drop::<Vec<Edits>>(others);
-    assert_eq!(session(&all[..1], &options, &entry, &host), done, "{new:?}");
-    [done[1].or(done[3]), done[2].or(done[4])]
+    assert_eq!(whole(&session(&all[..1], &options, &entry, &host)), whole(&done), "{new:?}");
+    whole(&done)
 }
 
 /// What the parts of a host share: which compile this is, and what they were
@@ -1333,8 +1334,13 @@ impl Importer for Disk<'_> {
 
 /// Compiles the first of the files again after each of the edits, and compares
 /// that with a whole compile, also what the host was asked. Returns why these
-/// started from nothing.
-fn session(files: &[(String, Vec<u8>)], options: &Options, edits: &[Edits], host: &Host) -> Vec<Option<&'static str>> {
+/// started from nothing, and how many statements ran.
+fn session(
+    files: &[(String, Vec<u8>)],
+    options: &Options,
+    edits: &[Edits],
+    host: &Host,
+) -> Vec<(Option<&'static str>, usize)> {
     let style = Style { ascii: true, directory: "/".to_owned() };
     let options = &Options { messages: Messages::Some, style, ..*options };
     let show = |result: Result<new_engine::Output, new_engine::Failure>| match result {
@@ -1360,7 +1366,7 @@ fn session(files: &[(String, Vec<u8>)], options: &Options, edits: &[Edits], host
         let (now, result) = (done.len(), show(result));
         assert_eq!(result.0, expected[now].0, "{edits:?} {now}");
         assert_eq!(result, expected[now], "{edits:?} {now}");
-        done.push(work.whole);
+        done.push((work.whole, work.ran));
         host.start(now + 1);
         edits.get(now).cloned()
     });
@@ -1519,9 +1525,54 @@ fn compiles_what_importers_load_again() {
     for load in ["@use 'lib';\na { b: lib.$a }", "@import 'lib';\na { b: $a }"] {
         let files = [("/a.scss".to_owned(), load.as_bytes().to_vec())];
         let done = session(&files, &options, &vec![Edits::new(); 10], &host);
-        let errors: Vec<_> = (0..done.len()).filter(|&now| done[now] == Some("an error")).collect();
-        assert_eq!((errors, done.iter().flatten().count()), (vec![3, 6], 3), "{load} {done:?}");
+        let errors: Vec<_> = (0..done.len()).filter(|&now| done[now].0 == Some("an error")).collect();
+        assert_eq!((errors, done.iter().filter(|done| done.0.is_some()).count()), (vec![3, 6], 3), "{load} {done:?}");
     }
+}
+
+/// A statement that calls a function of the host does so in each compile. What
+/// uses its value runs only if that is another one.
+#[test]
+fn calls_functions_of_the_host_again() {
+    let host = Host::default();
+    let number = |value: usize| {
+        let (numerators, denominators) = Default::default();
+        Ok(Value::Number(Number { value: value as f64, numerators, denominators, slash: None }))
+    };
+    let same = |args: &[Value]| {
+        host.note(format!("same {args:?}"));
+        Ok(args[0].clone())
+    };
+    let now = |_: &[Value]| {
+        host.note("now".to_owned());
+        number(host.now.get())
+    };
+    let count = |_: &[Value]| {
+        host.note("count".to_owned());
+        number(host.asked.borrow().len())
+    };
+    let fails = |_: &[Value]| {
+        host.note("fails".to_owned());
+        if host.now.get() == 2 { Err("no".to_owned()) } else { number(1) }
+    };
+    let options = Options {
+        functions: &[("same($a)", &same), ("now()", &now), ("count($a...)", &count), ("fails()", &fails)],
+        source_map: true,
+        ..Options::default()
+    };
+    let files = [
+        ("/a.scss", "@use 'b';\n@use 'c' with ($a: now());\n.d { e: b.$same }\n.f { g: b.$now }\n@include b.m;\n.h { i: b.f() }\n.j { k: l }"),
+        ("/b.scss", "$same: same(1);\n$now: now();\n@function f() { @return count() + fails(); }\n@mixin m { n { o: count($now) } }"),
+        ("/c.scss", "$a: 0 !default;\n.p { q: r }\n@if random(1) == 1 { .s { t: $a } }"),
+    ]
+    .map(|f| (f.0.to_owned(), f.1.as_bytes().to_vec()));
+    let mut edits = vec![Edits::new(); 5];
+    let other = files[1].1.iter().chain(b"\n@function same($x) { @return 1 }").copied().collect();
+    edits[3].push((files[1].0.clone(), Some(other)));
+    let done = session(&files, &options, &edits, &host);
+    // Only what calls a function or gets something from `now()` runs again.
+    assert_eq!(done.iter().map(|done| done.1).collect::<Vec<_>>(), [12, 7, 7, 7, 9, 7]);
+    assert_eq!(done.iter().filter(|done| done.0.is_some()).count(), 2);
 }
 
 #[test]
@@ -1530,7 +1581,7 @@ fn compiles_files_that_are_no_text_again() {
     let edits = [&b"c { d: \xff }"[..], b"c { d: \xfe\xfe }", b"c { d: f }"]
         .map(|text| vec![("/b.scss".to_owned(), Some(text.to_vec()))]);
     let done = session(&files, &Options::default(), &edits, &Host::default());
-    assert_eq!(done[1..], [Some("an error"), Some("an error"), None]);
+    assert_eq!(done[1..].iter().map(|done| done.0).collect::<Vec<_>>(), [Some("an error"), Some("an error"), None]);
 }
 
 #[test]

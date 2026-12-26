@@ -234,6 +234,7 @@ impl<'a> Engine<'a> {
         run.rules.clear();
         (run.base, run.outer, run.content, run.file) = (0, NONE, NONE, NONE);
         run.keep_calculations = false;
+        self.hosted.calls = 0;
         self.v.cut_draft(0);
         self.v.said.clear();
         self.v.tell = self.said.wanted;
@@ -1836,8 +1837,7 @@ impl<'a> Engine<'a> {
         match b.does {
             Does::Compute(f) => f(&mut self.v, values),
             Does::Vary(f) => {
-                self.vars.impure();
-                self.vars.recorder.lost = Some("a random value");
+                self.vars.varies();
                 f(&mut self.v, values)
             }
             Does::Ask(ask) => self.answer(ask, values, at),
