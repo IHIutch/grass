@@ -1,17 +1,27 @@
 // Runs compiles on threads of the native half.
 const {AsyncResource} = require('node:async_hooks');
 const {availableParallelism} = require('node:os');
-const {Thread} = require('../engine.node');
 const {ask} = require('./answers.cjs');
+const {open} = require('./sessions.cjs');
+
+const begin = (compile, sessions) => sessions?.take(compile) ?? open(compile, false);
+
+/** What a thread was opened for is done. */
+function end(session, sessions, done) {
+  session.slot.tell = undefined;
+  if (session.isKept) sessions.give(session, done);
+  else session.thread.close();
+}
 
 /** Compiles while JavaScript waits. */
-function runSync(compile) {
-  const thread = new Thread(compile.settings, false);
+function runSync(compile, sessions) {
+  const session = begin(compile, sessions);
+  const {thread} = session;
   const answer = (...values) => thread.answer(...values);
   thread.start(compile.text, compile.syntax);
   for (;;) {
     const event = thread.wait();
-    if (event.kind === undefined) return thread.close(), event;
+    if (event.kind === undefined) return end(session, sessions, event), event;
     ask(compile, event, answer);
   }
 }
@@ -36,42 +46,38 @@ function work(more) {
 }
 
 /** Compiles while JavaScript goes on. */
-function runAsync(compile) {
+function runAsync(compile, sessions) {
   return new Promise((resolve, reject) => {
     // Importers run where the compile was asked for, as other callbacks do.
     const scope = new AsyncResource('Sass');
-    const begin = () => {
-      let thread;
-      const answer = (...values) => {
-        if (isWaiting) work(1);
-        isWaiting = false;
-        thread.answer(...values);
-      };
+    let session;
+    const tell = event => {
+      if (event.kind === undefined) {
+        end(session, sessions, event);
+        resolve(event);
+        return work(-1);
+      }
+      let isAnswered = false;
       let isWaiting = false;
-      const tell = event => {
-        if (event.kind === undefined) {
-          thread.close();
-          resolve(event);
-          return work(-1);
-        }
-        let isAnswered = false;
-        scope.runInAsyncScope(ask, null, compile, event, (...values) => {
-          isAnswered = true;
-          answer(...values);
-        });
-        if (isAnswered) return;
-        isWaiting = true;
-        work(-1);
-      };
+      scope.runInAsyncScope(ask, null, compile, event, (...values) => {
+        isAnswered = true;
+        if (isWaiting) work(1);
+        session.thread.answer(...values);
+      });
+      if (isAnswered) return;
+      isWaiting = true;
+      work(-1);
+    };
+    queue.push(() => {
       try {
-        thread = new Thread(compile.settings, false, tell);
-        thread.start(compile.text, compile.syntax);
+        session = begin(compile, sessions);
+        session.slot.tell = tell;
+        session.thread.start(compile.text, compile.syntax);
       } catch (error) {
         reject(error);
         work(-1);
       }
-    };
-    queue.push(begin);
+    });
     work(0);
   });
 }

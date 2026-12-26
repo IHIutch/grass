@@ -9,6 +9,7 @@ What someone gets who writes `"sass": "file:sass-1.109.0.tgz"` in their `package
 | [index.cjs](index.cjs) | The functions and classes of the API |
 | [lib/options.cjs](lib/options.cjs), [lib/deprecations.cjs](lib/deprecations.cjs) | Check the arguments |
 | [lib/answers.cjs](lib/answers.cjs) | Asks importers |
+| [lib/sessions.cjs](lib/sessions.cjs) | Chooses which compile uses what an earlier one did |
 | [lib/run.cjs](lib/run.cjs) | Runs compiles, now or later |
 | [lib/messages.cjs](lib/messages.cjs) | Errors and warnings |
 | [types](types) | The types of `sass`, without what is missing here |
@@ -21,6 +22,7 @@ the old API with `render`.
 ```bash
 ./build.sh                                    # engine.node for this system
 node test/same.mjs DIRECTORY_OF_SASS          # about 480 cases with Dart Sass and with this package
+node test/edits.mjs DIRECTORY_OF_SASS         # edits on disk, with compilers that stay
 node ../../parity/js-api/run.mjs "$PWD"       # the tests of the API in sass-spec
 ```
 

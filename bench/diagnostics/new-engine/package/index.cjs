@@ -3,9 +3,14 @@ const {Version, deprecations} = require('./lib/deprecations.cjs');
 const {Exception, Logger, say} = require('./lib/messages.cjs');
 const {readOptions} = require('./lib/options.cjs');
 const {runSync, runAsync} = require('./lib/run.cjs');
+const {Sessions} = require('./lib/sessions.cjs');
+
+// Tells tests what each compile did. It costs nothing if nobody listens.
+const channel = require('node:diagnostics_channel').channel('sass:compile');
 
 /** What the caller gets for the result of a compile. */
 function finish(done, compile) {
+  channel.publish(done);
   say(done.said, compile.logger);
   if (done.error) throw new Exception(done.error);
   if (done.failed !== undefined) throw new Error(done.failed);
@@ -17,18 +22,18 @@ function finish(done, compile) {
   return result;
 }
 
-function sync(entry, options) {
+function sync(entry, options, sessions) {
   const compile = readOptions(entry, options);
   compile.isSync = true;
-  const done = runSync(compile);
-  if (done.unread !== undefined) throw new Error(`${entry.file}: ${done.unread}`);
+  const done = runSync(compile, sessions);
+  if (done.unread !== undefined) throw new Error(done.unread.join(': '));
   return finish(done, compile);
 }
 
-async function async(entry, options) {
+async function async(entry, options, sessions) {
   const compile = readOptions(entry, options);
-  const done = await runAsync(compile);
-  if (done.unread !== undefined) throw new Error(done.unread);
+  const done = await runAsync(compile, sessions);
+  if (done.unread !== undefined) throw new Error(done.unread.at(-1));
   return finish(done, compile);
 }
 
@@ -40,12 +45,13 @@ function check(token, name) {
 
 class Compiler {
   #isDisposed = false;
+  #sessions = new Sessions();
   constructor(token) {
     check(token, 'Compiler');
   }
   #run(entry, options) {
     if (this.#isDisposed) throw new Error('Compiler has already been disposed.');
-    return sync(entry, options);
+    return sync(entry, options, this.#sessions);
   }
   compile(file, options) {
     return this.#run({file: file ?? null}, options);
@@ -55,18 +61,20 @@ class Compiler {
   }
   dispose() {
     this.#isDisposed = true;
+    this.#sessions.close();
   }
 }
 
 class AsyncCompiler {
   #isDisposed = false;
+  #sessions = new Sessions();
   #running = new Set();
   constructor(token) {
     check(token, 'AsyncCompiler');
   }
   #run(entry, options) {
     if (this.#isDisposed) throw new Error('Compiler has already been disposed.');
-    const result = async(entry, options);
+    const result = async(entry, options, this.#sessions);
     this.#running.add(result);
     const end = () => this.#running.delete(result);
     result.then(end, end);
@@ -81,6 +89,7 @@ class AsyncCompiler {
   async dispose() {
     this.#isDisposed = true;
     await Promise.allSettled(this.#running);
+    this.#sessions.close();
   }
 }
 
@@ -89,7 +98,8 @@ function missing(name) {
   const fail = () => {
     throw new Error(`sass.${name} is not supported yet by this compiler.`);
   };
-  const get = (_, key) => (typeof key === 'symbol' || key === 'then' ? undefined : fail());
+  // Nothing is an instance of it, which some programs ask.
+  const get = (of, key) => (typeof key === 'symbol' || ['prototype', 'then'].includes(key) ? of[key] : fail());
   return new Proxy(class {}, {get, apply: fail, construct: fail});
 }
 const values = ['Boolean', 'ArgumentList', 'Calculation', 'Color', 'Function', 'Mixin', 'Module', 'List', 'Map', 'Number'];

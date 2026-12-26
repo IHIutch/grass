@@ -80,7 +80,7 @@ fn normal(path: &Path) -> PathBuf {
 
 /// A path as Dart Sass shows it: seen from the current directory if that has
 /// fewer parts.
-fn shown(path: &Path) -> String {
+pub fn shown(path: &Path) -> String {
     let path = normal(path);
     let from = std::env::current_dir().unwrap_or_default();
     let shared = path.components().zip(from.components()).take_while(|(a, b)| a == b).count();

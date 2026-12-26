@@ -109,10 +109,14 @@ pub struct Done {
     pub loaded: Vec<String>,
     pub said: Vec<Said>,
     pub error: Option<Said>,
-    /// Why the file could not be read.
-    pub unread: Option<String>,
+    /// The file that could not be read, and why.
+    pub unread: Option<Vec<String>>,
     /// What else is wrong if it is not the stylesheet.
     pub failed: Option<String>,
+    /// Whether that ended the thread.
+    pub crashed: bool,
+    /// Of all texts and the CSS, in bytes.
+    pub size: u32,
     /// Why a session started from nothing.
     pub whole: Option<String>,
     pub statements: u32,
@@ -188,7 +192,8 @@ impl Drop for Line {
     /// After a bug in the engine.
     fn drop(&mut self) {
         if self.owes.get() {
-            self.finish(Done { failed: Some("The compiler crashed.".to_owned()), ..Done::default() });
+            let failed = Some("The compiler crashed.".to_owned());
+            self.finish(Done { failed, crashed: true, ..Done::default() });
         }
     }
 }
@@ -202,6 +207,7 @@ struct Shared {
     entry: RefCell<(String, Syntax)>,
     /// The texts of files by what the source map calls them, if it holds them.
     texts: Option<RefCell<HashMap<String, String>>>,
+    size: Cell<usize>,
 }
 
 struct Remote<'s> {
@@ -268,6 +274,7 @@ impl Importer for Remote<'_> {
             let path = disk::path_of(url);
             Loaded { text: disk::read(&path)?, syntax: syntax_of(&path), source_map_url: own }
         };
+        self.shared.size.set(self.shared.size.get() + loaded.text.len());
         if let (Some(texts), Some(name)) = (&self.shared.texts, &loaded.source_map_url) {
             texts.borrow_mut().insert(name.clone(), loaded.text.clone());
         }
@@ -334,6 +341,7 @@ fn done(
             Done { error: Some(said(error, style, true)), said: all(messages), ..Done::default() }
         }
     };
+    done.size = (shared.size.get() + done.css.as_ref().map_or(0, String::len)) as u32;
     done.whole = work.whole.map(str::to_owned);
     [done.statements, done.ran] = [work.statements as u32, work.ran as u32];
     done
@@ -401,12 +409,13 @@ fn run(mut settings: Settings, line: Line, keep: bool) {
     }
     let texts = settings.include_sources.then(Default::default);
     let entry = RefCell::new((String::new(), Syntax::Scss));
-    let shared = Shared { line, disk, url: settings.url.clone(), entry, texts };
+    let shared = Shared { line, disk, url: settings.url.clone(), entry, texts, size: Cell::new(0) };
     // Waits for the next compile, and reads what does not come from JavaScript.
     let next = || loop {
         let Ok(Word::Start(text, syntax)) = shared.line.words.recv() else { return false };
         shared.line.owes.set(true);
         shared.disk.forget();
+        shared.size.set(0);
         shared.texts.iter().for_each(|texts| texts.borrow_mut().clear());
         let unread = match (text, &path) {
             (Some(text), _) => {
@@ -418,9 +427,9 @@ fn run(mut settings: Settings, line: Line, keep: bool) {
                     *shared.entry.borrow_mut() = (text, syntax_of(path));
                     return true;
                 }
-                Err(e) => e,
+                Err(e) => vec![disk::shown(path), e],
             },
-            (None, None) => "There is nothing to compile.".to_owned(),
+            (None, None) => vec!["There is nothing to compile.".to_owned()],
         };
         shared.line.finish(Done { unread: Some(unread), ..Done::default() });
         if !keep {
@@ -462,6 +471,12 @@ fn run(mut settings: Settings, line: Line, keep: bool) {
         tell(result, work);
         next().then(Vec::new)
     });
+}
+
+/// Lets the allocator look at what it has.
+#[napi]
+pub fn tidy() {
+    drop(std::hint::black_box(Vec::<u8>::with_capacity(8 << 20)));
 }
 
 /// The end of a thread that JavaScript has.

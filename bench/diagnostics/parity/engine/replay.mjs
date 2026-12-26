@@ -6,7 +6,9 @@
 //   node replay.mjs [PACKAGE_DIR] [--csv FILE] [--show] [RECORDING...]
 //
 // Without names it takes the recordings of Vite.
+import {AsyncLocalStorage} from 'node:async_hooks';
 import {fork} from 'node:child_process';
+import {subscribe} from 'node:diagnostics_channel';
 import fs from 'node:fs';
 import {createRequire} from 'node:module';
 import os from 'node:os';
@@ -35,6 +37,12 @@ function load(name) {
   }
   return {lines: lines.filter(l => ['step', 'start', 'end'].includes(l.event)), texts, answers};
 }
+
+// The package tells what a compile did.
+const whose = new AsyncLocalStorage();
+subscribe('sass:compile', ({whole, statements, ran}) => {
+  Object.assign(whose.getStore() ?? {}, {whole: whole ?? (statements ? '' : 'no session'), statements, ran});
+});
 
 /** Replays a recording in the folder of its project. Returns what came out. */
 async function replay(name, folder) {
@@ -91,21 +99,13 @@ async function replay(name, folder) {
       options.logger = {warn: note('warn'), debug: note('debug')};
       const result = (results[line.id] = {step: Math.max(step, 0), url: path.basename(line.url), said, unasked: []});
       const from = performance.now();
-      const done = compiler.compileStringAsync(texts.get(line.source), options).then(
+      const compile = () => compiler.compileStringAsync(texts.get(line.source), options);
+      const done = whose.run(result, compile).then(
         ({css, loadedUrls, sourceMap}) => Object.assign(result, {css, loadedUrls: loadedUrls.map(href), sourceMap}),
         ({message, sassMessage, sassStack, span}) =>
           Object.assign(result, {error: {message, sassMessage, sassStack, span: place(span)}}),
       );
       running.set(line.id, done.then(() => (result.ms = performance.now() - from)));
-      // Only its result says what the engine did, and there is one for each.
-      const last = sass.parity;
-      if (last) {
-        const kept = [...compiler.sessions.all.values()].flat();
-        void done.then(() => {
-          const {whole, statements, ran} = last.last ?? {};
-          Object.assign(result, {whole, statements, ran, sessions: kept.length});
-        });
-      }
     }
   }
   await compiler.dispose();
@@ -127,7 +127,7 @@ for (let args = process.argv.slice(2), i = 0; i < args.length; i++) {
   else if (args[i].includes('/')) target = path.resolve(args[i]);
   else wanted.push(args[i]);
 }
-target ??= path.join(work, 'package/sass');
+target ??= path.join(path.dirname(fileURLToPath(import.meta.url)), '../../new-engine/package');
 if (!wanted.length) wanted = ['vite-build', 'vite-dev', 'vite-dev-maps'];
 const temporary = path.join(work, 'replays');
 fs.mkdirSync(temporary, {recursive: true});
@@ -173,7 +173,7 @@ await Promise.all(
       const wrong = Object.keys(checks).filter(key => !checks[key]);
       rows.push({
         recording: name, compile: i + 1, step: e.step, entry: e.url, result: e.error ? 'error' : 'css', messages: e.said.length,
-        differs: wrong.join(' + '), unasked: g.unasked.length, whole: g.whole ?? '', statements: g.statements, ran: g.ran, sessions: g.sessions,
+        differs: wrong.join(' + '), unasked: g.unasked.length, whole: g.whole ?? '', statements: g.statements, ran: g.ran, ms: g.ms.toFixed(1),
       });
       if (show && wrong.length) {
         for (const key of wrong) {
@@ -190,11 +190,12 @@ rows.sort((a, b) => wanted.indexOf(a.recording) - wanted.indexOf(b.recording) ||
 for (const name of wanted) {
   const of = rows.filter(row => row.recording === name);
   const wrong = of.filter(row => row.differs);
-  const rebuilt = of.filter(row => !row.whole);
+  const rebuilt = of.filter(row => row.whole === '');
   const ran = rebuilt.map(row => row.ran / row.statements).sort((a, b) => a - b);
   console.log(
     `${name}: ${of.length - wrong.length} of ${of.length} compiles the same, ${rebuilt.length} were rebuilds` +
-      (ran.length ? `, which ran ${(100 * ran[ran.length >> 1]).toFixed(1)}% of the statements at the median` : ''),
+      (ran.length ? `, which ran ${(100 * ran[ran.length >> 1]).toFixed(1)}% of the statements at the median` : '') +
+      `, ${of.reduce((sum, row) => sum + Number(row.ms), 0).toFixed(0)} ms in all`,
   );
 }
 if (csv) {
