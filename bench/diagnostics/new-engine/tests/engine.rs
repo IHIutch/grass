@@ -1352,7 +1352,8 @@ fn session(
     files.iter().for_each(|(path, text)| tree.insert(path.clone(), text.clone()));
     let mut whole = tree.clone();
     let mut expected = Vec::new();
-    for now in 0..=edits.len() {
+    // Miri only looks at the session. That the results are right does not take it.
+    for now in (0..=edits.len()).filter(|_| !cfg!(miri)) {
         for (path, text) in now.checked_sub(1).map_or(&Vec::new(), |last| &edits[last]) {
             whole.remove(path);
             text.iter().for_each(|text| whole.insert(path.clone(), text.clone()));
@@ -1366,8 +1367,10 @@ fn session(
         let (now, result) = (done.len(), show(result));
         let edit =
             || edits[now.max(1) - 1].iter().map(|(path, text)| (path, text.as_deref().map(String::from_utf8_lossy)));
-        assert_eq!(result.0, expected[now].0, "{:?} {now}", edit().collect::<Vec<_>>());
-        assert_eq!(result, expected[now], "{:?} {now}", edit().collect::<Vec<_>>());
+        if !cfg!(miri) {
+            assert_eq!(result.0, expected[now].0, "{:?} {now}", edit().collect::<Vec<_>>());
+            assert_eq!(result, expected[now], "{:?} {now}", edit().collect::<Vec<_>>());
+        }
         done.push((work.whole, work.ran));
         host.start(now + 1);
         edits.get(now).cloned()
@@ -1572,6 +1575,15 @@ fn compiles_imports_of_modules_again() {
         ("_lib.scss", " hide $hidden", " hide $own"),
         ("_lib.scss", " hide $hidden", " hide f"),
         ("_lib.scss", "@forward 'c' hide $hidden;\n", ""),
+    ] {
+        let expected = [to.ends_with("@import 'other';\n").then_some("an error"), None];
+        assert_eq!(edits(IMPORTS, file, from, to), expected, "{from} {to}");
+    }
+}
+
+#[test]
+fn compiles_modules_that_are_imported_again() {
+    for (file, from, to) in [
         ("_b.scss", "$size * 2", "$size * 3"),
         ("_b.scss", "$size: 1px !default", "$size: 1px"),
         ("_b.scss", "$x * 2", "$x * 4"),
@@ -1590,7 +1602,7 @@ fn compiles_imports_of_modules_again() {
         ("_e.scss", "$e: 1", "$e: 2"),
         ("_e.scss", "l: m", "l: n"),
     ] {
-        let wrong = ["@import 'lib';\n@import 'other';\n", "e: $twice", "$own: 8;\n.b {", "$size: d", "@use 'd' as e;"];
+        let wrong = ["e: $twice", "$own: 8;\n.b {", "$size: d", "@use 'd' as e;"];
         let expected = [wrong.contains(&to).then_some("an error"), None];
         assert_eq!(edits(IMPORTS, file, from, to), expected, "{from} {to}");
     }
