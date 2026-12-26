@@ -58,10 +58,10 @@ pub fn encode(css: &str, marks: &[Mark], sources: &Sources, [skipped, columns]: 
         if mark.source != GOES_ON {
             // A second mapping of a line to the same line says nothing new.
             let next = placer.place(mark.source);
-            if same_line && next[1] == source[1] {
+            if same_line && next[0] == source[1] {
                 continue;
             }
-            source = next;
+            source = [placer.file(), next[0], next[1]];
         }
         to.mapping(same_line, [column, source[0], source[1], source[2]]);
         same_line = true;

@@ -564,19 +564,21 @@ struct Line<'e> {
     ascii: bool,
     /// Where the lines of the file start.
     lines: &'e [u32],
-    /// The number of the file and that of the line.
+    /// Which text it is of, the number of the file, or NONE as long as nothing
+    /// points to it, and the number of the line.
+    text_id: u32,
     of: u32,
     number: u32,
 }
 
 impl<'e, 'a> Placer<'e, 'a> {
     pub fn new(sources: &'e Sources<'a>) -> Self {
-        let numbers = vec![u32::MAX; sources.texts.len()];
+        let numbers = vec![NONE; sources.texts.len()];
         Placer { sources, files: Vec::new(), numbers, now: Line::default(), before: Line::default() }
     }
 
-    /// The number of the file that holds an offset, its line and its column.
-    pub fn place(&mut self, offset: u32) -> [u32; 3] {
+    /// The line and the column of an offset.
+    pub fn place(&mut self, offset: u32) -> [u32; 2] {
         if !self.now.piece.contains(&offset) {
             std::mem::swap(&mut self.now, &mut self.before);
             if !self.now.piece.contains(&offset) {
@@ -589,22 +591,30 @@ impl<'e, 'a> Placer<'e, 'a> {
         }
         let line = &self.now;
         let text = &line.text[line.at.start as usize..offset as usize];
-        [line.of, line.number, if line.ascii { text.len() as u32 } else { width(text) as u32 }]
+        [line.number, if line.ascii { text.len() as u32 } else { width(text) as u32 }]
+    }
+
+    /// The number of the file that holds the last place. Only files that someone
+    /// asks for get one.
+    pub fn file(&mut self) -> u32 {
+        if self.now.of == NONE {
+            let text = self.now.text_id as usize;
+            let path = self.sources.texts[text].path;
+            // Copies of a file are one file.
+            let known = self.files.iter().position(|&f| f == path);
+            if known.is_none() {
+                self.files.push(path);
+            }
+            self.numbers[text] = known.unwrap_or(self.files.len() - 1) as u32;
+            self.now.of = self.numbers[text];
+        }
+        self.now.of
     }
 
     /// Goes to the start of the file that holds an offset.
     fn open(&mut self, offset: u32) {
         let piece = self.sources.at(offset);
         let text = &self.sources.texts[piece.text as usize];
-        let number = &mut self.numbers[piece.text as usize];
-        if *number == u32::MAX {
-            // Copies of a file are one file.
-            let known = self.files.iter().position(|&f| f == text.path);
-            *number = known.unwrap_or(self.files.len()) as u32;
-            if known.is_none() {
-                self.files.push(text.path);
-            }
-        }
         self.now = Line {
             piece: piece.start..piece.start + piece.len + 1,
             before: piece.start.wrapping_sub(piece.from),
@@ -612,7 +622,8 @@ impl<'e, 'a> Placer<'e, 'a> {
             text: text.text,
             ascii: *text.ascii.get_or_init(|| text.text.is_ascii()),
             lines: text.lines(),
-            of: *number,
+            text_id: piece.text,
+            of: self.numbers[piece.text as usize],
             number: 0,
         };
     }

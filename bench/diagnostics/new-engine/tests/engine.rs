@@ -113,6 +113,37 @@ fn answers_as_dart_sass() {
     assert!(wrong.is_empty(), "\n{wrong}");
 }
 
+/// A file that no mapping leads to is not in the map, though a value comes from it.
+#[test]
+fn maps_name_only_files_that_they_lead_to() {
+    let mut tree = FileTree::default();
+    tree.insert("/v.scss".to_owned(), b"$v: 1px;".to_vec());
+    tree.insert("/w.scss".to_owned(), b"// two\n$w: 2px;".to_vec());
+    let cases = [
+        ("@use 'v'; .m { n: v.$v }", &["/a.scss"][..], "AAAU;EAAK"),
+        (
+            "@use 'v'; @use 'w'; .m { n: v.$v; o: w.$w; p: v.$v }",
+            &["/a.scss", "/w.scss"],
+            "AAAoB;EAAK;EAAS,GCC9B;EDDuC",
+        ),
+        (
+            "@use 'v'; @use 'w'; .m { n: v.$v;\n o: w.$w; p: v.$v }",
+            &["/a.scss", "/v.scss"],
+            "AAAoB;EAAK;EACxB;EAAS,GCDN",
+        ),
+    ];
+    for (source, files, mappings) in cases {
+        tree.insert("/a.scss".to_owned(), source.as_bytes().to_vec());
+        let options = Options { source_map: true, ..Options::default() };
+        let map = compile(&tree, "/a.scss", &options).ok().unwrap().map.unwrap();
+        assert_eq!(
+            (map.sources, &map.mappings[..]),
+            (files.iter().map(|f| f.to_string()).collect(), mappings),
+            "{source}"
+        );
+    }
+}
+
 /// A result that is remembered and a shortcut may not swallow a message.
 #[test]
 fn says_all_that_dart_sass_says() {

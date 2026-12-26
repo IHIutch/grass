@@ -4,6 +4,8 @@
 // compare with, with a logger for each compile, which Vite doesn't pass.
 //
 //   node replay.mjs [PACKAGE_DIR] [--csv FILE] [--show] [RECORDING...]
+//
+// Without names it takes the recordings of Vite.
 import {fork} from 'node:child_process';
 import fs from 'node:fs';
 import {createRequire} from 'node:module';
@@ -126,7 +128,7 @@ for (let args = process.argv.slice(2), i = 0; i < args.length; i++) {
   else wanted.push(args[i]);
 }
 target ??= path.join(work, 'package/sass');
-if (!wanted.length) wanted = ['vite-build', 'vite-dev', 'vite-dev-maps', 'webpack-build', 'webpack-dev'];
+if (!wanted.length) wanted = ['vite-build', 'vite-dev', 'vite-dev-maps'];
 const temporary = path.join(work, 'replays');
 fs.mkdirSync(temporary, {recursive: true});
 
