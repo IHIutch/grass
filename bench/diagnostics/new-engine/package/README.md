@@ -23,6 +23,7 @@ the old API with `render`.
 ./build.sh                                    # engine.node for this system
 node test/same.mjs DIRECTORY_OF_SASS          # about 480 cases with Dart Sass and with this package
 node test/edits.mjs DIRECTORY_OF_SASS         # edits on disk, with compilers that stay
+node test/life.mjs 20                         # programs that end, fail or wait while threads work
 node ../../parity/js-api/run.mjs "$PWD"       # the tests of the API in sass-spec
 ```
 
