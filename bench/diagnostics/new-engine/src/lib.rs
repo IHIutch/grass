@@ -36,6 +36,9 @@ pub struct Options<'a> {
     /// Asked in this order for what is not relative to a file, before the load
     /// paths.
     pub importers: &'a [&'a dyn host::Importer],
+    /// Loads the entry, which then is a URL, and is asked first for what is
+    /// relative to it. An entry that has no URL goes by an empty one.
+    pub entry: Option<&'a dyn host::Importer>,
 }
 
 /// Which warnings and `@debug` messages to collect.
@@ -61,6 +64,9 @@ pub struct Output {
     pub map: Option<SourceMap>,
     /// In the order in which they came up, as Dart Sass prints them.
     pub messages: Vec<String>,
+    /// The URLs of the entry, if it has one, and of all files that were loaded,
+    /// in that order.
+    pub loaded: Vec<String>,
 }
 
 /// Why there is no CSS.
@@ -98,7 +104,7 @@ pub fn watch(
     options: &Options,
     next: &mut dyn FnMut(Result<Output, Failure>, Work) -> Option<Edits>,
 ) {
-    let host = host::Host::new(options.functions, options.importers);
+    let host = host::Host::new(options);
     let mut track = if options.source_map { engine::Track::Rules } else { engine::Track::None };
     // All that changed since the start.
     let mut edits = Edits::new();
@@ -121,10 +127,7 @@ pub fn watch(
                 break;
             }
             let result = match done {
-                Ok((css, map)) => {
-                    let messages = engine.messages(true);
-                    Ok(Output { css, map: map.map(|map| engine.source_map(map)), messages })
-                }
+                Ok(done) => Ok(engine.output(done)),
                 // Only a compile without a recorder says what is wrong.
                 Err(_) => {
                     whole = Some("an error");
@@ -157,7 +160,7 @@ pub fn watch(
 
 /// Compiles `entry` to CSS.
 pub fn compile(tree: &FileTree, entry: &str, options: &Options) -> Result<Output, Failure> {
-    let host = host::Host::new(options.functions, options.importers);
+    let host = host::Host::new(options);
     compile_edited(tree, &Edits::new(), entry, options, &host)
 }
 
@@ -181,10 +184,7 @@ fn compile_edited(
             continue;
         }
         let e = match result {
-            Ok((css, map)) => {
-                let messages = engine.messages(true);
-                return Ok(Output { css, map: map.map(|map| engine.source_map(map)), messages });
-            }
+            Ok(done) => return Ok(engine.output(done)),
             Err(e) => e,
         };
         if e.clash.is_some() {

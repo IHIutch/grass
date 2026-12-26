@@ -220,6 +220,14 @@ impl<'a> Files<'a> {
         self.names.as_ref().unwrap_or(self.tree)
     }
 
+    /// The path of the entry, which its importer loads if it has one.
+    pub fn entry(&mut self, v: &mut Values<'a>, entry: &str) -> R<u32> {
+        if self.host.importers.len() > self.host.listed {
+            return self.take(v, self.host.listed, &url::normal(entry)?);
+        }
+        if self.has(entry) { Ok(v.intern(entry)) } else { error(format!("no such file: {entry}")) }
+    }
+
     /// The path of the file that `@import "url"` or `@use "url"` names in the
     /// file `from`.
     pub fn find(&mut self, v: &mut Values<'a>, from: u32, url: u32, import: bool) -> R<u32> {
@@ -239,16 +247,14 @@ impl<'a> Files<'a> {
         let path = url::path(text);
         let file = v.text(from);
         if let (None, Some(importer)) = (scheme, self.importer_of(from)) {
-            let resolved = url::resolve(&url::of_path(file), text);
+            let resolved = if file.is_empty() { text.to_owned() } else { url::resolve(&url::of_path(file), text) };
             if let Some(found) = self.ask(v, importer, &resolved, import, file)? {
                 return Ok(found);
             }
         } else if scheme.is_none() {
             if self.from.0 != from {
                 let dir = file.rfind('/').map_or("", |i| if i == 0 { "/" } else { &file[..i] });
-                // All others were found by a path that is normal.
-                let entry = self.sources.texts.first().is_none_or(|t| t.path == from);
-                self.from = (from, if entry { normal(dir) } else { dir.to_owned() });
+                self.from = (from, normal(dir));
             }
             // An empty URL is that of the file itself.
             let found = if path.is_empty() {
@@ -260,7 +266,7 @@ impl<'a> Files<'a> {
                 return Ok(v.intern(&found));
             }
         }
-        for importer in 0..self.host.importers.len() {
+        for importer in 0..self.host.listed {
             if let Some(found) = self.ask(v, importer, text, import, file)? {
                 return Ok(found);
             }
@@ -282,7 +288,8 @@ impl<'a> Files<'a> {
     fn ask(&mut self, v: &mut Values<'a>, importer: usize, url: &str, import: bool, file: &str) -> R<Option<u32>> {
         let importers = &self.host.importers;
         let secret = |scheme: Option<&str>| scheme.is_some_and(|s| importers[importer].is_non_canonical(s));
-        let containing = (url::scheme(url).is_none() || secret(url::scheme(url))).then(|| url::of_path(file));
+        let relative = url::scheme(url).is_none() || secret(url::scheme(url));
+        let containing = (relative && !file.is_empty()).then(|| url::of_path(file));
         let answer = self.host.canonicalize(importer, url, import, containing.as_deref());
         let Some(answer) = answer.or_else(error)? else { return Ok(None) };
         let found = url::normal(&answer)?;
@@ -291,7 +298,12 @@ impl<'a> Files<'a> {
                 "An importer canonicalized {url} to {found}, which uses a scheme declared as non-canonical."
             ));
         }
-        let path = if found.starts_with("file:///") { url::path(&found) } else { found.clone() };
+        self.take(v, importer, &found).map(Some)
+    }
+
+    /// Loads the module that an importer has under a URL.
+    fn take(&mut self, v: &mut Values<'a>, importer: usize, url: &str) -> R<u32> {
+        let path = if url.starts_with("file:///") { url::path(url) } else { url.into() };
         let path = v.intern(&path);
         // One that was loaded from the disk is known too.
         let is_known = match &self.known {
@@ -299,7 +311,7 @@ impl<'a> Files<'a> {
             None => self.sources.has(path),
         };
         if !self.hosted.contains_key(&path) && !is_known {
-            let Some(loaded) = self.host.load(importer, &found).or_else(error)? else {
+            let Some(loaded) = self.host.load(importer, url).or_else(error)? else {
                 return error("Can't find stylesheet to import.");
             };
             let used = self.known.as_ref().and_then(|known| known.used.get(&path));
@@ -312,7 +324,7 @@ impl<'a> Files<'a> {
             };
             self.hosted.insert(path, Hosted { importer, text, loaded });
         }
-        Ok(Some(path))
+        Ok(path)
     }
 
     /// What the source map calls a file.

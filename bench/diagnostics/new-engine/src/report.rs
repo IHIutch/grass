@@ -91,6 +91,9 @@ struct Drawing<'a> {
 impl Style {
     /// A path as people read it.
     pub fn path(&self, path: &str) -> String {
+        if path.is_empty() {
+            return "-".to_owned();
+        }
         if self.directory.is_empty() || !path.starts_with('/') {
             return path.to_owned();
         }

@@ -72,6 +72,8 @@ struct Unit {
     record: Record,
     said: Vec<Say>,
     printed: Printed,
+    /// See `Run::loaded`.
+    loaded: Vec<u32>,
 }
 
 #[derive(Default)]
@@ -86,7 +88,8 @@ pub(super) struct Watch<'a> {
 
 impl Default for Unit {
     fn default() -> Self {
-        Unit { fresh: true, record: Record::default(), said: Vec::new(), printed: Printed::default() }
+        let (record, printed) = (Record::default(), Printed::default());
+        Unit { fresh: true, record, said: Vec::new(), printed, loaded: Vec::new() }
     }
 }
 
@@ -302,6 +305,7 @@ impl<'a> Engine<'a> {
             self.vars.repeat(&mut unit.record);
             self.said.repeat(&mut self.vars.recorder.heard, &unit.said);
             self.sheet.keep(&unit.printed);
+            self.run.loaded.extend(&unit.loaded);
             return Ok(());
         }
         watch.ran += 1;
@@ -310,7 +314,7 @@ impl<'a> Engine<'a> {
         unit.fresh = true;
         self.vars.start_record();
         self.said.start_unit(&mut self.ast);
-        let before = self.sheet.start_piece();
+        let (before, loaded) = (self.sheet.start_piece(), self.run.loaded.len());
         self.exec(stmts)?;
         self.watch.as_mut().unwrap().inside = false;
         let mut record = self.vars.end_record();
@@ -324,7 +328,8 @@ impl<'a> Engine<'a> {
             }
         }
         let said = self.said.end_unit(&mut self.vars.recorder.said);
-        *unit = Unit { fresh: false, record, said, printed: self.sheet.printed_since(&before) };
+        let (printed, loaded) = (self.sheet.printed_since(&before), self.run.loaded[loaded..].to_vec());
+        *unit = Unit { fresh: false, record, said, printed, loaded };
         Ok(())
     }
 

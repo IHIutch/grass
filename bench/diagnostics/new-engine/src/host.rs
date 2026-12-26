@@ -5,6 +5,7 @@
 //! gets the answers that the runs before it got, and asks only for new ones.
 //! After an edit the host gets all of the questions again.
 
+use crate::Options;
 use crate::values::Table;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -212,7 +213,9 @@ pub(crate) struct Host<'h> {
     /// Tells apart the compiles of this process.
     pub compile: Cell<usize>,
     pub functions: &'h [(&'h str, &'h dyn Function)],
-    pub importers: &'h [&'h dyn Importer],
+    /// Those that any load may ask, and then that of the entry if it has one.
+    pub importers: Vec<&'h dyn Importer>,
+    pub listed: usize,
     calls: RefCell<Vec<Call>>,
     found: Answers<Question, String>,
     loaded: Answers<String, Rc<Loaded>>,
@@ -234,11 +237,12 @@ type Answers<Q, T> = RefCell<Table<Q, Result<Option<T>, String>>>;
 type Question = (usize, String, bool, Option<String>);
 
 impl<'h> Host<'h> {
-    pub fn new(functions: &'h [(&'h str, &'h dyn Function)], importers: &'h [&'h dyn Importer]) -> Self {
+    pub fn new(options: &Options<'h>) -> Self {
         let host = Host {
             compile: Cell::new(0),
-            functions,
-            importers,
+            functions: options.functions,
+            importers: options.importers.iter().copied().chain(options.entry).collect(),
+            listed: options.importers.len(),
             calls: Default::default(),
             found: Default::default(),
             loaded: Default::default(),

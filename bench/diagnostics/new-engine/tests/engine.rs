@@ -1344,8 +1344,8 @@ fn session(
     let style = Style { ascii: true, directory: "/".to_owned() };
     let options = &Options { messages: Messages::Some, style, ..*options };
     let show = |result: Result<new_engine::Output, new_engine::Failure>| match result {
-        Ok(o) => (o.css, o.messages, o.map.map(|m| (m.sources, m.mappings)), host.asked.take()),
-        Err(e) => (e.text, e.messages, None, host.asked.take()),
+        Ok(o) => (o.css, o.messages, o.map.map(|m| (m.sources, m.mappings)), o.loaded, host.asked.take()),
+        Err(e) => (e.text, e.messages, None, Vec::new(), host.asked.take()),
     };
     let entry = &files[0].0;
     let mut tree = FileTree::default();
@@ -1977,5 +1977,92 @@ fn compiles_the_indented_syntax_again() {
         ("_b.sass", "$y: 2px", "$y: 3px"),
     ] {
         assert_eq!(edits(indented, file, from, to), [None; 2], "{from} {to}");
+    }
+}
+
+/// Modules by URL. The entry changes with each compile.
+struct Shelf<'t> {
+    entries: &'t [&'t str],
+    now: Cell<usize>,
+    entry: &'t str,
+    asked: RefCell<Vec<String>>,
+}
+
+impl Importer for Shelf<'_> {
+    fn canonicalize(&self, url: &str, context: &Context) -> Result<Option<String>, String> {
+        self.asked.borrow_mut().push(format!("{url} from {:?}", context.containing_url()));
+        Ok(Some(if url.contains(':') { url.to_owned() } else { format!("x:{url}") }))
+    }
+
+    fn load(&self, url: &str) -> Result<Option<Loaded>, String> {
+        self.asked.borrow_mut().push(format!("load {url}"));
+        let modules = [("a", "@import 'l';"), ("b", "$n: 1;"), ("c", "c { d: e; }"), ("l", "l { m: n; }")];
+        let text =
+            match modules.iter().find(|(name, _)| url.ends_with(&format!("/{name}")) || url == format!("x:{name}")) {
+                _ if url == self.entry => self.entries[self.now.get()],
+                found => found.unwrap().1,
+            };
+        Ok(Some(Loaded { text: text.to_owned(), syntax: Syntax::Scss, source_map_url: None }))
+    }
+}
+
+#[test]
+fn takes_the_entry_from_an_importer() {
+    let start = "@use 'b';\n@use 'sass:meta';\n@import 'c';\n.x { @import 'l'; @include meta.load-css('c'); }\n";
+    let [first, second] = ["b.$n", "2"].map(|v| format!("{start}a {{ b: {v}; @debug 'd'; @warn 'w'; }}"));
+    let without = "a { b: c; }";
+    let entries = [&first[..], &second, &first, without, &second];
+    for (entry, base) in [("file:///d/a.scss", "file:///d/"), ("mem:d/a", "mem:d/"), ("", "x:")] {
+        let shown = if base == "file:///d/" {
+            "/d/a.scss"
+        } else if base == "x:" {
+            "-"
+        } else {
+            entry
+        };
+        let host = Shelf { entries: &entries, now: Cell::new(0), entry, asked: RefCell::default() };
+        let options = Options { entry: Some(&host), messages: Messages::Some, source_map: true, ..Options::default() };
+        let tree = FileTree::default();
+        new_engine::watch(&tree, entry, &options, &mut |result, work| {
+            let now = host.now.get();
+            let (output, asked) = (result.map_err(|e| e.text).unwrap(), host.asked.take());
+            let whole = compile(&tree, entry, &options).map_err(|e| e.text).unwrap();
+            assert_eq!((&output.css, &output.messages, &output.loaded), (&whole.css, &whole.messages, &whole.loaded));
+            assert_eq!(output.map.map(|m| (m.sources, m.mappings)), whole.map.map(|m| (m.sources, m.mappings)));
+            assert_eq!(asked, host.asked.take());
+            assert_eq!(work.whole.is_some(), now == 0);
+            let modules = if entries[now] == without { &[][..] } else { &["b", "c", "l"] };
+            let own = Some(entry.to_owned()).filter(|url| !url.is_empty());
+            let loaded: Vec<_> = own.into_iter().chain(modules.iter().map(|m| format!("{base}{m}"))).collect();
+            assert_eq!(output.loaded, loaded);
+            if modules.is_empty() {
+                assert_eq!(asked, [format!("load {entry}")]);
+            } else {
+                // What Dart Sass 1.109.0 asks and says.
+                let question = if entry.is_empty() { "b".to_owned() } else { format!("{base}b") };
+                // An `@import` in a block is not asked for in the same order.
+                let load = format!("{question} from None");
+                let at = asked.iter().position(|a| *a == load).unwrap();
+                assert_eq!((&asked[0], &asked[at + 1]), (&format!("load {entry}"), &format!("load {base}b")));
+                let last = output.messages.split_at(output.messages.len() - 2).1;
+                let column = entries[now].lines().last().unwrap().find("@warn").unwrap() + 1;
+                assert_eq!(last[0], format!("{shown}:5 DEBUG: d"));
+                assert_eq!(last[1], format!("WARNING: w\n    {shown} 5:{column}  root stylesheet\n"));
+            }
+            host.now.set(now + 1);
+            (now + 1 < entries.len()).then(Vec::new)
+        });
+    }
+}
+
+#[test]
+fn finds_files_next_to_an_entry_with_dots_in_its_path() {
+    let function = |_: &[Value]| -> Result<Value, String> { Ok(Value::Null) };
+    let mut tree = FileTree::default();
+    tree.insert("/x/../d/a.scss".to_owned(), b"@use 'b';".to_vec());
+    tree.insert("/d/_b.scss".to_owned(), b"b { c: d; }".to_vec());
+    for functions in [&[][..], &[("f()", &function as &dyn new_engine::host::Function)]] {
+        let options = Options { functions, ..Options::default() };
+        assert!(compile(&tree, "/x/../d/a.scss", &options).is_ok());
     }
 }

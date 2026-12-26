@@ -396,6 +396,7 @@ fn show(result: &Result<Output, Failure>, asked: &[String], what: &str) -> Strin
     match (what, result) {
         ("questions", _) => asked.join("\n"),
         ("messages", Ok(output)) => messages(&output.messages),
+        ("files", Ok(output)) => output.loaded.join("\n"),
         ("map", Ok(output)) => {
             output.map.as_ref().map_or(String::new(), |map| format!("{}\n{}", map.sources.join("\n"), map.mappings))
         }

@@ -73,6 +73,7 @@ pub fn same(a: &Result<Output, Failure>, b: &Result<Output, Failure>) -> Result<
     match (a, b) {
         (Ok(a), Ok(b)) if a.css != b.css => Err("CSS"),
         (Ok(a), Ok(b)) if a.messages != b.messages => Err("messages"),
+        (Ok(a), Ok(b)) if a.loaded != b.loaded => Err("files"),
         (Ok(a), Ok(b)) => {
             let map = |o: &Output| o.map.as_ref().map(|m| (m.sources.clone(), m.mappings.clone()));
             if map(a) == map(b) { Ok(()) } else { Err("map") }

@@ -19,7 +19,7 @@ use crate::values::sass_modules::{behaves_as, builtin_mixin, builtin_mixin_name,
 use crate::values::signatures::{too_many, unknown_names};
 use crate::values::*;
 use crate::vars::{Config, Current, Forward, Given, Keeper, Member as Kind, NsRef, Used, Vars};
-use crate::{Messages, Options};
+use crate::{Messages, Options, Output, url};
 
 /// A content block with the frame it was written in.
 #[derive(Clone, Copy)]
@@ -77,6 +77,8 @@ pub(super) struct Run {
     pub frames: Vec<Frame>,
     /// The files that are loading, and what loads each, if known.
     pub loading: Vec<(u32, Option<Span>)>,
+    /// All files that were, some of them more than once.
+    pub loaded: Vec<u32>,
     /// The modules that were loaded, and what did it first.
     pub loads: Vec<(u32, Span)>,
     /// The call of the built-in function now running.
@@ -173,6 +175,7 @@ impl<'a> Engine<'a> {
                 file: NONE,
                 frames: Vec::with_capacity(64),
                 loading: Vec::new(),
+                loaded: Vec::new(),
                 loads: Vec::new(),
                 caller: 0,
                 parsed: Vec::new(),
@@ -209,14 +212,22 @@ impl<'a> Engine<'a> {
         }
     }
 
-    pub(super) fn run(&mut self, entry: &str) -> R<(String, Option<Map>)> {
-        if !self.files.has(entry) {
-            return error(format!("no such file: {entry}"));
+    /// The result of a compile that is done.
+    pub fn output(&mut self, (css, map): (String, Option<Map>)) -> Output {
+        let (mut seen, mut loaded) = (Table::default(), Vec::new());
+        for &path in &self.run.loaded {
+            if seen.insert(path, ()).is_none() && !self.v.text(path).is_empty() {
+                loaded.push(url::of_path(self.v.text(path)));
+            }
         }
-        let path = self.v.intern(entry);
+        Output { css, map: map.map(|map| self.source_map(map)), messages: self.messages(true), loaded }
+    }
+
+    pub(super) fn run(&mut self, entry: &str) -> R<(String, Option<Map>)> {
+        let path = self.files.entry(&mut self.v, entry)?;
         self.vars.enter_module(path, Config::default());
         self.add_host_functions()?;
-        self.run.loading.push((path, None));
+        self.starts_loading(path, "")?;
         self.run_file(path, false)?;
         self.sheet.finish(&mut self.v, &self.files.sources)
     }
@@ -229,6 +240,7 @@ impl<'a> Engine<'a> {
         run.prefix.clear();
         run.frames.clear();
         run.loading.clear();
+        run.loaded.clear();
         run.loads.clear();
         run.kept.clear();
         run.rules.clear();
@@ -248,6 +260,7 @@ impl<'a> Engine<'a> {
             return error(message).map_err(|e| self.at_loads(e, others.into_iter().collect()));
         }
         self.run.loading.push((id, self.run.frames.last().map(|f| f.at)));
+        self.run.loaded.push(id);
         Ok(())
     }
 
