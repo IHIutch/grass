@@ -30,6 +30,7 @@ export {
   FileImporter,
   Importer,
   ImporterResult,
+  NodePackageImporter,
 } from './importer';
 export {Logger, LoggerWarnOptions, SourceSpan, SourceLocation} from './logger';
 export {

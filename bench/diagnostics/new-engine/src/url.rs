@@ -98,7 +98,7 @@ pub fn normal(url: &str) -> R<Cow<'_, str>> {
     let file = out == "file:";
     if authority.is_some() || file {
         let authority = authority.unwrap_or_default();
-        let plain = authority.bytes().all(|c| in_scheme(c) || c == b':');
+        let plain = authority.bytes().all(|c| in_scheme(c) || c == b':' || c == b'@' && url == url.to_lowercase());
         if !plain || authority.ends_with(":80") || authority.ends_with(":443") {
             return unsupported(format!("the host {authority} in a URL"));
         }

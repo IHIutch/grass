@@ -2,6 +2,7 @@
 const {Version, deprecations} = require('./lib/deprecations.cjs');
 const {Exception, Logger, say} = require('./lib/messages.cjs');
 const {readOptions, running} = require('./lib/options.cjs');
+const {NodePackageImporter} = require('./lib/packages.cjs');
 const {runSync, runAsync} = require('./lib/run.cjs');
 const {Sessions} = require('./lib/sessions.cjs');
 
@@ -109,7 +110,7 @@ function missing(name) {
   const get = (of, key) => (typeof key === 'symbol' || ['prototype', 'then'].includes(key) ? of[key] : fail());
   return new Proxy(class {}, {get, apply: fail, construct: fail});
 }
-const lacking = ['NodePackageImporter', 'render', 'renderSync', 'types', 'NULL', 'TRUE', 'FALSE'];
+const lacking = ['render', 'renderSync', 'types', 'NULL', 'TRUE', 'FALSE'];
 
 module.exports = {
   compile: (file, options) => sync({file: file ?? null}, options),
@@ -122,6 +123,7 @@ module.exports = {
   AsyncCompiler,
   Exception,
   Logger,
+  NodePackageImporter,
   Version,
   deprecations,
   info: 'dart-sass\t1.109.0\tNAME',

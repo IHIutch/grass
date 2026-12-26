@@ -149,6 +149,8 @@ struct Answer {
     source_map_url: Option<String>,
     /// Whether an importer looked at the containing URL.
     looked: bool,
+    /// Whether `findFileUrl` gave the file itself, not what could lack an ending.
+    exact: bool,
     /// For each list of arguments whether a function looked at the names, and its
     /// result.
     values: Option<Vec<Part>>,
@@ -219,6 +221,9 @@ struct Shared {
     /// The texts of files by what the source map calls them, if it holds them.
     texts: Option<RefCell<HashMap<String, String>>>,
     size: Cell<usize>,
+    /// What the stack of a message calls a file if a stylesheet loaded it by a URL
+    /// with another scheme, such as `pkg:`, and the length of the path there.
+    names: RefCell<HashMap<String, (usize, String)>>,
     /// The functions, mixins and modules that JavaScript got in this compile.
     references: RefCell<Vec<Reference>>,
 }
@@ -253,19 +258,45 @@ impl Remote<'_> {
     }
 }
 
-impl Importer for Remote<'_> {
-    fn canonicalize(&self, url: &str, context: &Context) -> Answered<Option<String>> {
+/// A URL up to its path, and the path.
+fn split(url: &str) -> (&str, &str) {
+    let url = &url[..url.find(['?', '#']).unwrap_or(url.len())];
+    let start = url.find(':').map_or(0, |at| at + 1);
+    let host = url[start..].strip_prefix("//").map_or(0, |rest| 2 + rest.find('/').unwrap_or(rest.len()));
+    url.split_at(start + host)
+}
+
+impl Remote<'_> {
+    /// Keeps the shortest URL of a file for messages, with its real name.
+    fn name(&self, url: &str, found: &str) {
+        if matches!(disk::scheme(url), None | Some("file")) || disk::scheme(url) == disk::scheme(found) {
+            return;
+        }
+        let ((start, path), (_, real)) = (split(url), split(found));
+        let mut names = self.shared.names.borrow_mut();
+        if names.get(found).is_none_or(|(length, _)| path.len() < *length) {
+            let directory = match path.rfind('/') {
+                Some(end) => &path[..=end],
+                None if start.ends_with(':') => "",
+                None => "/",
+            };
+            let name = [start, directory, real.rsplit('/').next().unwrap_or_default()].concat();
+            names.insert(found.to_owned(), (path.len(), name));
+        }
+    }
+
+    fn find(&self, url: &str, context: &Context) -> Answered<Option<String>> {
         match (self.way.kind.as_str(), disk::scheme(url)) {
             // Dart Sass takes this for a path on Windows.
             (_, Some(drive)) if context.from_import && drive.len() == 1 && url[2..].starts_with('/') => {
                 let url = format!("file:///{}{}", drive.to_ascii_uppercase(), &url[1..]);
-                self.canonicalize(&url, context)
+                self.find(&url, context)
             }
             ("importer", _) => Ok(self.ask("canonicalize", url, Some(context))?.found),
             ("finder" | "disk", Some("file")) => self.on_disk(&disk::path_of(url), context),
-            ("finder", _) => match self.ask("findFileUrl", url, Some(context))?.found {
-                Some(found) => self.on_disk(&disk::path_of(&found), context),
-                None => Ok(None),
+            ("finder", _) => match self.ask("findFileUrl", url, Some(context))? {
+                Answer { found: Some(found), exact: false, .. } => self.on_disk(&disk::path_of(&found), context),
+                Answer { found, .. } => Ok(found),
             },
             ("disk", None) => match &self.way.directory {
                 Some(directory) => self.on_disk(&Path::new(directory).join(disk::path_of(url)), context),
@@ -273,6 +304,14 @@ impl Importer for Remote<'_> {
             },
             _ => Ok(None),
         }
+    }
+}
+
+impl Importer for Remote<'_> {
+    fn canonicalize(&self, url: &str, context: &Context) -> Answered<Option<String>> {
+        let found = self.find(url, context)?;
+        found.iter().for_each(|found| self.name(url, found));
+        Ok(found)
     }
 
     fn load(&self, url: &str) -> Answered<Option<Loaded>> {
@@ -347,7 +386,13 @@ fn place(message: &Message) -> Option<Place> {
     })
 }
 
-fn said(message: Message, style: &Style, drawn: bool) -> Said {
+fn said(mut message: Message, shared: &Shared, style: &Style, drawn: bool) -> Said {
+    let names = shared.names.borrow();
+    for call in &mut message.calls {
+        if let Some((_, name)) = call.url.as_ref().and_then(|url| names.get(url)) {
+            call.url = Some(name.clone());
+        }
+    }
     let deprecation = if let Kind::Deprecation(name) = message.kind { Some(name.to_owned()) } else { None };
     Said {
         debug: message.kind == Kind::Debug,
@@ -367,7 +412,7 @@ fn done(
     shared: &Shared,
     style: &Style,
 ) -> Done {
-    let all = |messages: Vec<Message>| messages.into_iter().map(|m| said(m, style, settings.drawn)).collect();
+    let all = |messages: Vec<Message>| messages.into_iter().map(|m| said(m, shared, style, settings.drawn)).collect();
     let mut done = match result {
         Ok(mut output) => {
             let said = all(std::mem::take(&mut output.messages));
@@ -378,7 +423,7 @@ fn done(
             Done { failed: Some(failed), said: all(messages), ..Done::default() }
         }
         Err(Failure { error, messages }) => {
-            Done { error: Some(said(error, style, true)), said: all(messages), ..Done::default() }
+            Done { error: Some(said(error, shared, style, true)), said: all(messages), ..Done::default() }
         }
     };
     done.size = (shared.size.get() + done.css.as_ref().map_or(0, String::len)) as u32;
@@ -450,7 +495,16 @@ fn run(mut settings: Settings, line: Line, keep: bool) {
     let texts = settings.include_sources.then(Default::default);
     let entry = RefCell::new((String::new(), Syntax::Scss));
     let url = settings.url.clone();
-    let shared = Shared { line, disk, url, entry, texts, size: Cell::new(0), references: Default::default() };
+    let shared = Shared {
+        line,
+        disk,
+        url,
+        entry,
+        texts,
+        size: Cell::new(0),
+        names: Default::default(),
+        references: Default::default(),
+    };
     // Waits for the next compile, and reads what does not come from JavaScript.
     let next = || loop {
         let Ok(Word::Start(text, syntax)) = shared.line.words.recv() else { return false };
@@ -458,6 +512,7 @@ fn run(mut settings: Settings, line: Line, keep: bool) {
         shared.disk.forget();
         shared.size.set(0);
         shared.references.borrow_mut().clear();
+        shared.names.borrow_mut().clear();
         shared.texts.iter().for_each(|texts| texts.borrow_mut().clear());
         let unread = match (text, &path) {
             (Some(text), _) => {
@@ -579,9 +634,11 @@ impl Thread {
         source_map_url: Option<String>,
         looked: Option<bool>,
         values: Option<Vec<Part>>,
+        exact: Option<bool>,
     ) {
-        let (syntax, looked) = (syntax(language.as_deref()), looked == Some(true));
-        self.say(Word::Answer(Answer { error, found, syntax, source_map_url, looked, values }));
+        let (looked, exact) = (looked == Some(true), exact == Some(true));
+        let syntax = syntax(language.as_deref());
+        self.say(Word::Answer(Answer { error, found, syntax, source_map_url, looked, exact, values }));
     }
 
     #[napi]

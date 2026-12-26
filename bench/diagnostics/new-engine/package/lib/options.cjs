@@ -2,6 +2,7 @@
 const path = require('node:path');
 const {readDeprecations} = require('./deprecations.cjs');
 const {Logger, say} = require('./messages.cjs');
+const {NodePackageImporter} = require('./packages.cjs');
 
 /** The settings of all compiles that run now. */
 const running = new Set();
@@ -30,6 +31,7 @@ function schemesOf(value) {
 /** How the native half asks an importer. */
 function wayOf(importer) {
   if (importer == null) throw new Error('Importers may not be null.');
+  if (importer instanceof NodePackageImporter) return {kind: 'finder', schemes: []};
   const {canonicalize, load, findFileUrl} = importer;
   if (findFileUrl) {
     if (!canonicalize && !load) return {kind: 'finder', schemes: []};

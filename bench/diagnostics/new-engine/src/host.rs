@@ -243,8 +243,8 @@ pub(crate) struct Host<'h> {
 struct Call {
     function: usize,
     result: Result<Value, String>,
-    /// The lists of arguments of which it looked at the names.
-    read: Vec<usize>,
+    /// For each list of arguments whether it looked at the names.
+    read: Vec<bool>,
 }
 
 type Answer<T> = Result<Option<T>, String>;
@@ -291,12 +291,11 @@ impl<'h> Host<'h> {
         let lists = self.lists.borrow();
         if self.calls.borrow().len() <= number {
             let result = self.functions[function].1.call(values);
-            let lists = lists.borrow();
-            let read = (0..lists.len()).filter(|&list| lists[list].1).collect();
+            let read = lists.borrow().iter().map(|list| list.1).collect();
             self.calls.borrow_mut().push(Call { function, result, read });
         }
         let call = self.calls.borrow().get(number).filter(|call| call.function == function)?.clone();
-        let names = call.read.iter().map(|&list| lists.borrow()[list].0).collect();
+        let names = lists.borrow().iter().zip(call.read).filter(|(_, read)| *read).map(|(list, _)| list.0).collect();
         Some((call.result, names))
     }
 

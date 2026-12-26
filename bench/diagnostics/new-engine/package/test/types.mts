@@ -68,7 +68,6 @@ sass.compileStringAsync('', {functions: {'first($a)': ([a]) => a!, 'later($a)': 
 sass.compileString('', {functions: {'later($a)': async ([a]) => a!}});
 // @ts-expect-error Only Sass can make one.
 void new sass.SassFunction('f($a)', args => args[0]);
-// @ts-expect-error `pkg:` URLs are missing.
-void new sass.NodePackageImporter();
+sass.compileString('', {importers: [new sass.NodePackageImporter(), new sass.NodePackageImporter('a')]});
 // @ts-expect-error The old API is missing.
 sass.renderSync({});

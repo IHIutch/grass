@@ -1,6 +1,7 @@
 // What the comparison with Dart Sass does: a name and a function that gets the
 // package. All of them run in a directory with the files below.
 const fs = require('node:fs');
+const path = require('node:path');
 const {pathToFileURL} = require('node:url');
 
 const files = {
@@ -194,6 +195,80 @@ module.exports = directory => {
         return asked;
       });
     }
+  }
+
+  // Packages. Each has a `package.json` and files, whose names have the path in them.
+  const inPackages = (name, manifest, names, sources, files = {}) => {
+    const root = `packages/${name.replaceAll(/\W+/g, '-')}`;
+    const all = {'package.json': typeof manifest === 'string' ? manifest : JSON.stringify(manifest)};
+    for (const file of names) all[file] = `x{y:"${file}"}`;
+    for (const [file, content] of Object.entries(all)) {
+      if (content === 'null') continue;
+      const at = path.join(directory, root, 'node_modules/p', file);
+      fs.mkdirSync(path.dirname(at), {recursive: true});
+      fs.writeFileSync(at, content);
+    }
+    for (const source of sources.map(url => (url.startsWith('@') ? url : `@use "${url}" as q`))) {
+      add(`package ${name} ${source}`, sass => {
+        const logger = sass.Logger.silent;
+        const importers = [new sass.NodePackageImporter(root)];
+        const run = (more = {}) => sass.compileString(source, {importers, logger, ...more});
+        return run(files);
+      });
+    }
+  };
+  const both = path => [`pkg:p${path}`, `@import "pkg:p${path}"`];
+  const plain = ['a.scss', '_b.scss', '_index.scss', 'sub/_index.scss', 'sub/c.css', 'sub/_d.sass'];
+  inPackages('without exports', {}, plain, ['', '/a', '/a.scss', '/b', '/_b', '/sub', '/sub/', '//sub', '/sub/c', '/sub/d', '/nope'].flatMap(both));
+  inPackages('nothing in it', {}, [], ['pkg:p', 'pkg:p/a', 'pkg:other', 'pkg:@p', 'pkg:@p/a', 'pkg:.p', 'pkg:p%5cq', 'pkg:p%25']);
+  const addresses = ['pkg:', 'pkg:/p', 'pkg://p', 'pkg://p/a', 'pkg://a:b@p/c', 'pkg://A:80/p', 'pkg:p?a', 'pkg:p#a', 'pkg:p/a?', 'pkg:p/../p/a'];
+  inPackages('addresses', {}, plain, [...addresses, 'PKG:p/a', 'pkg:P/a', 'pkg:%70/%61', 'pkg:./p', 'other:p', 'p']);
+  for (const manifest of ['', '{', '[]', '5', '"a"', 'true', '{"exports": null}', '\ufeff{}', 'null']) inPackages(`manifest ${manifest} ${manifest.length}`, manifest, plain, ['pkg:p', 'pkg:p/a']);
+  const doubled = ['a.scss', '_a.scss', 'a.import.scss', '_index.scss', 'b.js'];
+  for (const field of ['sass', 'style']) {
+    for (const value of ['a.scss', './a.scss', '_a.scss', 'nope.scss', 'b.js', 5, null, '../p/a.scss']) inPackages(`${field} ${value} ${typeof value}`, {[field]: value}, doubled, both(''));
+  }
+  inPackages('both fields', {sass: 'a.scss', style: '_index.scss'}, doubled, ['pkg:p']);
+  inPackages('fields and other exports', {exports: {'./b': './b.js'}, sass: 'a.scss'}, doubled, ['pkg:p', 'pkg:p/b', 'pkg:p/a.scss']);
+  const targets = [
+    ...['./a.scss', './_a.scss', './nope.scss', './b.js', 'a.scss', '/a.scss', '../p/a.scss', './x/../a.scss', './%61.scss', './a', '', './*.scss'],
+    ...[5, true, null, [], ['./a.scss'], [null, './a.scss'], {}, {sass: './a.scss'}, {style: './a.scss'}, {default: './a.scss'}, {node: './b.js'}],
+    ...[{default: './b.js', sass: './a.scss'}, {sass: null, style: './a.scss'}, {sass: {node: './b.js', default: ['./a.scss']}}, {sass: {}, style: './a.scss'}],
+  ];
+  for (const target of targets) {
+    const name = JSON.stringify(target);
+    inPackages(`main ${name}`, {exports: target}, doubled, both(''));
+    inPackages(`dot ${name}`, {exports: {'.': target}}, doubled, both(''));
+    inPackages(`path ${name}`, {exports: {'./q': target}}, doubled, [...both('/q'), 'pkg:p/q.scss', 'pkg:p/a']);
+    inPackages(`pattern ${name}`, {exports: {'./q/*': target}}, doubled, ['pkg:p/q/a', 'pkg:p/q/', 'pkg:p/q/a.scss']);
+  }
+  const lists = [
+    {'./q.scss': './a.scss', './_q.scss': './_index.scss'},
+    {'./q.scss': './a.scss', './q.sass': './a.scss'},
+    {'./q/index.scss': './a.scss'},
+    {'./q/_index.scss': './a.scss', './q': null},
+    {'./_index': './a.scss'},
+    {'./index.scss': './a.scss', '.': null},
+    {'./_index.css': './a.scss', './index.scss': './_a.scss'},
+    {'.': './a.scss', sass: './a.scss'},
+    {'./q*': './a.scss', './q/*': './nope.scss', './*': './*.scss'},
+    {'./q/*.scss': './*.scss', './q/*': './_*.scss', './q/a*': './nope/*'},
+    {'./*/*': './a.scss', './**': './a.scss'},
+    {'./*': './sub/*/*.scss', './q/*': null},
+    {'./é q': './a.scss', './a[1]': './a.scss', './a+b,c': './a.scss', './%C3%A9%20q': './_a.scss'},
+  ];
+  const asked = ['', '/q', '/_q', '/q.scss', '/q/a', '/q/_a', '/q/a.scss', '/q/index', '/a', '/index', '/é q', '/a[1]', '/a+b,c', '/a/b', '/a.b'];
+  lists.forEach((exports, i) => inPackages(`exports ${i}`, {exports}, doubled, asked.map(path => `pkg:p${path}`)));
+  for (const address of ['k:x', 'k:a/b', 'k://h', 'k://h/z?q', 'k:very/long/path/to/what', 'x', 'k:x?a/b']) {
+    const canonicalize = address => new URL(/^k:|^x$/.test(address) ? 'u:deep/er/found' : address);
+    const load = found => ({contents: found.href.endsWith('found') ? '@use "more"; @warn x' : '@warn y', syntax: 'scss'});
+    add(`names ${address}`, sass => sass.compileString(`@use "${address}" as q`, {importers: [{canonicalize, load}]}));
+  }
+  inPackages('options', {sass: 'a.scss'}, doubled, ['pkg:p'], {sourceMap: true, url: url('packages/options/x.scss')});
+  inPackages('from elsewhere', {sass: 'a.scss'}, doubled, ['pkg:p'], {url: url('two/x.scss')});
+  inPackages('from no file', {sass: 'a.scss'}, doubled, ['pkg:p'], {url: 'u:x'});
+  for (const value of [5, '', 'packages/options', `${directory}/packages/options`, Symbol('a'), {}, null, undefined, true]) {
+    add(`packages of ${typeof value} ${String(value)}`, sass => sass.compileString('@use "pkg:p"', {importers: [new sass.NodePackageImporter(value)]}));
   }
 
   // Functions.

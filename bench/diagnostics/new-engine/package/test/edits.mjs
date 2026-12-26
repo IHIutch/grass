@@ -41,6 +41,11 @@ const edits = {
   'its repair': {'lib/_colors.scss': '$one: pink;\n$two: black;\n@warn "careful";\n'},
   'a file gone': {'lib/_old.scss': null, 'lib/_old.import.scss': null},
   'the entry gone': {'main.scss': null},
+  'a package': {'node_modules/p/package.json': '{"sass": "a.scss"}', 'node_modules/p/a.scss': 'a { b: a; }', 'node_modules/p/_b.scss': '@warn b;'},
+  'its file': {'node_modules/p/a.scss': 'a { b: more; }'},
+  'another field': {'node_modules/p/package.json': '{"style": "_b.scss"}'},
+  'its exports': {'node_modules/p/package.json': '{"exports": {"default": "./c.scss"}}'},
+  'the file for them': {'node_modules/p/c.scss': '@use "b"; c { d: e; }'},
   'the start': {...start, 'lib/theme/buttons.css': null, 'lib/theme/buttons/_index.scss': null},
 };
 
@@ -54,6 +59,8 @@ const texts = {
     const findFileUrl = url => pathToFileURL(path.join(directory, 'lib', url));
     return compile(fs.readFileSync('main.scss', 'utf8'), {...options, importers: [{findFileUrl}]});
   },
+  packages: (compile, {loadPaths, ...options}, sass) =>
+    compile('@use "pkg:p"; .after { a: b; }', {...options, importers: [new sass.NodePackageImporter(directory)]}),
   // Its functions answer something else after each edit, or fail.
   functions: (compile, options, {SassNumber, SassList}) => {
     const size = ([x, more]) => {

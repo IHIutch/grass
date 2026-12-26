@@ -1,5 +1,6 @@
 // What importers and functions answer to the questions of a compile.
 const {syntaxOf} = require('./options.cjs');
+const {NodePackageImporter, findInPackages} = require('./packages.cjs');
 
 // Only a function needs the classes of values, which take time to load.
 let loaded;
@@ -86,10 +87,26 @@ function call(compile, question, answer) {
   fail(`Invalid return value for custom function "${name}":\n${where}`, true);
 }
 
+/** Finds what a `pkg:` URL stands for, and gives `answer` what the native half gets. */
+function findPackage(importer, question, answer) {
+  let looked = false;
+  const from = () => {
+    looked = true;
+    return question.containing;
+  };
+  try {
+    const {url, isExact} = findInPackages(importer, question, from);
+    answer(undefined, url, undefined, undefined, looked, undefined, isExact);
+  } catch (error) {
+    answer(describe(error, false), undefined, undefined, undefined, looked);
+  }
+}
+
 /** Asks an importer, and gives `answer` what the native half gets, now or later. */
 function ask(compile, question, answer) {
   if (question.kind === 'call') return call(compile, question, answer);
   const importer = compile.importers[question.number];
+  if (importer instanceof NodePackageImporter) return findPackage(importer, question, answer);
   let looked = false;
   const fail = (error, isRejected) => answer(describe(error, isRejected), undefined, undefined, undefined, looked);
   const finish = result => {
