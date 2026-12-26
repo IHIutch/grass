@@ -1,7 +1,9 @@
 // Writes what Dart Sass 1.109.0 answers into the archives of `cases/`: the
 // CSS or the error of every stylesheet named input.scss, input.sass or
 // input.css, and what it warns about. The other files are there to be loaded.
-// The CSS is compressed if the name of the directory ends with that.
+// The CSS is compressed if the name of the directory ends with that. A file
+// named options has a line for each option: terse, quietDeps, alertColor, or
+// silenceDeprecations or fatalDeprecations with names.
 // usage: answer.mjs [cases/NAME.hrx ...]
 import {execSync} from 'node:child_process';
 import {createRequire} from 'node:module';
@@ -24,6 +26,10 @@ for (const archive of archives) {
     const end = part.indexOf('\n');
     return [part.slice(0, end), part.slice(end + 1)];
   });
+  const options = new Map(files.filter(([name]) => name.endsWith('/options')).map(([name, text]) => {
+    const given = text.trim().split('\n').map(line => line.split(' ')).map(([option, ...names]) => [option, names.length ? names : true]);
+    return [path.dirname(name), Object.fromEntries(given)];
+  }));
   const answers = /\/(output\.css|error|warning)$/;
   let out = '';
   for (const [name, text] of files.filter(([name]) => !answers.test(name))) {
@@ -38,7 +44,9 @@ for (const archive of archives) {
     said = '';
     let answer;
     try {
-      const {css} = sass.compile(path.basename(name), {style: path.dirname(name).endsWith('compressed') ? 'compressed' : 'expanded', loadPaths: ['.'], verbose: true, alertAscii: true, alertColor: false});
+      const {terse, ...given} = options.get(path.dirname(name)) ?? {};
+      const style = path.dirname(name).endsWith('compressed') ? 'compressed' : 'expanded';
+      const {css} = sass.compile(path.basename(name), {style, loadPaths: ['.', 'path'], verbose: !terse, alertAscii: true, alertColor: false, ...given});
       answer = ['output.css', css && css + '\n'];
     } catch (e) {
       if (!e.sassMessage) throw e;

@@ -188,6 +188,8 @@ pub struct Parser<'e, 'a> {
     indent: Indent,
     /// Whether the file is plain CSS.
     plain: bool,
+    /// See `File::quiet`.
+    quiet: bool,
     module: u32,
     env: u32,
     /// Whether this file is imported.
@@ -285,6 +287,7 @@ impl<'e, 'a> Parser<'e, 'a> {
             at: 0,
             indent: Indent::new(file.syntax == Syntax::Sass),
             plain: file.syntax == Syntax::Css,
+            quiet: file.quiet,
             module,
             env,
             imported,
@@ -425,8 +428,8 @@ impl<'e, 'a> Parser<'e, 'a> {
     }
 
     /// Parses another file as a part of the block that is being parsed.
-    fn other_file(&mut self, path: u32) -> R<(Block, Vec<Notice>, Option<Own>)> {
-        let file = self.files.open(self.v, path)?;
+    fn other_file(&mut self, path: u32, quiet: bool) -> R<(Block, Vec<Notice>, Option<Own>)> {
+        let file = self.files.open(self.v, path, quiet)?;
         let mut other = Parser::new(self.v, self.ast, self.vars, self.files, file, self.env, true);
         std::mem::swap(&mut other.frame, &mut self.frame);
         std::mem::swap(&mut other.waiting, &mut self.waiting);

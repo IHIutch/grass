@@ -4,6 +4,7 @@
 use new_engine::host::{Color, ColorSpace, Context, Importer, Loaded, Number, Separator, Syntax, Value};
 use new_engine::{Edits, FileTree, Kind, Message, Messages, Options, Point, Style, compile};
 use std::cell::{Cell, RefCell};
+use std::sync::Arc;
 
 fn shown(message: &Message) -> String {
     message.text(&Style::default())
@@ -76,9 +77,16 @@ fn answers_as_dart_sass() {
                 tree.insert(format!("/{path}"), text.into_bytes());
             }
             let expected = |name| inside.clone().find(|f| f.0 == name).map_or("", |f| f.1);
+            let given = expected("options");
+            let names = |option| {
+                given.lines().find_map(|line| line.strip_prefix(option)).unwrap_or("").split(' ').collect::<Vec<_>>()
+            };
             let options = Options {
-                load_paths: &["/".to_owned()],
-                messages: Messages::All,
+                load_paths: &["/".to_owned(), "/path".to_owned()],
+                messages: if given.contains("terse") { Messages::Some } else { Messages::All },
+                quiet_deps: given.contains("quietDeps"),
+                silence: &names("silenceDeprecations "),
+                fatal: &names("fatalDeprecations "),
                 style: Style { ascii: true, directory: "/".to_owned() },
                 compressed: folder.ends_with("compressed"),
                 ..Options::default()
@@ -1347,7 +1355,7 @@ fn session(
     let options = &Options { messages: Messages::Some, style, ..*options };
     let show = |result: Result<new_engine::Output, new_engine::Failure>| match result {
         Ok(o) => (o.css, o.messages, o.map.map(|m| (m.sources, m.mappings)), o.loaded, host.asked.take()),
-        Err(e) => (shown(&e.error), e.messages, None, Vec::new(), host.asked.take()),
+        Err(e) => (shown(&e.error), e.messages, None, Arc::default(), host.asked.take()),
     };
     let entry = &files[0].0;
     let mut tree = FileTree::default();
@@ -1766,6 +1774,57 @@ fn warns_again_about_selectors_without_white_space() {
 
 /// A statement that calls a function of the host does so in each compile. What
 /// uses its value runs only if that is another one.
+/// A warning comes, is said again when something else changes, and goes.
+#[test]
+fn follows_the_options_for_warnings_again() {
+    const FILES: [(&str, &str); 5] = [
+        (
+            "/a.scss",
+            "@use 'near';\n@use 'dep';\n@use 'last';\n.x { a: dep.half(4) near.half(4) dep.half(4); }\n.y { b: 1; }\n",
+        ),
+        ("/_near.scss", "@function half($x) { @return $x*1; }\n"),
+        ("/path/_dep.scss", "@function half($x) { @return $x*1; }\n.d { e: 1; }\n@import 'both';\n"),
+        ("/path/_both.scss", ".b { @warn 'w'; c: 1; }\n"),
+        ("/_last.scss", ".l { m: 1; }\n"),
+    ];
+    let with = |file: usize, from: &str, to: &str| {
+        let (path, text) = FILES[file];
+        assert!(text.contains(from));
+        vec![(path.to_owned(), Some(text.replace(from, to).into_bytes()))]
+    };
+    let edits: Vec<Edits> = [
+        (0, "b: 1", "b: 1/2 + 1"),
+        (0, "b: 1", "b: 1/2 + 1; c: red(red)"),
+        (1, "*1", "/2"),
+        (2, "*1", "/2"),
+        (2, "e: 1", "e: 1/2 + 1"),
+        (3, "c: 1", "c: 1/2 + 1"),
+        (3, "c: 1", "c: red(red)"),
+    ]
+    .iter()
+    .flat_map(|&(file, from, to)| [with(file, from, to), with(4, "1", "3"), with(4, "1", "1"), with(file, "", "")])
+    .collect();
+    let files = FILES.map(|(path, text)| (path.to_owned(), text.as_bytes().to_vec()));
+    let load_paths = ["/path".to_owned()];
+    // The compiles that start from nothing: three for each edit that fails.
+    for (quiet_deps, silence, fatal, whole) in [
+        (false, &[][..], &[][..], 0),
+        (true, &[], &[], 0),
+        (false, &["slash-div"], &[], 0),
+        (true, &["import"], &["global-builtin"], 3),
+        (true, &[], &["slash-div"], 9),
+        (false, &["global-builtin"], &["slash-div"], 18),
+    ] {
+        let options = Options { load_paths: &load_paths, quiet_deps, silence, fatal, ..Options::default() };
+        let done = session(&files, &options, &edits, &Host::default());
+        assert_eq!(
+            done[1..].iter().filter(|work| work.0.is_some()).count(),
+            whole,
+            "{quiet_deps} {silence:?} {fatal:?}"
+        );
+    }
+}
+
 #[test]
 fn calls_functions_of_the_host_again() {
     let host = Host::default();
@@ -2036,7 +2095,7 @@ fn takes_the_entry_from_an_importer() {
             let modules = if entries[now] == without { &[][..] } else { &["b", "c", "l"] };
             let own = Some(entry.to_owned()).filter(|url| !url.is_empty());
             let loaded: Vec<_> = own.into_iter().chain(modules.iter().map(|m| format!("{base}{m}"))).collect();
-            assert_eq!(output.loaded, loaded);
+            assert_eq!(output.loaded[..], loaded);
             if modules.is_empty() {
                 assert_eq!(asked, [format!("load {entry}")]);
             } else {

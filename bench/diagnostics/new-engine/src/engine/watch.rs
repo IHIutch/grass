@@ -19,6 +19,7 @@ use crate::url;
 use crate::values::*;
 use crate::vars::{Keeper, Namespaces, Record};
 use std::ops::Range;
+use std::sync::Arc;
 
 /// What the statements of a `Group` load.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -85,6 +86,8 @@ pub(super) struct Watch<'a> {
     /// How many statements there are, and how many ran.
     pub all: usize,
     pub ran: usize,
+    /// What `Run::loaded` was last, and the URLs of that.
+    pub loaded: (Vec<u32>, Arc<[String]>),
 }
 
 impl Default for Unit {
@@ -234,14 +237,17 @@ impl<'a> Engine<'a> {
     /// Runs a file that is `parsed`.
     pub(super) fn play(&mut self, number: usize) -> R<()> {
         let groups = std::mem::take(&mut self.source(number).groups);
-        groups.iter().for_each(|group| self.say_notices(&group.notices));
+        let said = groups.iter().try_for_each(|group| self.say_notices(&group.notices));
         let links = groups.iter().rposition(|g| g.loads == Loads::Module).map_or(0, |i| i + 1);
         let recorded = !self.watch.as_ref().unwrap().inside;
         let mut run = if recorded { self.start_file(number) } else { FileRun::default() };
         run.units.resize_with(groups.len(), Unit::default);
         let settled = std::mem::take(&mut self.vars.links.settled);
-        let mut done = Ok(());
+        let mut done = said;
         for (i, (group, unit)) in groups.iter().zip(&mut run.units).enumerate() {
+            if done.is_err() {
+                break;
+            }
             if i == links {
                 self.settle();
             }
@@ -253,9 +259,6 @@ impl<'a> Engine<'a> {
                 self.vars.links.settled = settled;
                 done
             };
-            if done.is_err() {
-                break;
-            }
         }
         self.vars.links.settled = settled;
         let source = self.source(number);
@@ -338,10 +341,10 @@ impl<'a> Engine<'a> {
 
     /// The number in `Run::parsed` of a file for the running environment, parsed
     /// as it is now.
-    pub(super) fn parsed_again(&mut self, path: u32, imported: bool) -> R<usize> {
+    pub(super) fn parsed_again(&mut self, path: u32, quiet: bool, imported: bool) -> R<usize> {
         let env = self.vars.current.env;
         let outside = self.vars.uses_of(env);
-        let known = self.run.parsed.iter().position(|p| p.path == path && p.env == env);
+        let known = self.run.parsed.iter().position(|p| (p.path, p.env, p.quiet) == (path, env, quiet));
         let (text, syntax) = (self.files.text(&self.v, path), self.files.syntax(&self.v, path));
         if let (Some(number), Some(text)) = (known, text) {
             let source = &self.watch.as_ref().unwrap().sources[number];
@@ -351,12 +354,12 @@ impl<'a> Engine<'a> {
                 return Ok(number);
             }
         }
-        let file = self.files.open(&mut self.v, path)?;
+        let file = self.files.open(&mut self.v, path, quiet)?;
         let copy = self.files.sources.last_copy();
         let parser = Parser::new(&mut self.v, &mut self.ast, &mut self.vars, &mut self.files, file, env, imported);
         let mut whole = parser.with_ends().file()?;
         self.forget_changed();
-        let parsed = Parsed { path, env, block: whole.block, slots: whole.slots, own: whole.own };
+        let parsed = Parsed { path, env, quiet, block: whole.block, slots: whole.slots, own: whole.own };
         let groups = groups_of(&self.ast, &mut whole);
         let mut source = Source {
             text: file.text,
@@ -411,8 +414,8 @@ impl<'a> Engine<'a> {
             return false;
         }
         let start = self.files.sources.reserve(new.end - new.start);
-        let file = File { path, text, base: start.wrapping_sub(new.start), syntax };
-        let Parsed { slots, own, .. } = self.run.parsed[number];
+        let Parsed { slots, own, quiet, .. } = self.run.parsed[number];
+        let file = File { path, text, base: start.wrapping_sub(new.start), syntax, quiet };
         let env = own.map_or(env, |own| own.env);
         let parser = Parser::new(&mut self.v, &mut self.ast, &mut self.vars, &mut self.files, file, env, imported);
         let part = Part { from: new.start as usize, stop, slots, namespaces: &source.inside, spaces: source.spaces };

@@ -42,7 +42,7 @@ impl<'a> Engine<'a> {
             // The path of a file that has none.
             let path = self.v.intern("");
             let base = self.files.sources.add(path, signature);
-            let file = File { path, text: signature, base, syntax: Syntax::Scss };
+            let file = File { path, text: signature, base, syntax: Syntax::Scss, quiet: false };
             let parser = Parser::new(&mut self.v, &mut self.ast, &mut self.vars, &mut self.files, file, env, false);
             let callable = parser.signature()?;
             self.hosted.names.push(callable.name);

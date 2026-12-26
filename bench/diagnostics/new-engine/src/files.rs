@@ -2,8 +2,8 @@
 //! `@use` and `@import` find them, and where in them a piece of code is.
 
 use crate::host::{Host, Loaded, Syntax};
-use crate::url;
 use crate::values::{Marks, NONE, R, Span, Table, Values, error, error_at};
+use crate::{Options, url};
 use std::cell::OnceCell;
 use std::ops::Range;
 use std::rc::Rc;
@@ -135,6 +135,8 @@ fn append(path: &mut String, to: &str) {
 pub struct Files<'a> {
     tree: &'a FileTree,
     load_paths: Vec<String>,
+    /// Whether it matters what is a dependency.
+    quiet_deps: bool,
     /// The file that last loaded another one, and its directory.
     from: (u32, String),
     host: &'a Host<'a>,
@@ -154,13 +156,17 @@ pub struct Files<'a> {
 #[derive(Default)]
 pub struct Known<'a> {
     /// What `Files::find` returned.
-    found: Table<(u32, u32, bool), u32>,
+    found: Table<(u32, u32, bool), Found>,
     texts: Table<u32, Option<&'a str>>,
     /// The text that each file had when it was used last, and the files that got
     /// another one since.
     used: Table<u32, &'a str>,
     pub changed: Vec<u32>,
 }
+
+/// The path of a file, and whether it is a dependency even if what loads it is
+/// none: it is not relative to that. False if nobody wants to know.
+type Found = (u32, bool);
 
 /// A file that an importer of the host loaded.
 struct Hosted<'a> {
@@ -175,6 +181,7 @@ pub struct Inlined<'a> {
     from: u32,
     url: u32,
     path: u32,
+    quiet: bool,
     text: Option<&'a str>,
     syntax: Syntax,
 }
@@ -193,15 +200,18 @@ pub struct File<'a> {
     /// Where it starts in the program.
     pub base: u32,
     pub syntax: Syntax,
+    /// Whether nobody wants warnings about it, because it is a dependency.
+    pub quiet: bool,
 }
 
 impl<'a> Files<'a> {
-    pub fn new(tree: &'a FileTree, load_paths: &'a [String], host: &'a Host<'a>) -> Self {
-        let load_paths = load_paths.iter().map(|path| normal(path)).collect();
+    pub fn new(tree: &'a FileTree, options: &'a Options<'a>, host: &'a Host<'a>) -> Self {
+        let load_paths = options.load_paths.iter().map(|path| normal(path)).collect();
         let from = (u32::MAX, String::new());
         Files {
             tree,
             load_paths,
+            quiet_deps: options.quiet_deps,
             from,
             host,
             hosted: Table::default(),
@@ -228,9 +238,8 @@ impl<'a> Files<'a> {
         if self.has(entry) { Ok(v.intern(entry)) } else { error(format!("no such file: {entry}")) }
     }
 
-    /// The path of the file that `@import "url"` or `@use "url"` names in the
-    /// file `from`.
-    pub fn find(&mut self, v: &mut Values<'a>, from: u32, url: u32, import: bool) -> R<u32> {
+    /// The file that `@import "url"` or `@use "url"` names in the file `from`.
+    pub fn find(&mut self, v: &mut Values<'a>, from: u32, url: u32, import: bool) -> R<Found> {
         if let Some(&found) = self.known.as_ref().and_then(|known| known.found.get(&(from, url, import))) {
             return Ok(found);
         }
@@ -241,7 +250,7 @@ impl<'a> Files<'a> {
         Ok(found)
     }
 
-    fn look_for(&mut self, v: &mut Values<'a>, from: u32, url: u32, import: bool) -> R<u32> {
+    fn look_for(&mut self, v: &mut Values<'a>, from: u32, url: u32, import: bool) -> R<Found> {
         let text = v.text(url);
         let scheme = url::scheme(text);
         let path = url::path(text);
@@ -249,7 +258,7 @@ impl<'a> Files<'a> {
         if let (None, Some(importer)) = (scheme, self.importer_of(from)) {
             let resolved = if file.is_empty() { text.to_owned() } else { url::resolve(&url::of_path(file), text) };
             if let Some(found) = self.ask(v, importer, &resolved, import, file)? {
-                return Ok(found);
+                return Ok((found, false));
             }
         } else if scheme.is_none() {
             if self.from.0 != from {
@@ -267,17 +276,17 @@ impl<'a> Files<'a> {
                 self.names().resolve_in(&self.from.1, &path, import)
             };
             if let Some(found) = found? {
-                return Ok(v.intern(&found));
+                return Ok((v.intern(&found), false));
             }
         }
         for importer in 0..self.host.listed {
             if let Some(found) = self.ask(v, importer, text, import, file)? {
-                return Ok(found);
+                return Ok((found, self.quiet_deps));
             }
         }
         for dir in self.load_paths.iter().filter(|_| matches!(scheme, None | Some("file"))) {
             if let Some(found) = self.names().resolve_in(dir, &path, import)? {
-                return Ok(v.intern(&found));
+                return Ok((v.intern(&found), self.quiet_deps));
             }
         }
         error("Can't find stylesheet to import.")
@@ -399,15 +408,19 @@ impl<'a> Files<'a> {
     /// What the `@import` of a `url` in a block leads to now.
     pub fn inlined(&mut self, v: &mut Values<'a>, from: u32, url: u32) -> Inlined<'a> {
         match self.find(v, from, url, true) {
-            Ok(path) => Inlined { from, url, path, text: self.text(v, path), syntax: self.syntax(v, path) },
-            Err(_) => Inlined { from, url, path: NONE, text: None, syntax: Syntax::Css },
+            Ok((path, quiet)) => {
+                Inlined { from, url, path, quiet, text: self.text(v, path), syntax: self.syntax(v, path) }
+            }
+            Err(_) => Inlined { from, url, path: NONE, quiet: false, text: None, syntax: Syntax::Css },
         }
     }
 
     /// Whether it leads to the same as before.
     pub fn is_same(&mut self, v: &mut Values<'a>, before: &Inlined) -> bool {
         let now = self.inlined(v, before.from, before.url);
-        now.path != NONE && (now.path, now.syntax) == (before.path, before.syntax) && same_text(now.text, before.text)
+        now.path != NONE
+            && (now.path, now.quiet, now.syntax) == (before.path, before.quiet, before.syntax)
+            && same_text(now.text, before.text)
     }
 
     /// The syntax that a file is written in.
@@ -424,10 +437,14 @@ impl<'a> Files<'a> {
 
     /// Loads a file that exists. Each module and each `@import` in a block gets
     /// a copy of its own.
-    pub fn open(&mut self, v: &mut Values<'a>, path: u32) -> R<File<'a>> {
+    pub fn open(&mut self, v: &mut Values<'a>, path: u32, quiet: bool) -> R<File<'a>> {
         let bytes = self.bytes(v, path).expect("a file that was found");
         match std::str::from_utf8(bytes) {
-            Ok(text) => Ok(File { path, text, base: self.sources.add(path, text), syntax: self.syntax(v, path) }),
+            Ok(text) => {
+                let base = self.sources.add(path, text);
+                self.sources.texts.last_mut().unwrap().quiet = quiet;
+                Ok(File { path, text, base, syntax: self.syntax(v, path), quiet })
+            }
             Err(e) => {
                 let shown = v.intern(&String::from_utf8_lossy(bytes));
                 let at = self.sources.add(path, v.text(shown)) + e.valid_up_to() as u32;
@@ -638,11 +655,13 @@ struct Text<'a> {
     /// String id of its path.
     path: u32,
     text: &'a str,
+    /// See `File::quiet`.
+    quiet: bool,
 }
 
 impl<'a> Text<'a> {
     fn new(path: u32, text: &'a str) -> Self {
-        Text { lines: OnceCell::new(), ascii: OnceCell::new(), path, text }
+        Text { lines: OnceCell::new(), ascii: OnceCell::new(), path, text, quiet: false }
     }
 
     fn lines(&self) -> &Rc<[u32]> {
@@ -679,8 +698,8 @@ impl<'a> Sources<'a> {
     /// Gives a copy of a file another text, in which the bytes `old` became
     /// `new`. These have room at `start`.
     pub(crate) fn replace(&mut self, copy: u32, text: &'a str, old: Range<u32>, new: Range<u32>, start: u32) {
-        let path = self.texts[copy as usize].path;
-        self.texts[copy as usize] = Text::new(path, text);
+        let Text { path, quiet, .. } = self.texts[copy as usize];
+        self.texts[copy as usize] = Text { quiet, ..Text::new(path, text) };
         let pieces: Vec<Source> = self.all.iter().filter(|s| s.text == copy).copied().collect();
         self.all.retain(|s| s.text != copy);
         for piece in pieces {
@@ -709,6 +728,11 @@ impl<'a> Sources<'a> {
         let piece = self.at(offset);
         let text = &self.texts[piece.text as usize];
         (text.path, text.text, (offset - piece.start + piece.from) as usize)
+    }
+
+    /// Whether it is in a file that nobody wants warnings about.
+    pub(crate) fn is_quiet(&self, offset: u32) -> bool {
+        self.texts[self.at(offset).text as usize].quiet
     }
 
     /// The path and the lines of the file that holds an offset, and where the

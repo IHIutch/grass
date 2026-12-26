@@ -1,0 +1,1320 @@
+<===> quiet-dependencies/options
+quietDeps
+<===> quiet-dependencies/input.scss
+@use "dep";
+@use "near";
+a { b: 3px/2 + 1; @include dep.own { c: 5px/2 + 1; } @include near.own; }
+b { c: dep.half(7px) near.half(9px); }
+c { @include dep.warns; }
+.p { q: r; }
+a > { b { c: d; } @include dep.extends; }
+@each $x in dep.half(4) (1/2) { d { e: $x; } }
+e { @include dep.each(1/2 3/4); }
+@each $x in dep.same((5/6, 7/8)) { f { g: $x; } }
+@include dep.deep;
+<===> quiet-dependencies/output.css
+a {
+  b: 2.5px;
+  a: 1.5px;
+  c: 3.5px;
+  n: 6.5px;
+  a: 1.5px;
+}
+
+b {
+  c: 3.5px 4.5px;
+}
+
+c [a] b {
+  c: d;
+}
+
+.p {
+  q: r;
+}
+
+a > b {
+  c: d;
+}
+
+d {
+  e: 2;
+}
+
+d {
+  e: 0.5;
+}
+
+e {
+  e: 0.5;
+  e: 0.75;
+}
+
+f {
+  g: 0.8333333333;
+}
+
+f {
+  g: 0.875;
+}
+
+d {
+  e: 1.5px;
+  f: 0;
+}
+<===> quiet-dependencies/warning
+DEPRECATION WARNING [slash-div]: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.
+
+Recommendation: math.div(3px, 2) or calc(3px / 2)
+
+More info and automated migrator: https://sass-lang.com/d/slash-div
+
+  ,
+3 | a { b: 3px/2 + 1; @include dep.own { c: 5px/2 + 1; } @include near.own; }
+  |        ^^^^^
+  '
+    input.scss 3:8  root stylesheet
+
+DEPRECATION WARNING [slash-div]: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.
+
+Recommendation: math.div(5px, 2) or calc(5px / 2)
+
+More info and automated migrator: https://sass-lang.com/d/slash-div
+
+  ,
+3 | a { b: 3px/2 + 1; @include dep.own { c: 5px/2 + 1; } @include near.own; }
+  |                                         ^^^^^
+  '
+    input.scss 3:41      @content
+    path/_dep.scss 2:28  own()
+    input.scss 3:19      root stylesheet
+
+DEPRECATION WARNING [slash-div]: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.
+
+Recommendation: math.div(11px, 2) or calc(11px / 2)
+
+More info and automated migrator: https://sass-lang.com/d/slash-div
+
+  ,
+2 | @mixin own { n: 11px/2 + 1; @include dep.own; }
+  |                 ^^^^^^
+  '
+    _near.scss 2:17  own()
+    input.scss 3:54  root stylesheet
+
+DEPRECATION WARNING [slash-div]: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.
+
+Recommendation: math.div($x, 2) or calc($x / 2)
+
+More info and automated migrator: https://sass-lang.com/d/slash-div
+
+  ,
+3 | @function half($x) { @return $x/2; }
+  |                              ^^^^
+  '
+    _near.scss 3:30  half()
+    input.scss 4:22  root stylesheet
+
+WARNING: not deprecated
+    path/_dep.scss 3:16  warns()
+    input.scss 5:5       root stylesheet
+
+DEPRECATION WARNING [adjacent-compounds] on line 3, column 40 of path/_dep.scss: 
+Adjacent compound selectors must be separated by whitespace. This will be an error in Dart Sass 2.0.0. Suggestion:
+
+[a] b
+
+More info: https://sass-lang.com/d/adjacent-compounds
+  ,
+3 | @mixin warns { @warn "not deprecated"; [a]b { c: d } }
+  |                                        ^^^^
+  '
+
+DEPRECATION WARNING [slash-div]: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.
+
+Recommendation: math.div(1, 2) or calc(1 / 2)
+
+More info and automated migrator: https://sass-lang.com/d/slash-div
+
+  ,
+8 | @each $x in dep.half(4) (1/2) { d { e: $x; } }
+  |                          ^^^
+  '
+    input.scss 8:26  root stylesheet
+
+DEPRECATION WARNING [slash-div]: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.
+
+Recommendation: math.div(5, 6) or calc(5 / 6)
+
+More info and automated migrator: https://sass-lang.com/d/slash-div
+
+   ,
+10 | @each $x in dep.same((5/6, 7/8)) { f { g: $x; } }
+   |                       ^^^
+   '
+    input.scss 10:23  root stylesheet
+
+DEPRECATION WARNING [slash-div]: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.
+
+Recommendation: math.div(7, 8) or calc(7 / 8)
+
+More info and automated migrator: https://sass-lang.com/d/slash-div
+
+   ,
+10 | @each $x in dep.same((5/6, 7/8)) { f { g: $x; } }
+   |                            ^^^
+   '
+    input.scss 10:28  root stylesheet
+
+<===> quiet-dependencies/path/_dep.scss
+@use "sass:meta";
+@mixin own { a: 1px/2 + 1; @content; }
+@mixin warns { @warn "not deprecated"; [a]b { c: d } }
+@mixin extends { @extend .p; }
+@mixin each($list) { @each $x in $list { e: $x } }
+@mixin deep { @include meta.load-css("deep"); }
+@function half($x) { @return $x/2; }
+@function same($x) { @return $x; }
+<===> quiet-dependencies/path/_deep.scss
+d { e: 1px/2 + 1; f: green(red); }
+<===> quiet-dependencies/_near.scss
+@use "dep";
+@mixin own { n: 11px/2 + 1; @include dep.own; }
+@function half($x) { @return $x/2; }
+<===> quiet-imports/options
+quietDeps
+<===> quiet-imports/input.scss
+@import "dep";
+@import "both";
+a { @include own; b: 1px/2 + 1; }
+b { @import "deep"; }
+c { @import "up"; }
+<===> quiet-imports/output.css
+d {
+  e: 1.5px;
+  f: 0;
+}
+
+b {
+  c: 2.5px;
+}
+
+a {
+  a: 1.5px;
+  b: 1.5px;
+}
+
+b d {
+  e: 1.5px;
+  f: 0;
+}
+
+c v {
+  w: 4.5px;
+}
+c u {
+  v: 3.5px;
+}
+<===> quiet-imports/warning
+DEPRECATION WARNING [import]: Sass @import rules are deprecated and will be removed in Dart Sass 3.0.0.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+1 | @import "dep";
+  |         ^^^^^
+  '
+    input.scss 1:9  root stylesheet
+
+DEPRECATION WARNING [import]: Sass @import rules are deprecated and will be removed in Dart Sass 3.0.0.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+2 | @import "both";
+  |         ^^^^^^
+  '
+    input.scss 2:9  root stylesheet
+
+DEPRECATION WARNING [import]: Sass @import rules are deprecated and will be removed in Dart Sass 3.0.0.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+4 | b { @import "deep"; }
+  |             ^^^^^^
+  '
+    input.scss 4:13  root stylesheet
+
+DEPRECATION WARNING [import]: Sass @import rules are deprecated and will be removed in Dart Sass 3.0.0.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+5 | c { @import "up"; }
+  |             ^^^^
+  '
+    input.scss 5:13  root stylesheet
+
+DEPRECATION WARNING [import]: Sass @import rules are deprecated and will be removed in Dart Sass 3.0.0.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+1 | @import "deep";
+  |         ^^^^^^
+  '
+    _both.scss 1:9  @import
+    input.scss 2:9  root stylesheet
+
+DEPRECATION WARNING [slash-div]: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.
+
+Recommendation: math.div(3px, 2) or calc(3px / 2)
+
+More info and automated migrator: https://sass-lang.com/d/slash-div
+
+  ,
+2 | b { c: 3px/2 + 1; }
+  |        ^^^^^
+  '
+    _both.scss 2:8  @import
+    input.scss 2:9  root stylesheet
+
+DEPRECATION WARNING [slash-div]: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.
+
+Recommendation: math.div(1px, 2) or calc(1px / 2)
+
+More info and automated migrator: https://sass-lang.com/d/slash-div
+
+  ,
+3 | a { @include own; b: 1px/2 + 1; }
+  |                      ^^^^^
+  '
+    input.scss 3:22  root stylesheet
+
+<===> quiet-imports/path/_dep.scss
+@use "sass:meta";
+@mixin own { a: 1px/2 + 1; @content; }
+@mixin warns { @warn "not deprecated"; [a]b { c: d } }
+@mixin extends { @extend .p; }
+@mixin each($list) { @each $x in $list { e: $x } }
+@mixin deep { @include meta.load-css("deep"); }
+@function half($x) { @return $x/2; }
+@function same($x) { @return $x; }
+<===> quiet-imports/path/_deep.scss
+d { e: 1px/2 + 1; f: green(red); }
+<===> quiet-imports/_both.scss
+@import "deep";
+b { c: 3px/2 + 1; }
+<===> quiet-imports/path/_up.scss
+@import "beside";
+u { v: 5px/2 + 1; }
+<===> quiet-imports/path/_beside.scss
+v { w: 7px/2 + 1; }
+<===> quiet-and-not/options
+quietDeps
+<===> quiet-and-not/input.scss
+@use "sass:meta";
+@include meta.load-css("path/deep");
+@include meta.load-css("deep");
+a { b: 1px/2 + 1; }
+<===> quiet-and-not/output.css
+d {
+  e: 1.5px;
+  f: 0;
+}
+
+d {
+  e: 1.5px;
+  f: 0;
+}
+
+a {
+  b: 1.5px;
+}
+<===> quiet-and-not/warning
+DEPRECATION WARNING [slash-div]: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.
+
+Recommendation: math.div(1px, 2) or calc(1px / 2)
+
+More info and automated migrator: https://sass-lang.com/d/slash-div
+
+  ,
+1 | d { e: 1px/2 + 1; f: green(red); }
+  |        ^^^^^
+  '
+    path/_deep.scss 1:8  load-css()
+    input.scss 2:1       root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use color.green instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+1 | d { e: 1px/2 + 1; f: green(red); }
+  |                      ^^^^^^^^^^
+  '
+    path/_deep.scss 1:22  load-css()
+    input.scss 2:1        root stylesheet
+
+DEPRECATION WARNING [color-functions]: green() is deprecated. Suggestion:
+
+color.channel($color, "green", $space: rgb)
+
+More info: https://sass-lang.com/d/color-functions
+
+  ,
+1 | d { e: 1px/2 + 1; f: green(red); }
+  |                      ^^^^^^^^^^
+  '
+    path/_deep.scss 1:22  load-css()
+    input.scss 2:1        root stylesheet
+
+DEPRECATION WARNING [slash-div]: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.
+
+Recommendation: math.div(1px, 2) or calc(1px / 2)
+
+More info and automated migrator: https://sass-lang.com/d/slash-div
+
+  ,
+4 | a { b: 1px/2 + 1; }
+  |        ^^^^^
+  '
+    input.scss 4:8  root stylesheet
+
+<===> quiet-and-not/path/_dep.scss
+@use "sass:meta";
+@mixin own { a: 1px/2 + 1; @content; }
+@mixin warns { @warn "not deprecated"; [a]b { c: d } }
+@mixin extends { @extend .p; }
+@mixin each($list) { @each $x in $list { e: $x } }
+@mixin deep { @include meta.load-css("deep"); }
+@function half($x) { @return $x/2; }
+@function same($x) { @return $x; }
+<===> quiet-and-not/path/_deep.scss
+d { e: 1px/2 + 1; f: green(red); }
+<===> quiet-and-fatal/options
+quietDeps
+fatalDeprecations slash-div
+<===> quiet-and-fatal/input.scss
+@use "dep";
+a { @include dep.own { c: 5px/2 + 1; } }
+<===> quiet-and-fatal/error
+Error: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.
+
+Recommendation: math.div(5px, 2) or calc(5px / 2)
+
+More info and automated migrator: https://sass-lang.com/d/slash-div
+
+This is only an error because you've set the slash-div deprecation to be fatal.
+Remove this setting if you need to keep using this feature.
+  ,
+2 | a { @include dep.own { c: 5px/2 + 1; } }
+  |                           ^^^^^
+  '
+  input.scss 2:27      @content
+  path/_dep.scss 2:28  own()
+  input.scss 2:5       root stylesheet
+<===> quiet-and-fatal/path/_dep.scss
+@use "sass:meta";
+@mixin own { a: 1px/2 + 1; @content; }
+@mixin warns { @warn "not deprecated"; [a]b { c: d } }
+@mixin extends { @extend .p; }
+@mixin each($list) { @each $x in $list { e: $x } }
+@mixin deep { @include meta.load-css("deep"); }
+@function half($x) { @return $x/2; }
+@function same($x) { @return $x; }
+<===> quiet-and-fatal/path/_deep.scss
+d { e: 1px/2 + 1; f: green(red); }
+<===> quiet-selectors-are-fatal/options
+quietDeps
+fatalDeprecations adjacent-compounds
+<===> quiet-selectors-are-fatal/input.scss
+@use "dep";
+a { @include dep.warns; }
+<===> quiet-selectors-are-fatal/error
+Error: Adjacent compound selectors must be separated by whitespace. This will be an error in Dart Sass 2.0.0. Suggestion:
+
+[a] b
+
+More info: https://sass-lang.com/d/adjacent-compounds
+
+This is only an error because you've set the adjacent-compounds deprecation to be fatal.
+Remove this setting if you need to keep using this feature.
+  ,
+3 | @mixin warns { @warn "not deprecated"; [a]b { c: d } }
+  |                                        ^^^^
+  '
+  path/_dep.scss 3:40  warns()
+  input.scss 2:5       root stylesheet
+<===> quiet-selectors-are-fatal/warning
+WARNING: not deprecated
+    path/_dep.scss 3:16  warns()
+    input.scss 2:5       root stylesheet
+
+<===> quiet-selectors-are-fatal/path/_dep.scss
+@use "sass:meta";
+@mixin own { a: 1px/2 + 1; @content; }
+@mixin warns { @warn "not deprecated"; [a]b { c: d } }
+@mixin extends { @extend .p; }
+@mixin each($list) { @each $x in $list { e: $x } }
+@mixin deep { @include meta.load-css("deep"); }
+@function half($x) { @return $x/2; }
+@function same($x) { @return $x; }
+<===> quiet-selectors-are-fatal/path/_deep.scss
+d { e: 1px/2 + 1; f: green(red); }
+<===> silenced/options
+silenceDeprecations slash-div adjacent-compounds
+<===> silenced/input.scss
+@mixin m($x) { b: $x/2 + 1; c: green(red); d: if($x, 1, 2); }
+@for $i from 1 through 7 { a { @include m($i); } }
+[a]b { c: d }
+a > { b: c }
+c { d: 1/2 + 1; e: 1/2 + 2; f: 1/2 + 3; g: 1/2 + 4; h: 1/2 + 5; i: 1/2 + 6; j: 1/2 + 7; }
+@warn "w";
+@debug "d";
+<===> silenced/output.css
+a {
+  b: 1.5;
+  c: 0;
+  d: 1;
+}
+
+a {
+  b: 2;
+  c: 0;
+  d: 1;
+}
+
+a {
+  b: 2.5;
+  c: 0;
+  d: 1;
+}
+
+a {
+  b: 3;
+  c: 0;
+  d: 1;
+}
+
+a {
+  b: 3.5;
+  c: 0;
+  d: 1;
+}
+
+a {
+  b: 4;
+  c: 0;
+  d: 1;
+}
+
+a {
+  b: 4.5;
+  c: 0;
+  d: 1;
+}
+
+[a] b {
+  c: d;
+}
+
+c {
+  d: 1.5;
+  e: 2.5;
+  f: 3.5;
+  g: 4.5;
+  h: 5.5;
+  i: 6.5;
+  j: 7.5;
+}
+<===> silenced/warning
+DEPRECATION WARNING [if-function]: The Sass if() syntax is deprecated in favor of the modern CSS syntax.
+
+Suggestion: if(sass($x): 1; else: 2)
+
+More info: https://sass-lang.com/d/if-function
+
+  ,
+1 | @mixin m($x) { b: $x/2 + 1; c: green(red); d: if($x, 1, 2); }
+  |                                               ^^^^^^^^^^^^
+  '
+    input.scss 1:47  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use color.green instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+1 | @mixin m($x) { b: $x/2 + 1; c: green(red); d: if($x, 1, 2); }
+  |                                ^^^^^^^^^^
+  '
+    input.scss 1:32  m()
+    input.scss 2:32  root stylesheet
+
+DEPRECATION WARNING [color-functions]: green() is deprecated. Suggestion:
+
+color.channel($color, "green", $space: rgb)
+
+More info: https://sass-lang.com/d/color-functions
+
+  ,
+1 | @mixin m($x) { b: $x/2 + 1; c: green(red); d: if($x, 1, 2); }
+  |                                ^^^^^^^^^^
+  '
+    input.scss 1:32  m()
+    input.scss 2:32  root stylesheet
+
+DEPRECATION WARNING [bogus-combinators]: The selector "a >" is only valid for nesting and shouldn't
+have children other than style rules. It will be omitted from the generated CSS.
+This will be an error in Dart Sass 2.0.0.
+
+More info: https://sass-lang.com/d/bogus-combinators
+
+  ,
+4 | a > { b: c }
+  | ^^^ invalid selector
+  |       ===== this is not a style rule
+  '
+    input.scss 4:1  root stylesheet
+
+WARNING: w
+    input.scss 6:1  root stylesheet
+
+input.scss:7 DEBUG: d
+<===> silenced-is-not-counted/options
+terse
+silenceDeprecations global-builtin
+<===> silenced-is-not-counted/input.scss
+@mixin m($x) { b: $x/2 + 1; c: green(red); d: if($x, 1, 2); }
+@for $i from 1 through 7 { a { @include m($i); } }
+[a]b { c: d }
+a > { b: c }
+c { d: 1/2 + 1; e: 1/2 + 2; f: 1/2 + 3; g: 1/2 + 4; h: 1/2 + 5; i: 1/2 + 6; j: 1/2 + 7; }
+@warn "w";
+@debug "d";
+<===> silenced-is-not-counted/output.css
+a {
+  b: 1.5;
+  c: 0;
+  d: 1;
+}
+
+a {
+  b: 2;
+  c: 0;
+  d: 1;
+}
+
+a {
+  b: 2.5;
+  c: 0;
+  d: 1;
+}
+
+a {
+  b: 3;
+  c: 0;
+  d: 1;
+}
+
+a {
+  b: 3.5;
+  c: 0;
+  d: 1;
+}
+
+a {
+  b: 4;
+  c: 0;
+  d: 1;
+}
+
+a {
+  b: 4.5;
+  c: 0;
+  d: 1;
+}
+
+[a] b {
+  c: d;
+}
+
+c {
+  d: 1.5;
+  e: 2.5;
+  f: 3.5;
+  g: 4.5;
+  h: 5.5;
+  i: 6.5;
+  j: 7.5;
+}
+<===> silenced-is-not-counted/warning
+DEPRECATION WARNING [if-function]: The Sass if() syntax is deprecated in favor of the modern CSS syntax.
+
+Suggestion: if(sass($x): 1; else: 2)
+
+More info: https://sass-lang.com/d/if-function
+
+  ,
+1 | @mixin m($x) { b: $x/2 + 1; c: green(red); d: if($x, 1, 2); }
+  |                                               ^^^^^^^^^^^^
+  '
+    input.scss 1:47  root stylesheet
+
+DEPRECATION WARNING [slash-div]: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.
+
+Recommendation: math.div($x, 2) or calc($x / 2)
+
+More info and automated migrator: https://sass-lang.com/d/slash-div
+
+  ,
+1 | @mixin m($x) { b: $x/2 + 1; c: green(red); d: if($x, 1, 2); }
+  |                   ^^^^
+  '
+    input.scss 1:19  m()
+    input.scss 2:32  root stylesheet
+
+DEPRECATION WARNING [color-functions]: green() is deprecated. Suggestion:
+
+color.channel($color, "green", $space: rgb)
+
+More info: https://sass-lang.com/d/color-functions
+
+  ,
+1 | @mixin m($x) { b: $x/2 + 1; c: green(red); d: if($x, 1, 2); }
+  |                                ^^^^^^^^^^
+  '
+    input.scss 1:32  m()
+    input.scss 2:32  root stylesheet
+
+DEPRECATION WARNING [adjacent-compounds] on line 3, column 1 of input.scss: 
+Adjacent compound selectors must be separated by whitespace. This will be an error in Dart Sass 2.0.0. Suggestion:
+
+[a] b
+
+More info: https://sass-lang.com/d/adjacent-compounds
+  ,
+3 | [a]b { c: d }
+  | ^^^^
+  '
+
+DEPRECATION WARNING [bogus-combinators]: The selector "a >" is only valid for nesting and shouldn't
+have children other than style rules. It will be omitted from the generated CSS.
+This will be an error in Dart Sass 2.0.0.
+
+More info: https://sass-lang.com/d/bogus-combinators
+
+  ,
+4 | a > { b: c }
+  | ^^^ invalid selector
+  |       ===== this is not a style rule
+  '
+    input.scss 4:1  root stylesheet
+
+DEPRECATION WARNING [slash-div]: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.
+
+Recommendation: math.div(1, 2) or calc(1 / 2)
+
+More info and automated migrator: https://sass-lang.com/d/slash-div
+
+  ,
+5 | c { d: 1/2 + 1; e: 1/2 + 2; f: 1/2 + 3; g: 1/2 + 4; h: 1/2 + 5; i: 1/2 + 6; j: 1/2 + 7; }
+  |        ^^^
+  '
+    input.scss 5:8  root stylesheet
+
+DEPRECATION WARNING [slash-div]: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.
+
+Recommendation: math.div(1, 2) or calc(1 / 2)
+
+More info and automated migrator: https://sass-lang.com/d/slash-div
+
+  ,
+5 | c { d: 1/2 + 1; e: 1/2 + 2; f: 1/2 + 3; g: 1/2 + 4; h: 1/2 + 5; i: 1/2 + 6; j: 1/2 + 7; }
+  |                    ^^^
+  '
+    input.scss 5:20  root stylesheet
+
+DEPRECATION WARNING [slash-div]: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.
+
+Recommendation: math.div(1, 2) or calc(1 / 2)
+
+More info and automated migrator: https://sass-lang.com/d/slash-div
+
+  ,
+5 | c { d: 1/2 + 1; e: 1/2 + 2; f: 1/2 + 3; g: 1/2 + 4; h: 1/2 + 5; i: 1/2 + 6; j: 1/2 + 7; }
+  |                                ^^^
+  '
+    input.scss 5:32  root stylesheet
+
+DEPRECATION WARNING [slash-div]: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.
+
+Recommendation: math.div(1, 2) or calc(1 / 2)
+
+More info and automated migrator: https://sass-lang.com/d/slash-div
+
+  ,
+5 | c { d: 1/2 + 1; e: 1/2 + 2; f: 1/2 + 3; g: 1/2 + 4; h: 1/2 + 5; i: 1/2 + 6; j: 1/2 + 7; }
+  |                                            ^^^
+  '
+    input.scss 5:44  root stylesheet
+
+WARNING: w
+    input.scss 6:1  root stylesheet
+
+input.scss:7 DEBUG: d
+WARNING: 3 repetitive deprecation warnings omitted.
+Run in verbose mode to see all warnings.
+
+<===> silenced-if-and-combinators/options
+terse
+silenceDeprecations if-function bogus-combinators
+<===> silenced-if-and-combinators/input.scss
+@mixin m($x) { b: $x/2 + 1; c: green(red); d: if($x, 1, 2); }
+@for $i from 1 through 7 { a { @include m($i); } }
+[a]b { c: d }
+a > { b: c }
+c { d: 1/2 + 1; e: 1/2 + 2; f: 1/2 + 3; g: 1/2 + 4; h: 1/2 + 5; i: 1/2 + 6; j: 1/2 + 7; }
+@warn "w";
+@debug "d";
+<===> silenced-if-and-combinators/output.css
+a {
+  b: 1.5;
+  c: 0;
+  d: 1;
+}
+
+a {
+  b: 2;
+  c: 0;
+  d: 1;
+}
+
+a {
+  b: 2.5;
+  c: 0;
+  d: 1;
+}
+
+a {
+  b: 3;
+  c: 0;
+  d: 1;
+}
+
+a {
+  b: 3.5;
+  c: 0;
+  d: 1;
+}
+
+a {
+  b: 4;
+  c: 0;
+  d: 1;
+}
+
+a {
+  b: 4.5;
+  c: 0;
+  d: 1;
+}
+
+[a] b {
+  c: d;
+}
+
+c {
+  d: 1.5;
+  e: 2.5;
+  f: 3.5;
+  g: 4.5;
+  h: 5.5;
+  i: 6.5;
+  j: 7.5;
+}
+<===> silenced-if-and-combinators/warning
+DEPRECATION WARNING [slash-div]: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.
+
+Recommendation: math.div($x, 2) or calc($x / 2)
+
+More info and automated migrator: https://sass-lang.com/d/slash-div
+
+  ,
+1 | @mixin m($x) { b: $x/2 + 1; c: green(red); d: if($x, 1, 2); }
+  |                   ^^^^
+  '
+    input.scss 1:19  m()
+    input.scss 2:32  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use color.green instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+1 | @mixin m($x) { b: $x/2 + 1; c: green(red); d: if($x, 1, 2); }
+  |                                ^^^^^^^^^^
+  '
+    input.scss 1:32  m()
+    input.scss 2:32  root stylesheet
+
+DEPRECATION WARNING [color-functions]: green() is deprecated. Suggestion:
+
+color.channel($color, "green", $space: rgb)
+
+More info: https://sass-lang.com/d/color-functions
+
+  ,
+1 | @mixin m($x) { b: $x/2 + 1; c: green(red); d: if($x, 1, 2); }
+  |                                ^^^^^^^^^^
+  '
+    input.scss 1:32  m()
+    input.scss 2:32  root stylesheet
+
+DEPRECATION WARNING [adjacent-compounds] on line 3, column 1 of input.scss: 
+Adjacent compound selectors must be separated by whitespace. This will be an error in Dart Sass 2.0.0. Suggestion:
+
+[a] b
+
+More info: https://sass-lang.com/d/adjacent-compounds
+  ,
+3 | [a]b { c: d }
+  | ^^^^
+  '
+
+DEPRECATION WARNING [slash-div]: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.
+
+Recommendation: math.div(1, 2) or calc(1 / 2)
+
+More info and automated migrator: https://sass-lang.com/d/slash-div
+
+  ,
+5 | c { d: 1/2 + 1; e: 1/2 + 2; f: 1/2 + 3; g: 1/2 + 4; h: 1/2 + 5; i: 1/2 + 6; j: 1/2 + 7; }
+  |        ^^^
+  '
+    input.scss 5:8  root stylesheet
+
+DEPRECATION WARNING [slash-div]: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.
+
+Recommendation: math.div(1, 2) or calc(1 / 2)
+
+More info and automated migrator: https://sass-lang.com/d/slash-div
+
+  ,
+5 | c { d: 1/2 + 1; e: 1/2 + 2; f: 1/2 + 3; g: 1/2 + 4; h: 1/2 + 5; i: 1/2 + 6; j: 1/2 + 7; }
+  |                    ^^^
+  '
+    input.scss 5:20  root stylesheet
+
+DEPRECATION WARNING [slash-div]: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.
+
+Recommendation: math.div(1, 2) or calc(1 / 2)
+
+More info and automated migrator: https://sass-lang.com/d/slash-div
+
+  ,
+5 | c { d: 1/2 + 1; e: 1/2 + 2; f: 1/2 + 3; g: 1/2 + 4; h: 1/2 + 5; i: 1/2 + 6; j: 1/2 + 7; }
+  |                                ^^^
+  '
+    input.scss 5:32  root stylesheet
+
+DEPRECATION WARNING [slash-div]: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.
+
+Recommendation: math.div(1, 2) or calc(1 / 2)
+
+More info and automated migrator: https://sass-lang.com/d/slash-div
+
+  ,
+5 | c { d: 1/2 + 1; e: 1/2 + 2; f: 1/2 + 3; g: 1/2 + 4; h: 1/2 + 5; i: 1/2 + 6; j: 1/2 + 7; }
+  |                                            ^^^
+  '
+    input.scss 5:44  root stylesheet
+
+WARNING: w
+    input.scss 6:1  root stylesheet
+
+input.scss:7 DEBUG: d
+WARNING: 3 repetitive deprecation warnings omitted.
+Run in verbose mode to see all warnings.
+
+<===> silenced-imports/options
+silenceDeprecations import elseif
+<===> silenced-imports/input.scss
+@import "deep";
+@if false {} @elseif true { a { b: 1/2 + 1; @import "deep"; } }
+<===> silenced-imports/error
+Error: This at-rule is not allowed here.
+  ,
+2 | @if false {} @elseif true { a { b: 1/2 + 1; @import "deep"; } }
+  |                                             ^^^^^^^^^^^^^^
+  '
+  input.scss 2:45  root stylesheet
+<===> silenced-imports/_deep.scss
+d { e: 1px/2 + 1; f: green(red); }
+<===> fatal-in-a-function/options
+fatalDeprecations slash-div
+<===> fatal-in-a-function/input.scss
+@function f($x) { @return $x/2; }
+@function g($x) { @return f($x) + 1; }
+@warn "before";
+a { b: 1; c: g(4); }
+<===> fatal-in-a-function/error
+Error: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.
+
+Recommendation: math.div($x, 2) or calc($x / 2)
+
+More info and automated migrator: https://sass-lang.com/d/slash-div
+
+This is only an error because you've set the slash-div deprecation to be fatal.
+Remove this setting if you need to keep using this feature.
+  ,
+1 | @function f($x) { @return $x/2; }
+  |                           ^^^^
+  '
+  input.scss 1:27  f()
+  input.scss 2:27  g()
+  input.scss 4:14  root stylesheet
+<===> fatal-in-a-function/warning
+WARNING: before
+    input.scss 3:1  root stylesheet
+
+<===> fatal-in-a-mixin/options
+fatalDeprecations slash-div
+<===> fatal-in-a-mixin/input.scss
+@mixin m { @content; }
+a { b: green(red); @include m { c: 1/2 + 1; } }
+<===> fatal-in-a-mixin/error
+Error: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.
+
+Recommendation: math.div(1, 2) or calc(1 / 2)
+
+More info and automated migrator: https://sass-lang.com/d/slash-div
+
+This is only an error because you've set the slash-div deprecation to be fatal.
+Remove this setting if you need to keep using this feature.
+  ,
+2 | a { b: green(red); @include m { c: 1/2 + 1; } }
+  |                                    ^^^
+  '
+  input.scss 2:36  @content
+  input.scss 1:12  m()
+  input.scss 2:20  root stylesheet
+<===> fatal-in-a-mixin/warning
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use color.green instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+2 | a { b: green(red); @include m { c: 1/2 + 1; } }
+  |        ^^^^^^^^^^
+  '
+    input.scss 2:8  root stylesheet
+
+DEPRECATION WARNING [color-functions]: green() is deprecated. Suggestion:
+
+color.channel($color, "green", $space: rgb)
+
+More info: https://sass-lang.com/d/color-functions
+
+  ,
+2 | a { b: green(red); @include m { c: 1/2 + 1; } }
+  |        ^^^^^^^^^^
+  '
+    input.scss 2:8  root stylesheet
+
+<===> fatal-in-a-list/options
+fatalDeprecations slash-div
+<===> fatal-in-a-list/input.scss
+@each $x in 1/2 3/4 { a { b: $x; } }
+<===> fatal-in-a-list/error
+Error: Using / for division is deprecated and will be removed in Dart Sass 2.0.0.
+
+Recommendation: math.div(1, 2)
+
+More info and automated migrator: https://sass-lang.com/d/slash-div
+
+This is only an error because you've set the slash-div deprecation to be fatal.
+Remove this setting if you need to keep using this feature.
+  ,
+1 | @each $x in 1/2 3/4 { a { b: $x; } }
+  |             ^^^^^^^
+  '
+  input.scss 1:13  root stylesheet
+<===> fatal-built-in/options
+fatalDeprecations global-builtin
+<===> fatal-built-in/input.scss
+a { b: lighten(red, 1%); }
+<===> fatal-built-in/error
+Error: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use color.adjust instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+This is only an error because you've set the global-builtin deprecation to be fatal.
+Remove this setting if you need to keep using this feature.
+  ,
+1 | a { b: lighten(red, 1%); }
+  |        ^^^^^^^^^^^^^^^^
+  '
+  input.scss 1:8  root stylesheet
+<===> fatal-built-in-with-an-error/options
+fatalDeprecations global-builtin
+<===> fatal-built-in-with-an-error/input.scss
+a { b: lighten(red, x); }
+<===> fatal-built-in-with-an-error/error
+Error: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use color.adjust instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+This is only an error because you've set the global-builtin deprecation to be fatal.
+Remove this setting if you need to keep using this feature.
+  ,
+1 | a { b: lighten(red, x); }
+  |        ^^^^^^^^^^^^^^^
+  '
+  input.scss 1:8  root stylesheet
+<===> fatal-after-an-error/options
+fatalDeprecations color-functions
+<===> fatal-after-an-error/input.scss
+a { b: lighten(red, 200%); }
+<===> fatal-after-an-error/error
+Error: $amount: Expected 200% to be within 0% and 100%.
+  ,
+1 | a { b: lighten(red, 200%); }
+  |        ^^^^^^^^^^^^^^^^^^
+  '
+  input.scss 1:8  root stylesheet
+<===> fatal-after-an-error/warning
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use color.adjust instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+1 | a { b: lighten(red, 200%); }
+  |        ^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 1:8  root stylesheet
+
+<===> fatal-built-in-selector/options
+fatalDeprecations adjacent-compounds
+<===> fatal-built-in-selector/input.scss
+a { b: selector-append("[a]b", ".c"); }
+<===> fatal-built-in-selector/error
+Error: Adjacent compound selectors must be separated by whitespace. This will be an error in Dart Sass 2.0.0. Suggestion:
+
+[a] b
+
+More info: https://sass-lang.com/d/adjacent-compounds
+
+This is only an error because you've set the adjacent-compounds deprecation to be fatal.
+Remove this setting if you need to keep using this feature.
+  ,
+1 | a { b: selector-append("[a]b", ".c"); }
+  |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+  input.scss 1:8  root stylesheet
+<===> fatal-built-in-selector/warning
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use selector.append instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+1 | a { b: selector-append("[a]b", ".c"); }
+  |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 1:8  root stylesheet
+
+<===> fatal-selector/options
+fatalDeprecations adjacent-compounds
+<===> fatal-selector/input.scss
+@mixin m { [a]b { c: d } }
+a { @include m; }
+<===> fatal-selector/error
+Error: Adjacent compound selectors must be separated by whitespace. This will be an error in Dart Sass 2.0.0. Suggestion:
+
+[a] b
+
+More info: https://sass-lang.com/d/adjacent-compounds
+
+This is only an error because you've set the adjacent-compounds deprecation to be fatal.
+Remove this setting if you need to keep using this feature.
+  ,
+1 | @mixin m { [a]b { c: d } }
+  |            ^^^^
+  '
+  input.scss 1:12  m()
+  input.scss 2:5   root stylesheet
+<===> fatal-combinator/options
+fatalDeprecations bogus-combinators
+<===> fatal-combinator/input.scss
+@mixin m { b: c }
+a > { @include m; }
+<===> fatal-combinator/error
+Error: The selector "a >" is only valid for nesting and shouldn't
+have children other than style rules. It will be omitted from the generated CSS.
+This will be an error in Dart Sass 2.0.0.
+
+More info: https://sass-lang.com/d/bogus-combinators
+
+This is only an error because you've set the bogus-combinators deprecation to be fatal.
+Remove this setting if you need to keep using this feature.
+  ,
+1 | @mixin m { b: c }
+  |            ===== this is not a style rule
+2 | a > { @include m; }
+  | ^^^ invalid selector
+  '
+  input.scss 2:1  root stylesheet
+<===> fatal-extender/options
+fatalDeprecations bogus-combinators
+<===> fatal-extender/input.scss
+.p { q: r; }
+a > { b { c: d; } @extend .p; }
+<===> fatal-extender/error
+Error: The selector "a >" is invalid CSS and shouldn't be an extender.
+This will be an error in Dart Sass 2.0.0.
+
+More info: https://sass-lang.com/d/bogus-combinators
+
+This is only an error because you've set the bogus-combinators deprecation to be fatal.
+Remove this setting if you need to keep using this feature.
+  ,
+2 | a > { b { c: d; } @extend .p; }
+  | ^^^ invalid selector
+  |                   ========== @extend rule
+  '
+  input.scss 2:1  root stylesheet
+<===> fatal-elseif/options
+fatalDeprecations elseif
+<===> fatal-elseif/input.scss
+@debug "not reached";
+@if false {} @elseif true { a { b: c; } }
+<===> fatal-elseif/error
+Error: @elseif is deprecated and will not be supported in future Sass versions.
+
+Recommendation: @else if
+
+This is only an error because you've set the elseif deprecation to be fatal.
+Remove this setting if you need to keep using this feature.
+  ,
+2 | @if false {} @elseif true { a { b: c; } }
+  |              ^^^^^^^
+  '
+  input.scss 2:14  root stylesheet
+<===> fatal-if/options
+fatalDeprecations if-function
+<===> fatal-if/input.scss
+a { b: if(true, 1, 2); }
+<===> fatal-if/error
+Error: The Sass if() syntax is deprecated in favor of the modern CSS syntax.
+
+Suggestion: if(sass(true): 1; else: 2)
+
+More info: https://sass-lang.com/d/if-function
+
+This is only an error because you've set the if-function deprecation to be fatal.
+Remove this setting if you need to keep using this feature.
+  ,
+1 | a { b: if(true, 1, 2); }
+  |        ^^^^^^^^^^^^^^
+  '
+  input.scss 1:8  root stylesheet
+<===> fatal-global/options
+fatalDeprecations new-global
+<===> fatal-global/input.scss
+a { $new: 3 !global; b: $new; }
+<===> fatal-global/error
+Error: As of Dart Sass 2.0.0, !global assignments won't be able to declare new variables.
+
+Recommendation: add `$new: null` at the stylesheet root.
+
+This is only an error because you've set the new-global deprecation to be fatal.
+Remove this setting if you need to keep using this feature.
+  ,
+1 | a { $new: 3 !global; b: $new; }
+  |     ^^^^^^^^^^^^^^^
+  '
+  input.scss 1:5  root stylesheet
+<===> fatal-other-kind/options
+fatalDeprecations import new-global
+<===> fatal-other-kind/input.scss
+a { b: 1/2 + 1; @warn "w"; }
+<===> fatal-other-kind/output.css
+a {
+  b: 1.5;
+}
+<===> fatal-other-kind/warning
+DEPRECATION WARNING [slash-div]: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.
+
+Recommendation: math.div(1, 2) or calc(1 / 2)
+
+More info and automated migrator: https://sass-lang.com/d/slash-div
+
+  ,
+1 | a { b: 1/2 + 1; @warn "w"; }
+  |        ^^^
+  '
+    input.scss 1:8  root stylesheet
+
+WARNING: w
+    input.scss 1:17  root stylesheet
+
+<===> fatal-import/options
+fatalDeprecations import
+<===> fatal-import/input.scss
+a { b: c; }
+b { @import "deep"; }
+<===> fatal-import/error
+Error: Sass @import rules are deprecated and will be removed in Dart Sass 3.0.0.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+This is only an error because you've set the import deprecation to be fatal.
+Remove this setting if you need to keep using this feature.
+  ,
+2 | b { @import "deep"; }
+  |             ^^^^^^
+  '
+  input.scss 2:13  root stylesheet
+<===> fatal-import/_deep.scss
+a { b: c }
+<===> fatal-in-a-module/options
+fatalDeprecations slash-div
+<===> fatal-in-a-module/input.scss
+@use "dep";
+a { @include dep.own; }
+<===> fatal-in-a-module/error
+Error: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.
+
+Recommendation: math.div(1px, 2) or calc(1px / 2)
+
+More info and automated migrator: https://sass-lang.com/d/slash-div
+
+This is only an error because you've set the slash-div deprecation to be fatal.
+Remove this setting if you need to keep using this feature.
+  ,
+2 | @mixin own { a: 1px/2 + 1; @content; }
+  |                 ^^^^^
+  '
+  path/_dep.scss 2:17  own()
+  input.scss 2:5       root stylesheet
+<===> fatal-in-a-module/path/_dep.scss
+@use "sass:meta";
+@mixin own { a: 1px/2 + 1; @content; }
+@mixin warns { @warn "not deprecated"; [a]b { c: d } }
+@mixin extends { @extend .p; }
+@mixin each($list) { @each $x in $list { e: $x } }
+@mixin deep { @include meta.load-css("deep"); }
+@function half($x) { @return $x/2; }
+@function same($x) { @return $x; }
+<===> fatal-in-a-module/path/_deep.scss
+d { e: 1px/2 + 1; f: green(red); }

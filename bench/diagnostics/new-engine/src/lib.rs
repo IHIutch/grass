@@ -20,6 +20,7 @@ mod vars;
 
 pub use files::FileTree;
 pub use report::{Call, Kind, Message, Point, Spot, Style};
+use std::sync::Arc;
 
 #[derive(Default)]
 pub struct Options<'a> {
@@ -30,6 +31,16 @@ pub struct Options<'a> {
     /// before anyone asks for their text.
     pub style: Style,
     pub messages: Messages,
+    /// Whether to say nothing about files that were found in a load path or by
+    /// `importers`, and what these load. Like in Dart Sass, this leaves out all
+    /// warnings but `@warn` and those about selectors without white space.
+    pub quiet_deps: bool,
+    /// Deprecations to say nothing about, such as `slash-div`. A name that Dart
+    /// Sass doesn't have does nothing here, nor in `fatal`.
+    pub silence: &'a [&'a str],
+    /// Deprecations that are errors, also if `messages` or `silence` leaves them
+    /// out.
+    pub fatal: &'a [&'a str],
     /// Whether to make a source map.
     pub source_map: bool,
     /// Functions of the host with their signatures, as in `size($file, $by: 1)`.
@@ -67,7 +78,7 @@ pub struct Output {
     pub messages: Vec<Message>,
     /// The URLs of the entry, if it has one, and of all files that were loaded,
     /// in that order.
-    pub loaded: Vec<String>,
+    pub loaded: Arc<[String]>,
 }
 
 /// Why there is no CSS.

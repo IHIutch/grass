@@ -35,33 +35,34 @@ pub enum Deprecation {
 }
 
 impl Deprecation {
-    pub const COUNT: usize = Deprecation::WithPrivate as usize + 1;
+    /// In the order from above.
+    pub const NAMES: [&str; 22] = [
+        "abs-percent",
+        "adjacent-compounds",
+        "bogus-combinators",
+        "call-string",
+        "color-functions",
+        "color-module-compat",
+        "color-opacity",
+        "duplicate-var-flags",
+        "elseif",
+        "feature-exists",
+        "function-units",
+        "global-builtin",
+        "if-function",
+        "import",
+        "meta-escape",
+        "misplaced-rest",
+        "moz-document",
+        "function-name",
+        "new-global",
+        "slash-div",
+        "strict-unary",
+        "with-private",
+    ];
 
     pub fn name(self) -> &'static str {
-        match self {
-            Deprecation::AbsPercent => "abs-percent",
-            Deprecation::AdjacentCompounds => "adjacent-compounds",
-            Deprecation::BogusCombinators => "bogus-combinators",
-            Deprecation::CallString => "call-string",
-            Deprecation::ColorFunctions => "color-functions",
-            Deprecation::ColorModuleCompat => "color-module-compat",
-            Deprecation::ColorOpacity => "color-opacity",
-            Deprecation::DuplicateVarFlags => "duplicate-var-flags",
-            Deprecation::Elseif => "elseif",
-            Deprecation::FeatureExists => "feature-exists",
-            Deprecation::FunctionUnits => "function-units",
-            Deprecation::GlobalBuiltin => "global-builtin",
-            Deprecation::IfFunction => "if-function",
-            Deprecation::Import => "import",
-            Deprecation::MetaEscape => "meta-escape",
-            Deprecation::MisplacedRest => "misplaced-rest",
-            Deprecation::MozDocument => "moz-document",
-            Deprecation::FunctionName => "function-name",
-            Deprecation::NewGlobal => "new-global",
-            Deprecation::SlashDiv => "slash-div",
-            Deprecation::StrictUnary => "strict-unary",
-            Deprecation::WithPrivate => "with-private",
-        }
+        Self::NAMES[self as usize]
     }
 }
 

@@ -1549,7 +1549,7 @@ impl<'a> Parser<'_, 'a> {
         if self.files.known.is_some() {
             self.inlined.push(self.files.inlined(self.v, here, url));
         }
-        let path = found?;
+        let (path, quiet) = found?;
         file.path = path;
         if self.open.contains(&path) {
             // The program stops there.
@@ -1564,7 +1564,7 @@ impl<'a> Parser<'_, 'a> {
             visible.extend([sym, self.sight(sym)]);
         }
         file.visible = self.tpl(&visible);
-        (file.body, file.notices, file.own) = self.other_file(path)?;
+        (file.body, file.notices, file.own) = self.other_file(path, quiet || self.quiet)?;
         if file.own.is_some_and(|own| own.forwards) {
             self.block_forwards(file)?;
         }

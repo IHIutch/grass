@@ -151,7 +151,7 @@ impl<'a> Engine<'a> {
         let count = list.pos.len();
         let names: Vec<u32> = list.named.iter().map(|n| n.0).collect();
         if fresh {
-            self.say_global(b, count, &names, at);
+            self.say_global(b, count, &names, at)?;
         }
         let named = names.iter().position(|&n| self.v.text(n) == "function");
         let function = match named {
@@ -167,7 +167,7 @@ impl<'a> Engine<'a> {
             K::Func(f) => f,
             K::Str(_, id) => {
                 self.v.say_call_string(function);
-                self.pass_on(at);
+                self.pass_on(at)?;
                 match self.v.usual_name(id) {
                     None => PLAIN | id,
                     Some(sym) => match self.find_any_function(sym, None)? {
@@ -355,7 +355,7 @@ impl<'a> Engine<'a> {
                 let (_, key) = string(&self.v, entry.key, "with key")?;
                 let sym =
                     self.v.meta_name(entry.key, caller, |name| format!("meta.{caller}(..., $with: ({name}: ...))"));
-                self.pass_on(at);
+                self.pass_on(at)?;
                 let name = self.v.text(key);
                 let Some(sym) = sym else {
                     return error(format!("${name} was not declared with !default in the @used module."));
@@ -369,7 +369,7 @@ impl<'a> Engine<'a> {
                          Dart Sass 2.0.0."
                     );
                     self.v.said.push((Some(Deprecation::WithPrivate), text));
-                    self.pass_on(at);
+                    self.pass_on(at)?;
                 }
                 let value = self.v.unslash(entry.value);
                 values.push(Given { sym, value, at, origin });

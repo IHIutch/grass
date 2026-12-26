@@ -11,7 +11,7 @@ use crate::values::deprecated::{Deprecation, adjacent_compounds, successor, use_
 use crate::values::signatures;
 use crate::values::*;
 use crate::vars::Vars;
-use crate::{Messages, restate};
+use crate::{Messages, Options, restate};
 
 /// How many warnings of a kind there are before Dart Sass only counts them.
 const LIMIT: u32 = 5;
@@ -33,14 +33,26 @@ pub(super) struct Said {
     units: Vec<u32>,
     /// Calls that took a shortcut since because of what they said.
     spent: Vec<u32>,
-    counts: [u32; Deprecation::COUNT],
+    counts: [u32; Deprecation::NAMES.len()],
     limit: u32,
-    /// Whether anyone wants to know.
+    /// What to do about each kind.
+    treat: [Treat; Deprecation::NAMES.len()],
+    /// Whether anyone wants to know. If not, some may still be errors.
     pub wanted: bool,
+    /// Whether to leave out what is about dependencies.
+    pub quiet_deps: bool,
     /// Where the parts of the selectors of some rules were written, by node.
     places: Vec<(u32, Vec<[Span; 3]>)>,
     /// The rules with an `@extend`, and those around them.
     extenders: Vec<OpenRule>,
+}
+
+/// What becomes of deprecation warnings of a kind.
+#[derive(Clone, Copy, PartialEq)]
+enum Treat {
+    Say,
+    Hush,
+    Fail,
 }
 
 /// A message as the statement that said it has to repeat it.
@@ -55,6 +67,15 @@ pub(super) struct Say {
 }
 
 impl Said {
+    /// Whether anything can come of a warning.
+    pub fn tells(&self) -> bool {
+        self.wanted || self.treat.contains(&Treat::Fail)
+    }
+
+    fn treat(&self, kind: Option<Deprecation>) -> Treat {
+        kind.map_or(if self.wanted { Treat::Say } else { Treat::Hush }, |kind| self.treat[kind as usize])
+    }
+
     /// Another statement starts, which has to say everything itself.
     pub fn start_unit(&mut self, ast: &mut Ast) {
         self.unit += 1;
@@ -78,7 +99,7 @@ impl Said {
 
     pub fn start_over(&mut self, heard: &mut [bool]) {
         heard.fill(false);
-        self.counts = [0; Deprecation::COUNT];
+        self.counts = [0; Deprecation::NAMES.len()];
         self.texts.clear();
     }
 
@@ -131,8 +152,14 @@ impl Said {
         }
     }
 
-    pub fn new(messages: Messages) -> Self {
-        let limit = if messages == Messages::All { u32::MAX } else { LIMIT };
+    pub fn new(options: &Options) -> Self {
+        let limit = if options.messages == Messages::All { u32::MAX } else { LIMIT };
+        let wanted = options.messages != Messages::None;
+        let treat = Deprecation::NAMES.map(|name| match name {
+            _ if options.fatal.contains(&name) => Treat::Fail,
+            _ if !wanted || options.silence.contains(&name) => Treat::Hush,
+            _ => Treat::Say,
+        });
         Said {
             texts: Vec::new(),
             seen: Table::default(),
@@ -141,9 +168,11 @@ impl Said {
             unit: 0,
             units: Vec::new(),
             spent: Vec::new(),
-            counts: [0; Deprecation::COUNT],
+            counts: [0; Deprecation::NAMES.len()],
             limit,
-            wanted: messages != Messages::None,
+            treat,
+            wanted,
+            quiet_deps: options.quiet_deps,
             places: Vec::new(),
             extenders: Vec::new(),
         }
@@ -198,18 +227,34 @@ impl Engine<'_> {
         self.said.texts.push(text);
     }
 
-    /// Warns about a place, unless the same was said about it before. `id`
-    /// tells apart the texts that a place can get. `text` only makes one if
-    /// someone will see it.
+    /// Warns about a place in the code that is running.
+    fn say(&mut self, kind: Option<Deprecation>, marks: Marks, id: u64, text: impl FnOnce(&Self) -> String) -> R<()> {
+        let Place::Source(code) = marks.place else { return Ok(()) };
+        self.say_from(kind, marks, code, id, text)
+    }
+
+    /// The same for the running code at `code`, unless the same was said about
+    /// the place before. `id` tells apart the texts that a place can get. `text`
+    /// only makes one if someone will see it.
     #[cold]
-    fn say(&mut self, kind: Option<Deprecation>, marks: Marks, id: u64, text: impl FnOnce(&Self) -> String) {
-        let Place::Source(span) = marks.place else {
-            return;
-        };
-        let (path, _, start) = self.files.sources.find(span.0);
-        if !self.v.tell {
-            return;
+    fn say_from(
+        &mut self,
+        kind: Option<Deprecation>,
+        marks: Marks,
+        code: Span,
+        id: u64,
+        text: impl FnOnce(&Self) -> String,
+    ) -> R<()> {
+        let Place::Source(span) = marks.place else { return Ok(()) };
+        if !self.v.tell || self.said.quiet_deps && self.files.sources.is_quiet(code.0) {
+            return Ok(());
         }
+        match (self.said.treat(kind), kind) {
+            (Treat::Fail, Some(kind)) => return fatal(kind, marks, text(self)),
+            (Treat::Hush, _) => return Ok(()),
+            _ => {}
+        }
+        let (path, _, start) = self.files.sources.find(span.0);
         let new = self.said.count;
         let number = *self.said.seen.entry((path, start as u32, span.1 - span.0, id)).or_insert(new);
         self.said.count += u32::from(number == new);
@@ -223,18 +268,19 @@ impl Engine<'_> {
             }
             self.vars.recorder.heard.resize(self.said.count as usize, false);
             if std::mem::replace(&mut self.vars.recorder.heard[number as usize], true) {
-                return;
+                return Ok(());
             }
         } else if number != new {
-            return;
+            return Ok(());
         }
-        let Some(kind) = self.count(kind) else { return };
+        let Some(kind) = self.count(kind) else { return Ok(()) };
         let (spots, calls) = (self.spots(&marks), self.trace(Some(&marks.place)));
         let text = Message { kind, message: text(self), spots, calls };
         if let Some(say) = say {
             self.said.said[say].text = Some(text.clone());
         }
         self.said.texts.push(text);
+        Ok(())
     }
 
     /// Counts a warning. None if there were enough of its kind.
@@ -247,10 +293,19 @@ impl Engine<'_> {
 
     /// Warns about white space missing in the selector `text` that was just
     /// read, from the template `sel` of the statement `i`. Dart Sass says this
-    /// while it reads, each time and without the calls that led there.
-    pub(super) fn say_adjacent(&mut self, text: u32, sel: Tpl, i: u32) {
+    /// while it reads, each time, without the calls that led there and also about
+    /// dependencies.
+    pub(super) fn say_adjacent(&mut self, text: u32, sel: Tpl, i: u32) -> R<()> {
         for (apart, place) in self.sheet.take_adjacent() {
-            let (kind, message) = adjacent_compounds(&apart);
+            let (kind, message) = (Deprecation::AdjacentCompounds, adjacent_compounds(&apart).1);
+            match self.said.treat(Some(kind)) {
+                Treat::Fail => {
+                    return fatal(kind, Marks::at(self.source_of(self.v.text(text), place, sel, i)), message);
+                }
+                Treat::Hush => continue,
+                Treat::Say => {}
+            }
+            let kind = Some(kind);
             let counted = self.count(kind);
             self.said.said.push(Say { number: NONE, kind, text: None, repeated: false });
             let Some(kind) = counted else { continue };
@@ -259,44 +314,49 @@ impl Engine<'_> {
             self.said.said.last_mut().unwrap().text = Some(text.clone());
             self.said.texts.push(text);
         }
+        Ok(())
     }
 
     /// Passes on what a built-in function had to say about its call.
-    pub(super) fn pass_on(&mut self, call: Span) {
-        if self.v.said.is_empty() {
-            return;
-        }
-        for (kind, text) in std::mem::take(&mut self.v.said) {
-            self.say(kind, Marks::at(call), hash_bytes(text.as_bytes()), |_| text);
-        }
+    #[inline(always)]
+    pub(super) fn pass_on(&mut self, call: Span) -> R<()> {
+        if self.v.said.is_empty() { Ok(()) } else { self.say_passed(call) }
+    }
+
+    #[cold]
+    fn say_passed(&mut self, call: Span) -> R<()> {
+        let mut said = std::mem::take(&mut self.v.said).into_iter();
+        said.try_for_each(|(kind, text)| self.say(kind, Marks::at(call), hash_bytes(text.as_bytes()), |_| text))
     }
 
     /// Warns that a function was called by its global name, unless it has no
     /// place for these arguments: `count` by position and others by name.
-    pub(super) fn say_global(&mut self, b: &Builtin, count: usize, names: &[u32], call: Span) {
-        let Some((module, name)) = successor(b.name) else { return };
+    pub(super) fn say_global(&mut self, b: &Builtin, count: usize, names: &[u32], call: Span) -> R<()> {
+        let Some((module, name)) = successor(b.name) else { return Ok(()) };
         let names: Vec<&str> = names.iter().map(|&n| self.v.text(n)).collect();
         if signatures::misfit(b.name, count, &names).is_none_or(|misfit| misfit.declaration.is_none()) {
             self.say(Some(Deprecation::GlobalBuiltin), Marks::at(call), hash_bytes(name.as_bytes()), |_| {
                 use_instead(module, name)
-            });
+            })?;
         }
+        Ok(())
     }
 
     /// The same for the first run of the call `id`. Later ones may take a
     /// shortcut, because this is said only once.
-    pub(super) fn first_call(&mut self, id: u32, b: &Builtin, count: usize, names: &[u32], call: Span) {
+    #[cold]
+    pub(super) fn first_call(&mut self, id: u32, b: &Builtin, count: usize, names: &[u32], call: Span) -> R<()> {
         let c = &mut self.ast.calls[id as usize];
         c.fresh = false;
         c.quick = c.then;
         if self.vars.recorder.on {
             self.said.spent.push(id);
         }
-        self.say_global(b, count, names, call);
+        self.say_global(b, count, names, call)
     }
 
     /// Passes on what the parser noticed in a file that is about to run.
-    pub(super) fn say_notices(&mut self, notices: &[Notice]) {
+    pub(super) fn say_notices(&mut self, notices: &[Notice]) -> R<()> {
         for &Notice { kind, ref marks, what } in notices {
             self.say(kind, marks.clone(), 2, |engine| {
                 let source = |span: Span| restate::expression(engine.files.sources.text(span));
@@ -347,12 +407,13 @@ impl Engine<'_> {
                         )
                     }
                 }
-            });
+            })?;
         }
+        Ok(())
     }
 
     /// The division `e` had two numbers.
-    pub(super) fn say_division(&mut self, e: u32) {
+    pub(super) fn say_division(&mut self, e: u32) -> R<()> {
         let span = self.ast.expr_spans[e as usize];
         self.say(Some(Deprecation::SlashDiv), Marks::at(span), 3, |engine| {
             let (call, calc) = restate::division(engine.files.sources.text(span));
@@ -361,20 +422,21 @@ impl Engine<'_> {
                  2.0.0.\n\nRecommendation: {call} or {calc}\n\nMore info and automated migrator: \
                  https://sass-lang.com/d/slash-div"
             )
-        });
+        })
     }
 
     /// The number that `slash` stands for when it leaves the place where a
-    /// slash could separate two numbers.
+    /// slash could separate two numbers. It was written at `at`, and `code` is
+    /// running.
     #[cold]
-    pub(super) fn say_slash(&mut self, slash: V, at: Span) -> V {
+    pub(super) fn say_slash(&mut self, slash: V, at: Span, code: Span) -> R<V> {
         let text = format!(
             "Using / for division is deprecated and will be removed in Dart Sass 2.0.0.\n\nRecommendation: \
                  {}\n\nMore info and automated migrator: https://sass-lang.com/d/slash-div",
             self.divided(slash)
         );
-        self.say(Some(Deprecation::SlashDiv), Marks::at(at), hash_bytes(text.as_bytes()), |_| text);
-        self.v.unslash(slash)
+        self.say_from(Some(Deprecation::SlashDiv), Marks::at(at), code, hash_bytes(text.as_bytes()), |_| text)?;
+        Ok(self.v.unslash(slash))
     }
 
     fn divided(&self, v: V) -> String {
@@ -384,7 +446,7 @@ impl Engine<'_> {
     }
 
     /// Says it for every such number in the list of arguments `e`.
-    pub(super) fn say_slashes(&mut self, args: V, e: u32) {
+    pub(super) fn say_slashes(&mut self, args: V, e: u32) -> R<()> {
         let values = match args.k() {
             K::List(l) => self.v.list_at(l).items().to_vec(),
             K::Map(m) => self.v.map_at(m).entries().iter().map(|e| e.value).collect(),
@@ -392,12 +454,13 @@ impl Engine<'_> {
         };
         for v in values.into_iter().filter(|v| matches!(v.k(), K::Slash(_))) {
             let at = self.written_at(e);
-            self.say_slash(v, at);
+            self.say_slash(v, at, self.ast.expr_spans[e as usize])?;
         }
+        Ok(())
     }
 
     /// `!global` made a variable.
-    pub(super) fn say_new_global(&mut self, name: &str, top: bool, at: Span) {
+    pub(super) fn say_new_global(&mut self, name: &str, top: bool, at: Span) -> R<()> {
         self.say(Some(Deprecation::NewGlobal), Marks::at(at), 4 + u64::from(top), |_| {
             let start = "As of Dart Sass 2.0.0, !global assignments won't be able to declare new variables.\n\n";
             if top {
@@ -408,14 +471,14 @@ impl Engine<'_> {
             } else {
                 format!("{start}Recommendation: add `{name}: null` at the stylesheet root.")
             }
-        });
+        })
     }
 
     /// The expression `e` put the color `v` in a name or a selector.
     #[cold]
-    pub(super) fn say_color(&mut self, v: V, e: u32) {
-        let K::Color(id) = v.k() else { return };
-        let Some(name) = self.v.color_at(id).name() else { return };
+    pub(super) fn say_color(&mut self, v: V, e: u32) -> R<()> {
+        let K::Color(id) = v.k() else { return Ok(()) };
+        let Some(name) = self.v.color_at(id).name() else { return Ok(()) };
         let at = self.ast.outer_span(e);
         let shown = self.v.show(v);
         self.say(None, Marks::at(at), hash_bytes(shown.as_bytes()), |engine| {
@@ -426,7 +489,7 @@ impl Engine<'_> {
                  them as strings or map keys (for example, \"{name}\").\nIf you really want to use the color value \
                  here, use '{instead}'."
             )
-        });
+        })
     }
 
     /// Finds out where the parts of the selector of an open rule were written,
@@ -492,7 +555,7 @@ impl Engine<'_> {
                 )
             };
             let id = self.said.seen.len() as u64;
-            self.say(Some(Deprecation::BogusCombinators), marks, id, |_| text);
+            self.say(Some(Deprecation::BogusCombinators), marks, id, |_| text)?;
         }
         Ok(())
     }
@@ -534,8 +597,18 @@ impl Engine<'_> {
                  2.0.0.\n\nMore info: https://sass-lang.com/d/bogus-combinators"
             );
             let id = self.said.seen.len() as u64;
-            self.say(Some(Deprecation::BogusCombinators), marks, id, |_| text);
+            self.say_from(Some(Deprecation::BogusCombinators), marks, at, id, |_| text)?;
         }
         Ok(())
     }
+}
+
+/// A warning that has to be an error.
+fn fatal<T>(kind: Deprecation, marks: Marks, message: String) -> R<T> {
+    let why = format!(
+        "This is only an error because you've set the {} deprecation to be fatal.\nRemove this setting if you need to \
+         keep using this feature.",
+        kind.name()
+    );
+    error_at(format!("{message}\n\n{why}"), marks)
 }
