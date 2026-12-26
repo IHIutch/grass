@@ -22,7 +22,15 @@ const expectedFile = path.join(path.dirname(fileURLToPath(import.meta.url)), 'ex
 const expected = fs.existsSync(expectedFile) ? JSON.parse(fs.readFileSync(expectedFile, 'utf8')) : {};
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const children = new Set();
-process.on('exit', () => children.forEach(child => child.kill('SIGKILL')));
+// The whole group, because a program may only start another one.
+const kill = child => {
+  try {
+    process.kill(-child.pid, 'SIGKILL');
+  } catch {
+    // It ended.
+  }
+};
+process.on('exit', () => children.forEach(kill));
 process.on('SIGINT', () => process.exit(130));
 
 const put = (dir, files) => {
@@ -78,6 +86,7 @@ const start = (dir, args, env = {}) => {
   const child = spawn(program[0], [...program.slice(1), ...args.map(arg => arg.replace('DIR', dir))], {
     cwd: dir,
     env: {...process.env, ...env},
+    detached: true,
   });
   children.add(child);
   const it = {child, stdout: '', stderr: ''};
@@ -96,7 +105,7 @@ const once = (dir, it, args) => async before => {
   const running = start(dir, args, it.env);
   running.child.stdin.on('error', () => {});
   running.child.stdin.end(it.stdin ?? '');
-  const timer = setTimeout(() => running.child.kill('SIGKILL'), 20_000);
+  const timer = setTimeout(() => kill(running.child), 20_000);
   const exit = await running.done;
   clearTimeout(timer);
   const said = name => {
@@ -164,7 +173,7 @@ const runWatched = it =>
       await quiet();
       take(name, both.length > 1);
     }
-    running.child.kill('SIGKILL');
+    kill(running.child);
     await running.done;
     return results;
   });
