@@ -1738,6 +1738,30 @@ fn compiles_files_again_that_move_into_blocks() {
     assert!(done[1..].iter().all(|done| done.0.is_none()), "{done:?}");
 }
 
+/// Where a rule goes depends on whether an `@extend` before it shows one that was
+/// hidden, also if there was no `@extend` yet when the statement ran.
+#[test]
+fn notices_the_first_extend_before_a_hidden_rule() {
+    let hidden = ".a { b: c; }\n\n%h { @media print { a: b; @media (width > 1px) { c: d; } .q & { e: f; } } }\n";
+    assert_eq!(edits(&[("a.scss", hidden)], "a.scss", "\n\n", "\n.k { @extend %h; }\n\n"), [None; 2]);
+}
+
+/// What a statement did before it failed is gone together with the statement.
+#[test]
+fn forgets_what_failed() {
+    let files = [("a.scss", ".a { b: c; }\n\n.d { e: f; }\n")];
+    for wrong in [".x { @extend .a; y: $none; }", ".x { @extend [y]z; }"] {
+        assert_eq!(edits(&files, "a.scss", "\n\n", &format!("\n{wrong}\n\n")), [Some("an error"), None], "{wrong}");
+        assert_eq!(edits(&files, "a.scss", ".d { e: f; }", wrong), [Some("an error"), None], "{wrong}");
+    }
+}
+
+/// A selector has to be parsed again to warn again.
+#[test]
+fn warns_again_about_selectors_without_white_space() {
+    assert_eq!(edits(&[("a.scss", "$a: 1;\n\n[b]c { d: $a; }\n")], "a.scss", "1", "2"), [None; 2]);
+}
+
 /// A statement that calls a function of the host does so in each compile. What
 /// uses its value runs only if that is another one.
 #[test]

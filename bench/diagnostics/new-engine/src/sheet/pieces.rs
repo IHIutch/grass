@@ -41,6 +41,9 @@ impl Sheet {
         }
         self.pieces = Some(Vec::new());
         (self.at, self.plain, self.looked, self.prints) = (Place::at(ROOT), false, false, 0);
+        // An error may have left a statement half done.
+        self.since = (self.out.nodes.len() as u32, self.extends.len());
+        self.sels.adjacent.clear();
         self.outside.clear();
         self.out.take_children(ROOT);
         self.modules.start_over(self.out.nodes.len() as u32);

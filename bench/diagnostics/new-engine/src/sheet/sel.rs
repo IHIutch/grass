@@ -620,7 +620,7 @@ impl Sels {
     }
 
     /// Parses selector text. Equal text parses once per compile, unless it is
-    /// plain CSS.
+    /// plain CSS or there is something to say about it each time.
     pub fn parse_with(&mut self, v: &mut Values, text: u32, allow: Allow) -> R<u32> {
         let known = *cell(&mut self.parsed, text);
         if known != NONE && (allow.parents || !self.lists[known as usize].has_parent) {
@@ -628,6 +628,7 @@ impl Sels {
         }
         let s = v.text(text);
         let b = s.as_bytes();
+        let said = self.adjacent.len();
         // One plain class, the commonest interpolated selector.
         let sel = if b.len() > 1 && b[0] == b'.' && is_name_start(b[1]) && b[2..].iter().all(|&c| is_name(c)) {
             let id = self.simple_id(text, SimpleKind::Class, NONE);
@@ -643,7 +644,9 @@ impl Sels {
             }
             sel
         };
-        self.parsed[text as usize] = sel;
+        if self.adjacent.len() == said {
+            self.parsed[text as usize] = sel;
+        }
         Ok(sel)
     }
 

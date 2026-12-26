@@ -7009,3 +7009,99 @@ More info: https://sass-lang.com/d/if-function
   '
     input.scss 2:8  root stylesheet
 
+<===> the-same-selector-without-white-space/input.scss
+@use "sass:selector";
+[x]b { c: d; }
+[x]b { e: f; }
+@for $i from 1 to 3 { [y]b { c: $i; } }
+.k { a: selector.parse("[z]b"); b: selector.parse("[z]b"); }
+<===> the-same-selector-without-white-space/output.css
+[x] b {
+  c: d;
+}
+
+[x] b {
+  e: f;
+}
+
+[y] b {
+  c: 1;
+}
+
+[y] b {
+  c: 2;
+}
+
+.k {
+  a: [z] b;
+  b: [z] b;
+}
+<===> the-same-selector-without-white-space/warning
+DEPRECATION WARNING [adjacent-compounds] on line 2, column 1 of input.scss: 
+Adjacent compound selectors must be separated by whitespace. This will be an error in Dart Sass 2.0.0. Suggestion:
+
+[x] b
+
+More info: https://sass-lang.com/d/adjacent-compounds
+  ,
+2 | [x]b { c: d; }
+  | ^^^^
+  '
+
+DEPRECATION WARNING [adjacent-compounds] on line 3, column 1 of input.scss: 
+Adjacent compound selectors must be separated by whitespace. This will be an error in Dart Sass 2.0.0. Suggestion:
+
+[x] b
+
+More info: https://sass-lang.com/d/adjacent-compounds
+  ,
+3 | [x]b { e: f; }
+  | ^^^^
+  '
+
+DEPRECATION WARNING [adjacent-compounds] on line 4, column 23 of input.scss: 
+Adjacent compound selectors must be separated by whitespace. This will be an error in Dart Sass 2.0.0. Suggestion:
+
+[y] b
+
+More info: https://sass-lang.com/d/adjacent-compounds
+  ,
+4 | @for $i from 1 to 3 { [y]b { c: $i; } }
+  |                       ^^^^
+  '
+
+DEPRECATION WARNING [adjacent-compounds] on line 4, column 23 of input.scss: 
+Adjacent compound selectors must be separated by whitespace. This will be an error in Dart Sass 2.0.0. Suggestion:
+
+[y] b
+
+More info: https://sass-lang.com/d/adjacent-compounds
+  ,
+4 | @for $i from 1 to 3 { [y]b { c: $i; } }
+  |                       ^^^^
+  '
+
+DEPRECATION WARNING [adjacent-compounds]: Adjacent compound selectors must be separated by whitespace. This will be an error in Dart Sass 2.0.0. Suggestion:
+
+[z] b
+
+More info: https://sass-lang.com/d/adjacent-compounds
+
+  ,
+5 | .k { a: selector.parse("[z]b"); b: selector.parse("[z]b"); }
+  |         ^^^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 5:9  root stylesheet
+
+DEPRECATION WARNING [adjacent-compounds]: Adjacent compound selectors must be separated by whitespace. This will be an error in Dart Sass 2.0.0. Suggestion:
+
+[z] b
+
+More info: https://sass-lang.com/d/adjacent-compounds
+
+  ,
+5 | .k { a: selector.parse("[z]b"); b: selector.parse("[z]b"); }
+  |                                    ^^^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 5:36  root stylesheet
+

@@ -465,15 +465,18 @@ impl Sheet {
         if self.shows_after(node, &|n| !self.sels.sel_invisible(self.out.nodes[n as usize].a)) {
             return Ok(true);
         }
-        if self.extends.is_empty() || !self.shows_after(node, &|_| true) {
+        if !self.shows_after(node, &|_| true) {
+            return Ok(false);
+        }
+        // An `@extend` may have revealed a rule by now.
+        self.looked = true;
+        if self.extends.is_empty() {
             return Ok(false);
         }
         if self.modules.in_part() {
             // Those outside of the imported file do not count yet.
             return unsupported("a hidden rule after an at-rule, in or next to an imported file that uses modules");
         }
-        // An `@extend` may have revealed a rule by now.
-        self.looked = true;
         let graph = self.modules.so_far();
         let steps = self.steps(&graph);
         let changed = self.extends.run(v, &mut self.sels, &self.out, steps, &graph, NONE)?.0;
