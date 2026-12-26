@@ -11,9 +11,9 @@ if [ ! -d "$copy" ]; then
   {
     git -C "$(git -C "$here" rev-parse --show-toplevel)" archive "$commit" bench/diagnostics/new-engine crates Cargo.toml Cargo.lock |
       tar -x -C "$copy"
-    sed -i.old 's/^members = .*/members = ["harness", "addon", "command", "wasm"]/' "$engine/Cargo.toml"
+    sed -i.old 's/^members = .*/members = ["harness", "command", "wasm"]/' "$engine/Cargo.toml"
   } || { rm -rf "$copy"; exit 1; }
 fi
 # Only what differs, so that a build knows what is new.
-rsync -r --checksum "$here/addon" "$here/command" "$here/wasm" "$engine/"
+rsync -r --checksum "$here/command" "$here/wasm" "$engine/"
 echo "$engine"

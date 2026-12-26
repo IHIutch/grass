@@ -275,7 +275,7 @@ copied into Grass in parts.
 ## Using it from a package
 
 An npm package that takes the place of `sass` needs more than CSS. [`Options`](src/lib.rs) has what it can ask for,
-and who asks for none of it pays nothing. `../parity/engine` is a small package that does it all.
+and who asks for none of it pays nothing. [package](package) is the npm package that does it all.
 
 | What the JavaScript API has | What to give the engine |
 |---|---|

@@ -20,7 +20,7 @@ const median = all => all.toSorted((a, b) => a - b)[all.length >> 1];
 
 /** A project of someone who then changes one line in `package.json`. */
 async function install(name, port) {
-  const root = path.join(work, 'runs', `use-${port}`);
+  const root = path.join(work, 'use', String(port));
   fs.rmSync(root, {recursive: true, force: true});
   fs.mkdirSync(root, {recursive: true});
   fs.cpSync(path.join(work, 'vite'), root, {recursive: true, verbatimSymlinks: true, mode: fs.constants.COPYFILE_FICLONE});

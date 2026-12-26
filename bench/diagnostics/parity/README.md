@@ -4,9 +4,10 @@ A measurement for plan 014, taken on 2026-12-26. Dart Sass 1.109.0 (npm `sass`) 
 correct. The engine was the one at `ee6ccd7d` on `research/engine-lean`, which passes all 14,497 cases of
 sass-spec. What had to be tried was tried in a scratch copy with a patch.
 
-**Since plan 020 the engine has what this asks of it**, except for reading files from the disk and the valid Sass that it
-refuses. The patch is gone: `engine/build.sh` builds the scratch package with the engine as it was committed. The tables
-below still say what was missing before.
+**Since plan 020 the engine has what this asks of it**, except for the valid Sass that it refuses, and since plan 021
+[the npm package](../new-engine/package) does needs 1, 2, 4 to 10, 14 and 15. The patch and the scratch package are gone. The
+text and the tables below still say what was measured with them, and what was missing then. The last scratch package
+is in commit `92dffa71`.
 
 **The design of the engine can stay.** Vite 8.4.6 and webpack 5 with sass-loader 17.2.0 already build and serve
 a project with Bootstrap through a scratch package of the engine. After each of 12 edits they get the same
@@ -73,8 +74,8 @@ An npm package that is installed under the name `sass`, so that no configuration
 It has `compileStringAsync`, `compileString`, `compileAsync`, `compile`, `initAsyncCompiler`, `initCompiler`,
 `Exception`, `Logger` and `info`, with all options but `functions`. It keeps a session for each entry. It
 clearly refuses `functions`, `pkg:` URLs and `render`. That is needs 1 to 10, and native builds for macOS, Linux and
-Windows. The [scratch package](engine/package/index.cjs) shows that nothing else is missing for Vite, and that
-webpack works with the same.
+Windows. The scratch package showed that nothing else is missing for Vite, and that
+webpack worked with the same.
 
 Two decisions for the user:
 
@@ -155,7 +156,7 @@ compile takes 8 ms, so most of the time left goes to the importers of the tools.
 ## Times and memory
 
 Medians on one Apple computer, without PGO on either side, with Bootstrap 5.3.9. `engine/measure.mjs` and
-`engine/times.mjs` print them.
+`engine/times.mjs` print them. The [README of the npm package](../new-engine/package/README.md#times-and-memory) has its times.
 
 | | Scratch package | `sass` 1.109.0 |
 |---|---:|---:|
@@ -250,19 +251,24 @@ command; those that time something or build take the lock that other checks use.
 
 ```bash
 ./setup.sh                                        # sass-spec, the npm packages and the build tools
+../new-engine/package/build.sh                    # the npm package, which is PACKAGE_DIR; needs Rust 1.88
 node js-api/run.mjs PACKAGE_DIR [--failures]      # the score of any package with the API of `sass`
 node cli/run.mjs PROGRAM [ARGUMENT...]            # the situations of the command line, for any program
 node tools/record.mjs && node tools/summarize.mjs # what Vite and webpack call
 dart-sass-2/run.sh                                # sass-spec of 2.3.0 on the engine
 node dart-sass-2/npm.mjs                          # downloads, and which versions the tools accept
 
-engine/build.sh                                   # the scratch package, command and WebAssembly; needs Rust
 node engine/replay.mjs [PACKAGE_DIR] [--show]     # the recorded compiles, against `sass`
 node engine/probe.mjs [PACKAGE_DIR]               # options about messages, errors, refused Sass
 lockf -k /tmp/grass-heavy.lock node engine/measure.mjs
+engine/build.sh                                   # a scratch command and WebAssembly; needs Rust
 lockf -k /tmp/grass-heavy.lock node engine/times.mjs
 
-# Vite and webpack themselves with any package, and whether they got the same
-PARITY_SASS=PACKAGE_DIR PARITY_RECORDINGS=DIR node tools/record.mjs vite-build vite-dev vite-dev-maps webpack-build webpack-dev
+# Vite as someone uses it, with what npm installs: `sass`, `sass-embedded` or a file of `npm pack`
+node tools/use.mjs sass FILE.tgz                  # what differs in builds, on the dev server, and in the terminal
+lockf -k /tmp/grass-heavy.lock node tools/use.mjs --times sass sass-embedded FILE.tgz
+
+# Vite with any package and the recorder, and whether it got the same
+PARITY_SASS=PACKAGE_DIR PARITY_RECORDINGS=DIR node tools/record.mjs vite-build vite-dev vite-dev-maps
 node tools/compare.mjs $PARITY_WORK/recordings DIR
 ```

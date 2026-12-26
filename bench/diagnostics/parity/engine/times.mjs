@@ -11,7 +11,7 @@ import {gzipSync} from 'node:zlib';
 
 const work = fs.realpathSync(process.env.PARITY_WORK ?? path.join(os.homedir(), '.cache/grass-parity'));
 const entry = path.join(work, 'vite/node_modules/bootstrap/scss/bootstrap.scss');
-const built = path.join(work, 'package');
+const built = path.join(work, 'built');
 const jspi = typeof WebAssembly.Suspending === 'function';
 if (!jspi && !process.execArgv.length) {
   // Newer versions of Node.js have it without the flag.
