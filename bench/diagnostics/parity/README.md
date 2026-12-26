@@ -5,9 +5,9 @@ correct. The engine was the one at `ee6ccd7d` on `research/engine-lean`, which p
 sass-spec. What had to be tried was tried in a scratch copy with a patch.
 
 **Since plan 020 the engine has what this asks of it**, except for the valid Sass that it refuses, and since plan 021
-[the npm package](../new-engine/package) does needs 1, 2, 4 to 10, 14 and 15. The patch and the scratch package are gone. The
-text and the tables below still say what was measured with them, and what was missing then. The last scratch package
-is in commit `92dffa71`.
+[the npm package](../new-engine/package) does needs 1, 2, 4 to 10, 14 and 15, and since plan 022 also
+12 and 13. The patch and the scratch package are gone. The text and the tables below still say what was measured with
+them, and what was missing then. The last scratch package is in commit `92dffa71`.
 
 **The design of the engine can stay.** Vite 8.4.6 and webpack 5 with sass-loader 17.2.0 already build and serve
 a project with Bootstrap through a scratch package of the engine. After each of 12 edits they get the same
@@ -266,6 +266,7 @@ lockf -k /tmp/grass-heavy.lock node engine/times.mjs
 
 # Vite as someone uses it, with what npm installs: `sass`, `sass-embedded` or a file of `npm pack`
 node tools/use.mjs sass FILE.tgz                  # what differs in builds, on the dev server, and in the terminal
+node tools/use.mjs --functions sass FILE.tgz      # the same with functions and `pkg:` URLs
 lockf -k /tmp/grass-heavy.lock node tools/use.mjs --times sass sass-embedded FILE.tgz
 
 # Vite with any package and the recorder, and whether it got the same

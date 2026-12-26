@@ -79,6 +79,30 @@ function remembered(sass, promises) {
 }
 
 const parts = {
+  async 'loading with `require` and with `import`'(sass, folder) {
+    // A process for each, since a program does it once.
+    const {name} = JSON.parse(fs.readFileSync(path.join(folder, 'package.json'), 'utf8'));
+    const load = [`require('${name}')`, `await import('${name}')`].map((code, i) => {
+      const program = `const from = performance.now(); ${code}; console.log(performance.now() - from)`;
+      const args = [`--input-type=${i ? 'module' : 'commonjs'}`, '-e', program];
+      return median(Array.from({length: 15}, () => Number(execFileSync(process.execPath, args, {cwd: folder, encoding: 'utf8'}))));
+    });
+    return `${load.map(ms => ms.toFixed(1)).join(', ')} ms`;
+  },
+  async 'one call of a function with a number and with a list of 100'(sass) {
+    const functions = {
+      'number($x)': ([x]) => new sass.SassNumber(x.assertNumber().value + 1),
+      'list($x)': ([x]) => x.asList.get(99),
+    };
+    const one = async (call, many) => {
+      const run = value => {
+        const source = `$x: 1; @for $i from 2 through 100 { $x: append($x, $i); }\n@for $i from 1 through ${many} { $y: ${value}; }`;
+        return times(() => sass.compileString(source, {functions, silenceDeprecations: ['global-builtin']}));
+      };
+      return (((await run(call)) - (await run('$x'))) / many) * 1000;
+    };
+    return `${(await one('number($i)', 5000)).toFixed(1)}, ${(await one('list($x)', 1000)).toFixed(0)} µs`;
+  },
   async 'a whole compile, `compileString`'(sass) {
     return `${(await times(() => sass.compileString(...entry('a')))).toFixed(1)} ms`;
   },
@@ -150,7 +174,7 @@ const parts = {
 
 if (process.argv[2] === '--part') {
   const [name, folder] = process.argv.slice(3);
-  process.stdout.write(await parts[name](createRequire(import.meta.url)(folder)));
+  process.stdout.write(await parts[name](createRequire(import.meta.url)(folder), folder));
   process.exit(0);
 }
 const only = process.argv.includes('--memory') ? 'memory' : '';
