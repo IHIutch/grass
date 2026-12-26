@@ -372,7 +372,11 @@ impl<'a> Engine<'a> {
         self.run.parsed[number] = parsed;
         let old = &mut watch.sources[number];
         (source.times, source.runs) = (old.times, std::mem::take(&mut old.runs));
-        source.runs.iter_mut().for_each(|run| run.units.iter_mut().for_each(|unit| unit.fresh = true));
+        for run in &mut source.runs {
+            run.units.iter_mut().for_each(|unit| unit.fresh = true);
+            // Not each of these runs has to come again.
+            run.units.resize_with(source.groups.len(), Unit::default);
+        }
         *old = source;
         Ok(number)
     }

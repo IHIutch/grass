@@ -1,0 +1,14 @@
+$theme-color-primary-family: "red-warm";
+$theme-image-path: "/img";
+$theme-column-gap-lg: 4;
+@import "uswds";
+
+.own {
+  @extend .usa-card;
+  color: color("primary");
+  padding: units(2);
+
+  @include at-media("tablet") {
+    margin: units($theme-column-gap-lg);
+  }
+}

@@ -1,0 +1,15 @@
+$primary: #8a4d76;
+$link: purple;
+$block-spacing: 1.25rem;
+@import "sass";
+@import "sass/utilities/mixins";
+
+.own {
+  @extend .box;
+  border-color: $primary;
+  margin: $block-spacing;
+
+  @include until($tablet) {
+    padding: $size-small;
+  }
+}

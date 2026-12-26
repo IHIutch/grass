@@ -117,6 +117,9 @@ if (process.send && process.argv[2] === 'spec') {
   fs.rmSync(out, {recursive: true, force: true});
   const directory = execSync(`npx -y -p sass@1.109.0 -c 'dirname "$(realpath "$(which sass)")"' 2> /dev/null`, {encoding: 'utf8'}).trim();
   const list = jobs(process.argv[2]);
+  const known = name => list.some(job => job.name.startsWith(name + ','));
+  const lost = read('edits.txt').split('\n').map(line => line.split(' |')[0]).find(name => name && !known(name));
+  if (lost) throw Error(`edits.txt names ${lost}, which has no entry`);
   let next = 0;
   for (let i = 0; i < processes; i++) {
     const child = fork(fileURLToPath(import.meta.url));

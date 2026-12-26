@@ -1705,6 +1705,39 @@ fn extends_what_stands_before_a_load_in_a_block() {
     }
 }
 
+/// What an `@import` brings along belongs to the module that imports it. An
+/// `@extend` in that has to find it when another module printed the same before.
+#[test]
+fn extends_what_another_module_imports_now() {
+    let files = [
+        ("a.scss", "@import 'n';\n"),
+        ("_m.scss", ".m { a: b; }\n"),
+        ("_n.scss", "@use 'o';\n"),
+        ("_o.scss", ".o { c: d; }\n"),
+    ];
+    let extends = "@import 'n';\n.m { @extend .o !optional; }\n";
+    assert_eq!(edited(&files, &[("a.scss", Some("@use 'm';\n")), ("_m.scss", Some(extends))]), [None; 2]);
+}
+
+/// A file that a block loads leaves no records. Those of an earlier compile, when
+/// it was loaded at the top level, may not be out of step with its statements.
+#[test]
+fn compiles_files_again_that_move_into_blocks() {
+    let files = [("a.scss", "@use 'y';\n"), ("_n.scss", ""), ("_y.scss", "")];
+    let all = files.map(|(path, text)| (format!("/{path}"), text.as_bytes().to_vec()));
+    let edit = |path: &str, text: &str| (format!("/{path}"), Some(text.as_bytes().to_vec()));
+    let edits = [
+        vec![
+            edit("a.scss", "@use 'sass:meta';\n@include meta.load-css('y');\n"),
+            edit("_y.scss", "@use 'n';\n.x { a: b; }\n.y { c: d; }\n"),
+        ],
+        vec![edit("_y.scss", "@use 'n';\n.x { a: b; }\n")],
+        vec![edit("a.scss", "@use 'y';\n")],
+    ];
+    let done = session(&all, &Options::default(), &edits, &Host::default());
+    assert!(done[1..].iter().all(|done| done.0.is_none()), "{done:?}");
+}
+
 /// A statement that calls a function of the host does so in each compile. What
 /// uses its value runs only if that is another one.
 #[test]

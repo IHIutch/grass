@@ -76,7 +76,9 @@ impl Sheet {
         }
         for node in all.nodes {
             let hash = selectors.get(&node).copied().unwrap_or(0);
-            let last = self.printed.remove(&(self.prints, node)).filter(|last| last.0 == hash);
+            // What is printed belongs to the running module, also when it is kept.
+            let place = (self.modules.now(), self.prints, node);
+            let last = self.printed.remove(&place).filter(|last| last.0 == hash);
             let printed = match last {
                 Some((_, printed)) => {
                     self.keep(&printed);
@@ -88,7 +90,7 @@ impl Sheet {
                     self.printed_since(&before)
                 }
             };
-            self.printed.insert((self.prints, node), (hash, printed));
+            self.printed.insert(place, (hash, printed));
         }
         Ok(())
     }

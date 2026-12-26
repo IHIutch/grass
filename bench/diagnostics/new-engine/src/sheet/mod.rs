@@ -82,9 +82,9 @@ pub struct Sheet {
     /// For each time and for the end what the last replay of `@extend` went by,
     /// and the new selector that each of its rules got, if any.
     replayed: Vec<(Vec<u32>, Vec<Option<u32>>)>,
-    /// What each node at the root was printed as the time with this number, and
-    /// a hash of the selectors that its rules got from `@extend`s.
-    printed: Table<(usize, u32), (u64, Printed)>,
+    /// What each node at the root was printed as in a module, the time with this
+    /// number, and a hash of the selectors that its rules got from `@extend`s.
+    printed: Table<(u32, usize, u32), (u64, Printed)>,
     paper: Paper,
     /// Whether something looked at what other statements printed or extended.
     pub looked: bool,
