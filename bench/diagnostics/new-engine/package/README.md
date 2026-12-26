@@ -1,12 +1,17 @@
 # The npm package around the engine
 
 What someone gets who writes `"sass": "file:sass-1.109.0.tgz"` in their `package.json`: the JavaScript API of Dart Sass
-1.109.0 with this engine. A research package for one system at a time. It is not published.
+1.109.0 with this engine: native in Node.js, and in WebAssembly in browsers and Cloudflare Workers. A research package,
+with the native part for one system at a time. It is not published.
 
 | File | What it does |
 |---|---|
-| [native](native/src) | The addon for Node.js, made with [NAPI-RS](https://napi.rs/): a thread for each compile, and files on disk |
-| [index.cjs](index.cjs) | The functions and classes of the API |
+| [native](native/src) | The engine for JavaScript. `node.rs` is the addon for Node.js, made with [NAPI-RS](https://napi.rs/): a thread for each compile. `wasm.rs` is the border of the WebAssembly |
+| [index.cjs](index.cjs), [index.mjs](index.mjs) | What Node.js loads |
+| [browser.mjs](browser.mjs), [workers.mjs](workers.mjs) | What browsers and Cloudflare Workers load |
+| [lib/api.cjs](lib/api.cjs) | The functions and classes of the API |
+| [lib/platform.cjs](lib/platform.cjs) | What is not the same everywhere: filled by [lib/node.cjs](lib/node.cjs) or [lib/web.cjs](lib/web.cjs) |
+| [lib/wasm.cjs](lib/wasm.cjs) | Runs compiles in WebAssembly, also with promises |
 | [lib/options.cjs](lib/options.cjs), [lib/deprecations.cjs](lib/deprecations.cjs) | Check the arguments |
 | [lib/answers.cjs](lib/answers.cjs) | Asks importers and calls functions |
 | [lib/packages.cjs](lib/packages.cjs) | `NodePackageImporter`: finds the files of `pkg:` URLs |
@@ -14,11 +19,50 @@ What someone gets who writes `"sass": "file:sass-1.109.0.tgz"` in their `package
 | [lib/value](lib/value) | The classes of Sass values, copied from `sass-embedded` with [copy-values.sh](copy-values.sh) |
 | [lib/for-values.cjs](lib/for-values.cjs) | What those classes use from the rest of `sass-embedded` |
 | [lib/sessions.cjs](lib/sessions.cjs) | Chooses which compile uses what an earlier one did |
-| [lib/run.cjs](lib/run.cjs) | Runs compiles, now or later |
+| [lib/run.cjs](lib/run.cjs) | Runs compiles in Node.js, now or later |
 | [lib/messages.cjs](lib/messages.cjs) | Errors and warnings |
 | [types](types) | The types of `sass`, without what is missing here |
 
 What is missing throws an error that names it: `new SassFunction()`, and the old API with `render`, `renderSync` and `types`.
+
+## In browsers and Cloudflare Workers
+
+`import * as sass from 'sass'` is all, in Vite and in `wrangler`, without a setting. Everything works that needs no files:
+`compileString`, `compileStringAsync`, compilers, importers, functions, values, loggers and source maps. `compile`,
+`compileAsync`, `loadPaths`, `findFileUrl` and `NodePackageImporter` throw an error that says so.
+
+A page loads 0.68 MB of WebAssembly and 0.07 MB of JavaScript with gzip, where `sass` has 0.71 MB. Medians on the same
+computer with all files in memory, `compileString` unless it says otherwise. `test/places/run.mjs --times` prints them.
+
+| | Chromium 161 | Firefox 162 | WebKit 27.2 | Worker, whole request | Node.js 24 | native |
+|---|---:|---:|---:|---:|---:|---:|
+| First compile of one rule, after the page starts to load | 164 ms | 233 ms | 120 ms | | | |
+| The same with `sass` | 129 ms | 284 ms | not measured | | | |
+| Bootstrap for the first time, then again | 33, 11 ms | 27, 17 ms | 34, 10 ms | 42, 25 ms | 51, 12 ms | 7.8 ms |
+| The same with `sass` | 309, 182 ms | 532, 376 ms | 349, 209 ms | doesn't work | 270 ms | |
+| Bootstrap with promises | 11 ms | 20 ms | 11 ms | | 12 ms, without JSPI 49 ms | |
+| The same with `sass` | 1,780 ms | 2,046 ms | not measured | doesn't work | | |
+| USWDS | 55 ms | 84 ms | 52 ms | 87 ms | 58 ms | 39 ms |
+| The same with `sass` | 3.6 s | 8.6 s | 2.1 s | doesn't work | 3.9 s | |
+| USWDS with promises | 55 ms | 109 ms | 57 ms | | 58 ms, without JSPI 3.2 s | |
+
+The memory of the WebAssembly is 25 MB with Bootstrap and 40 MB with USWDS, the same after 1 and 40 compiles. The process of
+Node.js grows by 51 and 90 MB with Bootstrap, and by 203 and 446 MB with `sass`.
+
+- **Where `sass` itself doesn't work, this does.** `sass` takes a Cloudflare Worker for Node.js or fails on `new Function`,
+  and with settings that avoid both, on `Uri.base`. In browsers a text with a `file:` URL can't load anything with `sass`,
+  since that looks for files first.
+- **A compile can come before the WebAssembly.** The import starts to load it. `compileString` can't wait, so if it comes
+  first, it loads the file at once and blocks the page for that time. `compileStringAsync` waits instead.
+- **Promises need JSPI**, with which the browser keeps the stack of a compile that waits. Chromium, Firefox, WebKit, and
+  Workers of today have it. Without it a compile starts over with the answers so far, up to 120 times for USWDS. It then
+  asks importers in another order than `sass`, and sometimes for a file that turns out not to be needed. Functions only
+  ever get the right values.
+- **Each compile at the same time has WebAssembly of its own**, and so its own memory. After a crash, such as endless
+  recursion, that one is thrown away.
+- **Nothing is kept for the next compile.** An edit costs a whole compile, also with a compiler.
+- **No wasm-bindgen.** Its JavaScript holds one instance for all, and compiles that wait need several. The border is five
+  functions with JSON.
 
 ## Times and memory
 
@@ -78,18 +122,24 @@ With Bootstrap 5.3.9 on one Apple computer with 10 cores, medians, without profi
 ## Commands
 
 ```bash
-./build.sh                                    # engine.node for this system
+rustup target add wasm32-unknown-unknown --toolchain 1.88.0 # once
+./build.sh                                    # engine.node for this system, and engine.wasm
 node test/same.mjs DIRECTORY_OF_SASS          # about 2,500 cases with Dart Sass and with this package
 node test/edits.mjs DIRECTORY_OF_SASS         # edits on disk, with compilers that stay
 node test/life.mjs 20                         # programs that end, fail or wait while threads work
 node test/beside.mjs DIRECTORY_OF_GRASS       # next to another addon with mimalloc, `ihiutch-grass@0.15.0`
 node test/projects.mjs DIRECTORY_OF_SASS CORPUS # the fifteen projects of the engine
+node test/same.mjs DIRECTORY_OF_SASS ./test/wasm.cjs # the same in WebAssembly, in Node.js
+node test/memory.mjs DIRECTORY_OF_SASS CORPUS # three projects and 66 cases without files, in WebAssembly in Node.js
 tsc --noEmit --strict --module nodenext --target esnext --typeRoots none test/types.mts
 node ../../parity/js-api/run.mjs "$PWD"       # the tests of the API in sass-spec
 npm pack --pack-destination /tmp && node ../../parity/tools/use.mjs sass /tmp/sass-1.109.0.tgz # Vite, installed
 node ../../parity/tools/use.mjs --functions sass /tmp/sass-1.109.0.tgz # the same with functions and pkg:
+node test/places/run.mjs TOOLS CORPUS /tmp/sass-1.109.0.tgz # in browsers, a Worker and Node.js; --times for times
 ./copy-values.sh SASS_EMBEDDED_DIR SASS_DIR   # the classes of values of another version
 ```
 
 [known.json](test/known.json) holds what the first test may find, with reasons. `ALL=1` shows it.
-[../../parity](../../parity) has the tests with Vite, after its `setup.sh`.
+[../../parity](../../parity) has the tests with Vite, after its `setup.sh`. TOOLS is any directory outside of the repository
+after `npm install vite@8.4.6 wrangler@4.177.0 playwright@1.66.1 && npx playwright install` in it. Workers run on this computer
+only, without an account. With `node --experimental-wasm-jspi`, the two tests in Node.js wait for promises as browsers do.

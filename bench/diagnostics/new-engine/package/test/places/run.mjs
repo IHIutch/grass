@@ -73,7 +73,7 @@ async function inBrowser(type, port, what) {
     const errors = [];
     page.on('pageerror', error => errors.push(String(error)));
     await page.goto(`http://localhost:${port}/#${isTimed ? 'times' : what}`);
-    const result = await page.waitForFunction(() => globalThis.result, undefined, {timeout: 100_000}).catch(e => ({jsonValue: () => ({error: `${e} ${errors}`})}));
+    const result = await page.waitForFunction(() => globalThis.result, undefined, {timeout: isTimed ? 300_000 : 100_000}).catch(e => ({jsonValue: () => ({error: `${e} ${errors}`})}));
     const text = JSON.stringify({...(await result.jsonValue()), version: browser.version()});
     return JSON.parse(text.replaceAll(/localhost:\d+/g, 'localhost'));
   } finally {
@@ -140,7 +140,9 @@ if (isTimed) for (const project of installed) results.push(await collect(project
 else results.push(...(await Promise.all(installed.map(collect))));
 const [theirs, ours] = results;
 if (isTimed) {
-  for (const [name, all] of Object.entries({sass: theirs, ours})) for (const [place, {times, error, version}] of Object.entries(all)) console.log(name, place, version ?? '', times ?? error);
+  for (const [name, all] of Object.entries({sass: theirs, ours})) for (const [place, {times, error, version, ready}] of Object.entries(all)) {
+    console.log(name, place, version ?? '', ready ? `first compile on the page after ${ready.toFixed(0)} ms` : '', times ?? error);
+  };
 } else {
   for (const [place, mine] of Object.entries(ours)) {
     // `sass` doesn't work in Workers.

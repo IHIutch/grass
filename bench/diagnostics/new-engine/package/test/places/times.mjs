@@ -6,7 +6,7 @@ const median = all => all.toSorted((a, b) => a - b)[all.length >> 1];
 /** The first compile, and the median of the later ones. */
 export async function times(run, most = 40, longest = 4000) {
   const [all, start] = [[], performance.now()];
-  for (let i = 0; i < 5 || (i < most && performance.now() - start < longest); i++) {
+  for (let i = 0; i < 3 || (i < most && performance.now() - start < longest); i++) {
     const from = performance.now();
     await run();
     all.push(performance.now() - from);
