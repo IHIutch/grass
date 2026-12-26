@@ -278,6 +278,12 @@ what they set, said and printed ([src/engine/watch.rs](src/engine/watch.rs)). So
 anywhere, and files may come and go. `@extend` runs again if its rules changed, and the CSS before the first
 and after the last change is copied.
 
+**Importers get the same questions as in a whole compile, in the same order**, since they may answer something
+else each time. So whoever calls `watch` need not know what an importer found or that its files changed: it gets
+all of them again, and the engine compares their text. To give each compile an importer of its own, pass one that
+hands the questions on. A statement that calls a function of the host, `random()` or `unique-id()` runs in every
+compile, and what uses the result only if that is another one.
+
 Milliseconds with warnings. The edits are those of [gates/edits.txt](gates/edits.txt), and each number is the
 average with taking the edit back:
 
@@ -298,12 +304,38 @@ average with taking the edit back:
 | Reveal.js | 0.60 | 0.62 | 0.06 | 0.06 | 0.12 | 0.06 | 0.12 | 0.49 | 0.28 | 0.08 | 1.3 MiB |
 | Minimal-Mistakes | 2.1 | 2.5 | 0.13 | 0.10 | 0.57 | 0.16 | 0.21 | 0.33 | 1.20 | 0.13 | 3.1 MiB |
 | Just-the-Docs | 0.89 | 0.95 | 0.04 | 0.06 | 0.09 | 0.08 | 0.09 | 0.07 | 0.32 | 0.06 | 2.1 MiB |
+| Bulma with `@import` | 7.3 | 7.9 | 0.40 | 0.40 | 0.39 | 0.63 | 0.42 | 0.95 | 3.6 | 0.45 | 11.6 MiB |
+| USWDS with `@import` | 22 | 25 | 1.5 | 1.4 | 2.5 | 2.7 | 2.8 | 2.8 | 17 | 1.5 | 30.8 MiB |
+
+The same with an importer like that of Vite, which loads all files but the entry. Its own time is left out:
+
+| | Whole | Value | New rule |
+|---|---:|---:|---:|
+| Bootstrap | 4.5 | 0.27 | 0.23 |
+| Bulma | 7.0 | 0.40 | 0.40 |
+| Grafana | 0.97 | 0.18 | 0.12 |
+| Tabler | 8.5 | 0.44 | 0.42 |
+| Font-Awesome | 1.5 | 0.10 | 0.10 |
+| GOV.UK | 2.4 | 0.50 | 0.48 |
+| Mastodon | 3.0 | 0.12 | 0.10 |
+| USWDS | 23 | 2.4 | 2.3 |
+| Vuetify | 4.4 | 0.12 | 0.12 |
+| Quasar | 4.3 | 0.24 | 0.21 |
+| AdminLTE | 5.5 | 0.36 | 0.32 |
+| Video.js | 0.60 | 0.07 | 0.07 |
+| Reveal.js | 0.58 | 0.07 | 0.06 |
+| Minimal-Mistakes | 2.1 | 0.19 | 0.16 |
+| Just-the-Docs | 0.92 | 0.07 | 0.08 |
+| Bulma with `@import` | 7.5 | 0.62 | 0.61 |
+| USWDS with `@import` | 24 | 3.0 | 2.9 |
 
 `compare rebuild --edit everywhere` changes digits, takes lines away, and adds rules, names, `@use` and files,
-in all files of the projects. It takes each of these 8,285 edits back and compares CSS, warnings and source map with
-those of a whole compile. **It tests rebuilds in all fifteen projects**: 86% of the 16,570 results come from
-a rebuild. The others are 2,085 edits that make an error, and 233 fresh starts to free memory. In Font Awesome,
-Grafana and Reveal.js it is only 48 to 134 rebuilds each, as they have few files that count.
+in all files of the projects, and in stylesheets that load Bulma and USWDS with `@import`. It takes each of
+these 11,662 edits back and compares CSS, warnings and source map with those of a whole compile. With `--importer yes`
+it also compares what the importer was asked. **It tests rebuilds in all of them**: 85% of the 23,324 results
+come from a rebuild, with and without the importer. The others are 3,066 edits that make an error, and about 350
+fresh starts to free memory. In Font Awesome, Grafana and Reveal.js it is only 48 to 135 rebuilds each, as they have
+few files that count.
 
 **What still takes a whole compile:**
 
@@ -319,15 +351,13 @@ Grafana and Reveal.js it is only 48 to 134 rebuilds each, as they have few files
 
 With these in the program every edit takes a whole compile, since something would have to be known that nobody records:
 
-- functions or importers of the host, as they may answer differently each time
-- `random()` and `unique-id()`, for the same reason
 - a function or mixin in a block, which keeps the variables around it alive
-- `@import` of a file that has `@forward`, and `@import` in a block of a file that uses modules: both copy or hide
-  names of the file that imports, depending on what it has at that moment
 - a variable that a module gets only after it ran, as a name can then mean something else to all who use it
 - a warning about combinators in an `@extend`, which depends on all rules at the end
 
-After an edit, a file that starts with a byte order mark is always parsed as a whole.
+After an edit, a file that starts with a byte order mark is always parsed as a whole. A statement always runs again
+that calls `meta.load-css()`, or has `@import` in a block of a file that uses modules. If an `@import` brings other
+names than before in sight, or the same ones from another file, all statements after it run again.
 
 ## What it leaves out
 
@@ -374,7 +404,8 @@ Every check compares with Dart Sass 1.109.0.
 
 - **sass-spec**: 11,923 cases with the expected CSS and 2,574 with the expected error, and their warnings.
 - **The fifteen projects**: CSS, messages and source maps, printed normally and compressed, and loaded in
-  ten ways, such as with `@use`, with `@import` in a rule and with `meta.load-css()`: 295 in all.
+  ten ways, such as with `@use`, with `@import` in a rule and with `meta.load-css()`. With two stylesheets that import Bulma
+  and USWDS it is 297 in all.
 - **`cases/`**: 1,027 stylesheets of our own with the answers of Dart Sass, for what sass-spec does not cover.
 - **The 500 most used stylesheets of npm packages**, once: the same CSS for all of them. They come from 75
   packages. 271 give no CSS by themselves, as they only define variables and mixins.
@@ -398,14 +429,14 @@ target/release/compare cost --root target/expected   # the instructions above
 
 ```sh
 target/release/compare rebuild --root target/expected             # the edits of gates/edits.txt
-target/release/compare rebuild --root target/expected --edit everywhere --mode map
+target/release/compare rebuild --root target/expected --edit everywhere --mode map --importer yes
 ```
 
-The second is [described above](#compiling-again-after-an-edit) (30 s). `--a pause` waits half a second before each
+The second is [described above](#compiling-again-after-an-edit) (1 min). `--a pause` waits half a second before each
 compile, and `--a long --rounds 5000` makes many edits in one go and prints what they take and keep.
 
 `gates/expected.mjs` asks Dart Sass about the projects in `gates/projects.txt`; `all.sh` runs it the first
-time. `gates/entries` has entry files for two of them. `gates/spec.sh` runs sass-spec alone, and
+time. `gates/entries` has entry files for two of them, and those that load Bulma and USWDS with `@import`. `gates/spec.sh` runs sass-spec alone, and
 `gates/spec-passing.txt` names the cases that must pass. `gates/answer.mjs cases/NAME.hrx` fills in what
 Dart Sass answers to new cases. `examples/compile.rs` is the smallest program that uses the engine.
 
