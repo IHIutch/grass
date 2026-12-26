@@ -1,0 +1,1249 @@
+{
+ "--watch: the start": {
+  "exit": null,
+  "stdout": "[TIME] Compiled src/a.scss to out/a.css.\n[TIME] Compiled src/b.sass to out/b.css.\n[TIME] Compiled src/plain.css to out/plain.css.\n[TIME] Compiled src/sub/c.scss to out/sub/c.css.\nSass is watching for changes. Press Ctrl-C to stop.\n\n",
+  "stderr": "",
+  "files": {
+   "out/a.css": ".a {\n  color: #abcdef;\n}\n.b .a {\n  margin: 3px;\n}\n\n/*# sourceMappingURL=a.css.map */\n",
+   "out/a.css.map": "{\"version\":3,\"sourceRoot\":\"\",\"sources\":[\"../src/a.scss\",\"../src/_part.scss\"],\"names\":[],\"mappings\":\"AAEA;EACE,OCHM;;ADIN;EAAO\",\"file\":\"a.css\"}",
+   "out/b.css": ".b {\n  padding: 1px;\n}\n\n/*# sourceMappingURL=b.css.map */\n",
+   "out/b.css.map": "{\"version\":3,\"sourceRoot\":\"\",\"sources\":[\"../src/b.sass\"],\"names\":[],\"mappings\":\"AAAA;EACE\",\"file\":\"b.css\"}",
+   "out/plain.css": ".plain {\n  color: red;\n}\n\n/*# sourceMappingURL=plain.css.map */\n",
+   "out/plain.css.map": "{\"version\":3,\"sourceRoot\":\"\",\"sources\":[\"../src/plain.css\"],\"names\":[],\"mappings\":\"AAAA;EAAS\",\"file\":\"plain.css\"}",
+   "out/sub/c.css": ".c {\n  color: #abcdef;\n}\n\n/*# sourceMappingURL=c.css.map */\n",
+   "out/sub/c.css.map": "{\"version\":3,\"sourceRoot\":\"\",\"sources\":[\"../../src/sub/c.scss\",\"../../src/_part.scss\"],\"names\":[],\"mappings\":\"AACA;EAAK,OCDG\",\"file\":\"c.css\"}"
+  }
+ },
+ "--watch: change a partial": {
+  "exit": null,
+  "stdout": "[TIME] Compiled src/a.scss to out/a.css.\n[TIME] Compiled src/sub/c.scss to out/sub/c.css.\n",
+  "stderr": "",
+  "files": {
+   "out/a.css": ".a {\n  color: #123456;\n}\n.b .a {\n  margin: 3px;\n}\n\n/*# sourceMappingURL=a.css.map */\n",
+   "out/sub/c.css": ".c {\n  color: #123456;\n}\n\n/*# sourceMappingURL=c.css.map */\n"
+  }
+ },
+ "--watch: change an entry": {
+  "exit": null,
+  "stdout": "[TIME] Compiled src/a.scss to out/a.css.\n",
+  "stderr": "",
+  "files": {
+   "out/a.css": ".a2 {\n  color: #123456;\n}\n\n/*# sourceMappingURL=a.css.map */\n",
+   "out/a.css.map": "{\"version\":3,\"sourceRoot\":\"\",\"sources\":[\"../src/a.scss\",\"../src/_part.scss\"],\"names\":[],\"mappings\":\"AACA;EAAM,OCDE\",\"file\":\"a.css\"}"
+  }
+ },
+ "--watch: add a file": {
+  "exit": null,
+  "stdout": "[TIME] Compiled src/new.scss to out/new.css.\n",
+  "stderr": "",
+  "files": {
+   "out/new.css": ".new {\n  x: y;\n}\n\n/*# sourceMappingURL=new.css.map */\n",
+   "out/new.css.map": "{\"version\":3,\"sourceRoot\":\"\",\"sources\":[\"../src/new.scss\"],\"names\":[],\"mappings\":\"AAAA;EAAO\",\"file\":\"new.css\"}"
+  }
+ },
+ "--watch: add a partial that nobody loads": {
+  "exit": null,
+  "stdout": "",
+  "stderr": "",
+  "files": {}
+ },
+ "--watch: load it": {
+  "exit": null,
+  "stdout": "[TIME] Compiled src/new.scss to out/new.css.\n",
+  "stderr": "",
+  "files": {
+   "out/new.css": ".new {\n  x: 1;\n}\n\n/*# sourceMappingURL=new.css.map */\n",
+   "out/new.css.map": "{\"version\":3,\"sourceRoot\":\"\",\"sources\":[\"../src/new.scss\",\"../src/_later.scss\"],\"names\":[],\"mappings\":\"AACA;EAAO,GCDH\",\"file\":\"new.css\"}"
+  }
+ },
+ "--watch: rename a file": {
+  "exit": null,
+  "stdout": "Deleted out/new.css.\nDeleted out/new.css.map.\n[TIME] Compiled src/renamed.scss to out/renamed.css.\n",
+  "stderr": "",
+  "files": {
+   "out/renamed.css": ".new {\n  x: 1;\n}\n\n/*# sourceMappingURL=renamed.css.map */\n",
+   "out/renamed.css.map": "{\"version\":3,\"sourceRoot\":\"\",\"sources\":[\"../src/renamed.scss\",\"../src/_later.scss\"],\"names\":[],\"mappings\":\"AACA;EAAO,GCDH\",\"file\":\"renamed.css\"}",
+   "out/new.css": null,
+   "out/new.css.map": null
+  }
+ },
+ "--watch: break the syntax": {
+  "exit": null,
+  "stdout": "",
+  "stderr": "Error: expected end of rule.\n  ╷\n1 │ .a {\n  │     ^\n  ╵\n  src/a.scss 1:5  root stylesheet\n",
+  "files": {
+   "out/a.css": "/* Error: expected end of rule.\n *   ,\n * 1 | .a {\n *   |     ^\n *   '\n *   src/a.scss 1:5  root stylesheet */\n\nbody::before {\n  font-family: \"Source Code Pro\", \"SF Mono\", Monaco, Inconsolata, \"Fira Mono\",\n      \"Droid Sans Mono\", monospace, monospace;\n  white-space: pre;\n  display: block;\n  padding: 1em;\n  margin-bottom: 1em;\n  border-bottom: 2px solid black;\n  content: \"Error: expected end of rule.\\a   \\2577 \\a 1 \\2502  .a {\\a   \\2502      ^\\a   \\2575 \\a   src/a.scss 1:5  root stylesheet\";\n}\n"
+  }
+ },
+ "--watch: repair it": {
+  "exit": null,
+  "stdout": "[TIME] Compiled src/a.scss to out/a.css.\n",
+  "stderr": "",
+  "files": {
+   "out/a.css": ".a {\n  color: #123456;\n}\n.b .a {\n  margin: 3px;\n}\n\n/*# sourceMappingURL=a.css.map */\n",
+   "out/a.css.map": "{\"version\":3,\"sourceRoot\":\"\",\"sources\":[\"../src/a.scss\",\"../src/_part.scss\"],\"names\":[],\"mappings\":\"AAEA;EACE,OCHM;;ADIN;EAAO\",\"file\":\"a.css\"}"
+  }
+ },
+ "--watch: break a partial": {
+  "exit": null,
+  "stdout": "",
+  "stderr": "Error: Undefined variable.\n  ╷\n1 │ $color: $missing;\n  │         ^^^^^^^^\n  ╵\n  src/_part.scss 1:9  @use\n  src/a.scss 1:1      root stylesheet\n\nError: Undefined variable.\n  ╷\n1 │ $color: $missing;\n  │         ^^^^^^^^\n  ╵\n  src/_part.scss 1:9  @use\n  src/sub/c.scss 1:1  root stylesheet\n",
+  "files": {
+   "out/a.css": "/* Error: Undefined variable.\n *   ,\n * 1 | $color: $missing;\n *   |         ^^^^^^^^\n *   '\n *   src/_part.scss 1:9  @use\n *   src/a.scss 1:1      root stylesheet */\n\nbody::before {\n  font-family: \"Source Code Pro\", \"SF Mono\", Monaco, Inconsolata, \"Fira Mono\",\n      \"Droid Sans Mono\", monospace, monospace;\n  white-space: pre;\n  display: block;\n  padding: 1em;\n  margin-bottom: 1em;\n  border-bottom: 2px solid black;\n  content: \"Error: Undefined variable.\\a   \\2577 \\a 1 \\2502  $color: $missing;\\a   \\2502          ^^^^^^^^\\a   \\2575 \\a   src/_part.scss 1:9  @use\\a   src/a.scss 1:1      root stylesheet\";\n}\n",
+   "out/sub/c.css": "/* Error: Undefined variable.\n *   ,\n * 1 | $color: $missing;\n *   |         ^^^^^^^^\n *   '\n *   src/_part.scss 1:9  @use\n *   src/sub/c.scss 1:1  root stylesheet */\n\nbody::before {\n  font-family: \"Source Code Pro\", \"SF Mono\", Monaco, Inconsolata, \"Fira Mono\",\n      \"Droid Sans Mono\", monospace, monospace;\n  white-space: pre;\n  display: block;\n  padding: 1em;\n  margin-bottom: 1em;\n  border-bottom: 2px solid black;\n  content: \"Error: Undefined variable.\\a   \\2577 \\a 1 \\2502  $color: $missing;\\a   \\2502          ^^^^^^^^\\a   \\2575 \\a   src/_part.scss 1:9  @use\\a   src/sub/c.scss 1:1  root stylesheet\";\n}\n"
+  }
+ },
+ "--watch: repair it again": {
+  "exit": null,
+  "stdout": "[TIME] Compiled src/a.scss to out/a.css.\n[TIME] Compiled src/sub/c.scss to out/sub/c.css.\n",
+  "stderr": "",
+  "files": {
+   "out/a.css": ".a {\n  color: blue;\n}\n.b .a {\n  margin: 3px;\n}\n\n/*# sourceMappingURL=a.css.map */\n",
+   "out/sub/c.css": ".c {\n  color: blue;\n}\n\n/*# sourceMappingURL=c.css.map */\n"
+  }
+ },
+ "--watch: delete a partial that is loaded": {
+  "exit": null,
+  "stdout": "",
+  "stderr": "Error: Can't find stylesheet to import.\n  ╷\n1 │ @use \"../part\";\n  │ ^^^^^^^^^^^^^^\n  ╵\n  src/sub/c.scss 1:1  root stylesheet\nError: Can't find stylesheet to import.\n  ╷\n1 │ @use \"part\";\n  │ ^^^^^^^^^^^\n  ╵\n  src/a.scss 1:1  root stylesheet\n\n",
+  "files": {
+   "out/a.css": "/* Error: Can't find stylesheet to import.\n *   ,\n * 1 | @use \"part\";\n *   | ^^^^^^^^^^^\n *   '\n *   src/a.scss 1:1  root stylesheet */\n\nbody::before {\n  font-family: \"Source Code Pro\", \"SF Mono\", Monaco, Inconsolata, \"Fira Mono\",\n      \"Droid Sans Mono\", monospace, monospace;\n  white-space: pre;\n  display: block;\n  padding: 1em;\n  margin-bottom: 1em;\n  border-bottom: 2px solid black;\n  content: \"Error: Can't find stylesheet to import.\\a   \\2577 \\a 1 \\2502  @use \\\"part\\\";\\a   \\2502  ^^^^^^^^^^^\\a   \\2575 \\a   src/a.scss 1:1  root stylesheet\";\n}\n",
+   "out/sub/c.css": "/* Error: Can't find stylesheet to import.\n *   ,\n * 1 | @use \"../part\";\n *   | ^^^^^^^^^^^^^^\n *   '\n *   src/sub/c.scss 1:1  root stylesheet */\n\nbody::before {\n  font-family: \"Source Code Pro\", \"SF Mono\", Monaco, Inconsolata, \"Fira Mono\",\n      \"Droid Sans Mono\", monospace, monospace;\n  white-space: pre;\n  display: block;\n  padding: 1em;\n  margin-bottom: 1em;\n  border-bottom: 2px solid black;\n  content: \"Error: Can't find stylesheet to import.\\a   \\2577 \\a 1 \\2502  @use \\\"../part\\\";\\a   \\2502  ^^^^^^^^^^^^^^\\a   \\2575 \\a   src/sub/c.scss 1:1  root stylesheet\";\n}\n"
+  }
+ },
+ "--watch: bring it back": {
+  "exit": null,
+  "stdout": "[TIME] Compiled src/a.scss to out/a.css.\n[TIME] Compiled src/sub/c.scss to out/sub/c.css.\n",
+  "stderr": "",
+  "files": {
+   "out/a.css": ".a {\n  color: green;\n}\n.b .a {\n  margin: 3px;\n}\n\n/*# sourceMappingURL=a.css.map */\n",
+   "out/sub/c.css": ".c {\n  color: green;\n}\n\n/*# sourceMappingURL=c.css.map */\n"
+  }
+ },
+ "--watch: delete an entry": {
+  "exit": null,
+  "stdout": "Deleted out/renamed.css.\nDeleted out/renamed.css.map.\n",
+  "stderr": "",
+  "files": {
+   "out/renamed.css": null,
+   "out/renamed.css.map": null
+  }
+ },
+ "--watch: write the same text again": {
+  "exit": null,
+  "stdout": "[TIME] Compiled src/a.scss to out/a.css.\n",
+  "stderr": "",
+  "files": {}
+ },
+ "--watch: edit twice in a row": {
+  "exit": null,
+  "stdout": "[TIME] Compiled src/a.scss to out/a.css.\n[TIME] Compiled src/sub/c.scss to out/sub/c.css.\n",
+  "stderr": "",
+  "files": {
+   "out/a.css": ".a {\n  color: black;\n}\n.b .a {\n  margin: 3px;\n}\n\n/*# sourceMappingURL=a.css.map */\n",
+   "out/sub/c.css": ".c {\n  color: black;\n}\n\n/*# sourceMappingURL=c.css.map */\n"
+  }
+ },
+ "-w with --poll: the start": {
+  "exit": null,
+  "stdout": "[TIME] Compiled src/a.scss to out/a.css.\n[TIME] Compiled src/b.sass to out/b.css.\n[TIME] Compiled src/plain.css to out/plain.css.\n[TIME] Compiled src/sub/c.scss to out/sub/c.css.\nSass is watching for changes. Press Ctrl-C to stop.\n\n",
+  "stderr": "",
+  "files": {
+   "out/a.css": ".a {\n  color: #abcdef;\n}\n.b .a {\n  margin: 3px;\n}\n\n/*# sourceMappingURL=a.css.map */\n",
+   "out/a.css.map": "{\"version\":3,\"sourceRoot\":\"\",\"sources\":[\"../src/a.scss\",\"../src/_part.scss\"],\"names\":[],\"mappings\":\"AAEA;EACE,OCHM;;ADIN;EAAO\",\"file\":\"a.css\"}",
+   "out/b.css": ".b {\n  padding: 1px;\n}\n\n/*# sourceMappingURL=b.css.map */\n",
+   "out/b.css.map": "{\"version\":3,\"sourceRoot\":\"\",\"sources\":[\"../src/b.sass\"],\"names\":[],\"mappings\":\"AAAA;EACE\",\"file\":\"b.css\"}",
+   "out/plain.css": ".plain {\n  color: red;\n}\n\n/*# sourceMappingURL=plain.css.map */\n",
+   "out/plain.css.map": "{\"version\":3,\"sourceRoot\":\"\",\"sources\":[\"../src/plain.css\"],\"names\":[],\"mappings\":\"AAAA;EAAS\",\"file\":\"plain.css\"}",
+   "out/sub/c.css": ".c {\n  color: #abcdef;\n}\n\n/*# sourceMappingURL=c.css.map */\n",
+   "out/sub/c.css.map": "{\"version\":3,\"sourceRoot\":\"\",\"sources\":[\"../../src/sub/c.scss\",\"../../src/_part.scss\"],\"names\":[],\"mappings\":\"AACA;EAAK,OCDG\",\"file\":\"c.css\"}"
+  }
+ },
+ "-w with --poll: change a partial": {
+  "exit": null,
+  "stdout": "[TIME] Compiled src/a.scss to out/a.css.\n[TIME] Compiled src/sub/c.scss to out/sub/c.css.\n",
+  "stderr": "",
+  "files": {
+   "out/a.css": ".a {\n  color: #123456;\n}\n.b .a {\n  margin: 3px;\n}\n\n/*# sourceMappingURL=a.css.map */\n",
+   "out/sub/c.css": ".c {\n  color: #123456;\n}\n\n/*# sourceMappingURL=c.css.map */\n"
+  }
+ },
+ "-w with --poll: change an entry": {
+  "exit": null,
+  "stdout": "[TIME] Compiled src/a.scss to out/a.css.\n",
+  "stderr": "",
+  "files": {
+   "out/a.css": ".a2 {\n  color: #123456;\n}\n\n/*# sourceMappingURL=a.css.map */\n",
+   "out/a.css.map": "{\"version\":3,\"sourceRoot\":\"\",\"sources\":[\"../src/a.scss\",\"../src/_part.scss\"],\"names\":[],\"mappings\":\"AACA;EAAM,OCDE\",\"file\":\"a.css\"}"
+  }
+ },
+ "-w with --poll: add a file": {
+  "exit": null,
+  "stdout": "[TIME] Compiled src/new.scss to out/new.css.\n",
+  "stderr": "",
+  "files": {
+   "out/new.css": ".new {\n  x: y;\n}\n\n/*# sourceMappingURL=new.css.map */\n",
+   "out/new.css.map": "{\"version\":3,\"sourceRoot\":\"\",\"sources\":[\"../src/new.scss\"],\"names\":[],\"mappings\":\"AAAA;EAAO\",\"file\":\"new.css\"}"
+  }
+ },
+ "-w with --poll: add a partial that nobody loads": {
+  "exit": null,
+  "stdout": "",
+  "stderr": "",
+  "files": {}
+ },
+ "-w with --poll: load it": {
+  "exit": null,
+  "stdout": "[TIME] Compiled src/new.scss to out/new.css.\n",
+  "stderr": "",
+  "files": {
+   "out/new.css": ".new {\n  x: 1;\n}\n\n/*# sourceMappingURL=new.css.map */\n",
+   "out/new.css.map": "{\"version\":3,\"sourceRoot\":\"\",\"sources\":[\"../src/new.scss\",\"../src/_later.scss\"],\"names\":[],\"mappings\":\"AACA;EAAO,GCDH\",\"file\":\"new.css\"}"
+  }
+ },
+ "-w with --poll: rename a file": {
+  "exit": null,
+  "stdout": "[TIME] Compiled src/renamed.scss to out/renamed.css.\n",
+  "stderr": "",
+  "files": {
+   "out/renamed.css": ".new {\n  x: 1;\n}\n\n/*# sourceMappingURL=renamed.css.map */\n",
+   "out/renamed.css.map": "{\"version\":3,\"sourceRoot\":\"\",\"sources\":[\"../src/renamed.scss\",\"../src/_later.scss\"],\"names\":[],\"mappings\":\"AACA;EAAO,GCDH\",\"file\":\"renamed.css\"}"
+  }
+ },
+ "-w with --poll: break the syntax": {
+  "exit": null,
+  "stdout": "",
+  "stderr": "Error: expected end of rule.\n  ╷\n1 │ .a {\n  │     ^\n  ╵\n  src/a.scss 1:5  root stylesheet\n",
+  "files": {
+   "out/a.css": "/* Error: expected end of rule.\n *   ,\n * 1 | .a {\n *   |     ^\n *   '\n *   src/a.scss 1:5  root stylesheet */\n\nbody::before {\n  font-family: \"Source Code Pro\", \"SF Mono\", Monaco, Inconsolata, \"Fira Mono\",\n      \"Droid Sans Mono\", monospace, monospace;\n  white-space: pre;\n  display: block;\n  padding: 1em;\n  margin-bottom: 1em;\n  border-bottom: 2px solid black;\n  content: \"Error: expected end of rule.\\a   \\2577 \\a 1 \\2502  .a {\\a   \\2502      ^\\a   \\2575 \\a   src/a.scss 1:5  root stylesheet\";\n}\n"
+  }
+ },
+ "-w with --poll: repair it": {
+  "exit": null,
+  "stdout": "[TIME] Compiled src/a.scss to out/a.css.\n",
+  "stderr": "",
+  "files": {
+   "out/a.css": ".a {\n  color: #123456;\n}\n.b .a {\n  margin: 3px;\n}\n\n/*# sourceMappingURL=a.css.map */\n",
+   "out/a.css.map": "{\"version\":3,\"sourceRoot\":\"\",\"sources\":[\"../src/a.scss\",\"../src/_part.scss\"],\"names\":[],\"mappings\":\"AAEA;EACE,OCHM;;ADIN;EAAO\",\"file\":\"a.css\"}"
+  }
+ },
+ "--watch --no-poll with one file: the start": {
+  "exit": null,
+  "stdout": "[TIME] Compiled src/a.scss to out/a.css.\nSass is watching for changes. Press Ctrl-C to stop.\n\n",
+  "stderr": "",
+  "files": {
+   "out/a.css": ".a {\n  color: #abcdef;\n}\n.b .a {\n  margin: 3px;\n}\n\n/*# sourceMappingURL=a.css.map */\n",
+   "out/a.css.map": "{\"version\":3,\"sourceRoot\":\"\",\"sources\":[\"../src/a.scss\",\"../src/_part.scss\"],\"names\":[],\"mappings\":\"AAEA;EACE,OCHM;;ADIN;EAAO\",\"file\":\"a.css\"}"
+  }
+ },
+ "--watch --no-poll with one file: change a partial": {
+  "exit": null,
+  "stdout": "[TIME] Compiled src/a.scss to out/a.css.\n",
+  "stderr": "",
+  "files": {
+   "out/a.css": ".a {\n  color: #123456;\n}\n.b .a {\n  margin: 3px;\n}\n\n/*# sourceMappingURL=a.css.map */\n"
+  }
+ },
+ "--watch --no-poll with one file: change an entry": {
+  "exit": null,
+  "stdout": "[TIME] Compiled src/a.scss to out/a.css.\n",
+  "stderr": "",
+  "files": {
+   "out/a.css": ".a2 {\n  color: #123456;\n}\n\n/*# sourceMappingURL=a.css.map */\n",
+   "out/a.css.map": "{\"version\":3,\"sourceRoot\":\"\",\"sources\":[\"../src/a.scss\",\"../src/_part.scss\"],\"names\":[],\"mappings\":\"AACA;EAAM,OCDE\",\"file\":\"a.css\"}"
+  }
+ },
+ "--watch --no-poll with one file: add a file": {
+  "exit": null,
+  "stdout": "",
+  "stderr": "",
+  "files": {}
+ },
+ "--watch with an error at the start: the start": {
+  "exit": null,
+  "stdout": "Sass is watching for changes. Press Ctrl-C to stop.\n\n",
+  "stderr": "Error: Undefined variable.\n  ╷\n2 │ .bad { color: $missing; }\n  │               ^^^^^^^^\n  ╵\n  other/bad.scss 2:15  root stylesheet\n",
+  "files": {
+   "out/bad.css": "/* Error: Undefined variable.\n *   ,\n * 2 | .bad { color: $missing; }\n *   |               ^^^^^^^^\n *   '\n *   other/bad.scss 2:15  root stylesheet */\n\nbody::before {\n  font-family: \"Source Code Pro\", \"SF Mono\", Monaco, Inconsolata, \"Fira Mono\",\n      \"Droid Sans Mono\", monospace, monospace;\n  white-space: pre;\n  display: block;\n  padding: 1em;\n  margin-bottom: 1em;\n  border-bottom: 2px solid black;\n  content: \"Error: Undefined variable.\\a   \\2577 \\a 2 \\2502  .bad { color: $missing; }\\a   \\2502                ^^^^^^^^\\a   \\2575 \\a   other/bad.scss 2:15  root stylesheet\";\n}\n"
+  }
+ },
+ "--watch with an error at the start: repair it": {
+  "exit": null,
+  "stdout": "[TIME] Compiled other/bad.scss to out/bad.css.\n",
+  "stderr": "",
+  "files": {
+   "out/bad.css": ".ok {\n  x: y;\n}\n\n/*# sourceMappingURL=bad.css.map */\n",
+   "out/bad.css.map": "{\"version\":3,\"sourceRoot\":\"\",\"sources\":[\"../other/bad.scss\"],\"names\":[],\"mappings\":\"AAAA;EAAM\",\"file\":\"bad.css\"}"
+  }
+ },
+ "--watch with --load-path: the start": {
+  "exit": null,
+  "stdout": "[TIME] Compiled other/usesdep.scss to out/d.css.\nSass is watching for changes. Press Ctrl-C to stop.\n\n",
+  "stderr": "DEPRECATION WARNING [slash-div]: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.\n\nRecommendation: math.div(10px, 2) or calc(10px / 2)\n\nMore info and automated migrator: https://sass-lang.com/d/slash-div\n\n  ╷\n1 │ .dep { width: (10px / 2); }\n  │                ^^^^^^^^\n  ╵\n    lib/_dep.scss 1:16      @use\n    other/usesdep.scss 1:1  root stylesheet\n\n",
+  "files": {
+   "out/d.css": ".dep {\n  width: 5px;\n}\n\n/*# sourceMappingURL=d.css.map */\n",
+   "out/d.css.map": "{\"version\":3,\"sourceRoot\":\"\",\"sources\":[\"../lib/_dep.scss\"],\"names\":[],\"mappings\":\"AAAA;EAAO\",\"file\":\"d.css\"}"
+  }
+ },
+ "--watch with --load-path: change a file in the load path": {
+  "exit": null,
+  "stdout": "[TIME] Compiled other/usesdep.scss to out/d.css.\n",
+  "stderr": "",
+  "files": {
+   "out/d.css": ".dep {\n  width: 1px;\n}\n\n/*# sourceMappingURL=d.css.map */\n"
+  }
+ },
+ "--watch with --stop-on-error: the start": {
+  "exit": null,
+  "stdout": "[TIME] Compiled src/a.scss to out/a.css.\n[TIME] Compiled src/b.sass to out/b.css.\n[TIME] Compiled src/plain.css to out/plain.css.\n[TIME] Compiled src/sub/c.scss to out/sub/c.css.\nSass is watching for changes. Press Ctrl-C to stop.\n\n",
+  "stderr": "",
+  "files": {
+   "out/a.css": ".a {\n  color: #abcdef;\n}\n.b .a {\n  margin: 3px;\n}\n\n/*# sourceMappingURL=a.css.map */\n",
+   "out/a.css.map": "{\"version\":3,\"sourceRoot\":\"\",\"sources\":[\"../src/a.scss\",\"../src/_part.scss\"],\"names\":[],\"mappings\":\"AAEA;EACE,OCHM;;ADIN;EAAO\",\"file\":\"a.css\"}",
+   "out/b.css": ".b {\n  padding: 1px;\n}\n\n/*# sourceMappingURL=b.css.map */\n",
+   "out/b.css.map": "{\"version\":3,\"sourceRoot\":\"\",\"sources\":[\"../src/b.sass\"],\"names\":[],\"mappings\":\"AAAA;EACE\",\"file\":\"b.css\"}",
+   "out/plain.css": ".plain {\n  color: red;\n}\n\n/*# sourceMappingURL=plain.css.map */\n",
+   "out/plain.css.map": "{\"version\":3,\"sourceRoot\":\"\",\"sources\":[\"../src/plain.css\"],\"names\":[],\"mappings\":\"AAAA;EAAS\",\"file\":\"plain.css\"}",
+   "out/sub/c.css": ".c {\n  color: #abcdef;\n}\n\n/*# sourceMappingURL=c.css.map */\n",
+   "out/sub/c.css.map": "{\"version\":3,\"sourceRoot\":\"\",\"sources\":[\"../../src/sub/c.scss\",\"../../src/_part.scss\"],\"names\":[],\"mappings\":\"AACA;EAAK,OCDG\",\"file\":\"c.css\"}"
+  }
+ },
+ "--watch with --stop-on-error: break the syntax": {
+  "exit": 65,
+  "stdout": "",
+  "stderr": "Error: expected end of rule.\n  ╷\n1 │ .a {\n  │     ^\n  ╵\n  src/a.scss 1:5  root stylesheet\n",
+  "files": {
+   "out/a.css": "/* Error: expected end of rule.\n *   ,\n * 1 | .a {\n *   |     ^\n *   '\n *   src/a.scss 1:5  root stylesheet */\n\nbody::before {\n  font-family: \"Source Code Pro\", \"SF Mono\", Monaco, Inconsolata, \"Fira Mono\",\n      \"Droid Sans Mono\", monospace, monospace;\n  white-space: pre;\n  display: block;\n  padding: 1em;\n  margin-bottom: 1em;\n  border-bottom: 2px solid black;\n  content: \"Error: expected end of rule.\\a   \\2577 \\a 1 \\2502  .a {\\a   \\2502      ^\\a   \\2575 \\a   src/a.scss 1:5  root stylesheet\";\n}\n"
+  }
+ },
+ "input to stdout": {
+  "exit": 0,
+  "stdout": ".a {\n  color: #abcdef;\n}\n.b .a {\n  margin: 3px;\n}\n",
+  "stderr": "",
+  "files": {}
+ },
+ "input and output": {
+  "exit": 0,
+  "stdout": "",
+  "stderr": "",
+  "files": {
+   "a.css": ".a {\n  color: #abcdef;\n}\n.b .a {\n  margin: 3px;\n}\n\n/*# sourceMappingURL=a.css.map */\n",
+   "a.css.map": "{\"version\":3,\"sourceRoot\":\"\",\"sources\":[\"src/a.scss\",\"src/_part.scss\"],\"names\":[],\"mappings\":\"AAEA;EACE,OCHM;;ADIN;EAAO\",\"file\":\"a.css\"}"
+  }
+ },
+ "output in a folder that is not there": {
+  "exit": 0,
+  "stdout": "",
+  "stderr": "",
+  "files": {
+   "out/deep/a.css": ".a {\n  color: #abcdef;\n}\n.b .a {\n  margin: 3px;\n}\n\n/*# sourceMappingURL=a.css.map */\n",
+   "out/deep/a.css.map": "{\"version\":3,\"sourceRoot\":\"\",\"sources\":[\"../../src/a.scss\",\"../../src/_part.scss\"],\"names\":[],\"mappings\":\"AAEA;EACE,OCHM;;ADIN;EAAO\",\"file\":\"a.css\"}"
+  }
+ },
+ "input:output": {
+  "exit": 0,
+  "stdout": "",
+  "stderr": "",
+  "files": {
+   "out/a.css": ".a {\n  color: #abcdef;\n}\n.b .a {\n  margin: 3px;\n}\n\n/*# sourceMappingURL=a.css.map */\n",
+   "out/a.css.map": "{\"version\":3,\"sourceRoot\":\"\",\"sources\":[\"../src/a.scss\",\"../src/_part.scss\"],\"names\":[],\"mappings\":\"AAEA;EACE,OCHM;;ADIN;EAAO\",\"file\":\"a.css\"}"
+  }
+ },
+ "two input:output": {
+  "exit": 0,
+  "stdout": "",
+  "stderr": "",
+  "files": {
+   "out/a.css": ".a {\n  color: #abcdef;\n}\n.b .a {\n  margin: 3px;\n}\n\n/*# sourceMappingURL=a.css.map */\n",
+   "out/a.css.map": "{\"version\":3,\"sourceRoot\":\"\",\"sources\":[\"../src/a.scss\",\"../src/_part.scss\"],\"names\":[],\"mappings\":\"AAEA;EACE,OCHM;;ADIN;EAAO\",\"file\":\"a.css\"}",
+   "out/b.css": ".b {\n  padding: 1px;\n}\n\n/*# sourceMappingURL=b.css.map */\n",
+   "out/b.css.map": "{\"version\":3,\"sourceRoot\":\"\",\"sources\":[\"../src/b.sass\"],\"names\":[],\"mappings\":\"AAAA;EACE\",\"file\":\"b.css\"}"
+  }
+ },
+ "folder:folder": {
+  "exit": 0,
+  "stdout": "",
+  "stderr": "",
+  "files": {
+   "out/a.css": ".a {\n  color: #abcdef;\n}\n.b .a {\n  margin: 3px;\n}\n\n/*# sourceMappingURL=a.css.map */\n",
+   "out/a.css.map": "{\"version\":3,\"sourceRoot\":\"\",\"sources\":[\"../src/a.scss\",\"../src/_part.scss\"],\"names\":[],\"mappings\":\"AAEA;EACE,OCHM;;ADIN;EAAO\",\"file\":\"a.css\"}",
+   "out/b.css": ".b {\n  padding: 1px;\n}\n\n/*# sourceMappingURL=b.css.map */\n",
+   "out/b.css.map": "{\"version\":3,\"sourceRoot\":\"\",\"sources\":[\"../src/b.sass\"],\"names\":[],\"mappings\":\"AAAA;EACE\",\"file\":\"b.css\"}",
+   "out/plain.css": ".plain {\n  color: red;\n}\n\n/*# sourceMappingURL=plain.css.map */\n",
+   "out/plain.css.map": "{\"version\":3,\"sourceRoot\":\"\",\"sources\":[\"../src/plain.css\"],\"names\":[],\"mappings\":\"AAAA;EAAS\",\"file\":\"plain.css\"}",
+   "out/sub/c.css": ".c {\n  color: #abcdef;\n}\n\n/*# sourceMappingURL=c.css.map */\n",
+   "out/sub/c.css.map": "{\"version\":3,\"sourceRoot\":\"\",\"sources\":[\"../../src/sub/c.scss\",\"../../src/_part.scss\"],\"names\":[],\"mappings\":\"AACA;EAAK,OCDG\",\"file\":\"c.css\"}"
+  }
+ },
+ "folder:folder with a file more": {
+  "exit": 0,
+  "stdout": "",
+  "stderr": "WARNING: look\n    other/warn.scss 1:1  root stylesheet\n\nother/warn.scss:2 DEBUG: here\nWARNING: in a mixin\n    other/warn.scss 3:12  m()\n    other/warn.scss 4:6   root stylesheet\n\n",
+  "files": {
+   "out/a.css": ".a {\n  color: #abcdef;\n}\n.b .a {\n  margin: 3px;\n}\n\n/*# sourceMappingURL=a.css.map */\n",
+   "out/a.css.map": "{\"version\":3,\"sourceRoot\":\"\",\"sources\":[\"../src/a.scss\",\"../src/_part.scss\"],\"names\":[],\"mappings\":\"AAEA;EACE,OCHM;;ADIN;EAAO\",\"file\":\"a.css\"}",
+   "out/b.css": ".b {\n  padding: 1px;\n}\n\n/*# sourceMappingURL=b.css.map */\n",
+   "out/b.css.map": "{\"version\":3,\"sourceRoot\":\"\",\"sources\":[\"../src/b.sass\"],\"names\":[],\"mappings\":\"AAAA;EACE\",\"file\":\"b.css\"}",
+   "out/plain.css": ".plain {\n  color: red;\n}\n\n/*# sourceMappingURL=plain.css.map */\n",
+   "out/plain.css.map": "{\"version\":3,\"sourceRoot\":\"\",\"sources\":[\"../src/plain.css\"],\"names\":[],\"mappings\":\"AAAA;EAAS\",\"file\":\"plain.css\"}",
+   "out/sub/c.css": ".c {\n  color: #abcdef;\n}\n\n/*# sourceMappingURL=c.css.map */\n",
+   "out/sub/c.css.map": "{\"version\":3,\"sourceRoot\":\"\",\"sources\":[\"../../src/sub/c.scss\",\"../../src/_part.scss\"],\"names\":[],\"mappings\":\"AACA;EAAK,OCDG\",\"file\":\"c.css\"}",
+   "out/w.css": ".w {\n  width: 1px;\n}\n\n/*# sourceMappingURL=w.css.map */\n",
+   "out/w.css.map": "{\"version\":3,\"sourceRoot\":\"\",\"sources\":[\"../other/warn.scss\"],\"names\":[],\"mappings\":\"AAGA;EAAiB\",\"file\":\"w.css\"}"
+  }
+ },
+ "a folder alone": {
+  "exit": 0,
+  "stdout": "",
+  "stderr": "",
+  "files": {
+   "src/a.css": ".a {\n  color: #abcdef;\n}\n.b .a {\n  margin: 3px;\n}\n\n/*# sourceMappingURL=a.css.map */\n",
+   "src/a.css.map": "{\"version\":3,\"sourceRoot\":\"\",\"sources\":[\"a.scss\",\"_part.scss\"],\"names\":[],\"mappings\":\"AAEA;EACE,OCHM;;ADIN;EAAO\",\"file\":\"a.css\"}",
+   "src/b.css": ".b {\n  padding: 1px;\n}\n\n/*# sourceMappingURL=b.css.map */\n",
+   "src/b.css.map": "{\"version\":3,\"sourceRoot\":\"\",\"sources\":[\"b.sass\"],\"names\":[],\"mappings\":\"AAAA;EACE\",\"file\":\"b.css\"}",
+   "src/sub/c.css": ".c {\n  color: #abcdef;\n}\n\n/*# sourceMappingURL=c.css.map */\n",
+   "src/sub/c.css.map": "{\"version\":3,\"sourceRoot\":\"\",\"sources\":[\"c.scss\",\"../_part.scss\"],\"names\":[],\"mappings\":\"AACA;EAAK,OCDG\",\"file\":\"c.css\"}"
+  }
+ },
+ "a folder and an output": {
+  "exit": 64,
+  "stdout": "Directory \"src\" may not be a positional arg.\nTo compile all CSS in \"src\" to \"out\", use `sass src:out`.\n\nUsage: sass <input.scss> [output.css]\n       sass <input.scss>:<output.css> <input/>:<output/> <dir/>\n\n━━━ Input and Output ━━━━━━━━━━━━━━━━━━━\n    --[no-]stdin               Read the stylesheet from stdin.\n    --[no-]indented            Use the indented syntax for input from stdin.\n-I, --load-path=<PATH>         A path to use when resolving imports.\n                               May be passed multiple times.\n-p, --pkg-importer=<TYPE>      Built-in importer(s) to use for pkg: URLs.\n\n          [node]               Load files like Node.js package resolution.\n\n-s, --style=<NAME>             Output style.\n                               [expanded (default), compressed]\n    --[no-]charset             Emit a @charset or BOM for CSS with non-ASCII characters.\n                               (defaults to on)\n    --[no-]error-css           When an error occurs, emit a stylesheet describing it.\n                               Defaults to true when compiling to a file.\n    --update                   Only compile out-of-date stylesheets.\n\n━━━ Source Maps ━━━━━━━━━━━━━━━━━━━━━━━━\n    --[no-]source-map          Whether to generate source maps.\n                               (defaults to on)\n    --source-map-urls          How to link from source maps to source files.\n                               [relative (default), absolute]\n    --[no-]embed-sources       Embed source file contents in source maps.\n    --[no-]embed-source-map    Embed source map contents in CSS.\n\n━━━ Warnings ━━━━━━━━━━━━━━━━━━━━━━━━━━━\n-q, --[no-]quiet               Don't print warnings.\n    --[no-]quiet-deps          Don't print compiler warnings from dependencies.\n                               Stylesheets imported through load paths count as dependencies.\n    --[no-]verbose             Print all deprecation warnings even when they're repetitive.\n    --fatal-deprecation        Deprecations to treat as errors. You may also pass a Sass\n                               version to include any behavior deprecated in or before it,\n                               or -{deprecation} to exclude a deprecation that would be included\n                               by version. See https://sass-lang.com/documentation/breaking-changes\n                               for a complete list.\n    --silence-deprecation      Deprecations to ignore.\n    --future-deprecation       Opt in to a deprecation early.\n\n━━━ Other ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n-w, --watch                    Watch stylesheets and recompile when they change.\n    --[no-]poll                Manually check for changes rather than using a native watcher.\n                               Only valid with --watch.\n    --[no-]stop-on-error       Don't compile more files once an error is encountered.\n-i, --interactive              Run an interactive SassScript shell.\n-c, --[no-]color               Whether to use terminal colors for messages.\n    --[no-]unicode             Whether to use Unicode characters for messages.\n    --[no-]trace               Print full Dart stack traces for exceptions.\n-h, --help                     Print this usage information.\n    --version                  Print the version of Dart Sass.\n",
+  "stderr": "",
+  "files": {}
+ },
+ "a folder with a slash": {
+  "exit": 0,
+  "stdout": "",
+  "stderr": "",
+  "files": {
+   "out/a.css": ".a {\n  color: #abcdef;\n}\n.b .a {\n  margin: 3px;\n}\n\n/*# sourceMappingURL=a.css.map */\n",
+   "out/a.css.map": "{\"version\":3,\"sourceRoot\":\"\",\"sources\":[\"../src/a.scss\",\"../src/_part.scss\"],\"names\":[],\"mappings\":\"AAEA;EACE,OCHM;;ADIN;EAAO\",\"file\":\"a.css\"}",
+   "out/b.css": ".b {\n  padding: 1px;\n}\n\n/*# sourceMappingURL=b.css.map */\n",
+   "out/b.css.map": "{\"version\":3,\"sourceRoot\":\"\",\"sources\":[\"../src/b.sass\"],\"names\":[],\"mappings\":\"AAAA;EACE\",\"file\":\"b.css\"}",
+   "out/plain.css": ".plain {\n  color: red;\n}\n\n/*# sourceMappingURL=plain.css.map */\n",
+   "out/plain.css.map": "{\"version\":3,\"sourceRoot\":\"\",\"sources\":[\"../src/plain.css\"],\"names\":[],\"mappings\":\"AAAA;EAAS\",\"file\":\"plain.css\"}",
+   "out/sub/c.css": ".c {\n  color: #abcdef;\n}\n\n/*# sourceMappingURL=c.css.map */\n",
+   "out/sub/c.css.map": "{\"version\":3,\"sourceRoot\":\"\",\"sources\":[\"../../src/sub/c.scss\",\"../../src/_part.scss\"],\"names\":[],\"mappings\":\"AACA;EAAK,OCDG\",\"file\":\"c.css\"}"
+  }
+ },
+ "indented file": {
+  "exit": 0,
+  "stdout": ".b {\n  padding: 1px;\n}\n",
+  "stderr": "",
+  "files": {}
+ },
+ "plain CSS file": {
+  "exit": 0,
+  "stdout": ".plain {\n  color: red;\n}\n",
+  "stderr": "",
+  "files": {}
+ },
+ "file without an ending": {
+  "exit": 0,
+  "stdout": ".n {\n  x: y;\n}\n",
+  "stderr": "",
+  "files": {}
+ },
+ "empty file": {
+  "exit": 0,
+  "stdout": "",
+  "stderr": "",
+  "files": {}
+ },
+ "empty file to a file": {
+  "exit": 0,
+  "stdout": "",
+  "stderr": "",
+  "files": {
+   "e.css": "\n\n/*# sourceMappingURL=e.css.map */\n",
+   "e.css.map": "{\"version\":3,\"sourceRoot\":\"\",\"sources\":[],\"names\":[],\"mappings\":\"\",\"file\":\"e.css\"}"
+  }
+ },
+ "a partial": {
+  "exit": 0,
+  "stdout": "",
+  "stderr": "",
+  "files": {}
+ },
+ "absolute path": {
+  "exit": 0,
+  "stdout": "",
+  "stderr": "",
+  "files": {
+   "out/a.css": ".a {\n  color: #abcdef;\n}\n.b .a {\n  margin: 3px;\n}\n\n/*# sourceMappingURL=a.css.map */\n",
+   "out/a.css.map": "{\"version\":3,\"sourceRoot\":\"\",\"sources\":[\"../src/a.scss\",\"../src/_part.scss\"],\"names\":[],\"mappings\":\"AAEA;EACE,OCHM;;ADIN;EAAO\",\"file\":\"a.css\"}"
+  }
+ },
+ "path with ..": {
+  "exit": 0,
+  "stdout": "",
+  "stderr": "",
+  "files": {
+   "out/a.css": ".a {\n  color: #abcdef;\n}\n.b .a {\n  margin: 3px;\n}\n\n/*# sourceMappingURL=a.css.map */\n",
+   "out/a.css.map": "{\"version\":3,\"sourceRoot\":\"\",\"sources\":[\"../src/a.scss\",\"../src/_part.scss\"],\"names\":[],\"mappings\":\"AAEA;EACE,OCHM;;ADIN;EAAO\",\"file\":\"a.css\"}"
+  }
+ },
+ "- as input": {
+  "exit": 0,
+  "stdout": "",
+  "stderr": "",
+  "files": {}
+ },
+ "- with text": {
+  "exit": 0,
+  "stdout": "a {\n  b: 2;\n}\n",
+  "stderr": "",
+  "files": {}
+ },
+ "- with an output": {
+  "exit": 0,
+  "stdout": "",
+  "stderr": "",
+  "files": {
+   "out.css": "a {\n  b: 2;\n}\n\n/*# sourceMappingURL=out.css.map */\n",
+   "out.css.map": "{\"version\":3,\"sourceRoot\":\"\",\"sources\":[\"data:;charset=utf-8,a%20%7B%20b:%201%20+%201;%20%7D%0A\"],\"names\":[],\"mappings\":\"AAAA;EAAI\",\"file\":\"out.css\"}"
+  }
+ },
+ "-:output": {
+  "exit": 0,
+  "stdout": "",
+  "stderr": "",
+  "files": {
+   "out.css": "a {\n  b: 2;\n}\n\n/*# sourceMappingURL=out.css.map */\n",
+   "out.css.map": "{\"version\":3,\"sourceRoot\":\"\",\"sources\":[\"data:;charset=utf-8,a%20%7B%20b:%201%20+%201;%20%7D%0A\"],\"names\":[],\"mappings\":\"AAAA;EAAI\",\"file\":\"out.css\"}"
+  }
+ },
+ "output exists": {
+  "exit": 0,
+  "stdout": "",
+  "stderr": "",
+  "files": {
+   "src/plain.css": ".a {\n  color: #abcdef;\n}\n.b .a {\n  margin: 3px;\n}\n\n/*# sourceMappingURL=plain.css.map */\n",
+   "src/plain.css.map": "{\"version\":3,\"sourceRoot\":\"\",\"sources\":[\"a.scss\",\"_part.scss\"],\"names\":[],\"mappings\":\"AAEA;EACE,OCHM;;ADIN;EAAO\",\"file\":\"plain.css\"}"
+  }
+ },
+ "the output is a folder": {
+  "exit": 64,
+  "stdout": "Directory \"lib\" may not be a positional arg.\n\nUsage: sass <input.scss> [output.css]\n       sass <input.scss>:<output.css> <input/>:<output/> <dir/>\n\n━━━ Input and Output ━━━━━━━━━━━━━━━━━━━\n    --[no-]stdin               Read the stylesheet from stdin.\n    --[no-]indented            Use the indented syntax for input from stdin.\n-I, --load-path=<PATH>         A path to use when resolving imports.\n                               May be passed multiple times.\n-p, --pkg-importer=<TYPE>      Built-in importer(s) to use for pkg: URLs.\n\n          [node]               Load files like Node.js package resolution.\n\n-s, --style=<NAME>             Output style.\n                               [expanded (default), compressed]\n    --[no-]charset             Emit a @charset or BOM for CSS with non-ASCII characters.\n                               (defaults to on)\n    --[no-]error-css           When an error occurs, emit a stylesheet describing it.\n                               Defaults to true when compiling to a file.\n    --update                   Only compile out-of-date stylesheets.\n\n━━━ Source Maps ━━━━━━━━━━━━━━━━━━━━━━━━\n    --[no-]source-map          Whether to generate source maps.\n                               (defaults to on)\n    --source-map-urls          How to link from source maps to source files.\n                               [relative (default), absolute]\n    --[no-]embed-sources       Embed source file contents in source maps.\n    --[no-]embed-source-map    Embed source map contents in CSS.\n\n━━━ Warnings ━━━━━━━━━━━━━━━━━━━━━━━━━━━\n-q, --[no-]quiet               Don't print warnings.\n    --[no-]quiet-deps          Don't print compiler warnings from dependencies.\n                               Stylesheets imported through load paths count as dependencies.\n    --[no-]verbose             Print all deprecation warnings even when they're repetitive.\n    --fatal-deprecation        Deprecations to treat as errors. You may also pass a Sass\n                               version to include any behavior deprecated in or before it,\n                               or -{deprecation} to exclude a deprecation that would be included\n                               by version. See https://sass-lang.com/documentation/breaking-changes\n                               for a complete list.\n    --silence-deprecation      Deprecations to ignore.\n    --future-deprecation       Opt in to a deprecation early.\n\n━━━ Other ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n-w, --watch                    Watch stylesheets and recompile when they change.\n    --[no-]poll                Manually check for changes rather than using a native watcher.\n                               Only valid with --watch.\n    --[no-]stop-on-error       Don't compile more files once an error is encountered.\n-i, --interactive              Run an interactive SassScript shell.\n-c, --[no-]color               Whether to use terminal colors for messages.\n    --[no-]unicode             Whether to use Unicode characters for messages.\n    --[no-]trace               Print full Dart stack traces for exceptions.\n-h, --help                     Print this usage information.\n    --version                  Print the version of Dart Sass.\n",
+  "stderr": "",
+  "files": {}
+ },
+ "no arguments": {
+  "exit": 64,
+  "stdout": "Compile Sass to CSS.\n\nUsage: sass <input.scss> [output.css]\n       sass <input.scss>:<output.css> <input/>:<output/> <dir/>\n\n━━━ Input and Output ━━━━━━━━━━━━━━━━━━━\n    --[no-]stdin               Read the stylesheet from stdin.\n    --[no-]indented            Use the indented syntax for input from stdin.\n-I, --load-path=<PATH>         A path to use when resolving imports.\n                               May be passed multiple times.\n-p, --pkg-importer=<TYPE>      Built-in importer(s) to use for pkg: URLs.\n\n          [node]               Load files like Node.js package resolution.\n\n-s, --style=<NAME>             Output style.\n                               [expanded (default), compressed]\n    --[no-]charset             Emit a @charset or BOM for CSS with non-ASCII characters.\n                               (defaults to on)\n    --[no-]error-css           When an error occurs, emit a stylesheet describing it.\n                               Defaults to true when compiling to a file.\n    --update                   Only compile out-of-date stylesheets.\n\n━━━ Source Maps ━━━━━━━━━━━━━━━━━━━━━━━━\n    --[no-]source-map          Whether to generate source maps.\n                               (defaults to on)\n    --source-map-urls          How to link from source maps to source files.\n                               [relative (default), absolute]\n    --[no-]embed-sources       Embed source file contents in source maps.\n    --[no-]embed-source-map    Embed source map contents in CSS.\n\n━━━ Warnings ━━━━━━━━━━━━━━━━━━━━━━━━━━━\n-q, --[no-]quiet               Don't print warnings.\n    --[no-]quiet-deps          Don't print compiler warnings from dependencies.\n                               Stylesheets imported through load paths count as dependencies.\n    --[no-]verbose             Print all deprecation warnings even when they're repetitive.\n    --fatal-deprecation        Deprecations to treat as errors. You may also pass a Sass\n                               version to include any behavior deprecated in or before it,\n                               or -{deprecation} to exclude a deprecation that would be included\n                               by version. See https://sass-lang.com/documentation/breaking-changes\n                               for a complete list.\n    --silence-deprecation      Deprecations to ignore.\n    --future-deprecation       Opt in to a deprecation early.\n\n━━━ Other ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n-w, --watch                    Watch stylesheets and recompile when they change.\n    --[no-]poll                Manually check for changes rather than using a native watcher.\n                               Only valid with --watch.\n    --[no-]stop-on-error       Don't compile more files once an error is encountered.\n-i, --interactive              Run an interactive SassScript shell.\n-c, --[no-]color               Whether to use terminal colors for messages.\n    --[no-]unicode             Whether to use Unicode characters for messages.\n    --[no-]trace               Print full Dart stack traces for exceptions.\n-h, --help                     Print this usage information.\n    --version                  Print the version of Dart Sass.\n",
+  "stderr": "",
+  "files": {}
+ },
+ "three files": {
+  "exit": 64,
+  "stdout": "Only two positional args may be passed.\n\nUsage: sass <input.scss> [output.css]\n       sass <input.scss>:<output.css> <input/>:<output/> <dir/>\n\n━━━ Input and Output ━━━━━━━━━━━━━━━━━━━\n    --[no-]stdin               Read the stylesheet from stdin.\n    --[no-]indented            Use the indented syntax for input from stdin.\n-I, --load-path=<PATH>         A path to use when resolving imports.\n                               May be passed multiple times.\n-p, --pkg-importer=<TYPE>      Built-in importer(s) to use for pkg: URLs.\n\n          [node]               Load files like Node.js package resolution.\n\n-s, --style=<NAME>             Output style.\n                               [expanded (default), compressed]\n    --[no-]charset             Emit a @charset or BOM for CSS with non-ASCII characters.\n                               (defaults to on)\n    --[no-]error-css           When an error occurs, emit a stylesheet describing it.\n                               Defaults to true when compiling to a file.\n    --update                   Only compile out-of-date stylesheets.\n\n━━━ Source Maps ━━━━━━━━━━━━━━━━━━━━━━━━\n    --[no-]source-map          Whether to generate source maps.\n                               (defaults to on)\n    --source-map-urls          How to link from source maps to source files.\n                               [relative (default), absolute]\n    --[no-]embed-sources       Embed source file contents in source maps.\n    --[no-]embed-source-map    Embed source map contents in CSS.\n\n━━━ Warnings ━━━━━━━━━━━━━━━━━━━━━━━━━━━\n-q, --[no-]quiet               Don't print warnings.\n    --[no-]quiet-deps          Don't print compiler warnings from dependencies.\n                               Stylesheets imported through load paths count as dependencies.\n    --[no-]verbose             Print all deprecation warnings even when they're repetitive.\n    --fatal-deprecation        Deprecations to treat as errors. You may also pass a Sass\n                               version to include any behavior deprecated in or before it,\n                               or -{deprecation} to exclude a deprecation that would be included\n                               by version. See https://sass-lang.com/documentation/breaking-changes\n                               for a complete list.\n    --silence-deprecation      Deprecations to ignore.\n    --future-deprecation       Opt in to a deprecation early.\n\n━━━ Other ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n-w, --watch                    Watch stylesheets and recompile when they change.\n    --[no-]poll                Manually check for changes rather than using a native watcher.\n                               Only valid with --watch.\n    --[no-]stop-on-error       Don't compile more files once an error is encountered.\n-i, --interactive              Run an interactive SassScript shell.\n-c, --[no-]color               Whether to use terminal colors for messages.\n    --[no-]unicode             Whether to use Unicode characters for messages.\n    --[no-]trace               Print full Dart stack traces for exceptions.\n-h, --help                     Print this usage information.\n    --version                  Print the version of Dart Sass.\n",
+  "stderr": "",
+  "files": {}
+ },
+ "two colons": {
+  "exit": 0,
+  "stdout": "",
+  "stderr": "",
+  "files": {
+   "b:c": ".a {\n  color: #abcdef;\n}\n.b .a {\n  margin: 3px;\n}\n\n/*# sourceMappingURL=b%3Ac.map */\n",
+   "b:c.map": "{\"version\":3,\"sourceRoot\":\"\",\"sources\":[\"src/a.scss\",\"src/_part.scss\"],\"names\":[],\"mappings\":\"AAEA;EACE,OCHM;;ADIN;EAAO\",\"file\":\"b%3Ac\"}"
+  }
+ },
+ "input:output and an input": {
+  "exit": 64,
+  "stdout": "Positional and \":\" arguments may not both be used.\n\nUsage: sass <input.scss> [output.css]\n       sass <input.scss>:<output.css> <input/>:<output/> <dir/>\n\n━━━ Input and Output ━━━━━━━━━━━━━━━━━━━\n    --[no-]stdin               Read the stylesheet from stdin.\n    --[no-]indented            Use the indented syntax for input from stdin.\n-I, --load-path=<PATH>         A path to use when resolving imports.\n                               May be passed multiple times.\n-p, --pkg-importer=<TYPE>      Built-in importer(s) to use for pkg: URLs.\n\n          [node]               Load files like Node.js package resolution.\n\n-s, --style=<NAME>             Output style.\n                               [expanded (default), compressed]\n    --[no-]charset             Emit a @charset or BOM for CSS with non-ASCII characters.\n                               (defaults to on)\n    --[no-]error-css           When an error occurs, emit a stylesheet describing it.\n                               Defaults to true when compiling to a file.\n    --update                   Only compile out-of-date stylesheets.\n\n━━━ Source Maps ━━━━━━━━━━━━━━━━━━━━━━━━\n    --[no-]source-map          Whether to generate source maps.\n                               (defaults to on)\n    --source-map-urls          How to link from source maps to source files.\n                               [relative (default), absolute]\n    --[no-]embed-sources       Embed source file contents in source maps.\n    --[no-]embed-source-map    Embed source map contents in CSS.\n\n━━━ Warnings ━━━━━━━━━━━━━━━━━━━━━━━━━━━\n-q, --[no-]quiet               Don't print warnings.\n    --[no-]quiet-deps          Don't print compiler warnings from dependencies.\n                               Stylesheets imported through load paths count as dependencies.\n    --[no-]verbose             Print all deprecation warnings even when they're repetitive.\n    --fatal-deprecation        Deprecations to treat as errors. You may also pass a Sass\n                               version to include any behavior deprecated in or before it,\n                               or -{deprecation} to exclude a deprecation that would be included\n                               by version. See https://sass-lang.com/documentation/breaking-changes\n                               for a complete list.\n    --silence-deprecation      Deprecations to ignore.\n    --future-deprecation       Opt in to a deprecation early.\n\n━━━ Other ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n-w, --watch                    Watch stylesheets and recompile when they change.\n    --[no-]poll                Manually check for changes rather than using a native watcher.\n                               Only valid with --watch.\n    --[no-]stop-on-error       Don't compile more files once an error is encountered.\n-i, --interactive              Run an interactive SassScript shell.\n-c, --[no-]color               Whether to use terminal colors for messages.\n    --[no-]unicode             Whether to use Unicode characters for messages.\n    --[no-]trace               Print full Dart stack traces for exceptions.\n-h, --help                     Print this usage information.\n    --version                  Print the version of Dart Sass.\n",
+  "stderr": "",
+  "files": {}
+ },
+ "the same input twice": {
+  "exit": 64,
+  "stdout": "Duplicate source \"src/a.scss\".\n\nUsage: sass <input.scss> [output.css]\n       sass <input.scss>:<output.css> <input/>:<output/> <dir/>\n\n━━━ Input and Output ━━━━━━━━━━━━━━━━━━━\n    --[no-]stdin               Read the stylesheet from stdin.\n    --[no-]indented            Use the indented syntax for input from stdin.\n-I, --load-path=<PATH>         A path to use when resolving imports.\n                               May be passed multiple times.\n-p, --pkg-importer=<TYPE>      Built-in importer(s) to use for pkg: URLs.\n\n          [node]               Load files like Node.js package resolution.\n\n-s, --style=<NAME>             Output style.\n                               [expanded (default), compressed]\n    --[no-]charset             Emit a @charset or BOM for CSS with non-ASCII characters.\n                               (defaults to on)\n    --[no-]error-css           When an error occurs, emit a stylesheet describing it.\n                               Defaults to true when compiling to a file.\n    --update                   Only compile out-of-date stylesheets.\n\n━━━ Source Maps ━━━━━━━━━━━━━━━━━━━━━━━━\n    --[no-]source-map          Whether to generate source maps.\n                               (defaults to on)\n    --source-map-urls          How to link from source maps to source files.\n                               [relative (default), absolute]\n    --[no-]embed-sources       Embed source file contents in source maps.\n    --[no-]embed-source-map    Embed source map contents in CSS.\n\n━━━ Warnings ━━━━━━━━━━━━━━━━━━━━━━━━━━━\n-q, --[no-]quiet               Don't print warnings.\n    --[no-]quiet-deps          Don't print compiler warnings from dependencies.\n                               Stylesheets imported through load paths count as dependencies.\n    --[no-]verbose             Print all deprecation warnings even when they're repetitive.\n    --fatal-deprecation        Deprecations to treat as errors. You may also pass a Sass\n                               version to include any behavior deprecated in or before it,\n                               or -{deprecation} to exclude a deprecation that would be included\n                               by version. See https://sass-lang.com/documentation/breaking-changes\n                               for a complete list.\n    --silence-deprecation      Deprecations to ignore.\n    --future-deprecation       Opt in to a deprecation early.\n\n━━━ Other ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n-w, --watch                    Watch stylesheets and recompile when they change.\n    --[no-]poll                Manually check for changes rather than using a native watcher.\n                               Only valid with --watch.\n    --[no-]stop-on-error       Don't compile more files once an error is encountered.\n-i, --interactive              Run an interactive SassScript shell.\n-c, --[no-]color               Whether to use terminal colors for messages.\n    --[no-]unicode             Whether to use Unicode characters for messages.\n    --[no-]trace               Print full Dart stack traces for exceptions.\n-h, --help                     Print this usage information.\n    --version                  Print the version of Dart Sass.\n",
+  "stderr": "",
+  "files": {}
+ },
+ "missing input": {
+  "exit": 66,
+  "stdout": "",
+  "stderr": "Error reading missing.scss: no such file or directory.\n",
+  "files": {}
+ },
+ "missing input to a file": {
+  "exit": 66,
+  "stdout": "",
+  "stderr": "Error reading missing.scss: no such file or directory.\n",
+  "files": {}
+ },
+ "missing input:output": {
+  "exit": 66,
+  "stdout": "",
+  "stderr": "Error reading missing.scss: no such file or directory.\n",
+  "files": {
+   "a.css": ".a {\n  color: #abcdef;\n}\n.b .a {\n  margin: 3px;\n}\n\n/*# sourceMappingURL=a.css.map */\n",
+   "a.css.map": "{\"version\":3,\"sourceRoot\":\"\",\"sources\":[\"src/a.scss\",\"src/_part.scss\"],\"names\":[],\"mappings\":\"AAEA;EACE,OCHM;;ADIN;EAAO\",\"file\":\"a.css\"}"
+  }
+ },
+ "missing folder": {
+  "exit": 66,
+  "stdout": "",
+  "stderr": "Error reading missing: no such file or directory.\n",
+  "files": {}
+ },
+ "unknown flag": {
+  "exit": 64,
+  "stdout": "Could not find an option named \"--unknown\".\n\nUsage: sass <input.scss> [output.css]\n       sass <input.scss>:<output.css> <input/>:<output/> <dir/>\n\n━━━ Input and Output ━━━━━━━━━━━━━━━━━━━\n    --[no-]stdin               Read the stylesheet from stdin.\n    --[no-]indented            Use the indented syntax for input from stdin.\n-I, --load-path=<PATH>         A path to use when resolving imports.\n                               May be passed multiple times.\n-p, --pkg-importer=<TYPE>      Built-in importer(s) to use for pkg: URLs.\n\n          [node]               Load files like Node.js package resolution.\n\n-s, --style=<NAME>             Output style.\n                               [expanded (default), compressed]\n    --[no-]charset             Emit a @charset or BOM for CSS with non-ASCII characters.\n                               (defaults to on)\n    --[no-]error-css           When an error occurs, emit a stylesheet describing it.\n                               Defaults to true when compiling to a file.\n    --update                   Only compile out-of-date stylesheets.\n\n━━━ Source Maps ━━━━━━━━━━━━━━━━━━━━━━━━\n    --[no-]source-map          Whether to generate source maps.\n                               (defaults to on)\n    --source-map-urls          How to link from source maps to source files.\n                               [relative (default), absolute]\n    --[no-]embed-sources       Embed source file contents in source maps.\n    --[no-]embed-source-map    Embed source map contents in CSS.\n\n━━━ Warnings ━━━━━━━━━━━━━━━━━━━━━━━━━━━\n-q, --[no-]quiet               Don't print warnings.\n    --[no-]quiet-deps          Don't print compiler warnings from dependencies.\n                               Stylesheets imported through load paths count as dependencies.\n    --[no-]verbose             Print all deprecation warnings even when they're repetitive.\n    --fatal-deprecation        Deprecations to treat as errors. You may also pass a Sass\n                               version to include any behavior deprecated in or before it,\n                               or -{deprecation} to exclude a deprecation that would be included\n                               by version. See https://sass-lang.com/documentation/breaking-changes\n                               for a complete list.\n    --silence-deprecation      Deprecations to ignore.\n    --future-deprecation       Opt in to a deprecation early.\n\n━━━ Other ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n-w, --watch                    Watch stylesheets and recompile when they change.\n    --[no-]poll                Manually check for changes rather than using a native watcher.\n                               Only valid with --watch.\n    --[no-]stop-on-error       Don't compile more files once an error is encountered.\n-i, --interactive              Run an interactive SassScript shell.\n-c, --[no-]color               Whether to use terminal colors for messages.\n    --[no-]unicode             Whether to use Unicode characters for messages.\n    --[no-]trace               Print full Dart stack traces for exceptions.\n-h, --help                     Print this usage information.\n    --version                  Print the version of Dart Sass.\n",
+  "stderr": "",
+  "files": {}
+ },
+ "unknown value": {
+  "exit": 64,
+  "stdout": "\"pretty\" is not an allowed value for option \"--style\".\n\nUsage: sass <input.scss> [output.css]\n       sass <input.scss>:<output.css> <input/>:<output/> <dir/>\n\n━━━ Input and Output ━━━━━━━━━━━━━━━━━━━\n    --[no-]stdin               Read the stylesheet from stdin.\n    --[no-]indented            Use the indented syntax for input from stdin.\n-I, --load-path=<PATH>         A path to use when resolving imports.\n                               May be passed multiple times.\n-p, --pkg-importer=<TYPE>      Built-in importer(s) to use for pkg: URLs.\n\n          [node]               Load files like Node.js package resolution.\n\n-s, --style=<NAME>             Output style.\n                               [expanded (default), compressed]\n    --[no-]charset             Emit a @charset or BOM for CSS with non-ASCII characters.\n                               (defaults to on)\n    --[no-]error-css           When an error occurs, emit a stylesheet describing it.\n                               Defaults to true when compiling to a file.\n    --update                   Only compile out-of-date stylesheets.\n\n━━━ Source Maps ━━━━━━━━━━━━━━━━━━━━━━━━\n    --[no-]source-map          Whether to generate source maps.\n                               (defaults to on)\n    --source-map-urls          How to link from source maps to source files.\n                               [relative (default), absolute]\n    --[no-]embed-sources       Embed source file contents in source maps.\n    --[no-]embed-source-map    Embed source map contents in CSS.\n\n━━━ Warnings ━━━━━━━━━━━━━━━━━━━━━━━━━━━\n-q, --[no-]quiet               Don't print warnings.\n    --[no-]quiet-deps          Don't print compiler warnings from dependencies.\n                               Stylesheets imported through load paths count as dependencies.\n    --[no-]verbose             Print all deprecation warnings even when they're repetitive.\n    --fatal-deprecation        Deprecations to treat as errors. You may also pass a Sass\n                               version to include any behavior deprecated in or before it,\n                               or -{deprecation} to exclude a deprecation that would be included\n                               by version. See https://sass-lang.com/documentation/breaking-changes\n                               for a complete list.\n    --silence-deprecation      Deprecations to ignore.\n    --future-deprecation       Opt in to a deprecation early.\n\n━━━ Other ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n-w, --watch                    Watch stylesheets and recompile when they change.\n    --[no-]poll                Manually check for changes rather than using a native watcher.\n                               Only valid with --watch.\n    --[no-]stop-on-error       Don't compile more files once an error is encountered.\n-i, --interactive              Run an interactive SassScript shell.\n-c, --[no-]color               Whether to use terminal colors for messages.\n    --[no-]unicode             Whether to use Unicode characters for messages.\n    --[no-]trace               Print full Dart stack traces for exceptions.\n-h, --help                     Print this usage information.\n    --version                  Print the version of Dart Sass.\n",
+  "stderr": "",
+  "files": {}
+ },
+ "flag without its value": {
+  "exit": 64,
+  "stdout": "Missing argument for \"--style\".\n\nUsage: sass <input.scss> [output.css]\n       sass <input.scss>:<output.css> <input/>:<output/> <dir/>\n\n━━━ Input and Output ━━━━━━━━━━━━━━━━━━━\n    --[no-]stdin               Read the stylesheet from stdin.\n    --[no-]indented            Use the indented syntax for input from stdin.\n-I, --load-path=<PATH>         A path to use when resolving imports.\n                               May be passed multiple times.\n-p, --pkg-importer=<TYPE>      Built-in importer(s) to use for pkg: URLs.\n\n          [node]               Load files like Node.js package resolution.\n\n-s, --style=<NAME>             Output style.\n                               [expanded (default), compressed]\n    --[no-]charset             Emit a @charset or BOM for CSS with non-ASCII characters.\n                               (defaults to on)\n    --[no-]error-css           When an error occurs, emit a stylesheet describing it.\n                               Defaults to true when compiling to a file.\n    --update                   Only compile out-of-date stylesheets.\n\n━━━ Source Maps ━━━━━━━━━━━━━━━━━━━━━━━━\n    --[no-]source-map          Whether to generate source maps.\n                               (defaults to on)\n    --source-map-urls          How to link from source maps to source files.\n                               [relative (default), absolute]\n    --[no-]embed-sources       Embed source file contents in source maps.\n    --[no-]embed-source-map    Embed source map contents in CSS.\n\n━━━ Warnings ━━━━━━━━━━━━━━━━━━━━━━━━━━━\n-q, --[no-]quiet               Don't print warnings.\n    --[no-]quiet-deps          Don't print compiler warnings from dependencies.\n                               Stylesheets imported through load paths count as dependencies.\n    --[no-]verbose             Print all deprecation warnings even when they're repetitive.\n    --fatal-deprecation        Deprecations to treat as errors. You may also pass a Sass\n                               version to include any behavior deprecated in or before it,\n                               or -{deprecation} to exclude a deprecation that would be included\n                               by version. See https://sass-lang.com/documentation/breaking-changes\n                               for a complete list.\n    --silence-deprecation      Deprecations to ignore.\n    --future-deprecation       Opt in to a deprecation early.\n\n━━━ Other ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n-w, --watch                    Watch stylesheets and recompile when they change.\n    --[no-]poll                Manually check for changes rather than using a native watcher.\n                               Only valid with --watch.\n    --[no-]stop-on-error       Don't compile more files once an error is encountered.\n-i, --interactive              Run an interactive SassScript shell.\n-c, --[no-]color               Whether to use terminal colors for messages.\n    --[no-]unicode             Whether to use Unicode characters for messages.\n    --[no-]trace               Print full Dart stack traces for exceptions.\n-h, --help                     Print this usage information.\n    --version                  Print the version of Dart Sass.\n",
+  "stderr": "",
+  "files": {}
+ },
+ "--stdin": {
+  "exit": 0,
+  "stdout": "a {\n  b: 2;\n}\n",
+  "stderr": "",
+  "files": {}
+ },
+ "--stdin with an output": {
+  "exit": 0,
+  "stdout": "",
+  "stderr": "",
+  "files": {
+   "out.css": "a {\n  b: 2;\n}\n\n/*# sourceMappingURL=out.css.map */\n",
+   "out.css.map": "{\"version\":3,\"sourceRoot\":\"\",\"sources\":[\"data:;charset=utf-8,a%20%7B%20b:%201%20+%201;%20%7D%0A\"],\"names\":[],\"mappings\":\"AAAA;EAAI\",\"file\":\"out.css\"}"
+  }
+ },
+ "--stdin with an error": {
+  "exit": 65,
+  "stdout": "",
+  "stderr": "Error: expected end of rule.\n  ╷\n1 │ a {\n  │    ^\n  ╵\n  - 1:4  root stylesheet\n",
+  "files": {}
+ },
+ "--stdin with a load": {
+  "exit": 0,
+  "stdout": "a {\n  b: #abcdef;\n}\n",
+  "stderr": "DEPRECATION WARNING [fs-importer-cwd]: Using the current working directory as an implicit load path is deprecated. Either add it as an explicit load path or importer, or load this stylesheet from a different URL.\n\n  ╷\n1 │ @use \"src/part\";\n  │ ^^^^^^^^^^^^^^^\n  ╵\n    - 1:1  @use\n    - 1:1  root stylesheet\n\n",
+  "files": {}
+ },
+ "--stdin with two files": {
+  "exit": 64,
+  "stdout": "Only one argument is allowed with --stdin.\n\nUsage: sass <input.scss> [output.css]\n       sass <input.scss>:<output.css> <input/>:<output/> <dir/>\n\n━━━ Input and Output ━━━━━━━━━━━━━━━━━━━\n    --[no-]stdin               Read the stylesheet from stdin.\n    --[no-]indented            Use the indented syntax for input from stdin.\n-I, --load-path=<PATH>         A path to use when resolving imports.\n                               May be passed multiple times.\n-p, --pkg-importer=<TYPE>      Built-in importer(s) to use for pkg: URLs.\n\n          [node]               Load files like Node.js package resolution.\n\n-s, --style=<NAME>             Output style.\n                               [expanded (default), compressed]\n    --[no-]charset             Emit a @charset or BOM for CSS with non-ASCII characters.\n                               (defaults to on)\n    --[no-]error-css           When an error occurs, emit a stylesheet describing it.\n                               Defaults to true when compiling to a file.\n    --update                   Only compile out-of-date stylesheets.\n\n━━━ Source Maps ━━━━━━━━━━━━━━━━━━━━━━━━\n    --[no-]source-map          Whether to generate source maps.\n                               (defaults to on)\n    --source-map-urls          How to link from source maps to source files.\n                               [relative (default), absolute]\n    --[no-]embed-sources       Embed source file contents in source maps.\n    --[no-]embed-source-map    Embed source map contents in CSS.\n\n━━━ Warnings ━━━━━━━━━━━━━━━━━━━━━━━━━━━\n-q, --[no-]quiet               Don't print warnings.\n    --[no-]quiet-deps          Don't print compiler warnings from dependencies.\n                               Stylesheets imported through load paths count as dependencies.\n    --[no-]verbose             Print all deprecation warnings even when they're repetitive.\n    --fatal-deprecation        Deprecations to treat as errors. You may also pass a Sass\n                               version to include any behavior deprecated in or before it,\n                               or -{deprecation} to exclude a deprecation that would be included\n                               by version. See https://sass-lang.com/documentation/breaking-changes\n                               for a complete list.\n    --silence-deprecation      Deprecations to ignore.\n    --future-deprecation       Opt in to a deprecation early.\n\n━━━ Other ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n-w, --watch                    Watch stylesheets and recompile when they change.\n    --[no-]poll                Manually check for changes rather than using a native watcher.\n                               Only valid with --watch.\n    --[no-]stop-on-error       Don't compile more files once an error is encountered.\n-i, --interactive              Run an interactive SassScript shell.\n-c, --[no-]color               Whether to use terminal colors for messages.\n    --[no-]unicode             Whether to use Unicode characters for messages.\n    --[no-]trace               Print full Dart stack traces for exceptions.\n-h, --help                     Print this usage information.\n    --version                  Print the version of Dart Sass.\n",
+  "stderr": "",
+  "files": {}
+ },
+ "--no-stdin": {
+  "exit": 0,
+  "stdout": ".a {\n  color: #abcdef;\n}\n.b .a {\n  margin: 3px;\n}\n",
+  "stderr": "",
+  "files": {}
+ },
+ "--indented": {
+  "exit": 0,
+  "stdout": "a {\n  b: c;\n}\n",
+  "stderr": "",
+  "files": {}
+ },
+ "--no-indented": {
+  "exit": 0,
+  "stdout": "a {\n  b: 2;\n}\n",
+  "stderr": "",
+  "files": {}
+ },
+ "--indented with a file": {
+  "exit": 65,
+  "stdout": "",
+  "stderr": "Error: Expected newline.\n  ╷\n3 │ .a {\n  │    ^\n  ╵\n  src/a.scss 3:4  root stylesheet\n",
+  "files": {}
+ },
+ "--load-path": {
+  "exit": 0,
+  "stdout": ".dep {\n  width: 5px;\n}\n",
+  "stderr": "DEPRECATION WARNING [slash-div]: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.\n\nRecommendation: math.div(10px, 2) or calc(10px / 2)\n\nMore info and automated migrator: https://sass-lang.com/d/slash-div\n\n  ╷\n1 │ .dep { width: (10px / 2); }\n  │                ^^^^^^^^\n  ╵\n    lib/_dep.scss 1:16      @use\n    other/usesdep.scss 1:1  root stylesheet\n\n",
+  "files": {}
+ },
+ "-I": {
+  "exit": 0,
+  "stdout": ".dep {\n  width: 5px;\n}\n",
+  "stderr": "DEPRECATION WARNING [slash-div]: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.\n\nRecommendation: math.div(10px, 2) or calc(10px / 2)\n\nMore info and automated migrator: https://sass-lang.com/d/slash-div\n\n  ╷\n1 │ .dep { width: (10px / 2); }\n  │                ^^^^^^^^\n  ╵\n    lib/_dep.scss 1:16      @use\n    other/usesdep.scss 1:1  root stylesheet\n\n",
+  "files": {}
+ },
+ "a file that is not found": {
+  "exit": 65,
+  "stdout": "",
+  "stderr": "Error: Can't find stylesheet to import.\n  ╷\n1 │ @use \"dep\";\n  │ ^^^^^^^^^^\n  ╵\n  other/usesdep.scss 1:1  root stylesheet\n",
+  "files": {}
+ },
+ "SASS_PATH": {
+  "exit": 0,
+  "stdout": ".dep {\n  width: 5px;\n}\n",
+  "stderr": "DEPRECATION WARNING [slash-div]: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.\n\nRecommendation: math.div(10px, 2) or calc(10px / 2)\n\nMore info and automated migrator: https://sass-lang.com/d/slash-div\n\n  ╷\n1 │ .dep { width: (10px / 2); }\n  │                ^^^^^^^^\n  ╵\n    lib/_dep.scss 1:16      @use\n    other/usesdep.scss 1:1  root stylesheet\n\n",
+  "files": {}
+ },
+ "--pkg-importer": {
+  "exit": 0,
+  "stdout": ".theme {\n  x: y;\n}\n",
+  "stderr": "",
+  "files": {}
+ },
+ "-p": {
+  "exit": 0,
+  "stdout": ".theme {\n  x: y;\n}\n",
+  "stderr": "",
+  "files": {}
+ },
+ "pkg: without --pkg-importer": {
+  "exit": 65,
+  "stdout": "",
+  "stderr": "Error: Can't find stylesheet to import.\n  ╷\n1 │ @use \"pkg:theme\";\n  │ ^^^^^^^^^^^^^^^^\n  ╵\n  other/pkg.scss 1:1  root stylesheet\n",
+  "files": {}
+ },
+ "--style=compressed": {
+  "exit": 0,
+  "stdout": ".a{color:#abcdef}.b .a{margin:3px}\n",
+  "stderr": "",
+  "files": {}
+ },
+ "-s": {
+  "exit": 0,
+  "stdout": "",
+  "stderr": "",
+  "files": {
+   "a.css": ".a{color:#abcdef}.b .a{margin:3px}/*# sourceMappingURL=a.css.map */\n",
+   "a.css.map": "{\"version\":3,\"sourceRoot\":\"\",\"sources\":[\"src/a.scss\",\"src/_part.scss\"],\"names\":[],\"mappings\":\"AAEA,GACE,MCHM,QDIN\",\"file\":\"a.css\"}"
+  }
+ },
+ "--style=expanded": {
+  "exit": 0,
+  "stdout": ".a {\n  color: #abcdef;\n}\n.b .a {\n  margin: 3px;\n}\n",
+  "stderr": "",
+  "files": {}
+ },
+ "--charset": {
+  "exit": 0,
+  "stdout": "@charset \"UTF-8\";\n.ü {\n  content: \"ä\";\n}\n",
+  "stderr": "",
+  "files": {}
+ },
+ "--charset compressed": {
+  "exit": 0,
+  "stdout": "",
+  "stderr": "",
+  "files": {
+   "u.css": "﻿.ü{content:\"ä\"}/*# sourceMappingURL=u.css.map */\n",
+   "u.css.map": "{\"version\":3,\"sourceRoot\":\"\",\"sources\":[\"other/umlaut.scss\"],\"names\":[],\"mappings\":\"CAAA\",\"file\":\"u.css\"}"
+  }
+ },
+ "--no-charset": {
+  "exit": 0,
+  "stdout": ".ü {\n  content: \"ä\";\n}\n",
+  "stderr": "",
+  "files": {}
+ },
+ "--error-css to stdout": {
+  "exit": 65,
+  "stdout": "/* Error: Undefined variable.\n *   ,\n * 2 | .bad { color: $missing; }\n *   |               ^^^^^^^^\n *   '\n *   other/bad.scss 2:15  root stylesheet */\n\nbody::before {\n  font-family: \"Source Code Pro\", \"SF Mono\", Monaco, Inconsolata, \"Fira Mono\",\n      \"Droid Sans Mono\", monospace, monospace;\n  white-space: pre;\n  display: block;\n  padding: 1em;\n  margin-bottom: 1em;\n  border-bottom: 2px solid black;\n  content: \"Error: Undefined variable.\\a   \\2577 \\a 2 \\2502  .bad { color: $missing; }\\a   \\2502                ^^^^^^^^\\a   \\2575 \\a   other/bad.scss 2:15  root stylesheet\";\n}\n",
+  "stderr": "Error: Undefined variable.\n  ╷\n2 │ .bad { color: $missing; }\n  │               ^^^^^^^^\n  ╵\n  other/bad.scss 2:15  root stylesheet\n",
+  "files": {}
+ },
+ "--error-css to a file": {
+  "exit": 65,
+  "stdout": "",
+  "stderr": "Error: Undefined variable.\n  ╷\n2 │ .bad { color: $missing; }\n  │               ^^^^^^^^\n  ╵\n  other/bad.scss 2:15  root stylesheet\n",
+  "files": {
+   "bad.css": "/* Error: Undefined variable.\n *   ,\n * 2 | .bad { color: $missing; }\n *   |               ^^^^^^^^\n *   '\n *   other/bad.scss 2:15  root stylesheet */\n\nbody::before {\n  font-family: \"Source Code Pro\", \"SF Mono\", Monaco, Inconsolata, \"Fira Mono\",\n      \"Droid Sans Mono\", monospace, monospace;\n  white-space: pre;\n  display: block;\n  padding: 1em;\n  margin-bottom: 1em;\n  border-bottom: 2px solid black;\n  content: \"Error: Undefined variable.\\a   \\2577 \\a 2 \\2502  .bad { color: $missing; }\\a   \\2502                ^^^^^^^^\\a   \\2575 \\a   other/bad.scss 2:15  root stylesheet\";\n}\n"
+  }
+ },
+ "--no-error-css": {
+  "exit": 65,
+  "stdout": "",
+  "stderr": "Error: Undefined variable.\n  ╷\n2 │ .bad { color: $missing; }\n  │               ^^^^^^^^\n  ╵\n  other/bad.scss 2:15  root stylesheet\n",
+  "files": {}
+ },
+ "--no-error-css with an old output": {
+  "exit": 65,
+  "stdout": "",
+  "stderr": "Error: Undefined variable.\n  ╷\n2 │ .bad { color: $missing; }\n  │               ^^^^^^^^\n  ╵\n  other/bad.scss 2:15  root stylesheet\n",
+  "files": {
+   "bad.css": null
+  }
+ },
+ "--update": {
+  "exit": 0,
+  "stdout": "[TIME] Compiled src/a.scss to out/a.css.\n[TIME] Compiled src/b.sass to out/b.css.\n[TIME] Compiled src/plain.css to out/plain.css.\n[TIME] Compiled src/sub/c.scss to out/sub/c.css.\n",
+  "stderr": "",
+  "files": {
+   "out/a.css": ".a {\n  color: #abcdef;\n}\n.b .a {\n  margin: 3px;\n}\n\n/*# sourceMappingURL=a.css.map */\n",
+   "out/a.css.map": "{\"version\":3,\"sourceRoot\":\"\",\"sources\":[\"../src/a.scss\",\"../src/_part.scss\"],\"names\":[],\"mappings\":\"AAEA;EACE,OCHM;;ADIN;EAAO\",\"file\":\"a.css\"}",
+   "out/b.css": ".b {\n  padding: 1px;\n}\n\n/*# sourceMappingURL=b.css.map */\n",
+   "out/b.css.map": "{\"version\":3,\"sourceRoot\":\"\",\"sources\":[\"../src/b.sass\"],\"names\":[],\"mappings\":\"AAAA;EACE\",\"file\":\"b.css\"}",
+   "out/plain.css": ".plain {\n  color: red;\n}\n\n/*# sourceMappingURL=plain.css.map */\n",
+   "out/plain.css.map": "{\"version\":3,\"sourceRoot\":\"\",\"sources\":[\"../src/plain.css\"],\"names\":[],\"mappings\":\"AAAA;EAAS\",\"file\":\"plain.css\"}",
+   "out/sub/c.css": ".c {\n  color: #abcdef;\n}\n\n/*# sourceMappingURL=c.css.map */\n",
+   "out/sub/c.css.map": "{\"version\":3,\"sourceRoot\":\"\",\"sources\":[\"../../src/sub/c.scss\",\"../../src/_part.scss\"],\"names\":[],\"mappings\":\"AACA;EAAK,OCDG\",\"file\":\"c.css\"}"
+  }
+ },
+ "--update, again": {
+  "exit": 0,
+  "stdout": "",
+  "stderr": "",
+  "files": {}
+ },
+ "--update after an edit of a partial": {
+  "exit": 0,
+  "stdout": "",
+  "stderr": "",
+  "files": {
+   "out/a.css": ".a {\n  color: #abcdef;\n}\n.b .a {\n  margin: 3px;\n}\n\n/*# sourceMappingURL=a.css.map */\n",
+   "out/a.css.map": "{\"version\":3,\"sourceRoot\":\"\",\"sources\":[\"../src/a.scss\",\"../src/_part.scss\"],\"names\":[],\"mappings\":\"AAEA;EACE,OCHM;;ADIN;EAAO\",\"file\":\"a.css\"}",
+   "out/b.css": ".b {\n  padding: 1px;\n}\n\n/*# sourceMappingURL=b.css.map */\n",
+   "out/b.css.map": "{\"version\":3,\"sourceRoot\":\"\",\"sources\":[\"../src/b.sass\"],\"names\":[],\"mappings\":\"AAAA;EACE\",\"file\":\"b.css\"}",
+   "out/plain.css": ".plain {\n  color: red;\n}\n\n/*# sourceMappingURL=plain.css.map */\n",
+   "out/plain.css.map": "{\"version\":3,\"sourceRoot\":\"\",\"sources\":[\"../src/plain.css\"],\"names\":[],\"mappings\":\"AAAA;EAAS\",\"file\":\"plain.css\"}",
+   "out/sub/c.css": ".c {\n  color: #abcdef;\n}\n\n/*# sourceMappingURL=c.css.map */\n",
+   "out/sub/c.css.map": "{\"version\":3,\"sourceRoot\":\"\",\"sources\":[\"../../src/sub/c.scss\",\"../../src/_part.scss\"],\"names\":[],\"mappings\":\"AACA;EAAK,OCDG\",\"file\":\"c.css\"}"
+  }
+ },
+ "--update after an edit of a partial, again": {
+  "exit": 0,
+  "stdout": "[TIME] Compiled src/a.scss to out/a.css.\n[TIME] Compiled src/sub/c.scss to out/sub/c.css.\n",
+  "stderr": "",
+  "files": {
+   "out/a.css": ".a {\n  color: red;\n}\n.b .a {\n  margin: 3px;\n}\n\n/*# sourceMappingURL=a.css.map */\n",
+   "out/sub/c.css": ".c {\n  color: red;\n}\n\n/*# sourceMappingURL=c.css.map */\n"
+  }
+ },
+ "--update to stdout": {
+  "exit": 64,
+  "stdout": "--update is not allowed when printing to stdout.\n\nUsage: sass <input.scss> [output.css]\n       sass <input.scss>:<output.css> <input/>:<output/> <dir/>\n\n━━━ Input and Output ━━━━━━━━━━━━━━━━━━━\n    --[no-]stdin               Read the stylesheet from stdin.\n    --[no-]indented            Use the indented syntax for input from stdin.\n-I, --load-path=<PATH>         A path to use when resolving imports.\n                               May be passed multiple times.\n-p, --pkg-importer=<TYPE>      Built-in importer(s) to use for pkg: URLs.\n\n          [node]               Load files like Node.js package resolution.\n\n-s, --style=<NAME>             Output style.\n                               [expanded (default), compressed]\n    --[no-]charset             Emit a @charset or BOM for CSS with non-ASCII characters.\n                               (defaults to on)\n    --[no-]error-css           When an error occurs, emit a stylesheet describing it.\n                               Defaults to true when compiling to a file.\n    --update                   Only compile out-of-date stylesheets.\n\n━━━ Source Maps ━━━━━━━━━━━━━━━━━━━━━━━━\n    --[no-]source-map          Whether to generate source maps.\n                               (defaults to on)\n    --source-map-urls          How to link from source maps to source files.\n                               [relative (default), absolute]\n    --[no-]embed-sources       Embed source file contents in source maps.\n    --[no-]embed-source-map    Embed source map contents in CSS.\n\n━━━ Warnings ━━━━━━━━━━━━━━━━━━━━━━━━━━━\n-q, --[no-]quiet               Don't print warnings.\n    --[no-]quiet-deps          Don't print compiler warnings from dependencies.\n                               Stylesheets imported through load paths count as dependencies.\n    --[no-]verbose             Print all deprecation warnings even when they're repetitive.\n    --fatal-deprecation        Deprecations to treat as errors. You may also pass a Sass\n                               version to include any behavior deprecated in or before it,\n                               or -{deprecation} to exclude a deprecation that would be included\n                               by version. See https://sass-lang.com/documentation/breaking-changes\n                               for a complete list.\n    --silence-deprecation      Deprecations to ignore.\n    --future-deprecation       Opt in to a deprecation early.\n\n━━━ Other ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n-w, --watch                    Watch stylesheets and recompile when they change.\n    --[no-]poll                Manually check for changes rather than using a native watcher.\n                               Only valid with --watch.\n    --[no-]stop-on-error       Don't compile more files once an error is encountered.\n-i, --interactive              Run an interactive SassScript shell.\n-c, --[no-]color               Whether to use terminal colors for messages.\n    --[no-]unicode             Whether to use Unicode characters for messages.\n    --[no-]trace               Print full Dart stack traces for exceptions.\n-h, --help                     Print this usage information.\n    --version                  Print the version of Dart Sass.\n",
+  "stderr": "",
+  "files": {}
+ },
+ "source map by default": {
+  "exit": 0,
+  "stdout": "",
+  "stderr": "",
+  "files": {
+   "out/a.css": ".a {\n  color: #abcdef;\n}\n.b .a {\n  margin: 3px;\n}\n\n/*# sourceMappingURL=a.css.map */\n",
+   "out/a.css.map": "{\"version\":3,\"sourceRoot\":\"\",\"sources\":[\"../src/a.scss\",\"../src/_part.scss\"],\"names\":[],\"mappings\":\"AAEA;EACE,OCHM;;ADIN;EAAO\",\"file\":\"a.css\"}"
+  }
+ },
+ "--source-map": {
+  "exit": 0,
+  "stdout": "",
+  "stderr": "",
+  "files": {
+   "a.css": ".a {\n  color: #abcdef;\n}\n.b .a {\n  margin: 3px;\n}\n\n/*# sourceMappingURL=a.css.map */\n",
+   "a.css.map": "{\"version\":3,\"sourceRoot\":\"\",\"sources\":[\"src/a.scss\",\"src/_part.scss\"],\"names\":[],\"mappings\":\"AAEA;EACE,OCHM;;ADIN;EAAO\",\"file\":\"a.css\"}"
+  }
+ },
+ "--source-map to stdout": {
+  "exit": 64,
+  "stdout": "When printing to stdout, --source-map requires --embed-source-map.\n\nUsage: sass <input.scss> [output.css]\n       sass <input.scss>:<output.css> <input/>:<output/> <dir/>\n\n━━━ Input and Output ━━━━━━━━━━━━━━━━━━━\n    --[no-]stdin               Read the stylesheet from stdin.\n    --[no-]indented            Use the indented syntax for input from stdin.\n-I, --load-path=<PATH>         A path to use when resolving imports.\n                               May be passed multiple times.\n-p, --pkg-importer=<TYPE>      Built-in importer(s) to use for pkg: URLs.\n\n          [node]               Load files like Node.js package resolution.\n\n-s, --style=<NAME>             Output style.\n                               [expanded (default), compressed]\n    --[no-]charset             Emit a @charset or BOM for CSS with non-ASCII characters.\n                               (defaults to on)\n    --[no-]error-css           When an error occurs, emit a stylesheet describing it.\n                               Defaults to true when compiling to a file.\n    --update                   Only compile out-of-date stylesheets.\n\n━━━ Source Maps ━━━━━━━━━━━━━━━━━━━━━━━━\n    --[no-]source-map          Whether to generate source maps.\n                               (defaults to on)\n    --source-map-urls          How to link from source maps to source files.\n                               [relative (default), absolute]\n    --[no-]embed-sources       Embed source file contents in source maps.\n    --[no-]embed-source-map    Embed source map contents in CSS.\n\n━━━ Warnings ━━━━━━━━━━━━━━━━━━━━━━━━━━━\n-q, --[no-]quiet               Don't print warnings.\n    --[no-]quiet-deps          Don't print compiler warnings from dependencies.\n                               Stylesheets imported through load paths count as dependencies.\n    --[no-]verbose             Print all deprecation warnings even when they're repetitive.\n    --fatal-deprecation        Deprecations to treat as errors. You may also pass a Sass\n                               version to include any behavior deprecated in or before it,\n                               or -{deprecation} to exclude a deprecation that would be included\n                               by version. See https://sass-lang.com/documentation/breaking-changes\n                               for a complete list.\n    --silence-deprecation      Deprecations to ignore.\n    --future-deprecation       Opt in to a deprecation early.\n\n━━━ Other ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n-w, --watch                    Watch stylesheets and recompile when they change.\n    --[no-]poll                Manually check for changes rather than using a native watcher.\n                               Only valid with --watch.\n    --[no-]stop-on-error       Don't compile more files once an error is encountered.\n-i, --interactive              Run an interactive SassScript shell.\n-c, --[no-]color               Whether to use terminal colors for messages.\n    --[no-]unicode             Whether to use Unicode characters for messages.\n    --[no-]trace               Print full Dart stack traces for exceptions.\n-h, --help                     Print this usage information.\n    --version                  Print the version of Dart Sass.\n",
+  "stderr": "",
+  "files": {}
+ },
+ "--no-source-map": {
+  "exit": 0,
+  "stdout": "",
+  "stderr": "",
+  "files": {
+   "a.css": ".a {\n  color: #abcdef;\n}\n.b .a {\n  margin: 3px;\n}\n"
+  }
+ },
+ "--source-map-urls=relative": {
+  "exit": 0,
+  "stdout": "",
+  "stderr": "",
+  "files": {
+   "out/a.css": ".a {\n  color: #abcdef;\n}\n.b .a {\n  margin: 3px;\n}\n\n/*# sourceMappingURL=a.css.map */\n",
+   "out/a.css.map": "{\"version\":3,\"sourceRoot\":\"\",\"sources\":[\"../src/a.scss\",\"../src/_part.scss\"],\"names\":[],\"mappings\":\"AAEA;EACE,OCHM;;ADIN;EAAO\",\"file\":\"a.css\"}"
+  }
+ },
+ "--source-map-urls=absolute": {
+  "exit": 0,
+  "stdout": "",
+  "stderr": "",
+  "files": {
+   "out/a.css": ".a {\n  color: #abcdef;\n}\n.b .a {\n  margin: 3px;\n}\n\n/*# sourceMappingURL=a.css.map */\n",
+   "out/a.css.map": "{\"version\":3,\"sourceRoot\":\"\",\"sources\":[\"file://DIR/src/a.scss\",\"file://DIR/src/_part.scss\"],\"names\":[],\"mappings\":\"AAEA;EACE,OCHM;;ADIN;EAAO\",\"file\":\"a.css\"}"
+  }
+ },
+ "--embed-sources": {
+  "exit": 0,
+  "stdout": "",
+  "stderr": "",
+  "files": {
+   "a.css": ".a {\n  color: #abcdef;\n}\n.b .a {\n  margin: 3px;\n}\n\n/*# sourceMappingURL=a.css.map */\n",
+   "a.css.map": "{\"version\":3,\"sourceRoot\":\"\",\"sources\":[\"src/a.scss\",\"src/_part.scss\"],\"names\":[],\"mappings\":\"AAEA;EACE,OCHM;;ADIN;EAAO\",\"file\":\"a.css\",\"sourcesContent\":[\"@use \\\"part\\\";\\n\\n.a {\\n  color: part.$color;\\n  .b & { margin: 1px + 2px; }\\n}\\n\",\"$color: #abcdef;\\n\"]}"
+  }
+ },
+ "--no-embed-sources": {
+  "exit": 0,
+  "stdout": "",
+  "stderr": "",
+  "files": {
+   "a.css": ".a {\n  color: #abcdef;\n}\n.b .a {\n  margin: 3px;\n}\n\n/*# sourceMappingURL=a.css.map */\n",
+   "a.css.map": "{\"version\":3,\"sourceRoot\":\"\",\"sources\":[\"src/a.scss\",\"src/_part.scss\"],\"names\":[],\"mappings\":\"AAEA;EACE,OCHM;;ADIN;EAAO\",\"file\":\"a.css\"}"
+  }
+ },
+ "--embed-source-map": {
+  "exit": 0,
+  "stdout": "",
+  "stderr": "",
+  "files": {
+   "a.css": ".a {\n  color: #abcdef;\n}\n.b .a {\n  margin: 3px;\n}\n\n/*# sourceMappingURL=data:application/json;charset=utf-8,%7B%22version%22:3,%22sourceRoot%22:%22%22,%22sources%22:%5B%22src/a.scss%22,%22src/_part.scss%22%5D,%22names%22:%5B%5D,%22mappings%22:%22AAEA;EACE,OCHM;;ADIN;EAAO%22,%22file%22:%22a.css%22%7D */\n"
+  }
+ },
+ "--embed-source-map to stdout": {
+  "exit": 0,
+  "stdout": ".a {\n  color: #abcdef;\n}\n.b .a {\n  margin: 3px;\n}\n\n/*# sourceMappingURL=data:application/json;charset=utf-8,%7B%22version%22:3,%22sourceRoot%22:%22%22,%22sources%22:%5B%22file://DIR/src/a.scss%22,%22file://DIR/src/_part.scss%22%5D,%22names%22:%5B%5D,%22mappings%22:%22AAEA;EACE,OCHM;;ADIN;EAAO%22%7D */\n",
+  "stderr": "",
+  "files": {}
+ },
+ "--embed-source-map and --embed-sources": {
+  "exit": 0,
+  "stdout": "",
+  "stderr": "",
+  "files": {
+   "out/a.css": ".a {\n  color: #abcdef;\n}\n.b .a {\n  margin: 3px;\n}\n\n/*# sourceMappingURL=data:application/json;charset=utf-8,%7B%22version%22:3,%22sourceRoot%22:%22%22,%22sources%22:%5B%22../src/a.scss%22,%22../src/_part.scss%22%5D,%22names%22:%5B%5D,%22mappings%22:%22AAEA;EACE,OCHM;;ADIN;EAAO%22,%22file%22:%22a.css%22,%22sourcesContent%22:%5B%22@use%20%5C%22part%5C%22;%5Cn%5Cn.a%20%7B%5Cn%20%20color:%20part.$color;%5Cn%20%20.b%20&%20%7B%20margin:%201px%20+%202px;%20%7D%5Cn%7D%5Cn%22,%22$color:%20%23abcdef;%5Cn%22%5D%7D */\n"
+  }
+ },
+ "--no-embed-source-map": {
+  "exit": 0,
+  "stdout": "",
+  "stderr": "",
+  "files": {
+   "a.css": ".a {\n  color: #abcdef;\n}\n.b .a {\n  margin: 3px;\n}\n\n/*# sourceMappingURL=a.css.map */\n",
+   "a.css.map": "{\"version\":3,\"sourceRoot\":\"\",\"sources\":[\"src/a.scss\",\"src/_part.scss\"],\"names\":[],\"mappings\":\"AAEA;EACE,OCHM;;ADIN;EAAO\",\"file\":\"a.css\"}"
+  }
+ },
+ "--no-source-map with --embed-sources": {
+  "exit": 64,
+  "stdout": "--embed-sources isn't allowed with --no-source-map.\n\nUsage: sass <input.scss> [output.css]\n       sass <input.scss>:<output.css> <input/>:<output/> <dir/>\n\n━━━ Input and Output ━━━━━━━━━━━━━━━━━━━\n    --[no-]stdin               Read the stylesheet from stdin.\n    --[no-]indented            Use the indented syntax for input from stdin.\n-I, --load-path=<PATH>         A path to use when resolving imports.\n                               May be passed multiple times.\n-p, --pkg-importer=<TYPE>      Built-in importer(s) to use for pkg: URLs.\n\n          [node]               Load files like Node.js package resolution.\n\n-s, --style=<NAME>             Output style.\n                               [expanded (default), compressed]\n    --[no-]charset             Emit a @charset or BOM for CSS with non-ASCII characters.\n                               (defaults to on)\n    --[no-]error-css           When an error occurs, emit a stylesheet describing it.\n                               Defaults to true when compiling to a file.\n    --update                   Only compile out-of-date stylesheets.\n\n━━━ Source Maps ━━━━━━━━━━━━━━━━━━━━━━━━\n    --[no-]source-map          Whether to generate source maps.\n                               (defaults to on)\n    --source-map-urls          How to link from source maps to source files.\n                               [relative (default), absolute]\n    --[no-]embed-sources       Embed source file contents in source maps.\n    --[no-]embed-source-map    Embed source map contents in CSS.\n\n━━━ Warnings ━━━━━━━━━━━━━━━━━━━━━━━━━━━\n-q, --[no-]quiet               Don't print warnings.\n    --[no-]quiet-deps          Don't print compiler warnings from dependencies.\n                               Stylesheets imported through load paths count as dependencies.\n    --[no-]verbose             Print all deprecation warnings even when they're repetitive.\n    --fatal-deprecation        Deprecations to treat as errors. You may also pass a Sass\n                               version to include any behavior deprecated in or before it,\n                               or -{deprecation} to exclude a deprecation that would be included\n                               by version. See https://sass-lang.com/documentation/breaking-changes\n                               for a complete list.\n    --silence-deprecation      Deprecations to ignore.\n    --future-deprecation       Opt in to a deprecation early.\n\n━━━ Other ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n-w, --watch                    Watch stylesheets and recompile when they change.\n    --[no-]poll                Manually check for changes rather than using a native watcher.\n                               Only valid with --watch.\n    --[no-]stop-on-error       Don't compile more files once an error is encountered.\n-i, --interactive              Run an interactive SassScript shell.\n-c, --[no-]color               Whether to use terminal colors for messages.\n    --[no-]unicode             Whether to use Unicode characters for messages.\n    --[no-]trace               Print full Dart stack traces for exceptions.\n-h, --help                     Print this usage information.\n    --version                  Print the version of Dart Sass.\n",
+  "stderr": "",
+  "files": {}
+ },
+ "source map compressed": {
+  "exit": 0,
+  "stdout": "",
+  "stderr": "",
+  "files": {
+   "a.css": ".a{color:#abcdef}.b .a{margin:3px}/*# sourceMappingURL=a.css.map */\n",
+   "a.css.map": "{\"version\":3,\"sourceRoot\":\"\",\"sources\":[\"src/a.scss\",\"src/_part.scss\"],\"names\":[],\"mappings\":\"AAEA,GACE,MCHM,QDIN\",\"file\":\"a.css\"}"
+  }
+ },
+ "source map of stdin": {
+  "exit": 0,
+  "stdout": "a {\n  b: 2;\n}\n\n/*# sourceMappingURL=data:application/json;charset=utf-8,%7B%22version%22:3,%22sourceRoot%22:%22%22,%22sources%22:%5B%22data:;charset=utf-8,a%2520%257B%2520b:%25201%2520+%25201;%2520%257D%250A%22%5D,%22names%22:%5B%5D,%22mappings%22:%22AAAA;EAAI%22%7D */\n",
+  "stderr": "",
+  "files": {}
+ },
+ "@warn and @debug": {
+  "exit": 0,
+  "stdout": ".w {\n  width: 1px;\n}\n",
+  "stderr": "WARNING: look\n    other/warn.scss 1:1  root stylesheet\n\nother/warn.scss:2 DEBUG: here\nWARNING: in a mixin\n    other/warn.scss 3:12  m()\n    other/warn.scss 4:6   root stylesheet\n\n",
+  "files": {}
+ },
+ "--quiet": {
+  "exit": 0,
+  "stdout": ".w {\n  width: 1px;\n}\n",
+  "stderr": "",
+  "files": {}
+ },
+ "-q": {
+  "exit": 0,
+  "stdout": ".dep {\n  width: 5px;\n}\n\n.o {\n  color: #ff3333;\n}\n",
+  "stderr": "",
+  "files": {}
+ },
+ "--no-quiet": {
+  "exit": 0,
+  "stdout": ".w {\n  width: 1px;\n}\n",
+  "stderr": "WARNING: look\n    other/warn.scss 1:1  root stylesheet\n\nother/warn.scss:2 DEBUG: here\nWARNING: in a mixin\n    other/warn.scss 3:12  m()\n    other/warn.scss 4:6   root stylesheet\n\n",
+  "files": {}
+ },
+ "deprecations": {
+  "exit": 0,
+  "stdout": ".dep {\n  width: 5px;\n}\n\n.o {\n  color: #ff3333;\n}\n",
+  "stderr": "DEPRECATION WARNING [import]: Sass @import rules are deprecated and will be removed in Dart Sass 3.0.0.\n\nMore info and automated migrator: https://sass-lang.com/d/import\n\n  ╷\n1 │ @import \"dep\";\n  │         ^^^^^\n  ╵\n    other/old.scss 1:9  root stylesheet\n\nDEPRECATION WARNING [slash-div]: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.\n\nRecommendation: math.div(10px, 2) or calc(10px / 2)\n\nMore info and automated migrator: https://sass-lang.com/d/slash-div\n\n  ╷\n1 │ .dep { width: (10px / 2); }\n  │                ^^^^^^^^\n  ╵\n    lib/_dep.scss 1:16  @import\n    other/old.scss 1:9  root stylesheet\n\nDEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.\nUse color.adjust instead.\n\nMore info and automated migrator: https://sass-lang.com/d/import\n\n  ╷\n2 │ .o { color: lighten(red, 10%); }\n  │             ^^^^^^^^^^^^^^^^^\n  ╵\n    other/old.scss 2:13  root stylesheet\n\nDEPRECATION WARNING [color-functions]: lighten() is deprecated. Suggestions:\n\ncolor.scale($color, $lightness: 20%)\ncolor.adjust($color, $lightness: 10%)\n\nMore info: https://sass-lang.com/d/color-functions\n\n  ╷\n2 │ .o { color: lighten(red, 10%); }\n  │             ^^^^^^^^^^^^^^^^^\n  ╵\n    other/old.scss 2:13  root stylesheet\n\n",
+  "files": {}
+ },
+ "--quiet-deps": {
+  "exit": 0,
+  "stdout": ".dep {\n  width: 5px;\n}\n\n.o {\n  color: #ff3333;\n}\n",
+  "stderr": "DEPRECATION WARNING [import]: Sass @import rules are deprecated and will be removed in Dart Sass 3.0.0.\n\nMore info and automated migrator: https://sass-lang.com/d/import\n\n  ╷\n1 │ @import \"dep\";\n  │         ^^^^^\n  ╵\n    other/old.scss 1:9  root stylesheet\n\nDEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.\nUse color.adjust instead.\n\nMore info and automated migrator: https://sass-lang.com/d/import\n\n  ╷\n2 │ .o { color: lighten(red, 10%); }\n  │             ^^^^^^^^^^^^^^^^^\n  ╵\n    other/old.scss 2:13  root stylesheet\n\nDEPRECATION WARNING [color-functions]: lighten() is deprecated. Suggestions:\n\ncolor.scale($color, $lightness: 20%)\ncolor.adjust($color, $lightness: 10%)\n\nMore info: https://sass-lang.com/d/color-functions\n\n  ╷\n2 │ .o { color: lighten(red, 10%); }\n  │             ^^^^^^^^^^^^^^^^^\n  ╵\n    other/old.scss 2:13  root stylesheet\n\n",
+  "files": {}
+ },
+ "--no-quiet-deps": {
+  "exit": 0,
+  "stdout": ".dep {\n  width: 5px;\n}\n\n.o {\n  color: #ff3333;\n}\n",
+  "stderr": "DEPRECATION WARNING [import]: Sass @import rules are deprecated and will be removed in Dart Sass 3.0.0.\n\nMore info and automated migrator: https://sass-lang.com/d/import\n\n  ╷\n1 │ @import \"dep\";\n  │         ^^^^^\n  ╵\n    other/old.scss 1:9  root stylesheet\n\nDEPRECATION WARNING [slash-div]: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.\n\nRecommendation: math.div(10px, 2) or calc(10px / 2)\n\nMore info and automated migrator: https://sass-lang.com/d/slash-div\n\n  ╷\n1 │ .dep { width: (10px / 2); }\n  │                ^^^^^^^^\n  ╵\n    lib/_dep.scss 1:16  @import\n    other/old.scss 1:9  root stylesheet\n\nDEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.\nUse color.adjust instead.\n\nMore info and automated migrator: https://sass-lang.com/d/import\n\n  ╷\n2 │ .o { color: lighten(red, 10%); }\n  │             ^^^^^^^^^^^^^^^^^\n  ╵\n    other/old.scss 2:13  root stylesheet\n\nDEPRECATION WARNING [color-functions]: lighten() is deprecated. Suggestions:\n\ncolor.scale($color, $lightness: 20%)\ncolor.adjust($color, $lightness: 10%)\n\nMore info: https://sass-lang.com/d/color-functions\n\n  ╷\n2 │ .o { color: lighten(red, 10%); }\n  │             ^^^^^^^^^^^^^^^^^\n  ╵\n    other/old.scss 2:13  root stylesheet\n\n",
+  "files": {}
+ },
+ "repeated deprecations": {
+  "exit": 0,
+  "stdout": "",
+  "stderr": "DEPRECATION WARNING [slash-div]: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.\n\nRecommendation: math.div(0px, 2) or calc(0px / 2)\n\nMore info and automated migrator: https://sass-lang.com/d/slash-div\n\n  ╷\n1 │ .r0 { width: (0px / 2); }\n  │               ^^^^^^^\n  ╵\n    other/many.scss 1:15  root stylesheet\n\nDEPRECATION WARNING [slash-div]: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.\n\nRecommendation: math.div(1px, 2) or calc(1px / 2)\n\nMore info and automated migrator: https://sass-lang.com/d/slash-div\n\n  ╷\n2 │ .r1 { width: (1px / 2); }\n  │               ^^^^^^^\n  ╵\n    other/many.scss 2:15  root stylesheet\n\nDEPRECATION WARNING [slash-div]: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.\n\nRecommendation: math.div(2px, 2) or calc(2px / 2)\n\nMore info and automated migrator: https://sass-lang.com/d/slash-div\n\n  ╷\n3 │ .r2 { width: (2px / 2); }\n  │               ^^^^^^^\n  ╵\n    other/many.scss 3:15  root stylesheet\n\nDEPRECATION WARNING [slash-div]: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.\n\nRecommendation: math.div(3px, 2) or calc(3px / 2)\n\nMore info and automated migrator: https://sass-lang.com/d/slash-div\n\n  ╷\n4 │ .r3 { width: (3px / 2); }\n  │               ^^^^^^^\n  ╵\n    other/many.scss 4:15  root stylesheet\n\nDEPRECATION WARNING [slash-div]: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.\n\nRecommendation: math.div(4px, 2) or calc(4px / 2)\n\nMore info and automated migrator: https://sass-lang.com/d/slash-div\n\n  ╷\n5 │ .r4 { width: (4px / 2); }\n  │               ^^^^^^^\n  ╵\n    other/many.scss 5:15  root stylesheet\n\nWARNING: 2 repetitive deprecation warnings omitted.\nRun in verbose mode to see all warnings.\n\n",
+  "files": {
+   "m.css": ".r0 {\n  width: 0px;\n}\n\n.r1 {\n  width: 0.5px;\n}\n\n.r2 {\n  width: 1px;\n}\n\n.r3 {\n  width: 1.5px;\n}\n\n.r4 {\n  width: 2px;\n}\n\n.r5 {\n  width: 2.5px;\n}\n\n.r6 {\n  width: 3px;\n}\n\n/*# sourceMappingURL=m.css.map */\n",
+   "m.css.map": "{\"version\":3,\"sourceRoot\":\"\",\"sources\":[\"other/many.scss\"],\"names\":[],\"mappings\":\"AAAA;EAAM;;;AACN;EAAM;;;AACN;EAAM;;;AACN;EAAM;;;AACN;EAAM;;;AACN;EAAM;;;AACN;EAAM\",\"file\":\"m.css\"}"
+  }
+ },
+ "--verbose": {
+  "exit": 0,
+  "stdout": "",
+  "stderr": "DEPRECATION WARNING [slash-div]: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.\n\nRecommendation: math.div(0px, 2) or calc(0px / 2)\n\nMore info and automated migrator: https://sass-lang.com/d/slash-div\n\n  ╷\n1 │ .r0 { width: (0px / 2); }\n  │               ^^^^^^^\n  ╵\n    other/many.scss 1:15  root stylesheet\n\nDEPRECATION WARNING [slash-div]: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.\n\nRecommendation: math.div(1px, 2) or calc(1px / 2)\n\nMore info and automated migrator: https://sass-lang.com/d/slash-div\n\n  ╷\n2 │ .r1 { width: (1px / 2); }\n  │               ^^^^^^^\n  ╵\n    other/many.scss 2:15  root stylesheet\n\nDEPRECATION WARNING [slash-div]: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.\n\nRecommendation: math.div(2px, 2) or calc(2px / 2)\n\nMore info and automated migrator: https://sass-lang.com/d/slash-div\n\n  ╷\n3 │ .r2 { width: (2px / 2); }\n  │               ^^^^^^^\n  ╵\n    other/many.scss 3:15  root stylesheet\n\nDEPRECATION WARNING [slash-div]: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.\n\nRecommendation: math.div(3px, 2) or calc(3px / 2)\n\nMore info and automated migrator: https://sass-lang.com/d/slash-div\n\n  ╷\n4 │ .r3 { width: (3px / 2); }\n  │               ^^^^^^^\n  ╵\n    other/many.scss 4:15  root stylesheet\n\nDEPRECATION WARNING [slash-div]: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.\n\nRecommendation: math.div(4px, 2) or calc(4px / 2)\n\nMore info and automated migrator: https://sass-lang.com/d/slash-div\n\n  ╷\n5 │ .r4 { width: (4px / 2); }\n  │               ^^^^^^^\n  ╵\n    other/many.scss 5:15  root stylesheet\n\nDEPRECATION WARNING [slash-div]: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.\n\nRecommendation: math.div(5px, 2) or calc(5px / 2)\n\nMore info and automated migrator: https://sass-lang.com/d/slash-div\n\n  ╷\n6 │ .r5 { width: (5px / 2); }\n  │               ^^^^^^^\n  ╵\n    other/many.scss 6:15  root stylesheet\n\nDEPRECATION WARNING [slash-div]: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.\n\nRecommendation: math.div(6px, 2) or calc(6px / 2)\n\nMore info and automated migrator: https://sass-lang.com/d/slash-div\n\n  ╷\n7 │ .r6 { width: (6px / 2); }\n  │               ^^^^^^^\n  ╵\n    other/many.scss 7:15  root stylesheet\n\n",
+  "files": {
+   "m.css": ".r0 {\n  width: 0px;\n}\n\n.r1 {\n  width: 0.5px;\n}\n\n.r2 {\n  width: 1px;\n}\n\n.r3 {\n  width: 1.5px;\n}\n\n.r4 {\n  width: 2px;\n}\n\n.r5 {\n  width: 2.5px;\n}\n\n.r6 {\n  width: 3px;\n}\n\n/*# sourceMappingURL=m.css.map */\n",
+   "m.css.map": "{\"version\":3,\"sourceRoot\":\"\",\"sources\":[\"other/many.scss\"],\"names\":[],\"mappings\":\"AAAA;EAAM;;;AACN;EAAM;;;AACN;EAAM;;;AACN;EAAM;;;AACN;EAAM;;;AACN;EAAM;;;AACN;EAAM\",\"file\":\"m.css\"}"
+  }
+ },
+ "--no-verbose": {
+  "exit": 0,
+  "stdout": "",
+  "stderr": "DEPRECATION WARNING [slash-div]: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.\n\nRecommendation: math.div(0px, 2) or calc(0px / 2)\n\nMore info and automated migrator: https://sass-lang.com/d/slash-div\n\n  ╷\n1 │ .r0 { width: (0px / 2); }\n  │               ^^^^^^^\n  ╵\n    other/many.scss 1:15  root stylesheet\n\nDEPRECATION WARNING [slash-div]: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.\n\nRecommendation: math.div(1px, 2) or calc(1px / 2)\n\nMore info and automated migrator: https://sass-lang.com/d/slash-div\n\n  ╷\n2 │ .r1 { width: (1px / 2); }\n  │               ^^^^^^^\n  ╵\n    other/many.scss 2:15  root stylesheet\n\nDEPRECATION WARNING [slash-div]: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.\n\nRecommendation: math.div(2px, 2) or calc(2px / 2)\n\nMore info and automated migrator: https://sass-lang.com/d/slash-div\n\n  ╷\n3 │ .r2 { width: (2px / 2); }\n  │               ^^^^^^^\n  ╵\n    other/many.scss 3:15  root stylesheet\n\nDEPRECATION WARNING [slash-div]: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.\n\nRecommendation: math.div(3px, 2) or calc(3px / 2)\n\nMore info and automated migrator: https://sass-lang.com/d/slash-div\n\n  ╷\n4 │ .r3 { width: (3px / 2); }\n  │               ^^^^^^^\n  ╵\n    other/many.scss 4:15  root stylesheet\n\nDEPRECATION WARNING [slash-div]: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.\n\nRecommendation: math.div(4px, 2) or calc(4px / 2)\n\nMore info and automated migrator: https://sass-lang.com/d/slash-div\n\n  ╷\n5 │ .r4 { width: (4px / 2); }\n  │               ^^^^^^^\n  ╵\n    other/many.scss 5:15  root stylesheet\n\nWARNING: 2 repetitive deprecation warnings omitted.\nRun in verbose mode to see all warnings.\n\n",
+  "files": {
+   "m.css": ".r0 {\n  width: 0px;\n}\n\n.r1 {\n  width: 0.5px;\n}\n\n.r2 {\n  width: 1px;\n}\n\n.r3 {\n  width: 1.5px;\n}\n\n.r4 {\n  width: 2px;\n}\n\n.r5 {\n  width: 2.5px;\n}\n\n.r6 {\n  width: 3px;\n}\n\n/*# sourceMappingURL=m.css.map */\n",
+   "m.css.map": "{\"version\":3,\"sourceRoot\":\"\",\"sources\":[\"other/many.scss\"],\"names\":[],\"mappings\":\"AAAA;EAAM;;;AACN;EAAM;;;AACN;EAAM;;;AACN;EAAM;;;AACN;EAAM;;;AACN;EAAM;;;AACN;EAAM\",\"file\":\"m.css\"}"
+  }
+ },
+ "--fatal-deprecation": {
+  "exit": 65,
+  "stdout": "",
+  "stderr": "Error: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.\n\nRecommendation: math.div(0px, 2) or calc(0px / 2)\n\nMore info and automated migrator: https://sass-lang.com/d/slash-div\n\nThis is only an error because you've set the slash-div deprecation to be fatal.\nRemove this setting if you need to keep using this feature.\n  ╷\n1 │ .r0 { width: (0px / 2); }\n  │               ^^^^^^^\n  ╵\n  other/many.scss 1:15  root stylesheet\n",
+  "files": {}
+ },
+ "--fatal-deprecation with a version": {
+  "exit": 65,
+  "stdout": "",
+  "stderr": "Error: Sass @import rules are deprecated and will be removed in Dart Sass 3.0.0.\n\nMore info and automated migrator: https://sass-lang.com/d/import\n\nThis is only an error because you've set the import deprecation to be fatal.\nRemove this setting if you need to keep using this feature.\n  ╷\n1 │ @import \"dep\";\n  │         ^^^^^\n  ╵\n  other/old.scss 1:9  root stylesheet\n",
+  "files": {}
+ },
+ "--fatal-deprecation with -": {
+  "exit": 65,
+  "stdout": "",
+  "stderr": "DEPRECATION WARNING [import]: Sass @import rules are deprecated and will be removed in Dart Sass 3.0.0.\n\nMore info and automated migrator: https://sass-lang.com/d/import\n\n  ╷\n1 │ @import \"dep\";\n  │         ^^^^^\n  ╵\n    other/old.scss 1:9  root stylesheet\n\nError: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.\n\nRecommendation: math.div(10px, 2) or calc(10px / 2)\n\nMore info and automated migrator: https://sass-lang.com/d/slash-div\n\nThis is only an error because you've set the slash-div deprecation to be fatal.\nRemove this setting if you need to keep using this feature.\n  ╷\n1 │ .dep { width: (10px / 2); }\n  │                ^^^^^^^^\n  ╵\n  lib/_dep.scss 1:16  @import\n  other/old.scss 1:9  root stylesheet\n",
+  "files": {}
+ },
+ "--fatal-deprecation with a wrong name": {
+  "exit": 64,
+  "stdout": "Invalid deprecation \"nothing\".\n\nUsage: sass <input.scss> [output.css]\n       sass <input.scss>:<output.css> <input/>:<output/> <dir/>\n\n━━━ Input and Output ━━━━━━━━━━━━━━━━━━━\n    --[no-]stdin               Read the stylesheet from stdin.\n    --[no-]indented            Use the indented syntax for input from stdin.\n-I, --load-path=<PATH>         A path to use when resolving imports.\n                               May be passed multiple times.\n-p, --pkg-importer=<TYPE>      Built-in importer(s) to use for pkg: URLs.\n\n          [node]               Load files like Node.js package resolution.\n\n-s, --style=<NAME>             Output style.\n                               [expanded (default), compressed]\n    --[no-]charset             Emit a @charset or BOM for CSS with non-ASCII characters.\n                               (defaults to on)\n    --[no-]error-css           When an error occurs, emit a stylesheet describing it.\n                               Defaults to true when compiling to a file.\n    --update                   Only compile out-of-date stylesheets.\n\n━━━ Source Maps ━━━━━━━━━━━━━━━━━━━━━━━━\n    --[no-]source-map          Whether to generate source maps.\n                               (defaults to on)\n    --source-map-urls          How to link from source maps to source files.\n                               [relative (default), absolute]\n    --[no-]embed-sources       Embed source file contents in source maps.\n    --[no-]embed-source-map    Embed source map contents in CSS.\n\n━━━ Warnings ━━━━━━━━━━━━━━━━━━━━━━━━━━━\n-q, --[no-]quiet               Don't print warnings.\n    --[no-]quiet-deps          Don't print compiler warnings from dependencies.\n                               Stylesheets imported through load paths count as dependencies.\n    --[no-]verbose             Print all deprecation warnings even when they're repetitive.\n    --fatal-deprecation        Deprecations to treat as errors. You may also pass a Sass\n                               version to include any behavior deprecated in or before it,\n                               or -{deprecation} to exclude a deprecation that would be included\n                               by version. See https://sass-lang.com/documentation/breaking-changes\n                               for a complete list.\n    --silence-deprecation      Deprecations to ignore.\n    --future-deprecation       Opt in to a deprecation early.\n\n━━━ Other ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n-w, --watch                    Watch stylesheets and recompile when they change.\n    --[no-]poll                Manually check for changes rather than using a native watcher.\n                               Only valid with --watch.\n    --[no-]stop-on-error       Don't compile more files once an error is encountered.\n-i, --interactive              Run an interactive SassScript shell.\n-c, --[no-]color               Whether to use terminal colors for messages.\n    --[no-]unicode             Whether to use Unicode characters for messages.\n    --[no-]trace               Print full Dart stack traces for exceptions.\n-h, --help                     Print this usage information.\n    --version                  Print the version of Dart Sass.\n",
+  "stderr": "",
+  "files": {}
+ },
+ "--silence-deprecation": {
+  "exit": 0,
+  "stdout": ".dep {\n  width: 5px;\n}\n\n.o {\n  color: #ff3333;\n}\n",
+  "stderr": "DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.\nUse color.adjust instead.\n\nMore info and automated migrator: https://sass-lang.com/d/import\n\n  ╷\n2 │ .o { color: lighten(red, 10%); }\n  │             ^^^^^^^^^^^^^^^^^\n  ╵\n    other/old.scss 2:13  root stylesheet\n\n",
+  "files": {}
+ },
+ "--silence-deprecation with a wrong name": {
+  "exit": 64,
+  "stdout": "Invalid deprecation \"nothing\".\n\nUsage: sass <input.scss> [output.css]\n       sass <input.scss>:<output.css> <input/>:<output/> <dir/>\n\n━━━ Input and Output ━━━━━━━━━━━━━━━━━━━\n    --[no-]stdin               Read the stylesheet from stdin.\n    --[no-]indented            Use the indented syntax for input from stdin.\n-I, --load-path=<PATH>         A path to use when resolving imports.\n                               May be passed multiple times.\n-p, --pkg-importer=<TYPE>      Built-in importer(s) to use for pkg: URLs.\n\n          [node]               Load files like Node.js package resolution.\n\n-s, --style=<NAME>             Output style.\n                               [expanded (default), compressed]\n    --[no-]charset             Emit a @charset or BOM for CSS with non-ASCII characters.\n                               (defaults to on)\n    --[no-]error-css           When an error occurs, emit a stylesheet describing it.\n                               Defaults to true when compiling to a file.\n    --update                   Only compile out-of-date stylesheets.\n\n━━━ Source Maps ━━━━━━━━━━━━━━━━━━━━━━━━\n    --[no-]source-map          Whether to generate source maps.\n                               (defaults to on)\n    --source-map-urls          How to link from source maps to source files.\n                               [relative (default), absolute]\n    --[no-]embed-sources       Embed source file contents in source maps.\n    --[no-]embed-source-map    Embed source map contents in CSS.\n\n━━━ Warnings ━━━━━━━━━━━━━━━━━━━━━━━━━━━\n-q, --[no-]quiet               Don't print warnings.\n    --[no-]quiet-deps          Don't print compiler warnings from dependencies.\n                               Stylesheets imported through load paths count as dependencies.\n    --[no-]verbose             Print all deprecation warnings even when they're repetitive.\n    --fatal-deprecation        Deprecations to treat as errors. You may also pass a Sass\n                               version to include any behavior deprecated in or before it,\n                               or -{deprecation} to exclude a deprecation that would be included\n                               by version. See https://sass-lang.com/documentation/breaking-changes\n                               for a complete list.\n    --silence-deprecation      Deprecations to ignore.\n    --future-deprecation       Opt in to a deprecation early.\n\n━━━ Other ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n-w, --watch                    Watch stylesheets and recompile when they change.\n    --[no-]poll                Manually check for changes rather than using a native watcher.\n                               Only valid with --watch.\n    --[no-]stop-on-error       Don't compile more files once an error is encountered.\n-i, --interactive              Run an interactive SassScript shell.\n-c, --[no-]color               Whether to use terminal colors for messages.\n    --[no-]unicode             Whether to use Unicode characters for messages.\n    --[no-]trace               Print full Dart stack traces for exceptions.\n-h, --help                     Print this usage information.\n    --version                  Print the version of Dart Sass.\n",
+  "stderr": "",
+  "files": {}
+ },
+ "--silence-deprecation and --fatal-deprecation": {
+  "exit": 65,
+  "stdout": "",
+  "stderr": "WARNING: Ignoring setting to silence import deprecation, since it has also been made fatal.\n\nError: Sass @import rules are deprecated and will be removed in Dart Sass 3.0.0.\n\nMore info and automated migrator: https://sass-lang.com/d/import\n\nThis is only an error because you've set the import deprecation to be fatal.\nRemove this setting if you need to keep using this feature.\n  ╷\n1 │ @import \"dep\";\n  │         ^^^^^\n  ╵\n  other/old.scss 1:9  root stylesheet\n",
+  "files": {}
+ },
+ "--future-deprecation": {
+  "exit": 0,
+  "stdout": ".a {\n  color: #abcdef;\n}\n.b .a {\n  margin: 3px;\n}\n",
+  "stderr": "WARNING: import is not a future deprecation, so it does not need to be explicitly enabled.\n\n",
+  "files": {}
+ },
+ "--future-deprecation with a wrong name": {
+  "exit": 64,
+  "stdout": "Invalid deprecation \"nothing\".\n\nUsage: sass <input.scss> [output.css]\n       sass <input.scss>:<output.css> <input/>:<output/> <dir/>\n\n━━━ Input and Output ━━━━━━━━━━━━━━━━━━━\n    --[no-]stdin               Read the stylesheet from stdin.\n    --[no-]indented            Use the indented syntax for input from stdin.\n-I, --load-path=<PATH>         A path to use when resolving imports.\n                               May be passed multiple times.\n-p, --pkg-importer=<TYPE>      Built-in importer(s) to use for pkg: URLs.\n\n          [node]               Load files like Node.js package resolution.\n\n-s, --style=<NAME>             Output style.\n                               [expanded (default), compressed]\n    --[no-]charset             Emit a @charset or BOM for CSS with non-ASCII characters.\n                               (defaults to on)\n    --[no-]error-css           When an error occurs, emit a stylesheet describing it.\n                               Defaults to true when compiling to a file.\n    --update                   Only compile out-of-date stylesheets.\n\n━━━ Source Maps ━━━━━━━━━━━━━━━━━━━━━━━━\n    --[no-]source-map          Whether to generate source maps.\n                               (defaults to on)\n    --source-map-urls          How to link from source maps to source files.\n                               [relative (default), absolute]\n    --[no-]embed-sources       Embed source file contents in source maps.\n    --[no-]embed-source-map    Embed source map contents in CSS.\n\n━━━ Warnings ━━━━━━━━━━━━━━━━━━━━━━━━━━━\n-q, --[no-]quiet               Don't print warnings.\n    --[no-]quiet-deps          Don't print compiler warnings from dependencies.\n                               Stylesheets imported through load paths count as dependencies.\n    --[no-]verbose             Print all deprecation warnings even when they're repetitive.\n    --fatal-deprecation        Deprecations to treat as errors. You may also pass a Sass\n                               version to include any behavior deprecated in or before it,\n                               or -{deprecation} to exclude a deprecation that would be included\n                               by version. See https://sass-lang.com/documentation/breaking-changes\n                               for a complete list.\n    --silence-deprecation      Deprecations to ignore.\n    --future-deprecation       Opt in to a deprecation early.\n\n━━━ Other ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n-w, --watch                    Watch stylesheets and recompile when they change.\n    --[no-]poll                Manually check for changes rather than using a native watcher.\n                               Only valid with --watch.\n    --[no-]stop-on-error       Don't compile more files once an error is encountered.\n-i, --interactive              Run an interactive SassScript shell.\n-c, --[no-]color               Whether to use terminal colors for messages.\n    --[no-]unicode             Whether to use Unicode characters for messages.\n    --[no-]trace               Print full Dart stack traces for exceptions.\n-h, --help                     Print this usage information.\n    --version                  Print the version of Dart Sass.\n",
+  "stderr": "",
+  "files": {}
+ },
+ "an error": {
+  "exit": 65,
+  "stdout": "",
+  "stderr": "Error: Undefined variable.\n  ╷\n2 │ .bad { color: $missing; }\n  │               ^^^^^^^^\n  ╵\n  other/bad.scss 2:15  root stylesheet\n",
+  "files": {}
+ },
+ "an error to a file": {
+  "exit": 65,
+  "stdout": "",
+  "stderr": "Error: Undefined variable.\n  ╷\n2 │ .bad { color: $missing; }\n  │               ^^^^^^^^\n  ╵\n  other/bad.scss 2:15  root stylesheet\n",
+  "files": {
+   "bad.css": "/* Error: Undefined variable.\n *   ,\n * 2 | .bad { color: $missing; }\n *   |               ^^^^^^^^\n *   '\n *   other/bad.scss 2:15  root stylesheet */\n\nbody::before {\n  font-family: \"Source Code Pro\", \"SF Mono\", Monaco, Inconsolata, \"Fira Mono\",\n      \"Droid Sans Mono\", monospace, monospace;\n  white-space: pre;\n  display: block;\n  padding: 1em;\n  margin-bottom: 1em;\n  border-bottom: 2px solid black;\n  content: \"Error: Undefined variable.\\a   \\2577 \\a 2 \\2502  .bad { color: $missing; }\\a   \\2502                ^^^^^^^^\\a   \\2575 \\a   other/bad.scss 2:15  root stylesheet\";\n}\n"
+  }
+ },
+ "an error in the syntax": {
+  "exit": 65,
+  "stdout": "",
+  "stderr": "Error: expected end of rule.\n  ╷\n2 │   color: red;\n  │              ^\n  ╵\n  other/syntax.scss 2:14  root stylesheet\n",
+  "files": {}
+ },
+ "an error in another file": {
+  "exit": 65,
+  "stdout": "",
+  "stderr": "Error: Undefined variable.\n  ╷\n2 │ .bad { color: $missing; }\n  │               ^^^^^^^^\n  ╵\n  other/bad.scss 2:15     @use\n  other/usesbad.scss 1:1  root stylesheet\n",
+  "files": {}
+ },
+ "an error with calls": {
+  "exit": 65,
+  "stdout": "",
+  "stderr": "Error: 1s and calc(1px * 1em) have incompatible units.\n  ╷\n1 │ @function f($x) { @return $x + 1px * 1em; }\n  │                           ^^^^^^^^^^^^^^\n  ╵\n  other/callsbad.scss 1:27  f()\n  other/callsbad.scss 2:19  m()\n  other/callsbad.scss 3:6   root stylesheet\n",
+  "files": {}
+ },
+ "a file that loads itself": {
+  "exit": 65,
+  "stdout": "",
+  "stderr": "Error: Module loop: this module is already being loaded.\n  ╷\n1 │ @use \"loop\";\n  │ ^^^^^^^^^^^\n  ╵\n  other/loop.scss 1:1  root stylesheet\n",
+  "files": {}
+ },
+ "not UTF-8": {
+  "exit": 65,
+  "stdout": "",
+  "stderr": "Error: Invalid UTF-8.\n  ╷\n1 │ a{b:�}\n  │     ^\n  ╵\n  latin.scss 1:5  root stylesheet\n",
+  "files": {}
+ },
+ "several, one with an error": {
+  "exit": 65,
+  "stdout": "",
+  "stderr": "Error: Undefined variable.\n  ╷\n2 │ .bad { color: $missing; }\n  │               ^^^^^^^^\n  ╵\n  other/bad.scss 2:15  root stylesheet\n\nError: expected end of rule.\n  ╷\n2 │   color: red;\n  │              ^\n  ╵\n  other/syntax.scss 2:14  root stylesheet\n",
+  "files": {
+   "a.css": ".a {\n  color: #abcdef;\n}\n.b .a {\n  margin: 3px;\n}\n\n/*# sourceMappingURL=a.css.map */\n",
+   "a.css.map": "{\"version\":3,\"sourceRoot\":\"\",\"sources\":[\"src/a.scss\",\"src/_part.scss\"],\"names\":[],\"mappings\":\"AAEA;EACE,OCHM;;ADIN;EAAO\",\"file\":\"a.css\"}",
+   "bad.css": "/* Error: Undefined variable.\n *   ,\n * 2 | .bad { color: $missing; }\n *   |               ^^^^^^^^\n *   '\n *   other/bad.scss 2:15  root stylesheet */\n\nbody::before {\n  font-family: \"Source Code Pro\", \"SF Mono\", Monaco, Inconsolata, \"Fira Mono\",\n      \"Droid Sans Mono\", monospace, monospace;\n  white-space: pre;\n  display: block;\n  padding: 1em;\n  margin-bottom: 1em;\n  border-bottom: 2px solid black;\n  content: \"Error: Undefined variable.\\a   \\2577 \\a 2 \\2502  .bad { color: $missing; }\\a   \\2502                ^^^^^^^^\\a   \\2575 \\a   other/bad.scss 2:15  root stylesheet\";\n}\n",
+   "syntax.css": "/* Error: expected end of rule.\n *   ,\n * 2 |   color: red;\n *   |              ^\n *   '\n *   other/syntax.scss 2:14  root stylesheet */\n\nbody::before {\n  font-family: \"Source Code Pro\", \"SF Mono\", Monaco, Inconsolata, \"Fira Mono\",\n      \"Droid Sans Mono\", monospace, monospace;\n  white-space: pre;\n  display: block;\n  padding: 1em;\n  margin-bottom: 1em;\n  border-bottom: 2px solid black;\n  content: \"Error: expected end of rule.\\a   \\2577 \\a 2 \\2502    color: red;\\a   \\2502               ^\\a   \\2575 \\a   other/syntax.scss 2:14  root stylesheet\";\n}\n"
+  }
+ },
+ "--stop-on-error": {
+  "exit": 65,
+  "stdout": "",
+  "stderr": "Error: Undefined variable.\n  ╷\n2 │ .bad { color: $missing; }\n  │               ^^^^^^^^\n  ╵\n  other/bad.scss 2:15  root stylesheet\n",
+  "files": {
+   "a.css": ".a {\n  color: #abcdef;\n}\n.b .a {\n  margin: 3px;\n}\n\n/*# sourceMappingURL=a.css.map */\n",
+   "a.css.map": "{\"version\":3,\"sourceRoot\":\"\",\"sources\":[\"src/a.scss\",\"src/_part.scss\"],\"names\":[],\"mappings\":\"AAEA;EACE,OCHM;;ADIN;EAAO\",\"file\":\"a.css\"}",
+   "bad.css": "/* Error: Undefined variable.\n *   ,\n * 2 | .bad { color: $missing; }\n *   |               ^^^^^^^^\n *   '\n *   other/bad.scss 2:15  root stylesheet */\n\nbody::before {\n  font-family: \"Source Code Pro\", \"SF Mono\", Monaco, Inconsolata, \"Fira Mono\",\n      \"Droid Sans Mono\", monospace, monospace;\n  white-space: pre;\n  display: block;\n  padding: 1em;\n  margin-bottom: 1em;\n  border-bottom: 2px solid black;\n  content: \"Error: Undefined variable.\\a   \\2577 \\a 2 \\2502  .bad { color: $missing; }\\a   \\2502                ^^^^^^^^\\a   \\2575 \\a   other/bad.scss 2:15  root stylesheet\";\n}\n"
+  }
+ },
+ "--no-stop-on-error": {
+  "exit": 65,
+  "stdout": "",
+  "stderr": "Error: Undefined variable.\n  ╷\n2 │ .bad { color: $missing; }\n  │               ^^^^^^^^\n  ╵\n  other/bad.scss 2:15  root stylesheet\n",
+  "files": {
+   "a.css": ".a {\n  color: #abcdef;\n}\n.b .a {\n  margin: 3px;\n}\n\n/*# sourceMappingURL=a.css.map */\n",
+   "a.css.map": "{\"version\":3,\"sourceRoot\":\"\",\"sources\":[\"src/a.scss\",\"src/_part.scss\"],\"names\":[],\"mappings\":\"AAEA;EACE,OCHM;;ADIN;EAAO\",\"file\":\"a.css\"}",
+   "bad.css": "/* Error: Undefined variable.\n *   ,\n * 2 | .bad { color: $missing; }\n *   |               ^^^^^^^^\n *   '\n *   other/bad.scss 2:15  root stylesheet */\n\nbody::before {\n  font-family: \"Source Code Pro\", \"SF Mono\", Monaco, Inconsolata, \"Fira Mono\",\n      \"Droid Sans Mono\", monospace, monospace;\n  white-space: pre;\n  display: block;\n  padding: 1em;\n  margin-bottom: 1em;\n  border-bottom: 2px solid black;\n  content: \"Error: Undefined variable.\\a   \\2577 \\a 2 \\2502  .bad { color: $missing; }\\a   \\2502                ^^^^^^^^\\a   \\2575 \\a   other/bad.scss 2:15  root stylesheet\";\n}\n"
+  }
+ },
+ "--interactive": {
+  "exit": 0,
+  "stdout": ">> 1 + 2\n3\n>> $a: 3\n3\n>> $a * 2\n6\n>> @use \"sass:math\"\n>> math.div(1, 4)\n0.25\n>> red + \n         ^\nError: Expected expression.\n>> $b\n   ^^\nError: Undefined variable.\n",
+  "stderr": "",
+  "files": {}
+ },
+ "-i": {
+  "exit": 0,
+  "stdout": ">> \"a\" + b\n\"ab\"\n",
+  "stderr": "",
+  "files": {}
+ },
+ "--color": {
+  "exit": 65,
+  "stdout": "",
+  "stderr": "Error: Undefined variable.\n\u001b[34m  ╷\u001b[0m\n\u001b[34m2 │\u001b[0m .bad { color: \u001b[31m$missing\u001b[0m; }\n\u001b[34m  │\u001b[0m \u001b[31m              ^^^^^^^^\u001b[0m\n\u001b[34m  ╵\u001b[0m\n  other/bad.scss 2:15  root stylesheet\n",
+  "files": {}
+ },
+ "--color with warnings": {
+  "exit": 0,
+  "stdout": ".dep {\n  width: 5px;\n}\n\n.o {\n  color: #ff3333;\n}\n",
+  "stderr": "\u001b[33m\u001b[1mDeprecation Warning\u001b[0m [\u001b[34mimport\u001b[0m]: Sass @import rules are deprecated and will be removed in Dart Sass 3.0.0.\n\nMore info and automated migrator: https://sass-lang.com/d/import\n\n\u001b[34m  ╷\u001b[0m\n\u001b[34m1 │\u001b[0m @import \u001b[31m\"dep\"\u001b[0m;\n\u001b[34m  │\u001b[0m \u001b[31m        ^^^^^\u001b[0m\n\u001b[34m  ╵\u001b[0m\n    other/old.scss 1:9  root stylesheet\n\n\u001b[33m\u001b[1mDeprecation Warning\u001b[0m [\u001b[34mslash-div\u001b[0m]: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.\n\nRecommendation: math.div(10px, 2) or calc(10px / 2)\n\nMore info and automated migrator: https://sass-lang.com/d/slash-div\n\n\u001b[34m  ╷\u001b[0m\n\u001b[34m1 │\u001b[0m .dep { width: (\u001b[31m10px / 2\u001b[0m); }\n\u001b[34m  │\u001b[0m \u001b[31m               ^^^^^^^^\u001b[0m\n\u001b[34m  ╵\u001b[0m\n    lib/_dep.scss 1:16  @import\n    other/old.scss 1:9  root stylesheet\n\n\u001b[33m\u001b[1mDeprecation Warning\u001b[0m [\u001b[34mglobal-builtin\u001b[0m]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.\nUse color.adjust instead.\n\nMore info and automated migrator: https://sass-lang.com/d/import\n\n\u001b[34m  ╷\u001b[0m\n\u001b[34m2 │\u001b[0m .o { color: \u001b[31mlighten(red, 10%)\u001b[0m; }\n\u001b[34m  │\u001b[0m \u001b[31m            ^^^^^^^^^^^^^^^^^\u001b[0m\n\u001b[34m  ╵\u001b[0m\n    other/old.scss 2:13  root stylesheet\n\n\u001b[33m\u001b[1mDeprecation Warning\u001b[0m [\u001b[34mcolor-functions\u001b[0m]: lighten() is deprecated. Suggestions:\n\ncolor.scale($color, $lightness: 20%)\ncolor.adjust($color, $lightness: 10%)\n\nMore info: https://sass-lang.com/d/color-functions\n\n\u001b[34m  ╷\u001b[0m\n\u001b[34m2 │\u001b[0m .o { color: \u001b[31mlighten(red, 10%)\u001b[0m; }\n\u001b[34m  │\u001b[0m \u001b[31m            ^^^^^^^^^^^^^^^^^\u001b[0m\n\u001b[34m  ╵\u001b[0m\n    other/old.scss 2:13  root stylesheet\n\n",
+  "files": {}
+ },
+ "--no-color": {
+  "exit": 65,
+  "stdout": "",
+  "stderr": "Error: Undefined variable.\n  ╷\n2 │ .bad { color: $missing; }\n  │               ^^^^^^^^\n  ╵\n  other/bad.scss 2:15  root stylesheet\n",
+  "files": {}
+ },
+ "--unicode": {
+  "exit": 65,
+  "stdout": "",
+  "stderr": "Error: Undefined variable.\n  ╷\n2 │ .bad { color: $missing; }\n  │               ^^^^^^^^\n  ╵\n  other/bad.scss 2:15  root stylesheet\n",
+  "files": {}
+ },
+ "--no-unicode": {
+  "exit": 65,
+  "stdout": "",
+  "stderr": "Error: 1s and calc(1px * 1em) have incompatible units.\n  ,\n1 | @function f($x) { @return $x + 1px * 1em; }\n  |                           ^^^^^^^^^^^^^^\n  '\n  other/callsbad.scss 1:27  f()\n  other/callsbad.scss 2:19  m()\n  other/callsbad.scss 3:6   root stylesheet\n",
+  "files": {}
+ },
+ "--no-unicode with warnings": {
+  "exit": 0,
+  "stdout": ".dep {\n  width: 5px;\n}\n\n.o {\n  color: #ff3333;\n}\n",
+  "stderr": "DEPRECATION WARNING [import]: Sass @import rules are deprecated and will be removed in Dart Sass 3.0.0.\n\nMore info and automated migrator: https://sass-lang.com/d/import\n\n  ,\n1 | @import \"dep\";\n  |         ^^^^^\n  '\n    other/old.scss 1:9  root stylesheet\n\nDEPRECATION WARNING [slash-div]: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.\n\nRecommendation: math.div(10px, 2) or calc(10px / 2)\n\nMore info and automated migrator: https://sass-lang.com/d/slash-div\n\n  ,\n1 | .dep { width: (10px / 2); }\n  |                ^^^^^^^^\n  '\n    lib/_dep.scss 1:16  @import\n    other/old.scss 1:9  root stylesheet\n\nDEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.\nUse color.adjust instead.\n\nMore info and automated migrator: https://sass-lang.com/d/import\n\n  ,\n2 | .o { color: lighten(red, 10%); }\n  |             ^^^^^^^^^^^^^^^^^\n  '\n    other/old.scss 2:13  root stylesheet\n\nDEPRECATION WARNING [color-functions]: lighten() is deprecated. Suggestions:\n\ncolor.scale($color, $lightness: 20%)\ncolor.adjust($color, $lightness: 10%)\n\nMore info: https://sass-lang.com/d/color-functions\n\n  ,\n2 | .o { color: lighten(red, 10%); }\n  |             ^^^^^^^^^^^^^^^^^\n  '\n    other/old.scss 2:13  root stylesheet\n\n",
+  "files": {}
+ },
+ "--trace": {
+  "exit": 65,
+  "stdout": "",
+  "stderr": "Error: Undefined variable.",
+  "files": {}
+ },
+ "--no-trace": {
+  "exit": 65,
+  "stdout": "",
+  "stderr": "Error: Undefined variable.\n  ╷\n2 │ .bad { color: $missing; }\n  │               ^^^^^^^^\n  ╵\n  other/bad.scss 2:15  root stylesheet\n",
+  "files": {}
+ },
+ "--help": {
+  "exit": 64,
+  "stdout": "Compile Sass to CSS.\n\nUsage: sass <input.scss> [output.css]\n       sass <input.scss>:<output.css> <input/>:<output/> <dir/>\n\n━━━ Input and Output ━━━━━━━━━━━━━━━━━━━\n    --[no-]stdin               Read the stylesheet from stdin.\n    --[no-]indented            Use the indented syntax for input from stdin.\n-I, --load-path=<PATH>         A path to use when resolving imports.\n                               May be passed multiple times.\n-p, --pkg-importer=<TYPE>      Built-in importer(s) to use for pkg: URLs.\n\n          [node]               Load files like Node.js package resolution.\n\n-s, --style=<NAME>             Output style.\n                               [expanded (default), compressed]\n    --[no-]charset             Emit a @charset or BOM for CSS with non-ASCII characters.\n                               (defaults to on)\n    --[no-]error-css           When an error occurs, emit a stylesheet describing it.\n                               Defaults to true when compiling to a file.\n    --update                   Only compile out-of-date stylesheets.\n\n━━━ Source Maps ━━━━━━━━━━━━━━━━━━━━━━━━\n    --[no-]source-map          Whether to generate source maps.\n                               (defaults to on)\n    --source-map-urls          How to link from source maps to source files.\n                               [relative (default), absolute]\n    --[no-]embed-sources       Embed source file contents in source maps.\n    --[no-]embed-source-map    Embed source map contents in CSS.\n\n━━━ Warnings ━━━━━━━━━━━━━━━━━━━━━━━━━━━\n-q, --[no-]quiet               Don't print warnings.\n    --[no-]quiet-deps          Don't print compiler warnings from dependencies.\n                               Stylesheets imported through load paths count as dependencies.\n    --[no-]verbose             Print all deprecation warnings even when they're repetitive.\n    --fatal-deprecation        Deprecations to treat as errors. You may also pass a Sass\n                               version to include any behavior deprecated in or before it,\n                               or -{deprecation} to exclude a deprecation that would be included\n                               by version. See https://sass-lang.com/documentation/breaking-changes\n                               for a complete list.\n    --silence-deprecation      Deprecations to ignore.\n    --future-deprecation       Opt in to a deprecation early.\n\n━━━ Other ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n-w, --watch                    Watch stylesheets and recompile when they change.\n    --[no-]poll                Manually check for changes rather than using a native watcher.\n                               Only valid with --watch.\n    --[no-]stop-on-error       Don't compile more files once an error is encountered.\n-i, --interactive              Run an interactive SassScript shell.\n-c, --[no-]color               Whether to use terminal colors for messages.\n    --[no-]unicode             Whether to use Unicode characters for messages.\n    --[no-]trace               Print full Dart stack traces for exceptions.\n-h, --help                     Print this usage information.\n    --version                  Print the version of Dart Sass.\n",
+  "stderr": "",
+  "files": {}
+ },
+ "-h": {
+  "exit": 64,
+  "stdout": "Compile Sass to CSS.\n\nUsage: sass <input.scss> [output.css]\n       sass <input.scss>:<output.css> <input/>:<output/> <dir/>\n\n━━━ Input and Output ━━━━━━━━━━━━━━━━━━━\n    --[no-]stdin               Read the stylesheet from stdin.\n    --[no-]indented            Use the indented syntax for input from stdin.\n-I, --load-path=<PATH>         A path to use when resolving imports.\n                               May be passed multiple times.\n-p, --pkg-importer=<TYPE>      Built-in importer(s) to use for pkg: URLs.\n\n          [node]               Load files like Node.js package resolution.\n\n-s, --style=<NAME>             Output style.\n                               [expanded (default), compressed]\n    --[no-]charset             Emit a @charset or BOM for CSS with non-ASCII characters.\n                               (defaults to on)\n    --[no-]error-css           When an error occurs, emit a stylesheet describing it.\n                               Defaults to true when compiling to a file.\n    --update                   Only compile out-of-date stylesheets.\n\n━━━ Source Maps ━━━━━━━━━━━━━━━━━━━━━━━━\n    --[no-]source-map          Whether to generate source maps.\n                               (defaults to on)\n    --source-map-urls          How to link from source maps to source files.\n                               [relative (default), absolute]\n    --[no-]embed-sources       Embed source file contents in source maps.\n    --[no-]embed-source-map    Embed source map contents in CSS.\n\n━━━ Warnings ━━━━━━━━━━━━━━━━━━━━━━━━━━━\n-q, --[no-]quiet               Don't print warnings.\n    --[no-]quiet-deps          Don't print compiler warnings from dependencies.\n                               Stylesheets imported through load paths count as dependencies.\n    --[no-]verbose             Print all deprecation warnings even when they're repetitive.\n    --fatal-deprecation        Deprecations to treat as errors. You may also pass a Sass\n                               version to include any behavior deprecated in or before it,\n                               or -{deprecation} to exclude a deprecation that would be included\n                               by version. See https://sass-lang.com/documentation/breaking-changes\n                               for a complete list.\n    --silence-deprecation      Deprecations to ignore.\n    --future-deprecation       Opt in to a deprecation early.\n\n━━━ Other ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n-w, --watch                    Watch stylesheets and recompile when they change.\n    --[no-]poll                Manually check for changes rather than using a native watcher.\n                               Only valid with --watch.\n    --[no-]stop-on-error       Don't compile more files once an error is encountered.\n-i, --interactive              Run an interactive SassScript shell.\n-c, --[no-]color               Whether to use terminal colors for messages.\n    --[no-]unicode             Whether to use Unicode characters for messages.\n    --[no-]trace               Print full Dart stack traces for exceptions.\n-h, --help                     Print this usage information.\n    --version                  Print the version of Dart Sass.\n",
+  "stderr": "",
+  "files": {}
+ },
+ "--version": {
+  "exit": 0,
+  "stdout": "1.109.0",
+  "stderr": "",
+  "files": {}
+ },
+ "--poll without --watch": {
+  "exit": 64,
+  "stdout": "--poll may not be passed without --watch.\n\nUsage: sass <input.scss> [output.css]\n       sass <input.scss>:<output.css> <input/>:<output/> <dir/>\n\n━━━ Input and Output ━━━━━━━━━━━━━━━━━━━\n    --[no-]stdin               Read the stylesheet from stdin.\n    --[no-]indented            Use the indented syntax for input from stdin.\n-I, --load-path=<PATH>         A path to use when resolving imports.\n                               May be passed multiple times.\n-p, --pkg-importer=<TYPE>      Built-in importer(s) to use for pkg: URLs.\n\n          [node]               Load files like Node.js package resolution.\n\n-s, --style=<NAME>             Output style.\n                               [expanded (default), compressed]\n    --[no-]charset             Emit a @charset or BOM for CSS with non-ASCII characters.\n                               (defaults to on)\n    --[no-]error-css           When an error occurs, emit a stylesheet describing it.\n                               Defaults to true when compiling to a file.\n    --update                   Only compile out-of-date stylesheets.\n\n━━━ Source Maps ━━━━━━━━━━━━━━━━━━━━━━━━\n    --[no-]source-map          Whether to generate source maps.\n                               (defaults to on)\n    --source-map-urls          How to link from source maps to source files.\n                               [relative (default), absolute]\n    --[no-]embed-sources       Embed source file contents in source maps.\n    --[no-]embed-source-map    Embed source map contents in CSS.\n\n━━━ Warnings ━━━━━━━━━━━━━━━━━━━━━━━━━━━\n-q, --[no-]quiet               Don't print warnings.\n    --[no-]quiet-deps          Don't print compiler warnings from dependencies.\n                               Stylesheets imported through load paths count as dependencies.\n    --[no-]verbose             Print all deprecation warnings even when they're repetitive.\n    --fatal-deprecation        Deprecations to treat as errors. You may also pass a Sass\n                               version to include any behavior deprecated in or before it,\n                               or -{deprecation} to exclude a deprecation that would be included\n                               by version. See https://sass-lang.com/documentation/breaking-changes\n                               for a complete list.\n    --silence-deprecation      Deprecations to ignore.\n    --future-deprecation       Opt in to a deprecation early.\n\n━━━ Other ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n-w, --watch                    Watch stylesheets and recompile when they change.\n    --[no-]poll                Manually check for changes rather than using a native watcher.\n                               Only valid with --watch.\n    --[no-]stop-on-error       Don't compile more files once an error is encountered.\n-i, --interactive              Run an interactive SassScript shell.\n-c, --[no-]color               Whether to use terminal colors for messages.\n    --[no-]unicode             Whether to use Unicode characters for messages.\n    --[no-]trace               Print full Dart stack traces for exceptions.\n-h, --help                     Print this usage information.\n    --version                  Print the version of Dart Sass.\n",
+  "stderr": "",
+  "files": {}
+ },
+ "--no-poll without --watch": {
+  "exit": 64,
+  "stdout": "--poll may not be passed without --watch.\n\nUsage: sass <input.scss> [output.css]\n       sass <input.scss>:<output.css> <input/>:<output/> <dir/>\n\n━━━ Input and Output ━━━━━━━━━━━━━━━━━━━\n    --[no-]stdin               Read the stylesheet from stdin.\n    --[no-]indented            Use the indented syntax for input from stdin.\n-I, --load-path=<PATH>         A path to use when resolving imports.\n                               May be passed multiple times.\n-p, --pkg-importer=<TYPE>      Built-in importer(s) to use for pkg: URLs.\n\n          [node]               Load files like Node.js package resolution.\n\n-s, --style=<NAME>             Output style.\n                               [expanded (default), compressed]\n    --[no-]charset             Emit a @charset or BOM for CSS with non-ASCII characters.\n                               (defaults to on)\n    --[no-]error-css           When an error occurs, emit a stylesheet describing it.\n                               Defaults to true when compiling to a file.\n    --update                   Only compile out-of-date stylesheets.\n\n━━━ Source Maps ━━━━━━━━━━━━━━━━━━━━━━━━\n    --[no-]source-map          Whether to generate source maps.\n                               (defaults to on)\n    --source-map-urls          How to link from source maps to source files.\n                               [relative (default), absolute]\n    --[no-]embed-sources       Embed source file contents in source maps.\n    --[no-]embed-source-map    Embed source map contents in CSS.\n\n━━━ Warnings ━━━━━━━━━━━━━━━━━━━━━━━━━━━\n-q, --[no-]quiet               Don't print warnings.\n    --[no-]quiet-deps          Don't print compiler warnings from dependencies.\n                               Stylesheets imported through load paths count as dependencies.\n    --[no-]verbose             Print all deprecation warnings even when they're repetitive.\n    --fatal-deprecation        Deprecations to treat as errors. You may also pass a Sass\n                               version to include any behavior deprecated in or before it,\n                               or -{deprecation} to exclude a deprecation that would be included\n                               by version. See https://sass-lang.com/documentation/breaking-changes\n                               for a complete list.\n    --silence-deprecation      Deprecations to ignore.\n    --future-deprecation       Opt in to a deprecation early.\n\n━━━ Other ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n-w, --watch                    Watch stylesheets and recompile when they change.\n    --[no-]poll                Manually check for changes rather than using a native watcher.\n                               Only valid with --watch.\n    --[no-]stop-on-error       Don't compile more files once an error is encountered.\n-i, --interactive              Run an interactive SassScript shell.\n-c, --[no-]color               Whether to use terminal colors for messages.\n    --[no-]unicode             Whether to use Unicode characters for messages.\n    --[no-]trace               Print full Dart stack traces for exceptions.\n-h, --help                     Print this usage information.\n    --version                  Print the version of Dart Sass.\n",
+  "stderr": "",
+  "files": {}
+ },
+ "--watch to stdout": {
+  "exit": 64,
+  "stdout": "--watch is not allowed when printing to stdout.\n\nUsage: sass <input.scss> [output.css]\n       sass <input.scss>:<output.css> <input/>:<output/> <dir/>\n\n━━━ Input and Output ━━━━━━━━━━━━━━━━━━━\n    --[no-]stdin               Read the stylesheet from stdin.\n    --[no-]indented            Use the indented syntax for input from stdin.\n-I, --load-path=<PATH>         A path to use when resolving imports.\n                               May be passed multiple times.\n-p, --pkg-importer=<TYPE>      Built-in importer(s) to use for pkg: URLs.\n\n          [node]               Load files like Node.js package resolution.\n\n-s, --style=<NAME>             Output style.\n                               [expanded (default), compressed]\n    --[no-]charset             Emit a @charset or BOM for CSS with non-ASCII characters.\n                               (defaults to on)\n    --[no-]error-css           When an error occurs, emit a stylesheet describing it.\n                               Defaults to true when compiling to a file.\n    --update                   Only compile out-of-date stylesheets.\n\n━━━ Source Maps ━━━━━━━━━━━━━━━━━━━━━━━━\n    --[no-]source-map          Whether to generate source maps.\n                               (defaults to on)\n    --source-map-urls          How to link from source maps to source files.\n                               [relative (default), absolute]\n    --[no-]embed-sources       Embed source file contents in source maps.\n    --[no-]embed-source-map    Embed source map contents in CSS.\n\n━━━ Warnings ━━━━━━━━━━━━━━━━━━━━━━━━━━━\n-q, --[no-]quiet               Don't print warnings.\n    --[no-]quiet-deps          Don't print compiler warnings from dependencies.\n                               Stylesheets imported through load paths count as dependencies.\n    --[no-]verbose             Print all deprecation warnings even when they're repetitive.\n    --fatal-deprecation        Deprecations to treat as errors. You may also pass a Sass\n                               version to include any behavior deprecated in or before it,\n                               or -{deprecation} to exclude a deprecation that would be included\n                               by version. See https://sass-lang.com/documentation/breaking-changes\n                               for a complete list.\n    --silence-deprecation      Deprecations to ignore.\n    --future-deprecation       Opt in to a deprecation early.\n\n━━━ Other ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n-w, --watch                    Watch stylesheets and recompile when they change.\n    --[no-]poll                Manually check for changes rather than using a native watcher.\n                               Only valid with --watch.\n    --[no-]stop-on-error       Don't compile more files once an error is encountered.\n-i, --interactive              Run an interactive SassScript shell.\n-c, --[no-]color               Whether to use terminal colors for messages.\n    --[no-]unicode             Whether to use Unicode characters for messages.\n    --[no-]trace               Print full Dart stack traces for exceptions.\n-h, --help                     Print this usage information.\n    --version                  Print the version of Dart Sass.\n",
+  "stderr": "",
+  "files": {}
+ },
+ "--watch with --stdin": {
+  "exit": 64,
+  "stdout": "--watch is not allowed with --stdin.\n\nUsage: sass <input.scss> [output.css]\n       sass <input.scss>:<output.css> <input/>:<output/> <dir/>\n\n━━━ Input and Output ━━━━━━━━━━━━━━━━━━━\n    --[no-]stdin               Read the stylesheet from stdin.\n    --[no-]indented            Use the indented syntax for input from stdin.\n-I, --load-path=<PATH>         A path to use when resolving imports.\n                               May be passed multiple times.\n-p, --pkg-importer=<TYPE>      Built-in importer(s) to use for pkg: URLs.\n\n          [node]               Load files like Node.js package resolution.\n\n-s, --style=<NAME>             Output style.\n                               [expanded (default), compressed]\n    --[no-]charset             Emit a @charset or BOM for CSS with non-ASCII characters.\n                               (defaults to on)\n    --[no-]error-css           When an error occurs, emit a stylesheet describing it.\n                               Defaults to true when compiling to a file.\n    --update                   Only compile out-of-date stylesheets.\n\n━━━ Source Maps ━━━━━━━━━━━━━━━━━━━━━━━━\n    --[no-]source-map          Whether to generate source maps.\n                               (defaults to on)\n    --source-map-urls          How to link from source maps to source files.\n                               [relative (default), absolute]\n    --[no-]embed-sources       Embed source file contents in source maps.\n    --[no-]embed-source-map    Embed source map contents in CSS.\n\n━━━ Warnings ━━━━━━━━━━━━━━━━━━━━━━━━━━━\n-q, --[no-]quiet               Don't print warnings.\n    --[no-]quiet-deps          Don't print compiler warnings from dependencies.\n                               Stylesheets imported through load paths count as dependencies.\n    --[no-]verbose             Print all deprecation warnings even when they're repetitive.\n    --fatal-deprecation        Deprecations to treat as errors. You may also pass a Sass\n                               version to include any behavior deprecated in or before it,\n                               or -{deprecation} to exclude a deprecation that would be included\n                               by version. See https://sass-lang.com/documentation/breaking-changes\n                               for a complete list.\n    --silence-deprecation      Deprecations to ignore.\n    --future-deprecation       Opt in to a deprecation early.\n\n━━━ Other ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n-w, --watch                    Watch stylesheets and recompile when they change.\n    --[no-]poll                Manually check for changes rather than using a native watcher.\n                               Only valid with --watch.\n    --[no-]stop-on-error       Don't compile more files once an error is encountered.\n-i, --interactive              Run an interactive SassScript shell.\n-c, --[no-]color               Whether to use terminal colors for messages.\n    --[no-]unicode             Whether to use Unicode characters for messages.\n    --[no-]trace               Print full Dart stack traces for exceptions.\n-h, --help                     Print this usage information.\n    --version                  Print the version of Dart Sass.\n",
+  "stderr": "",
+  "files": {}
+ }
+}

@@ -1,0 +1,215 @@
+run,kind,what,times,values
+vite-both,package,sass-embedded,1,
+vite-both,export,initAsyncCompiler,1,
+vite-both,compiler,compileStringAsync,3,
+vite-both,option,loadPaths,3,"[""src""]"
+vite-both,option,quietDeps,3,true
+vite-both,option,silenceDeprecations,3,"[""import""]"
+vite-both,option,filename,3,"""/src/main.scss"" | ""/src/App.vue"""
+vite-both,option,enableSourcemap,3,false
+vite-both,option,additionalData,3,undefined
+vite-both,option,url,3,"""file:///src/main.scss"" | ""file:///src/App.vue"""
+vite-both,option,sourceMap,3,false
+vite-both,option,importers,3,"[{""canonicalize"":""function"",""load"":""function""}]"
+vite-both,option,importer,3,"{""canonicalize"":""function"",""load"":""function""}"
+vite-both,at the same time,another URL,2,
+vite-both,at the same time,the same URL and another source,1,
+vite-both,importer,canonicalize,93,a promise
+vite-both,importer,load,92,a promise
+vite-both,result,css,3,
+vite-both,result,sourceMap,3,
+vite-both,result,loadedUrls,3,
+vite-both,importer,containingUrl,1,
+vite-both,compiler,dispose,1,
+vite-build,package,sass,1,
+vite-build,export,initAsyncCompiler,1,
+vite-build,compiler,compileStringAsync,3,
+vite-build,option,loadPaths,3,"[""src""]"
+vite-build,option,quietDeps,3,true
+vite-build,option,silenceDeprecations,3,"[""import""]"
+vite-build,option,filename,3,"""/src/main.scss"" | ""/src/App.vue"""
+vite-build,option,enableSourcemap,3,false
+vite-build,option,additionalData,3,undefined
+vite-build,option,url,3,"""file:///src/main.scss"" | ""file:///src/App.vue"""
+vite-build,option,sourceMap,3,false
+vite-build,option,importers,3,"[{""canonicalize"":""function"",""load"":""function""}]"
+vite-build,option,importer,3,"{""canonicalize"":""function"",""load"":""function""}"
+vite-build,at the same time,another URL,2,
+vite-build,at the same time,the same URL and another source,1,
+vite-build,importer,canonicalize,93,a promise
+vite-build,importer,load,92,a promise
+vite-build,result,css,3,
+vite-build,result,sourceMap,3,
+vite-build,result,loadedUrls,3,
+vite-build,importer,containingUrl,1,
+vite-build,compiler,dispose,1,
+vite-dev-maps,package,sass,1,
+vite-dev-maps,export,initAsyncCompiler,1,
+vite-dev-maps,compiler,compileStringAsync,42,
+vite-dev-maps,option,loadPaths,42,"[""src""]"
+vite-dev-maps,option,quietDeps,42,true
+vite-dev-maps,option,silenceDeprecations,42,"[""import""]"
+vite-dev-maps,option,filename,42,"""/src/main.scss"" | ""/src/App.vue"""
+vite-dev-maps,option,enableSourcemap,42,true
+vite-dev-maps,option,additionalData,42,undefined
+vite-dev-maps,option,url,42,"""file:///src/main.scss"" | ""file:///src/App.vue"""
+vite-dev-maps,option,sourceMap,42,true
+vite-dev-maps,option,importers,42,"[{""canonicalize"":""function"",""load"":""function""}]"
+vite-dev-maps,option,importer,42,"{""canonicalize"":""function"",""load"":""function""}"
+vite-dev-maps,importer,canonicalize,2406,a promise
+vite-dev-maps,at the same time,another URL,9,
+vite-dev-maps,at the same time,the same URL and another source,4,
+vite-dev-maps,importer,load,2380,a promise
+vite-dev-maps,result,css,34,
+vite-dev-maps,result,sourceMap,68,
+vite-dev-maps,result,loadedUrls,34,
+vite-dev-maps,at the same time,the same URL and source,17,
+vite-dev-maps,importer,containingUrl,26,
+vite-dev-maps,exception,message,40,
+vite-dev-maps,exception,file,8,
+vite-dev-maps,exception,formatted,8,
+vite-dev-maps,exception,span,24,
+vite-dev-maps,exception,plugin,48,
+vite-dev-maps,exception,pluginCode,24,
+vite-dev-maps,exception,id,48,
+vite-dev-maps,exception,pos,8,
+vite-dev-maps,exception,position,8,
+vite-dev-maps,exception,loc,72,
+vite-dev-maps,exception,line,16,
+vite-dev-maps,exception,column,16,
+vite-dev-maps,exception,frame,40,
+vite-dev-maps,exception,code,48,
+vite-dev-maps,exception,stack,32,
+vite-dev-maps,compiler,dispose,1,
+vite-dev,package,sass,1,
+vite-dev,export,initAsyncCompiler,1,
+vite-dev,compiler,compileStringAsync,42,
+vite-dev,option,loadPaths,42,"[""src""]"
+vite-dev,option,quietDeps,42,true
+vite-dev,option,silenceDeprecations,42,"[""import""]"
+vite-dev,option,filename,42,"""/src/main.scss"" | ""/src/App.vue"""
+vite-dev,option,enableSourcemap,42,false
+vite-dev,option,additionalData,42,undefined
+vite-dev,option,url,42,"""file:///src/main.scss"" | ""file:///src/App.vue"""
+vite-dev,option,sourceMap,42,false
+vite-dev,option,importers,42,"[{""canonicalize"":""function"",""load"":""function""}]"
+vite-dev,option,importer,42,"{""canonicalize"":""function"",""load"":""function""}"
+vite-dev,importer,canonicalize,2406,a promise
+vite-dev,at the same time,another URL,9,
+vite-dev,at the same time,the same URL and another source,4,
+vite-dev,importer,load,2380,a promise
+vite-dev,result,css,34,
+vite-dev,result,sourceMap,34,
+vite-dev,result,loadedUrls,34,
+vite-dev,at the same time,the same URL and source,16,
+vite-dev,importer,containingUrl,26,
+vite-dev,exception,message,40,
+vite-dev,exception,file,8,
+vite-dev,exception,formatted,8,
+vite-dev,exception,span,24,
+vite-dev,exception,plugin,48,
+vite-dev,exception,pluginCode,24,
+vite-dev,exception,id,48,
+vite-dev,exception,pos,8,
+vite-dev,exception,position,8,
+vite-dev,exception,loc,72,
+vite-dev,exception,line,16,
+vite-dev,exception,column,16,
+vite-dev,exception,frame,40,
+vite-dev,exception,code,48,
+vite-dev,exception,stack,32,
+vite-dev,compiler,dispose,1,
+vite-info,package,sass,1,
+vite-info,export,initAsyncCompiler,1,
+vite-info,compiler,compileStringAsync,3,
+vite-info,option,loadPaths,3,"[""src""]"
+vite-info,option,quietDeps,3,true
+vite-info,option,silenceDeprecations,3,"[""import""]"
+vite-info,option,filename,3,"""/src/main.scss"" | ""/src/App.vue"""
+vite-info,option,enableSourcemap,3,false
+vite-info,option,additionalData,3,undefined
+vite-info,option,url,3,"""file:///src/main.scss"" | ""file:///src/App.vue"""
+vite-info,option,sourceMap,3,false
+vite-info,option,importers,3,"[{""canonicalize"":""function"",""load"":""function""}]"
+vite-info,option,importer,3,"{""canonicalize"":""function"",""load"":""function""}"
+vite-info,at the same time,another URL,2,
+vite-info,at the same time,the same URL and another source,1,
+vite-info,importer,canonicalize,93,a promise
+vite-info,importer,load,92,a promise
+vite-info,result,css,3,
+vite-info,result,sourceMap,3,
+vite-info,result,loadedUrls,3,
+vite-info,importer,containingUrl,1,
+vite-info,compiler,dispose,1,
+webpack-both,package,sass-embedded,1,
+webpack-both,export,initAsyncCompiler,2,
+webpack-both,compiler,compileStringAsync,2,
+webpack-both,option,quietDeps,2,true
+webpack-both,option,silenceDeprecations,2,"[""import""]"
+webpack-both,option,logger,2,"{""debug"":""function"",""warn"":""function""}"
+webpack-both,option,url,2,"""file:///src/main.scss"""
+webpack-both,option,style,2,"""compressed"""
+webpack-both,option,sourceMap,2,true
+webpack-both,option,sourceMapIncludeSources,2,true
+webpack-both,option,syntax,2,"""scss"""
+webpack-both,option,loadPaths,2,[]
+webpack-both,option,importers,2,"[{""canonicalize"":""function"",""load"":""function""}]"
+webpack-both,compiler,dispose,2,while compiles run
+webpack-both,at the same time,the same URL and source,1,
+webpack-both,importer,canonicalize,174,a promise
+webpack-both,importer,containingUrl,2,
+webpack-both,importer,load,174,a promise
+webpack-both,result,sourceMap,2,
+webpack-both,result,css,2,
+webpack-both,result,loadedUrls,4,
+webpack-build,package,sass,1,
+webpack-build,export,initAsyncCompiler,2,
+webpack-build,compiler,compileStringAsync,2,
+webpack-build,option,quietDeps,2,true
+webpack-build,option,silenceDeprecations,2,"[""import""]"
+webpack-build,option,logger,2,"{""debug"":""function"",""warn"":""function""}"
+webpack-build,option,url,2,"""file:///src/main.scss"""
+webpack-build,option,style,2,"""compressed"""
+webpack-build,option,sourceMap,2,true
+webpack-build,option,sourceMapIncludeSources,2,true
+webpack-build,option,syntax,2,"""scss"""
+webpack-build,option,loadPaths,2,[]
+webpack-build,option,importers,2,"[{""canonicalize"":""function"",""load"":""function""}]"
+webpack-build,compiler,dispose,2,while compiles run
+webpack-build,at the same time,the same URL and source,1,
+webpack-build,importer,canonicalize,174,a promise
+webpack-build,importer,containingUrl,2,
+webpack-build,importer,load,174,a promise
+webpack-build,result,sourceMap,2,
+webpack-build,result,css,2,
+webpack-build,result,loadedUrls,4,
+webpack-dev,package,sass,1,
+webpack-dev,export,initAsyncCompiler,2,
+webpack-dev,compiler,compileStringAsync,26,
+webpack-dev,option,quietDeps,26,true
+webpack-dev,option,silenceDeprecations,26,"[""import""]"
+webpack-dev,option,logger,26,"{""debug"":""function"",""warn"":""function""}"
+webpack-dev,option,url,26,"""file:///src/main.scss"""
+webpack-dev,option,sourceMap,26,true
+webpack-dev,option,sourceMapIncludeSources,26,true
+webpack-dev,option,syntax,26,"""scss"""
+webpack-dev,option,loadPaths,26,[]
+webpack-dev,option,importers,26,"[{""canonicalize"":""function"",""load"":""function""}]"
+webpack-dev,compiler,dispose,2,while compiles run
+webpack-dev,at the same time,the same URL and source,13,
+webpack-dev,importer,canonicalize,1914,a promise
+webpack-dev,importer,containingUrl,22,
+webpack-dev,importer,load,1914,a promise
+webpack-dev,result,sourceMap,22,
+webpack-dev,result,css,22,
+webpack-dev,result,loadedUrls,44,
+webpack-dev,exception,span,12,
+webpack-dev,exception,formatted,4,
+webpack-dev,exception,message,4,
+webpack-dev,exception,name,4,
+webpack-dev,message,warn,4,
+webpack-dev,logger context,deprecation,4,
+webpack-dev,logger context,span,16,
+webpack-dev,logger context,stack,12,
+webpack-dev,message,debug,4,
+webpack-info,package,sass,1,

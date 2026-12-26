@@ -1,0 +1,23 @@
+what,package,version,value
+downloads of a week,sass,1.102 to 1.108,25.2%
+downloads of a week,sass,1.109,9.0%
+downloads of a week,sass,1.80 to 1.97,23.6%
+downloads of a week,sass,1.98 to 1.101,14.7%
+downloads of a week,sass,2.x,1.2%
+downloads of a week,sass,before 1.80,26.2%
+downloads of a week,sass-embedded,1.102 to 1.108,47.8%
+downloads of a week,sass-embedded,1.109,8.3%
+downloads of a week,sass-embedded,1.80 to 1.97,20.6%
+downloads of a week,sass-embedded,1.98 to 1.101,20.4%
+downloads of a week,sass-embedded,2.x,0.8%
+downloads of a week,sass-embedded,before 1.80,2.1%
+accepted versions (peer),vite,8.4.6,^1.70.0
+accepted versions (peer),vite,8.5.0-beta.0,^1.70.0 || ^2.0.0
+accepted versions (peer),sass-loader,17.2.0,^1.3.0 || ^2.0.0
+accepted versions (peer),next,16.5.3,^1.3.0
+accepted versions (peer),next,16.6.0-canary.36,^1.3.0
+accepted versions (its own),@angular/build,22.3.2,1.108.2
+accepted versions (its own),@angular/build,22.4.0-next.1,1.109.0
+accepted versions (its own),@parcel/transformer-sass,2.16.4,^1.88.0
+accepted versions (its own),esbuild-sass-plugin,3.7.0,^1.97.3
+accepted versions (peer),gatsby-plugin-sass,6.16.1,^1.30.0

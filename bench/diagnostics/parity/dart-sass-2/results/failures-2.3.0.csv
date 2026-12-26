@@ -1,0 +1,997 @@
+change,result,case
+!global may not declare a new variable,ACCEPTS INVALID INPUT,libsass-closed-issues/issue_1081.hrx::root
+!global may not declare a new variable,ACCEPTS INVALID INPUT,libsass-closed-issues/issue_1632.hrx::root
+!global may not declare a new variable,ACCEPTS INVALID INPUT,libsass/variable-scoping/blead-global/expanding/at-root.hrx::root
+!global may not declare a new variable,ACCEPTS INVALID INPUT,libsass/variable-scoping/blead-global/expanding/each.hrx::root
+!global may not declare a new variable,ACCEPTS INVALID INPUT,libsass/variable-scoping/blead-global/expanding/else.hrx::root
+!global may not declare a new variable,ACCEPTS INVALID INPUT,libsass/variable-scoping/blead-global/expanding/elseif.hrx::root
+!global may not declare a new variable,ACCEPTS INVALID INPUT,libsass/variable-scoping/blead-global/expanding/for.hrx::root
+!global may not declare a new variable,ACCEPTS INVALID INPUT,libsass/variable-scoping/blead-global/expanding/function.hrx::root
+!global may not declare a new variable,ACCEPTS INVALID INPUT,libsass/variable-scoping/blead-global/expanding/if.hrx::root
+!global may not declare a new variable,ACCEPTS INVALID INPUT,libsass/variable-scoping/blead-global/expanding/mixin.hrx::root
+!global may not declare a new variable,ACCEPTS INVALID INPUT,libsass/variable-scoping/blead-global/expanding/ruleset.hrx::root
+!global may not declare a new variable,ACCEPTS INVALID INPUT,libsass/variable-scoping/blead-global/expanding/while.hrx::root
+!global may not declare a new variable,ACCEPTS INVALID INPUT,libsass/variable-scoping/blead-global/functional/each.hrx::root
+!global may not declare a new variable,ACCEPTS INVALID INPUT,libsass/variable-scoping/blead-global/functional/else.hrx::root
+!global may not declare a new variable,ACCEPTS INVALID INPUT,libsass/variable-scoping/blead-global/functional/elseif.hrx::root
+!global may not declare a new variable,ACCEPTS INVALID INPUT,libsass/variable-scoping/blead-global/functional/for.hrx::root
+!global may not declare a new variable,ACCEPTS INVALID INPUT,libsass/variable-scoping/blead-global/functional/if.hrx::root
+!global may not declare a new variable,ACCEPTS INVALID INPUT,libsass/variable-scoping/blead-global/functional/while.hrx::root
+!global may not declare a new variable,ACCEPTS INVALID INPUT,libsass/variable-scoping/defaults-global-null.hrx::root
+!global may not declare a new variable,ACCEPTS INVALID INPUT,libsass/variable-scoping/defaults-global.hrx::root
+!global may not declare a new variable,ACCEPTS INVALID INPUT,libsass/variable-scoping/defaults.hrx::root
+!global may not declare a new variable,ACCEPTS INVALID INPUT,variables/global.hrx::error/first_declaration/function
+!global may not declare a new variable,ACCEPTS INVALID INPUT,variables/global.hrx::error/first_declaration/mixin
+!global may not declare a new variable,ACCEPTS INVALID INPUT,variables/global.hrx::error/first_declaration/rule
+!global may not declare a new variable,ACCEPTS INVALID INPUT,variables/global.hrx::error/first_declaration/top_level
++ and - with a space on one side only,ACCEPTS INVALID INPUT,libsass-closed-issues/issue_1739/basic.hrx::root
++ and - with a space on one side only,ACCEPTS INVALID INPUT,libsass-closed-issues/issue_893.hrx::root
++ and - with a space on one side only,ACCEPTS INVALID INPUT,non_conformant/parser/operations/addition/dimensions/pairs.hrx::root
++ and - with a space on one side only,ACCEPTS INVALID INPUT,non_conformant/parser/operations/addition/numbers/pairs.hrx::root
++ and - with a space on one side only,ACCEPTS INVALID INPUT,non_conformant/parser/operations/addition/strings/pairs.hrx::root
++ and - with a space on one side only,ACCEPTS INVALID INPUT,non_conformant/parser/operations/subtract/strings/pairs.hrx::root
++ and - with a space on one side only,ACCEPTS INVALID INPUT,operators/minus.hrx::error/syntax/whitespace/left/newline
++ and - with a space on one side only,ACCEPTS INVALID INPUT,operators/minus.hrx::error/syntax/whitespace/left/space
++ and - with a space on one side only,ACCEPTS INVALID INPUT,operators/minus.hrx::error/syntax/whitespace/left/tab
++ and - with a space on one side only,ACCEPTS INVALID INPUT,operators/plus.hrx::error/syntax/whitespace/left/newline
++ and - with a space on one side only,ACCEPTS INVALID INPUT,operators/plus.hrx::error/syntax/whitespace/left/space
++ and - with a space on one side only,ACCEPTS INVALID INPUT,operators/plus.hrx::error/syntax/whitespace/left/tab
++ and - with a space on one side only,OTHER WARNINGS,libsass-closed-issues/issue_1739/interpolate/both.hrx::root
++ and - with a space on one side only,OTHER WARNINGS,libsass-closed-issues/issue_1739/interpolate/left.hrx::root
++ and - with a space on one side only,OTHER WARNINGS,libsass-closed-issues/issue_1739/interpolate/right.hrx::root
++ and - with a space on one side only,OTHER WARNINGS,non_conformant/scss/interpolation-operators-precedence.hrx::root
++ and - with a space on one side only,OTHER WARNINGS,values/calculation/calc/error/syntax.hrx::no_whitespace/plus/after
+"-x-expression(), -x-url() and names of functions",ACCEPTS INVALID INPUT,css/functions/special/error.hrx::lowercase/prefixed/expression/punctuation
+"-x-expression(), -x-url() and names of functions",ACCEPTS INVALID INPUT,css/functions/special/error.hrx::lowercase/prefixed/progid
+"-x-expression(), -x-url() and names of functions",ACCEPTS INVALID INPUT,css/functions/special/error.hrx::lowercase/url/punctuation
+"-x-expression(), -x-url() and names of functions",ACCEPTS INVALID INPUT,css/functions/special/error.hrx::uppercase/prefixed/expression/punctuation
+"-x-expression(), -x-url() and names of functions",ACCEPTS INVALID INPUT,css/functions/special/error.hrx::uppercase/prefixed/progid
+"-x-expression(), -x-url() and names of functions",ACCEPTS INVALID INPUT,css/functions/special/error.hrx::uppercase/url/punctuation
+"-x-expression(), -x-url() and names of functions",ACCEPTS INVALID INPUT,directives/function/name.hrx::error/special/element/no_prefix/uppercase
+"-x-expression(), -x-url() and names of functions",ACCEPTS INVALID INPUT,directives/function/name.hrx::error/special/element/prefix/uppercase
+"-x-expression(), -x-url() and names of functions",ACCEPTS INVALID INPUT,directives/function/name.hrx::error/special/expression/uppercase
+"-x-expression(), -x-url() and names of functions",ACCEPTS INVALID INPUT,directives/function/name.hrx::error/special/url/uppercase
+"-x-expression(), -x-url() and names of functions",DIFFERENT CSS,css/functions/special/prefixed/lowercase.hrx::expression/script
+"-x-expression(), -x-url() and names of functions",DIFFERENT CSS,css/functions/special/prefixed/lowercase.hrx::url/interpolation
+"-x-expression(), -x-url() and names of functions",DIFFERENT CSS,css/functions/special/prefixed/lowercase.hrx::url/number
+"-x-expression(), -x-url() and names of functions",DIFFERENT CSS,css/functions/special/prefixed/uppercase.hrx::url/interpolation
+"-x-expression(), -x-url() and names of functions",DIFFERENT CSS,css/functions/special/prefixed/uppercase.hrx::url/number
+"-x-expression(), -x-url() and names of functions",DIFFERENT CSS,directives/function/name.hrx::special/expression/prefix
+"-x-expression(), -x-url() and names of functions",DIFFERENT CSS,directives/function/name.hrx::special/url/prefix
+/ makes a list,ACCEPTS INVALID INPUT,core_functions/color/hsl/error/one_arg.hrx::slash/too_many_elements
+/ makes a list,ACCEPTS INVALID INPUT,core_functions/color/rgb/error/one_arg.hrx::slash/too_many_elements
+/ makes a list,ACCEPTS INVALID INPUT,core_functions/math/div.hrx::error/non_numeric/denominator/color
+/ makes a list,ACCEPTS INVALID INPUT,libsass/conversions.hrx::root
+/ makes a list,DIFFERENT CSS,core_functions/color/color/no_alpha.hrx::case
+/ makes a list,DIFFERENT CSS,core_functions/color/color/no_alpha.hrx::named
+/ makes a list,DIFFERENT CSS,core_functions/color/color/no_alpha.hrx::none/blue
+/ makes a list,DIFFERENT CSS,core_functions/color/color/no_alpha.hrx::none/green
+/ makes a list,DIFFERENT CSS,core_functions/color/color/no_alpha.hrx::none/red
+/ makes a list,DIFFERENT CSS,core_functions/color/color/relative_color.hrx::calc/alpha
+/ makes a list,DIFFERENT CSS,core_functions/color/color/relative_color.hrx::different_case/alpha
+/ makes a list,DIFFERENT CSS,core_functions/color/color/relative_color.hrx::static/alpha
+/ makes a list,DIFFERENT CSS,core_functions/color/color/relative_color.hrx::var/alpha
+/ makes a list,DIFFERENT CSS,core_functions/color/color/spaces/a98_rgb.hrx::percent/blue/above_range
+/ makes a list,DIFFERENT CSS,core_functions/color/color/spaces/a98_rgb.hrx::percent/blue/below_range
+/ makes a list,DIFFERENT CSS,core_functions/color/color/spaces/a98_rgb.hrx::percent/green/above_range
+/ makes a list,DIFFERENT CSS,core_functions/color/color/spaces/a98_rgb.hrx::percent/green/below_range
+/ makes a list,DIFFERENT CSS,core_functions/color/color/spaces/a98_rgb.hrx::percent/in_range
+/ makes a list,DIFFERENT CSS,core_functions/color/color/spaces/a98_rgb.hrx::percent/red/above_range
+/ makes a list,DIFFERENT CSS,core_functions/color/color/spaces/a98_rgb.hrx::percent/red/below_range
+/ makes a list,DIFFERENT CSS,core_functions/color/color/spaces/a98_rgb.hrx::unitless/blue/above_range
+/ makes a list,DIFFERENT CSS,core_functions/color/color/spaces/a98_rgb.hrx::unitless/blue/below_range
+/ makes a list,DIFFERENT CSS,core_functions/color/color/spaces/a98_rgb.hrx::unitless/green/above_range
+/ makes a list,DIFFERENT CSS,core_functions/color/color/spaces/a98_rgb.hrx::unitless/green/below_range
+/ makes a list,DIFFERENT CSS,core_functions/color/color/spaces/a98_rgb.hrx::unitless/in_range
+/ makes a list,DIFFERENT CSS,core_functions/color/color/spaces/a98_rgb.hrx::unitless/red/above_range
+/ makes a list,DIFFERENT CSS,core_functions/color/color/spaces/a98_rgb.hrx::unitless/red/below_range
+/ makes a list,DIFFERENT CSS,core_functions/color/color/spaces/display_p3.hrx::percent/blue/above_range
+/ makes a list,DIFFERENT CSS,core_functions/color/color/spaces/display_p3.hrx::percent/blue/below_range
+/ makes a list,DIFFERENT CSS,core_functions/color/color/spaces/display_p3.hrx::percent/green/above_range
+/ makes a list,DIFFERENT CSS,core_functions/color/color/spaces/display_p3.hrx::percent/green/below_range
+/ makes a list,DIFFERENT CSS,core_functions/color/color/spaces/display_p3.hrx::percent/in_range
+/ makes a list,DIFFERENT CSS,core_functions/color/color/spaces/display_p3.hrx::percent/red/above_range
+/ makes a list,DIFFERENT CSS,core_functions/color/color/spaces/display_p3.hrx::percent/red/below_range
+/ makes a list,DIFFERENT CSS,core_functions/color/color/spaces/display_p3.hrx::unitless/blue/above_range
+/ makes a list,DIFFERENT CSS,core_functions/color/color/spaces/display_p3.hrx::unitless/blue/below_range
+/ makes a list,DIFFERENT CSS,core_functions/color/color/spaces/display_p3.hrx::unitless/green/above_range
+/ makes a list,DIFFERENT CSS,core_functions/color/color/spaces/display_p3.hrx::unitless/green/below_range
+/ makes a list,DIFFERENT CSS,core_functions/color/color/spaces/display_p3.hrx::unitless/in_range
+/ makes a list,DIFFERENT CSS,core_functions/color/color/spaces/display_p3.hrx::unitless/red/above_range
+/ makes a list,DIFFERENT CSS,core_functions/color/color/spaces/display_p3.hrx::unitless/red/below_range
+/ makes a list,DIFFERENT CSS,core_functions/color/color/spaces/display_p3_linear.hrx::percent/blue/above_range
+/ makes a list,DIFFERENT CSS,core_functions/color/color/spaces/display_p3_linear.hrx::percent/blue/below_range
+/ makes a list,DIFFERENT CSS,core_functions/color/color/spaces/display_p3_linear.hrx::percent/green/above_range
+/ makes a list,DIFFERENT CSS,core_functions/color/color/spaces/display_p3_linear.hrx::percent/green/below_range
+/ makes a list,DIFFERENT CSS,core_functions/color/color/spaces/display_p3_linear.hrx::percent/in_range
+/ makes a list,DIFFERENT CSS,core_functions/color/color/spaces/display_p3_linear.hrx::percent/red/above_range
+/ makes a list,DIFFERENT CSS,core_functions/color/color/spaces/display_p3_linear.hrx::percent/red/below_range
+/ makes a list,DIFFERENT CSS,core_functions/color/color/spaces/display_p3_linear.hrx::unitless/blue/above_range
+/ makes a list,DIFFERENT CSS,core_functions/color/color/spaces/display_p3_linear.hrx::unitless/blue/below_range
+/ makes a list,DIFFERENT CSS,core_functions/color/color/spaces/display_p3_linear.hrx::unitless/green/above_range
+/ makes a list,DIFFERENT CSS,core_functions/color/color/spaces/display_p3_linear.hrx::unitless/green/below_range
+/ makes a list,DIFFERENT CSS,core_functions/color/color/spaces/display_p3_linear.hrx::unitless/in_range
+/ makes a list,DIFFERENT CSS,core_functions/color/color/spaces/display_p3_linear.hrx::unitless/red/above_range
+/ makes a list,DIFFERENT CSS,core_functions/color/color/spaces/display_p3_linear.hrx::unitless/red/below_range
+/ makes a list,DIFFERENT CSS,core_functions/color/color/spaces/prophoto_rgb.hrx::percent/blue/above_range
+/ makes a list,DIFFERENT CSS,core_functions/color/color/spaces/prophoto_rgb.hrx::percent/blue/below_range
+/ makes a list,DIFFERENT CSS,core_functions/color/color/spaces/prophoto_rgb.hrx::percent/green/above_range
+/ makes a list,DIFFERENT CSS,core_functions/color/color/spaces/prophoto_rgb.hrx::percent/green/below_range
+/ makes a list,DIFFERENT CSS,core_functions/color/color/spaces/prophoto_rgb.hrx::percent/in_range
+/ makes a list,DIFFERENT CSS,core_functions/color/color/spaces/prophoto_rgb.hrx::percent/red/above_range
+/ makes a list,DIFFERENT CSS,core_functions/color/color/spaces/prophoto_rgb.hrx::percent/red/below_range
+/ makes a list,DIFFERENT CSS,core_functions/color/color/spaces/prophoto_rgb.hrx::unitless/blue/above_range
+/ makes a list,DIFFERENT CSS,core_functions/color/color/spaces/prophoto_rgb.hrx::unitless/blue/below_range
+/ makes a list,DIFFERENT CSS,core_functions/color/color/spaces/prophoto_rgb.hrx::unitless/green/above_range
+/ makes a list,DIFFERENT CSS,core_functions/color/color/spaces/prophoto_rgb.hrx::unitless/green/below_range
+/ makes a list,DIFFERENT CSS,core_functions/color/color/spaces/prophoto_rgb.hrx::unitless/in_range
+/ makes a list,DIFFERENT CSS,core_functions/color/color/spaces/prophoto_rgb.hrx::unitless/red/above_range
+/ makes a list,DIFFERENT CSS,core_functions/color/color/spaces/prophoto_rgb.hrx::unitless/red/below_range
+/ makes a list,DIFFERENT CSS,core_functions/color/color/spaces/rec2020.hrx::percent/blue/above_range
+/ makes a list,DIFFERENT CSS,core_functions/color/color/spaces/rec2020.hrx::percent/blue/below_range
+/ makes a list,DIFFERENT CSS,core_functions/color/color/spaces/rec2020.hrx::percent/green/above_range
+/ makes a list,DIFFERENT CSS,core_functions/color/color/spaces/rec2020.hrx::percent/green/below_range
+/ makes a list,DIFFERENT CSS,core_functions/color/color/spaces/rec2020.hrx::percent/in_range
+/ makes a list,DIFFERENT CSS,core_functions/color/color/spaces/rec2020.hrx::percent/red/above_range
+/ makes a list,DIFFERENT CSS,core_functions/color/color/spaces/rec2020.hrx::percent/red/below_range
+/ makes a list,DIFFERENT CSS,core_functions/color/color/spaces/rec2020.hrx::unitless/blue/above_range
+/ makes a list,DIFFERENT CSS,core_functions/color/color/spaces/rec2020.hrx::unitless/blue/below_range
+/ makes a list,DIFFERENT CSS,core_functions/color/color/spaces/rec2020.hrx::unitless/green/above_range
+/ makes a list,DIFFERENT CSS,core_functions/color/color/spaces/rec2020.hrx::unitless/green/below_range
+/ makes a list,DIFFERENT CSS,core_functions/color/color/spaces/rec2020.hrx::unitless/in_range
+/ makes a list,DIFFERENT CSS,core_functions/color/color/spaces/rec2020.hrx::unitless/red/above_range
+/ makes a list,DIFFERENT CSS,core_functions/color/color/spaces/rec2020.hrx::unitless/red/below_range
+/ makes a list,DIFFERENT CSS,core_functions/color/color/spaces/srgb.hrx::percent/blue/above_range
+/ makes a list,DIFFERENT CSS,core_functions/color/color/spaces/srgb.hrx::percent/blue/below_range
+/ makes a list,DIFFERENT CSS,core_functions/color/color/spaces/srgb.hrx::percent/green/above_range
+/ makes a list,DIFFERENT CSS,core_functions/color/color/spaces/srgb.hrx::percent/green/below_range
+/ makes a list,DIFFERENT CSS,core_functions/color/color/spaces/srgb.hrx::percent/in_range
+/ makes a list,DIFFERENT CSS,core_functions/color/color/spaces/srgb.hrx::percent/red/above_range
+/ makes a list,DIFFERENT CSS,core_functions/color/color/spaces/srgb.hrx::percent/red/below_range
+/ makes a list,DIFFERENT CSS,core_functions/color/color/spaces/srgb.hrx::unitless/blue/above_range
+/ makes a list,DIFFERENT CSS,core_functions/color/color/spaces/srgb.hrx::unitless/blue/below_range
+/ makes a list,DIFFERENT CSS,core_functions/color/color/spaces/srgb.hrx::unitless/green/above_range
+/ makes a list,DIFFERENT CSS,core_functions/color/color/spaces/srgb.hrx::unitless/green/below_range
+/ makes a list,DIFFERENT CSS,core_functions/color/color/spaces/srgb.hrx::unitless/in_range
+/ makes a list,DIFFERENT CSS,core_functions/color/color/spaces/srgb.hrx::unitless/red/above_range
+/ makes a list,DIFFERENT CSS,core_functions/color/color/spaces/srgb.hrx::unitless/red/below_range
+/ makes a list,DIFFERENT CSS,core_functions/color/color/spaces/srgb_linear.hrx::percent/blue/above_range
+/ makes a list,DIFFERENT CSS,core_functions/color/color/spaces/srgb_linear.hrx::percent/blue/below_range
+/ makes a list,DIFFERENT CSS,core_functions/color/color/spaces/srgb_linear.hrx::percent/green/above_range
+/ makes a list,DIFFERENT CSS,core_functions/color/color/spaces/srgb_linear.hrx::percent/green/below_range
+/ makes a list,DIFFERENT CSS,core_functions/color/color/spaces/srgb_linear.hrx::percent/in_range
+/ makes a list,DIFFERENT CSS,core_functions/color/color/spaces/srgb_linear.hrx::percent/red/above_range
+/ makes a list,DIFFERENT CSS,core_functions/color/color/spaces/srgb_linear.hrx::percent/red/below_range
+/ makes a list,DIFFERENT CSS,core_functions/color/color/spaces/srgb_linear.hrx::unitless/blue/above_range
+/ makes a list,DIFFERENT CSS,core_functions/color/color/spaces/srgb_linear.hrx::unitless/blue/below_range
+/ makes a list,DIFFERENT CSS,core_functions/color/color/spaces/srgb_linear.hrx::unitless/green/above_range
+/ makes a list,DIFFERENT CSS,core_functions/color/color/spaces/srgb_linear.hrx::unitless/green/below_range
+/ makes a list,DIFFERENT CSS,core_functions/color/color/spaces/srgb_linear.hrx::unitless/in_range
+/ makes a list,DIFFERENT CSS,core_functions/color/color/spaces/srgb_linear.hrx::unitless/red/above_range
+/ makes a list,DIFFERENT CSS,core_functions/color/color/spaces/srgb_linear.hrx::unitless/red/below_range
+/ makes a list,DIFFERENT CSS,core_functions/color/color/spaces/xyz.hrx::percent/in_range
+/ makes a list,DIFFERENT CSS,core_functions/color/color/spaces/xyz.hrx::percent/x/above_range
+/ makes a list,DIFFERENT CSS,core_functions/color/color/spaces/xyz.hrx::percent/x/below_range
+/ makes a list,DIFFERENT CSS,core_functions/color/color/spaces/xyz.hrx::percent/y/above_range
+/ makes a list,DIFFERENT CSS,core_functions/color/color/spaces/xyz.hrx::percent/y/below_range
+/ makes a list,DIFFERENT CSS,core_functions/color/color/spaces/xyz.hrx::percent/z/above_range
+/ makes a list,DIFFERENT CSS,core_functions/color/color/spaces/xyz.hrx::percent/z/below_range
+/ makes a list,DIFFERENT CSS,core_functions/color/color/spaces/xyz.hrx::unitless/in_range
+/ makes a list,DIFFERENT CSS,core_functions/color/color/spaces/xyz.hrx::unitless/x/above_range
+/ makes a list,DIFFERENT CSS,core_functions/color/color/spaces/xyz.hrx::unitless/x/below_range
+/ makes a list,DIFFERENT CSS,core_functions/color/color/spaces/xyz.hrx::unitless/y/above_range
+/ makes a list,DIFFERENT CSS,core_functions/color/color/spaces/xyz.hrx::unitless/y/below_range
+/ makes a list,DIFFERENT CSS,core_functions/color/color/spaces/xyz.hrx::unitless/z/above_range
+/ makes a list,DIFFERENT CSS,core_functions/color/color/spaces/xyz.hrx::unitless/z/below_range
+/ makes a list,DIFFERENT CSS,core_functions/color/color/spaces/xyz.hrx::xyz_d65
+/ makes a list,DIFFERENT CSS,core_functions/color/color/spaces/xyz_d50.hrx::percent/in_range
+/ makes a list,DIFFERENT CSS,core_functions/color/color/spaces/xyz_d50.hrx::percent/x/above_range
+/ makes a list,DIFFERENT CSS,core_functions/color/color/spaces/xyz_d50.hrx::percent/x/below_range
+/ makes a list,DIFFERENT CSS,core_functions/color/color/spaces/xyz_d50.hrx::percent/y/above_range
+/ makes a list,DIFFERENT CSS,core_functions/color/color/spaces/xyz_d50.hrx::percent/y/below_range
+/ makes a list,DIFFERENT CSS,core_functions/color/color/spaces/xyz_d50.hrx::percent/z/above_range
+/ makes a list,DIFFERENT CSS,core_functions/color/color/spaces/xyz_d50.hrx::percent/z/below_range
+/ makes a list,DIFFERENT CSS,core_functions/color/color/spaces/xyz_d50.hrx::unitless/in_range
+/ makes a list,DIFFERENT CSS,core_functions/color/color/spaces/xyz_d50.hrx::unitless/x/above_range
+/ makes a list,DIFFERENT CSS,core_functions/color/color/spaces/xyz_d50.hrx::unitless/x/below_range
+/ makes a list,DIFFERENT CSS,core_functions/color/color/spaces/xyz_d50.hrx::unitless/y/above_range
+/ makes a list,DIFFERENT CSS,core_functions/color/color/spaces/xyz_d50.hrx::unitless/y/below_range
+/ makes a list,DIFFERENT CSS,core_functions/color/color/spaces/xyz_d50.hrx::unitless/z/above_range
+/ makes a list,DIFFERENT CSS,core_functions/color/color/spaces/xyz_d50.hrx::unitless/z/below_range
+/ makes a list,DIFFERENT CSS,core_functions/color/color/special_functions.hrx::calculation/arg_4
+/ makes a list,DIFFERENT CSS,core_functions/color/color/special_functions.hrx::multi_argument_var/1_of_1/alpha
+/ makes a list,DIFFERENT CSS,core_functions/color/color/special_functions.hrx::var/arg_4
+/ makes a list,DIFFERENT CSS,core_functions/color/hsl/one_arg/relative_color.hrx::calc/alpha
+/ makes a list,DIFFERENT CSS,core_functions/color/hsl/one_arg/relative_color.hrx::different_case/alpha
+/ makes a list,DIFFERENT CSS,core_functions/color/hsl/one_arg/relative_color.hrx::static/alpha
+/ makes a list,DIFFERENT CSS,core_functions/color/hsl/one_arg/relative_color.hrx::var/alpha
+/ makes a list,DIFFERENT CSS,core_functions/color/hsl/one_arg/special_functions/alpha.hrx::multi_argument_var/1_of_1
+/ makes a list,DIFFERENT CSS,core_functions/color/hsl/one_arg/special_functions/alpha.hrx::multi_argument_var/1_of_2
+/ makes a list,DIFFERENT CSS,core_functions/color/hsl/one_arg/special_functions/alpha.hrx::multi_argument_var/2_of_2
+/ makes a list,DIFFERENT CSS,core_functions/color/hsl/three_args/bounds.hrx::lightness/above
+/ makes a list,DIFFERENT CSS,core_functions/color/hsl/three_args/bounds.hrx::lightness/below
+/ makes a list,DIFFERENT CSS,core_functions/color/hsl/three_args/bounds.hrx::saturation/above
+/ makes a list,DIFFERENT CSS,core_functions/color/hsl/three_args/bounds.hrx::saturation/below
+/ makes a list,DIFFERENT CSS,core_functions/color/hwb/global.hrx::relative_color/calc/alpha
+/ makes a list,DIFFERENT CSS,core_functions/color/hwb/global.hrx::relative_color/different_case/alpha
+/ makes a list,DIFFERENT CSS,core_functions/color/hwb/global.hrx::relative_color/static/alpha
+/ makes a list,DIFFERENT CSS,core_functions/color/hwb/global.hrx::relative_color/var/alpha
+/ makes a list,DIFFERENT CSS,core_functions/color/hwb/one_arg.hrx::alpha/var
+/ makes a list,DIFFERENT CSS,core_functions/color/hwb/one_arg.hrx::blackness/var/alpha
+/ makes a list,DIFFERENT CSS,core_functions/color/hwb/one_arg.hrx::relative_color/calc/alpha
+/ makes a list,DIFFERENT CSS,core_functions/color/hwb/one_arg.hrx::relative_color/different_case/alpha
+/ makes a list,DIFFERENT CSS,core_functions/color/hwb/one_arg.hrx::relative_color/static/alpha
+/ makes a list,DIFFERENT CSS,core_functions/color/hwb/one_arg.hrx::relative_color/var/alpha
+/ makes a list,DIFFERENT CSS,core_functions/color/hwb/three_args/bounds.hrx::blackness/above/whiteness/above
+/ makes a list,DIFFERENT CSS,core_functions/color/hwb/three_args/bounds.hrx::blackness/above/whiteness/below
+/ makes a list,DIFFERENT CSS,core_functions/color/hwb/three_args/bounds.hrx::blackness/above/whiteness/mid
+/ makes a list,DIFFERENT CSS,core_functions/color/hwb/three_args/bounds.hrx::blackness/above/whiteness/zero
+/ makes a list,DIFFERENT CSS,core_functions/color/hwb/three_args/bounds.hrx::blackness/below/whiteness/above
+/ makes a list,DIFFERENT CSS,core_functions/color/hwb/three_args/bounds.hrx::blackness/below/whiteness/below
+/ makes a list,DIFFERENT CSS,core_functions/color/hwb/three_args/bounds.hrx::blackness/below/whiteness/mid
+/ makes a list,DIFFERENT CSS,core_functions/color/hwb/three_args/bounds.hrx::blackness/below/whiteness/zero
+/ makes a list,DIFFERENT CSS,core_functions/color/hwb/three_args/bounds.hrx::whiteness/above/blackness/above
+/ makes a list,DIFFERENT CSS,core_functions/color/hwb/three_args/bounds.hrx::whiteness/above/blackness/below
+/ makes a list,DIFFERENT CSS,core_functions/color/hwb/three_args/bounds.hrx::whiteness/above/blackness/mid
+/ makes a list,DIFFERENT CSS,core_functions/color/hwb/three_args/bounds.hrx::whiteness/above/blackness/zero
+/ makes a list,DIFFERENT CSS,core_functions/color/hwb/three_args/bounds.hrx::whiteness/below/blackness/above
+/ makes a list,DIFFERENT CSS,core_functions/color/hwb/three_args/bounds.hrx::whiteness/below/blackness/below
+/ makes a list,DIFFERENT CSS,core_functions/color/hwb/three_args/bounds.hrx::whiteness/below/blackness/mid
+/ makes a list,DIFFERENT CSS,core_functions/color/hwb/three_args/bounds.hrx::whiteness/below/blackness/zero
+/ makes a list,DIFFERENT CSS,core_functions/color/invert/legacy.hrx::no_space/out_of_gamut
+/ makes a list,DIFFERENT CSS,core_functions/color/lab/alpha.hrx::degenerate/nan
+/ makes a list,DIFFERENT CSS,core_functions/color/lab/alpha.hrx::degenerate/negative_infinity
+/ makes a list,DIFFERENT CSS,core_functions/color/lab/alpha.hrx::degenerate/positive_infinity
+/ makes a list,DIFFERENT CSS,core_functions/color/lab/alpha.hrx::named
+/ makes a list,DIFFERENT CSS,core_functions/color/lab/alpha.hrx::negative_zero
+/ makes a list,DIFFERENT CSS,core_functions/color/lab/alpha.hrx::none/slash/alpha
+/ makes a list,DIFFERENT CSS,core_functions/color/lab/alpha.hrx::none/slash/b
+/ makes a list,DIFFERENT CSS,core_functions/color/lab/alpha.hrx::none/slash/b_and_alpha
+/ makes a list,DIFFERENT CSS,core_functions/color/lab/alpha.hrx::opaque
+/ makes a list,DIFFERENT CSS,core_functions/color/lab/alpha.hrx::partial
+/ makes a list,DIFFERENT CSS,core_functions/color/lab/alpha.hrx::percent
+/ makes a list,DIFFERENT CSS,core_functions/color/lab/alpha.hrx::transparent
+/ makes a list,DIFFERENT CSS,core_functions/color/lab/no_alpha.hrx::named
+/ makes a list,DIFFERENT CSS,core_functions/color/lab/no_alpha.hrx::none/a
+/ makes a list,DIFFERENT CSS,core_functions/color/lab/no_alpha.hrx::none/b
+/ makes a list,DIFFERENT CSS,core_functions/color/lab/no_alpha.hrx::none/lightness
+/ makes a list,DIFFERENT CSS,core_functions/color/lab/no_alpha.hrx::percent/ab/above_range
+/ makes a list,DIFFERENT CSS,core_functions/color/lab/no_alpha.hrx::percent/ab/below_range
+/ makes a list,DIFFERENT CSS,core_functions/color/lab/no_alpha.hrx::percent/ab/in_range
+/ makes a list,DIFFERENT CSS,core_functions/color/lab/no_alpha.hrx::percent/lightness/above_range
+/ makes a list,DIFFERENT CSS,core_functions/color/lab/no_alpha.hrx::percent/lightness/below_range
+/ makes a list,DIFFERENT CSS,core_functions/color/lab/no_alpha.hrx::percent/lightness/in_range
+/ makes a list,DIFFERENT CSS,core_functions/color/lab/no_alpha.hrx::unitless/a/degenerate/nan
+/ makes a list,DIFFERENT CSS,core_functions/color/lab/no_alpha.hrx::unitless/a/degenerate/negative_infinity
+/ makes a list,DIFFERENT CSS,core_functions/color/lab/no_alpha.hrx::unitless/a/degenerate/positive_infinity
+/ makes a list,DIFFERENT CSS,core_functions/color/lab/no_alpha.hrx::unitless/a/negative_zero
+/ makes a list,DIFFERENT CSS,core_functions/color/lab/no_alpha.hrx::unitless/ab/above_range
+/ makes a list,DIFFERENT CSS,core_functions/color/lab/no_alpha.hrx::unitless/ab/below_range
+/ makes a list,DIFFERENT CSS,core_functions/color/lab/no_alpha.hrx::unitless/ab/in_range
+/ makes a list,DIFFERENT CSS,core_functions/color/lab/no_alpha.hrx::unitless/b/degenerate/nan
+/ makes a list,DIFFERENT CSS,core_functions/color/lab/no_alpha.hrx::unitless/b/degenerate/negative_infinity
+/ makes a list,DIFFERENT CSS,core_functions/color/lab/no_alpha.hrx::unitless/b/degenerate/positive_infinity
+/ makes a list,DIFFERENT CSS,core_functions/color/lab/no_alpha.hrx::unitless/b/negative_zero
+/ makes a list,DIFFERENT CSS,core_functions/color/lab/no_alpha.hrx::unitless/lightness/above_range
+/ makes a list,DIFFERENT CSS,core_functions/color/lab/no_alpha.hrx::unitless/lightness/below_range
+/ makes a list,DIFFERENT CSS,core_functions/color/lab/no_alpha.hrx::unitless/lightness/degenerate/nan
+/ makes a list,DIFFERENT CSS,core_functions/color/lab/no_alpha.hrx::unitless/lightness/degenerate/negative_infinity
+/ makes a list,DIFFERENT CSS,core_functions/color/lab/no_alpha.hrx::unitless/lightness/degenerate/positive_infinity
+/ makes a list,DIFFERENT CSS,core_functions/color/lab/no_alpha.hrx::unitless/lightness/in_range
+/ makes a list,DIFFERENT CSS,core_functions/color/lab/no_alpha.hrx::unitless/lightness/negative_zero
+/ makes a list,DIFFERENT CSS,core_functions/color/lab/relative_color.hrx::calc/alpha
+/ makes a list,DIFFERENT CSS,core_functions/color/lab/relative_color.hrx::different_case/alpha
+/ makes a list,DIFFERENT CSS,core_functions/color/lab/relative_color.hrx::static/alpha
+/ makes a list,DIFFERENT CSS,core_functions/color/lab/relative_color.hrx::var/alpha
+/ makes a list,DIFFERENT CSS,core_functions/color/lab/special_functions/alpha.hrx::attr/arg_1
+/ makes a list,DIFFERENT CSS,core_functions/color/lab/special_functions/alpha.hrx::attr/arg_2
+/ makes a list,DIFFERENT CSS,core_functions/color/lab/special_functions/alpha.hrx::attr/arg_3
+/ makes a list,DIFFERENT CSS,core_functions/color/lab/special_functions/alpha.hrx::attr/arg_4
+/ makes a list,DIFFERENT CSS,core_functions/color/lab/special_functions/alpha.hrx::calc/calculation/arg_1
+/ makes a list,DIFFERENT CSS,core_functions/color/lab/special_functions/alpha.hrx::calc/calculation/arg_2
+/ makes a list,DIFFERENT CSS,core_functions/color/lab/special_functions/alpha.hrx::calc/calculation/arg_3
+/ makes a list,DIFFERENT CSS,core_functions/color/lab/special_functions/alpha.hrx::calc/calculation/arg_4
+/ makes a list,DIFFERENT CSS,core_functions/color/lab/special_functions/alpha.hrx::calc/calculation/with_slash
+/ makes a list,DIFFERENT CSS,core_functions/color/lab/special_functions/alpha.hrx::calc/string/arg_1
+/ makes a list,DIFFERENT CSS,core_functions/color/lab/special_functions/alpha.hrx::calc/string/arg_2
+/ makes a list,DIFFERENT CSS,core_functions/color/lab/special_functions/alpha.hrx::calc/string/arg_3
+/ makes a list,DIFFERENT CSS,core_functions/color/lab/special_functions/alpha.hrx::calc/string/arg_4
+/ makes a list,DIFFERENT CSS,core_functions/color/lab/special_functions/alpha.hrx::clamp/string/arg_1
+/ makes a list,DIFFERENT CSS,core_functions/color/lab/special_functions/alpha.hrx::clamp/string/arg_2
+/ makes a list,DIFFERENT CSS,core_functions/color/lab/special_functions/alpha.hrx::clamp/string/arg_3
+/ makes a list,DIFFERENT CSS,core_functions/color/lab/special_functions/alpha.hrx::clamp/string/arg_4
+/ makes a list,DIFFERENT CSS,core_functions/color/lab/special_functions/alpha.hrx::env/arg_1
+/ makes a list,DIFFERENT CSS,core_functions/color/lab/special_functions/alpha.hrx::env/arg_2
+/ makes a list,DIFFERENT CSS,core_functions/color/lab/special_functions/alpha.hrx::env/arg_3
+/ makes a list,DIFFERENT CSS,core_functions/color/lab/special_functions/alpha.hrx::env/arg_4
+/ makes a list,DIFFERENT CSS,core_functions/color/lab/special_functions/alpha.hrx::max/string/arg_1
+/ makes a list,DIFFERENT CSS,core_functions/color/lab/special_functions/alpha.hrx::max/string/arg_2
+/ makes a list,DIFFERENT CSS,core_functions/color/lab/special_functions/alpha.hrx::max/string/arg_3
+/ makes a list,DIFFERENT CSS,core_functions/color/lab/special_functions/alpha.hrx::max/string/arg_4
+/ makes a list,DIFFERENT CSS,core_functions/color/lab/special_functions/alpha.hrx::min/string/arg_1
+/ makes a list,DIFFERENT CSS,core_functions/color/lab/special_functions/alpha.hrx::min/string/arg_2
+/ makes a list,DIFFERENT CSS,core_functions/color/lab/special_functions/alpha.hrx::min/string/arg_3
+/ makes a list,DIFFERENT CSS,core_functions/color/lab/special_functions/alpha.hrx::min/string/arg_4
+/ makes a list,DIFFERENT CSS,core_functions/color/lab/special_functions/alpha.hrx::multi_argument_var/1_of_1
+/ makes a list,DIFFERENT CSS,core_functions/color/lab/special_functions/alpha.hrx::multi_argument_var/1_of_2
+/ makes a list,DIFFERENT CSS,core_functions/color/lab/special_functions/alpha.hrx::multi_argument_var/2_of_2
+/ makes a list,DIFFERENT CSS,core_functions/color/lab/special_functions/alpha.hrx::var/arg_1
+/ makes a list,DIFFERENT CSS,core_functions/color/lab/special_functions/alpha.hrx::var/arg_2
+/ makes a list,DIFFERENT CSS,core_functions/color/lab/special_functions/alpha.hrx::var/arg_3
+/ makes a list,DIFFERENT CSS,core_functions/color/lab/special_functions/alpha.hrx::var/arg_4
+/ makes a list,DIFFERENT CSS,core_functions/color/lch/alpha.hrx::degenerate/nan
+/ makes a list,DIFFERENT CSS,core_functions/color/lch/alpha.hrx::degenerate/negative_infinity
+/ makes a list,DIFFERENT CSS,core_functions/color/lch/alpha.hrx::degenerate/positive_infinity
+/ makes a list,DIFFERENT CSS,core_functions/color/lch/alpha.hrx::named
+/ makes a list,DIFFERENT CSS,core_functions/color/lch/alpha.hrx::negative_zero
+/ makes a list,DIFFERENT CSS,core_functions/color/lch/alpha.hrx::none/slash/alpha
+/ makes a list,DIFFERENT CSS,core_functions/color/lch/alpha.hrx::none/slash/hue
+/ makes a list,DIFFERENT CSS,core_functions/color/lch/alpha.hrx::opaque
+/ makes a list,DIFFERENT CSS,core_functions/color/lch/alpha.hrx::partial
+/ makes a list,DIFFERENT CSS,core_functions/color/lch/alpha.hrx::percent
+/ makes a list,DIFFERENT CSS,core_functions/color/lch/alpha.hrx::transparent
+/ makes a list,DIFFERENT CSS,core_functions/color/lch/no_alpha.hrx::named
+/ makes a list,DIFFERENT CSS,core_functions/color/lch/no_alpha.hrx::none/chroma
+/ makes a list,DIFFERENT CSS,core_functions/color/lch/no_alpha.hrx::none/hue
+/ makes a list,DIFFERENT CSS,core_functions/color/lch/no_alpha.hrx::none/lightness
+/ makes a list,DIFFERENT CSS,core_functions/color/lch/no_alpha.hrx::percent/chroma/above_range
+/ makes a list,DIFFERENT CSS,core_functions/color/lch/no_alpha.hrx::percent/chroma/below_range
+/ makes a list,DIFFERENT CSS,core_functions/color/lch/no_alpha.hrx::percent/in_range
+/ makes a list,DIFFERENT CSS,core_functions/color/lch/no_alpha.hrx::percent/lightness/above_range
+/ makes a list,DIFFERENT CSS,core_functions/color/lch/no_alpha.hrx::percent/lightness/below_range
+/ makes a list,DIFFERENT CSS,core_functions/color/lch/no_alpha.hrx::unitless/chroma/above_range
+/ makes a list,DIFFERENT CSS,core_functions/color/lch/no_alpha.hrx::unitless/chroma/below_range
+/ makes a list,DIFFERENT CSS,core_functions/color/lch/no_alpha.hrx::unitless/chroma/degenerate/nan
+/ makes a list,DIFFERENT CSS,core_functions/color/lch/no_alpha.hrx::unitless/chroma/degenerate/negative_infinity
+/ makes a list,DIFFERENT CSS,core_functions/color/lch/no_alpha.hrx::unitless/chroma/degenerate/positive_infinity
+/ makes a list,DIFFERENT CSS,core_functions/color/lch/no_alpha.hrx::unitless/chroma/negative_zero
+/ makes a list,DIFFERENT CSS,core_functions/color/lch/no_alpha.hrx::unitless/hue/above_range
+/ makes a list,DIFFERENT CSS,core_functions/color/lch/no_alpha.hrx::unitless/hue/below_range
+/ makes a list,DIFFERENT CSS,core_functions/color/lch/no_alpha.hrx::unitless/hue/degenerate/nan
+/ makes a list,DIFFERENT CSS,core_functions/color/lch/no_alpha.hrx::unitless/hue/degenerate/negative_infinity
+/ makes a list,DIFFERENT CSS,core_functions/color/lch/no_alpha.hrx::unitless/hue/degenerate/positive_infinity
+/ makes a list,DIFFERENT CSS,core_functions/color/lch/no_alpha.hrx::unitless/hue/negative_zero
+/ makes a list,DIFFERENT CSS,core_functions/color/lch/no_alpha.hrx::unitless/in_range
+/ makes a list,DIFFERENT CSS,core_functions/color/lch/no_alpha.hrx::unitless/lightness/above_range
+/ makes a list,DIFFERENT CSS,core_functions/color/lch/no_alpha.hrx::unitless/lightness/below_range
+/ makes a list,DIFFERENT CSS,core_functions/color/lch/no_alpha.hrx::unitless/lightness/degenerate/nan
+/ makes a list,DIFFERENT CSS,core_functions/color/lch/no_alpha.hrx::unitless/lightness/degenerate/negative_infinity
+/ makes a list,DIFFERENT CSS,core_functions/color/lch/no_alpha.hrx::unitless/lightness/degenerate/positive_infinity
+/ makes a list,DIFFERENT CSS,core_functions/color/lch/no_alpha.hrx::unitless/lightness/negative_zero
+/ makes a list,DIFFERENT CSS,core_functions/color/lch/special_functions.hrx::calculation/arg_4
+/ makes a list,DIFFERENT CSS,core_functions/color/lch/special_functions.hrx::multi_argument_var/1_of_1/alpha
+/ makes a list,DIFFERENT CSS,core_functions/color/lch/special_functions.hrx::var/arg_4
+/ makes a list,DIFFERENT CSS,core_functions/color/oklab/alpha.hrx::degenerate/nan
+/ makes a list,DIFFERENT CSS,core_functions/color/oklab/alpha.hrx::degenerate/negative_infinity
+/ makes a list,DIFFERENT CSS,core_functions/color/oklab/alpha.hrx::degenerate/positive_infinity
+/ makes a list,DIFFERENT CSS,core_functions/color/oklab/alpha.hrx::named
+/ makes a list,DIFFERENT CSS,core_functions/color/oklab/alpha.hrx::negative_zero
+/ makes a list,DIFFERENT CSS,core_functions/color/oklab/alpha.hrx::none/slash/alpha
+/ makes a list,DIFFERENT CSS,core_functions/color/oklab/alpha.hrx::none/slash/b
+/ makes a list,DIFFERENT CSS,core_functions/color/oklab/alpha.hrx::opaque
+/ makes a list,DIFFERENT CSS,core_functions/color/oklab/alpha.hrx::partial
+/ makes a list,DIFFERENT CSS,core_functions/color/oklab/alpha.hrx::percent
+/ makes a list,DIFFERENT CSS,core_functions/color/oklab/alpha.hrx::relative_color/slash
+/ makes a list,DIFFERENT CSS,core_functions/color/oklab/alpha.hrx::transparent
+/ makes a list,DIFFERENT CSS,core_functions/color/oklab/no_alpha.hrx::named
+/ makes a list,DIFFERENT CSS,core_functions/color/oklab/no_alpha.hrx::none/a
+/ makes a list,DIFFERENT CSS,core_functions/color/oklab/no_alpha.hrx::none/b
+/ makes a list,DIFFERENT CSS,core_functions/color/oklab/no_alpha.hrx::none/lightness
+/ makes a list,DIFFERENT CSS,core_functions/color/oklab/no_alpha.hrx::percent/ab/above_range
+/ makes a list,DIFFERENT CSS,core_functions/color/oklab/no_alpha.hrx::percent/ab/below_range
+/ makes a list,DIFFERENT CSS,core_functions/color/oklab/no_alpha.hrx::percent/ab/in_range
+/ makes a list,DIFFERENT CSS,core_functions/color/oklab/no_alpha.hrx::percent/lightness/above_range
+/ makes a list,DIFFERENT CSS,core_functions/color/oklab/no_alpha.hrx::percent/lightness/below_range
+/ makes a list,DIFFERENT CSS,core_functions/color/oklab/no_alpha.hrx::percent/lightness/in_range
+/ makes a list,DIFFERENT CSS,core_functions/color/oklab/no_alpha.hrx::unitless/a/degenerate/nan
+/ makes a list,DIFFERENT CSS,core_functions/color/oklab/no_alpha.hrx::unitless/a/degenerate/negative_infinity
+/ makes a list,DIFFERENT CSS,core_functions/color/oklab/no_alpha.hrx::unitless/a/degenerate/positive_infinity
+/ makes a list,DIFFERENT CSS,core_functions/color/oklab/no_alpha.hrx::unitless/a/negative_zero
+/ makes a list,DIFFERENT CSS,core_functions/color/oklab/no_alpha.hrx::unitless/ab/above_range
+/ makes a list,DIFFERENT CSS,core_functions/color/oklab/no_alpha.hrx::unitless/ab/below_range
+/ makes a list,DIFFERENT CSS,core_functions/color/oklab/no_alpha.hrx::unitless/ab/in_range
+/ makes a list,DIFFERENT CSS,core_functions/color/oklab/no_alpha.hrx::unitless/b/degenerate/nan
+/ makes a list,DIFFERENT CSS,core_functions/color/oklab/no_alpha.hrx::unitless/b/degenerate/negative_infinity
+/ makes a list,DIFFERENT CSS,core_functions/color/oklab/no_alpha.hrx::unitless/b/degenerate/positive_infinity
+/ makes a list,DIFFERENT CSS,core_functions/color/oklab/no_alpha.hrx::unitless/b/negative_zero
+/ makes a list,DIFFERENT CSS,core_functions/color/oklab/no_alpha.hrx::unitless/lightness/above_range
+/ makes a list,DIFFERENT CSS,core_functions/color/oklab/no_alpha.hrx::unitless/lightness/below_range
+/ makes a list,DIFFERENT CSS,core_functions/color/oklab/no_alpha.hrx::unitless/lightness/degenerate/nan
+/ makes a list,DIFFERENT CSS,core_functions/color/oklab/no_alpha.hrx::unitless/lightness/degenerate/negative_infinity
+/ makes a list,DIFFERENT CSS,core_functions/color/oklab/no_alpha.hrx::unitless/lightness/degenerate/positive_infinity
+/ makes a list,DIFFERENT CSS,core_functions/color/oklab/no_alpha.hrx::unitless/lightness/in_range
+/ makes a list,DIFFERENT CSS,core_functions/color/oklab/no_alpha.hrx::unitless/lightness/negative_zero
+/ makes a list,DIFFERENT CSS,core_functions/color/oklab/special_functions.hrx::calculation/arg_4
+/ makes a list,DIFFERENT CSS,core_functions/color/oklab/special_functions.hrx::multi_argument_var/1_of_1/alpha
+/ makes a list,DIFFERENT CSS,core_functions/color/oklab/special_functions.hrx::var/arg_4
+/ makes a list,DIFFERENT CSS,core_functions/color/oklch/alpha.hrx::degenerate/nan
+/ makes a list,DIFFERENT CSS,core_functions/color/oklch/alpha.hrx::degenerate/negative_infinity
+/ makes a list,DIFFERENT CSS,core_functions/color/oklch/alpha.hrx::degenerate/positive_infinity
+/ makes a list,DIFFERENT CSS,core_functions/color/oklch/alpha.hrx::named
+/ makes a list,DIFFERENT CSS,core_functions/color/oklch/alpha.hrx::negative_zero
+/ makes a list,DIFFERENT CSS,core_functions/color/oklch/alpha.hrx::none/slash/alpha
+/ makes a list,DIFFERENT CSS,core_functions/color/oklch/alpha.hrx::none/slash/hue
+/ makes a list,DIFFERENT CSS,core_functions/color/oklch/alpha.hrx::opaque
+/ makes a list,DIFFERENT CSS,core_functions/color/oklch/alpha.hrx::partial
+/ makes a list,DIFFERENT CSS,core_functions/color/oklch/alpha.hrx::percent
+/ makes a list,DIFFERENT CSS,core_functions/color/oklch/alpha.hrx::transparent
+/ makes a list,DIFFERENT CSS,core_functions/color/oklch/no_alpha.hrx::named
+/ makes a list,DIFFERENT CSS,core_functions/color/oklch/no_alpha.hrx::none/chroma
+/ makes a list,DIFFERENT CSS,core_functions/color/oklch/no_alpha.hrx::none/hue
+/ makes a list,DIFFERENT CSS,core_functions/color/oklch/no_alpha.hrx::none/lightness
+/ makes a list,DIFFERENT CSS,core_functions/color/oklch/no_alpha.hrx::percent/chroma/above_range
+/ makes a list,DIFFERENT CSS,core_functions/color/oklch/no_alpha.hrx::percent/chroma/below_range
+/ makes a list,DIFFERENT CSS,core_functions/color/oklch/no_alpha.hrx::percent/in_range
+/ makes a list,DIFFERENT CSS,core_functions/color/oklch/no_alpha.hrx::percent/lightness/above_range
+/ makes a list,DIFFERENT CSS,core_functions/color/oklch/no_alpha.hrx::percent/lightness/below_range
+/ makes a list,DIFFERENT CSS,core_functions/color/oklch/no_alpha.hrx::unitless/chroma/above_range
+/ makes a list,DIFFERENT CSS,core_functions/color/oklch/no_alpha.hrx::unitless/chroma/below_range
+/ makes a list,DIFFERENT CSS,core_functions/color/oklch/no_alpha.hrx::unitless/chroma/degenerate/nan
+/ makes a list,DIFFERENT CSS,core_functions/color/oklch/no_alpha.hrx::unitless/chroma/degenerate/negative_infinity
+/ makes a list,DIFFERENT CSS,core_functions/color/oklch/no_alpha.hrx::unitless/chroma/degenerate/positive_infinity
+/ makes a list,DIFFERENT CSS,core_functions/color/oklch/no_alpha.hrx::unitless/chroma/negative_zero
+/ makes a list,DIFFERENT CSS,core_functions/color/oklch/no_alpha.hrx::unitless/hue/above_range
+/ makes a list,DIFFERENT CSS,core_functions/color/oklch/no_alpha.hrx::unitless/hue/below_range
+/ makes a list,DIFFERENT CSS,core_functions/color/oklch/no_alpha.hrx::unitless/hue/degenerate/nan
+/ makes a list,DIFFERENT CSS,core_functions/color/oklch/no_alpha.hrx::unitless/hue/degenerate/negative_infinity
+/ makes a list,DIFFERENT CSS,core_functions/color/oklch/no_alpha.hrx::unitless/hue/degenerate/positive_infinity
+/ makes a list,DIFFERENT CSS,core_functions/color/oklch/no_alpha.hrx::unitless/hue/negative_zero
+/ makes a list,DIFFERENT CSS,core_functions/color/oklch/no_alpha.hrx::unitless/in_range
+/ makes a list,DIFFERENT CSS,core_functions/color/oklch/no_alpha.hrx::unitless/lightness/above_range
+/ makes a list,DIFFERENT CSS,core_functions/color/oklch/no_alpha.hrx::unitless/lightness/below_range
+/ makes a list,DIFFERENT CSS,core_functions/color/oklch/no_alpha.hrx::unitless/lightness/degenerate/nan
+/ makes a list,DIFFERENT CSS,core_functions/color/oklch/no_alpha.hrx::unitless/lightness/degenerate/negative_infinity
+/ makes a list,DIFFERENT CSS,core_functions/color/oklch/no_alpha.hrx::unitless/lightness/degenerate/positive_infinity
+/ makes a list,DIFFERENT CSS,core_functions/color/oklch/no_alpha.hrx::unitless/lightness/negative_zero
+/ makes a list,DIFFERENT CSS,core_functions/color/oklch/special_functions.hrx::calculation/arg_4
+/ makes a list,DIFFERENT CSS,core_functions/color/oklch/special_functions.hrx::multi_argument_var/1_of_1/alpha
+/ makes a list,DIFFERENT CSS,core_functions/color/oklch/special_functions.hrx::var/arg_4
+/ makes a list,DIFFERENT CSS,core_functions/color/rgb/one_arg/alpha.hrx::bounds/alpha/percent/above
+/ makes a list,DIFFERENT CSS,core_functions/color/rgb/one_arg/alpha.hrx::bounds/alpha/percent/below
+/ makes a list,DIFFERENT CSS,core_functions/color/rgb/one_arg/alpha.hrx::bounds/alpha/unitless/above
+/ makes a list,DIFFERENT CSS,core_functions/color/rgb/one_arg/alpha.hrx::bounds/alpha/unitless/below
+/ makes a list,DIFFERENT CSS,core_functions/color/rgb/one_arg/alpha.hrx::bounds/blue/above
+/ makes a list,DIFFERENT CSS,core_functions/color/rgb/one_arg/alpha.hrx::bounds/blue/below
+/ makes a list,DIFFERENT CSS,core_functions/color/rgb/one_arg/alpha.hrx::bounds/green/above
+/ makes a list,DIFFERENT CSS,core_functions/color/rgb/one_arg/alpha.hrx::bounds/green/below
+/ makes a list,DIFFERENT CSS,core_functions/color/rgb/one_arg/alpha.hrx::bounds/red/above
+/ makes a list,DIFFERENT CSS,core_functions/color/rgb/one_arg/alpha.hrx::bounds/red/below
+/ makes a list,DIFFERENT CSS,core_functions/color/rgb/one_arg/relative_color.hrx::calc/alpha
+/ makes a list,DIFFERENT CSS,core_functions/color/rgb/one_arg/relative_color.hrx::different_case/alpha
+/ makes a list,DIFFERENT CSS,core_functions/color/rgb/one_arg/relative_color.hrx::static/alpha
+/ makes a list,DIFFERENT CSS,core_functions/color/rgb/one_arg/relative_color.hrx::var/alpha
+/ makes a list,DIFFERENT CSS,core_functions/color/rgb/one_arg/special_functions/alpha.hrx::multi_argument_var/1_of_1
+/ makes a list,DIFFERENT CSS,core_functions/color/rgb/one_arg/special_functions/alpha.hrx::multi_argument_var/1_of_2
+/ makes a list,DIFFERENT CSS,core_functions/color/rgb/one_arg/special_functions/alpha.hrx::multi_argument_var/2_of_2
+/ makes a list,DIFFERENT CSS,core_functions/color/to_space/a98_rgb/hwb.hrx::alpha/partial
+/ makes a list,DIFFERENT CSS,core_functions/color/to_space/a98_rgb/hwb.hrx::alpha/transparent
+/ makes a list,DIFFERENT CSS,core_functions/color/to_space/a98_rgb/hwb.hrx::black
+/ makes a list,DIFFERENT CSS,core_functions/color/to_space/a98_rgb/hwb.hrx::gray
+/ makes a list,DIFFERENT CSS,core_functions/color/to_space/a98_rgb/hwb.hrx::middle
+/ makes a list,DIFFERENT CSS,core_functions/color/to_space/a98_rgb/hwb.hrx::missing/green
+/ makes a list,DIFFERENT CSS,core_functions/color/to_space/a98_rgb/hwb.hrx::missing/red
+/ makes a list,DIFFERENT CSS,core_functions/color/to_space/a98_rgb/hwb.hrx::out_of_range/far
+/ makes a list,DIFFERENT CSS,core_functions/color/to_space/a98_rgb/hwb.hrx::out_of_range/near
+/ makes a list,DIFFERENT CSS,core_functions/color/to_space/a98_rgb/hwb.hrx::white
+/ makes a list,DIFFERENT CSS,core_functions/color/to_space/display_p3/hwb.hrx::alpha/partial
+/ makes a list,DIFFERENT CSS,core_functions/color/to_space/display_p3/hwb.hrx::alpha/transparent
+/ makes a list,DIFFERENT CSS,core_functions/color/to_space/display_p3/hwb.hrx::black
+/ makes a list,DIFFERENT CSS,core_functions/color/to_space/display_p3/hwb.hrx::gray
+/ makes a list,DIFFERENT CSS,core_functions/color/to_space/display_p3/hwb.hrx::middle
+/ makes a list,DIFFERENT CSS,core_functions/color/to_space/display_p3/hwb.hrx::missing/green
+/ makes a list,DIFFERENT CSS,core_functions/color/to_space/display_p3/hwb.hrx::missing/red
+/ makes a list,DIFFERENT CSS,core_functions/color/to_space/display_p3/hwb.hrx::out_of_range/far
+/ makes a list,DIFFERENT CSS,core_functions/color/to_space/display_p3/hwb.hrx::out_of_range/near
+/ makes a list,DIFFERENT CSS,core_functions/color/to_space/display_p3/hwb.hrx::white
+/ makes a list,DIFFERENT CSS,core_functions/color/to_space/display_p3_linear/hwb.hrx::alpha/partial
+/ makes a list,DIFFERENT CSS,core_functions/color/to_space/display_p3_linear/hwb.hrx::alpha/transparent
+/ makes a list,DIFFERENT CSS,core_functions/color/to_space/display_p3_linear/hwb.hrx::black
+/ makes a list,DIFFERENT CSS,core_functions/color/to_space/display_p3_linear/hwb.hrx::gray
+/ makes a list,DIFFERENT CSS,core_functions/color/to_space/display_p3_linear/hwb.hrx::middle
+/ makes a list,DIFFERENT CSS,core_functions/color/to_space/display_p3_linear/hwb.hrx::missing/green
+/ makes a list,DIFFERENT CSS,core_functions/color/to_space/display_p3_linear/hwb.hrx::missing/red
+/ makes a list,DIFFERENT CSS,core_functions/color/to_space/display_p3_linear/hwb.hrx::out_of_range/far
+/ makes a list,DIFFERENT CSS,core_functions/color/to_space/display_p3_linear/hwb.hrx::out_of_range/near
+/ makes a list,DIFFERENT CSS,core_functions/color/to_space/display_p3_linear/hwb.hrx::white
+/ makes a list,DIFFERENT CSS,core_functions/color/to_space/prophoto_rgb/hwb.hrx::alpha/partial
+/ makes a list,DIFFERENT CSS,core_functions/color/to_space/prophoto_rgb/hwb.hrx::alpha/transparent
+/ makes a list,DIFFERENT CSS,core_functions/color/to_space/prophoto_rgb/hwb.hrx::black
+/ makes a list,DIFFERENT CSS,core_functions/color/to_space/prophoto_rgb/hwb.hrx::gray
+/ makes a list,DIFFERENT CSS,core_functions/color/to_space/prophoto_rgb/hwb.hrx::middle
+/ makes a list,DIFFERENT CSS,core_functions/color/to_space/prophoto_rgb/hwb.hrx::missing/green
+/ makes a list,DIFFERENT CSS,core_functions/color/to_space/prophoto_rgb/hwb.hrx::missing/red
+/ makes a list,DIFFERENT CSS,core_functions/color/to_space/prophoto_rgb/hwb.hrx::out_of_range/far
+/ makes a list,DIFFERENT CSS,core_functions/color/to_space/prophoto_rgb/hwb.hrx::out_of_range/near
+/ makes a list,DIFFERENT CSS,core_functions/color/to_space/prophoto_rgb/hwb.hrx::white
+/ makes a list,DIFFERENT CSS,core_functions/color/to_space/rec2020/hwb.hrx::alpha/partial
+/ makes a list,DIFFERENT CSS,core_functions/color/to_space/rec2020/hwb.hrx::alpha/transparent
+/ makes a list,DIFFERENT CSS,core_functions/color/to_space/rec2020/hwb.hrx::black
+/ makes a list,DIFFERENT CSS,core_functions/color/to_space/rec2020/hwb.hrx::gray
+/ makes a list,DIFFERENT CSS,core_functions/color/to_space/rec2020/hwb.hrx::middle
+/ makes a list,DIFFERENT CSS,core_functions/color/to_space/rec2020/hwb.hrx::missing/green
+/ makes a list,DIFFERENT CSS,core_functions/color/to_space/rec2020/hwb.hrx::missing/red
+/ makes a list,DIFFERENT CSS,core_functions/color/to_space/rec2020/hwb.hrx::out_of_range/far
+/ makes a list,DIFFERENT CSS,core_functions/color/to_space/rec2020/hwb.hrx::out_of_range/near
+/ makes a list,DIFFERENT CSS,core_functions/color/to_space/rec2020/hwb.hrx::white
+/ makes a list,DIFFERENT CSS,core_functions/color/to_space/rgb/hwb.hrx::alpha/partial
+/ makes a list,DIFFERENT CSS,core_functions/color/to_space/rgb/hwb.hrx::alpha/transparent
+/ makes a list,DIFFERENT CSS,core_functions/color/to_space/rgb/hwb.hrx::black
+/ makes a list,DIFFERENT CSS,core_functions/color/to_space/rgb/hwb.hrx::float
+/ makes a list,DIFFERENT CSS,core_functions/color/to_space/rgb/hwb.hrx::gray
+/ makes a list,DIFFERENT CSS,core_functions/color/to_space/rgb/hwb.hrx::middle
+/ makes a list,DIFFERENT CSS,core_functions/color/to_space/rgb/hwb.hrx::missing/green
+/ makes a list,DIFFERENT CSS,core_functions/color/to_space/rgb/hwb.hrx::missing/red
+/ makes a list,DIFFERENT CSS,core_functions/color/to_space/rgb/hwb.hrx::out_of_range/far
+/ makes a list,DIFFERENT CSS,core_functions/color/to_space/rgb/hwb.hrx::out_of_range/near
+/ makes a list,DIFFERENT CSS,core_functions/color/to_space/rgb/hwb.hrx::white
+/ makes a list,DIFFERENT CSS,core_functions/color/to_space/srgb/hwb.hrx::alpha/partial
+/ makes a list,DIFFERENT CSS,core_functions/color/to_space/srgb/hwb.hrx::alpha/transparent
+/ makes a list,DIFFERENT CSS,core_functions/color/to_space/srgb/hwb.hrx::black
+/ makes a list,DIFFERENT CSS,core_functions/color/to_space/srgb/hwb.hrx::gray
+/ makes a list,DIFFERENT CSS,core_functions/color/to_space/srgb/hwb.hrx::middle
+/ makes a list,DIFFERENT CSS,core_functions/color/to_space/srgb/hwb.hrx::missing/green
+/ makes a list,DIFFERENT CSS,core_functions/color/to_space/srgb/hwb.hrx::missing/red
+/ makes a list,DIFFERENT CSS,core_functions/color/to_space/srgb/hwb.hrx::out_of_range/far
+/ makes a list,DIFFERENT CSS,core_functions/color/to_space/srgb/hwb.hrx::out_of_range/near
+/ makes a list,DIFFERENT CSS,core_functions/color/to_space/srgb/hwb.hrx::white
+/ makes a list,DIFFERENT CSS,core_functions/color/to_space/srgb_linear/hwb.hrx::alpha/partial
+/ makes a list,DIFFERENT CSS,core_functions/color/to_space/srgb_linear/hwb.hrx::alpha/transparent
+/ makes a list,DIFFERENT CSS,core_functions/color/to_space/srgb_linear/hwb.hrx::black
+/ makes a list,DIFFERENT CSS,core_functions/color/to_space/srgb_linear/hwb.hrx::gray
+/ makes a list,DIFFERENT CSS,core_functions/color/to_space/srgb_linear/hwb.hrx::middle
+/ makes a list,DIFFERENT CSS,core_functions/color/to_space/srgb_linear/hwb.hrx::missing/green
+/ makes a list,DIFFERENT CSS,core_functions/color/to_space/srgb_linear/hwb.hrx::missing/red
+/ makes a list,DIFFERENT CSS,core_functions/color/to_space/srgb_linear/hwb.hrx::out_of_range/far
+/ makes a list,DIFFERENT CSS,core_functions/color/to_space/srgb_linear/hwb.hrx::out_of_range/near
+/ makes a list,DIFFERENT CSS,core_functions/color/to_space/srgb_linear/hwb.hrx::white
+/ makes a list,DIFFERENT CSS,core_functions/color/to_space/xyz/hwb.hrx::alpha/partial
+/ makes a list,DIFFERENT CSS,core_functions/color/to_space/xyz/hwb.hrx::alpha/transparent
+/ makes a list,DIFFERENT CSS,core_functions/color/to_space/xyz/hwb.hrx::black
+/ makes a list,DIFFERENT CSS,core_functions/color/to_space/xyz/hwb.hrx::gray
+/ makes a list,DIFFERENT CSS,core_functions/color/to_space/xyz/hwb.hrx::middle
+/ makes a list,DIFFERENT CSS,core_functions/color/to_space/xyz/hwb.hrx::missing/x
+/ makes a list,DIFFERENT CSS,core_functions/color/to_space/xyz/hwb.hrx::missing/y
+/ makes a list,DIFFERENT CSS,core_functions/color/to_space/xyz/hwb.hrx::out_of_range/far
+/ makes a list,DIFFERENT CSS,core_functions/color/to_space/xyz/hwb.hrx::out_of_range/near
+/ makes a list,DIFFERENT CSS,core_functions/color/to_space/xyz/hwb.hrx::white
+/ makes a list,DIFFERENT CSS,core_functions/color/to_space/xyz_d50/hwb.hrx::alpha/partial
+/ makes a list,DIFFERENT CSS,core_functions/color/to_space/xyz_d50/hwb.hrx::alpha/transparent
+/ makes a list,DIFFERENT CSS,core_functions/color/to_space/xyz_d50/hwb.hrx::black
+/ makes a list,DIFFERENT CSS,core_functions/color/to_space/xyz_d50/hwb.hrx::gray
+/ makes a list,DIFFERENT CSS,core_functions/color/to_space/xyz_d50/hwb.hrx::middle
+/ makes a list,DIFFERENT CSS,core_functions/color/to_space/xyz_d50/hwb.hrx::missing/x
+/ makes a list,DIFFERENT CSS,core_functions/color/to_space/xyz_d50/hwb.hrx::missing/y
+/ makes a list,DIFFERENT CSS,core_functions/color/to_space/xyz_d50/hwb.hrx::out_of_range/far
+/ makes a list,DIFFERENT CSS,core_functions/color/to_space/xyz_d50/hwb.hrx::out_of_range/near
+/ makes a list,DIFFERENT CSS,core_functions/color/to_space/xyz_d50/hwb.hrx::white
+/ makes a list,DIFFERENT CSS,core_functions/list/append.hrx::slash/default
+/ makes a list,DIFFERENT CSS,core_functions/list/join/empty.hrx::first/undecided/and_slash
+/ makes a list,DIFFERENT CSS,core_functions/list/join/empty.hrx::map/first/slash
+/ makes a list,DIFFERENT CSS,core_functions/list/join/empty.hrx::map/second/slash
+/ makes a list,DIFFERENT CSS,core_functions/list/join/empty.hrx::second/undecided/slash
+/ makes a list,DIFFERENT CSS,core_functions/list/join/multi.hrx::map/first/slash
+/ makes a list,DIFFERENT CSS,core_functions/list/join/multi.hrx::map/second/slash
+/ makes a list,DIFFERENT CSS,core_functions/list/join/multi.hrx::slash/both
+/ makes a list,DIFFERENT CSS,core_functions/list/join/multi.hrx::slash/first
+/ makes a list,DIFFERENT CSS,core_functions/list/join/multi.hrx::slash/second
+/ makes a list,DIFFERENT CSS,core_functions/list/join/multi.hrx::slash/separator/forces_not_slash
+/ makes a list,DIFFERENT CSS,core_functions/list/join/single.hrx::first/undecided/and_slash
+/ makes a list,DIFFERENT CSS,core_functions/list/join/single.hrx::non_list/first/slash
+/ makes a list,DIFFERENT CSS,core_functions/list/join/single.hrx::non_list/second/slash
+/ makes a list,DIFFERENT CSS,core_functions/list/join/single.hrx::second/undecided/slash
+/ makes a list,DIFFERENT CSS,core_functions/list/separator.hrx::multi/slash
+/ makes a list,DIFFERENT CSS,core_functions/meta/inspect/list/nested.hrx::bracketed/in_slash/unbracketed
+/ makes a list,DIFFERENT CSS,core_functions/meta/inspect/list/nested.hrx::comma/in_slash/unbracketed
+/ makes a list,DIFFERENT CSS,core_functions/meta/inspect/list/nested.hrx::space/in_slash/bracketed
+/ makes a list,DIFFERENT CSS,core_functions/meta/inspect/list/nested.hrx::space/in_slash/unbracketed
+/ makes a list,DIFFERENT CSS,css/functions/newlines.hrx::slash/after
+/ makes a list,DIFFERENT CSS,css/functions/newlines.hrx::slash/before
+/ makes a list,DIFFERENT CSS,css/media/range/static.hrx::root
+/ makes a list,DIFFERENT CSS,css/plain/slash.hrx::with_intermediate
+/ makes a list,DIFFERENT CSS,css/plain/slash.hrx::without_intermediate/no_whitespace
+/ makes a list,DIFFERENT CSS,css/plain/slash.hrx::without_intermediate/whitespace
+/ makes a list,DIFFERENT CSS,libsass-closed-issues/issue_1162.hrx::root
+/ makes a list,DIFFERENT CSS,libsass-closed-issues/issue_1206.hrx::root
+/ makes a list,DIFFERENT CSS,libsass-closed-issues/issue_1370.hrx::root
+/ makes a list,DIFFERENT CSS,libsass-closed-issues/issue_1398.hrx::root
+/ makes a list,DIFFERENT CSS,libsass-closed-issues/issue_1399.hrx::root
+/ makes a list,DIFFERENT CSS,libsass-closed-issues/issue_1570.hrx::root
+/ makes a list,DIFFERENT CSS,libsass-closed-issues/issue_1629.hrx::root
+/ makes a list,DIFFERENT CSS,libsass-closed-issues/issue_1669.hrx::root
+/ makes a list,DIFFERENT CSS,libsass-closed-issues/issue_1671.hrx::root
+/ makes a list,DIFFERENT CSS,libsass-closed-issues/issue_1926.hrx::root
+/ makes a list,DIFFERENT CSS,libsass-closed-issues/issue_2042.hrx::root
+/ makes a list,DIFFERENT CSS,libsass-closed-issues/issue_2149.hrx::root
+/ makes a list,DIFFERENT CSS,libsass-closed-issues/issue_2349.hrx::root
+/ makes a list,DIFFERENT CSS,libsass-closed-issues/issue_246.hrx::root
+/ makes a list,DIFFERENT CSS,libsass-closed-issues/issue_2467.hrx::root
+/ makes a list,DIFFERENT CSS,libsass-closed-issues/issue_2560.hrx::root
+/ makes a list,DIFFERENT CSS,libsass-closed-issues/issue_442.hrx::root
+/ makes a list,DIFFERENT CSS,libsass-closed-issues/issue_590.hrx::root
+/ makes a list,DIFFERENT CSS,libsass/arg-eval.hrx::root
+/ makes a list,DIFFERENT CSS,libsass/delayed.hrx::root
+/ makes a list,DIFFERENT CSS,libsass/div.hrx::root
+/ makes a list,DIFFERENT CSS,libsass/lists.hrx::root
+/ makes a list,DIFFERENT CSS,non_conformant/basic/32_percentages.hrx::root
+/ makes a list,DIFFERENT CSS,non_conformant/parser/operations/division/dimensions/pairs.hrx::root
+/ makes a list,DIFFERENT CSS,non_conformant/parser/operations/division/mixed/pairs.hrx::root
+/ makes a list,DIFFERENT CSS,non_conformant/parser/operations/division/numbers/pairs.hrx::root
+/ makes a list,DIFFERENT CSS,non_conformant/parser/operations/division/strings/pairs.hrx::root
+/ makes a list,DIFFERENT CSS,non_conformant/scss/functions.hrx::root
+/ makes a list,DIFFERENT CSS,non_conformant/scss/percentages.hrx::root
+/ makes a list,DIFFERENT CSS,non_conformant/scss/vars.hrx::root
+/ makes a list,DIFFERENT CSS,values/lists/slash.hrx::functions/length
+/ makes a list,DIFFERENT CSS,values/lists/slash.hrx::output/bracketed_slash
+/ makes a list,DIFFERENT CSS,values/lists/slash.hrx::output/nested/comma_in/slash
+/ makes a list,DIFFERENT CSS,values/lists/slash.hrx::output/nested/in/comma
+/ makes a list,DIFFERENT CSS,values/lists/slash.hrx::output/nested/in/slash
+/ makes a list,DIFFERENT CSS,values/lists/slash.hrx::output/nested/in/space
+/ makes a list,DIFFERENT CSS,values/lists/slash.hrx::output/nested/outside/space
+/ makes a list,DIFFERENT CSS,values/lists/slash.hrx::syntax/empty/multiple_empty
+/ makes a list,DIFFERENT CSS,values/lists/slash.hrx::syntax/empty/multiple_non_empty
+/ makes a list,DIFFERENT CSS,values/lists/slash.hrx::syntax/empty/single
+/ makes a list,OTHER ERROR,core_functions/color/color/error.hrx::list/slash/three
+/ makes a list,OTHER ERROR,core_functions/color/hsl/error/one_arg.hrx::slash/channels/bracketed
+/ makes a list,OTHER ERROR,core_functions/color/hsl/error/one_arg.hrx::slash/channels/comma_separated
+/ makes a list,OTHER ERROR,core_functions/color/hsl/error/one_arg.hrx::slash/channels/empty
+/ makes a list,OTHER ERROR,core_functions/color/hsl/error/one_arg.hrx::slash/channels/four_elements
+/ makes a list,OTHER ERROR,core_functions/color/hsl/error/one_arg.hrx::slash/channels/two_elements
+/ makes a list,OTHER ERROR,core_functions/color/mix/error/interpolation_list.hrx::slash
+/ makes a list,OTHER ERROR,core_functions/color/rgb/error/one_arg.hrx::slash/channels/bracketed
+/ makes a list,OTHER ERROR,core_functions/color/rgb/error/one_arg.hrx::slash/channels/comma_separated
+/ makes a list,OTHER ERROR,core_functions/color/rgb/error/one_arg.hrx::slash/channels/empty
+/ makes a list,OTHER ERROR,core_functions/color/rgb/error/one_arg.hrx::slash/channels/four_elements
+/ makes a list,OTHER ERROR,core_functions/color/rgb/error/one_arg.hrx::slash/channels/two_elements
+/ makes a list,OTHER ERROR,values/calculation/calc/error/syntax.hrx::slash/double
+/ makes a list,OTHER WARNINGS,core_functions/color/hsl/error/one_arg.hrx::slash/channels/one_element
+/ makes a list,OTHER WARNINGS,core_functions/color/lab/error.hrx::list/slash/three
+/ makes a list,OTHER WARNINGS,core_functions/color/lch/error.hrx::list/slash/three
+/ makes a list,OTHER WARNINGS,core_functions/color/oklab/error.hrx::list/slash/three
+/ makes a list,OTHER WARNINGS,core_functions/color/oklch/error.hrx::list/slash/three
+/ makes a list,OTHER WARNINGS,core_functions/color/rgb/error/one_arg.hrx::slash/channels/one_element
+/ makes a list,OTHER WARNINGS,core_functions/list/slash.hrx::error/too_few_args
+/ makes a list,OTHER WARNINGS,core_functions/list/slash.hrx::many_args
+/ makes a list,OTHER WARNINGS,core_functions/list/slash.hrx::three_args
+/ makes a list,OTHER WARNINGS,core_functions/list/slash.hrx::two_args
+/ makes a list,OTHER WARNINGS,core_functions/math/div.hrx::error/non_numeric/both/color
+/ makes a list,OTHER WARNINGS,core_functions/math/div.hrx::error/non_numeric/numerator/color
+/ makes a list,OTHER WARNINGS,values/modules.hrx::error/division
+/ makes a list,REJECTS VALID INPUT,core_functions/meta/inspect/list/nested.hrx::empty/in_slash/unbracketed
+/ makes a list,REJECTS VALID INPUT,values/lists/slash.hrx::functions/nth
+@elseif and @-moz-document,ACCEPTS INVALID INPUT,libsass-closed-issues/issue_1060.hrx::root
+@elseif and @-moz-document,ACCEPTS INVALID INPUT,libsass-closed-issues/issue_1648.hrx::root
+"@extend inside :is(), :where() and :has()",DIFFERENT CSS,core_functions/selector/extend/modern_pseudo/has.hrx::complex_target/complex_extender
+"@extend inside :is(), :where() and :has()",DIFFERENT CSS,core_functions/selector/extend/modern_pseudo/has.hrx::complex_target/compound_extender
+"@extend inside :is(), :where() and :has()",DIFFERENT CSS,core_functions/selector/extend/modern_pseudo/has.hrx::complex_target/list_extender
+"@extend inside :is(), :where() and :has()",DIFFERENT CSS,core_functions/selector/extend/modern_pseudo/has.hrx::complex_target/single_extender
+"@extend inside :is(), :where() and :has()",DIFFERENT CSS,core_functions/selector/extend/modern_pseudo/has.hrx::compound_target/complex_extender
+"@extend inside :is(), :where() and :has()",DIFFERENT CSS,core_functions/selector/extend/modern_pseudo/has.hrx::compound_target/compound_extender
+"@extend inside :is(), :where() and :has()",DIFFERENT CSS,core_functions/selector/extend/modern_pseudo/has.hrx::compound_target/list_extender
+"@extend inside :is(), :where() and :has()",DIFFERENT CSS,core_functions/selector/extend/modern_pseudo/has.hrx::compound_target/single_extender
+"@extend inside :is(), :where() and :has()",DIFFERENT CSS,core_functions/selector/extend/modern_pseudo/is.hrx::complex_target/complex_extender
+"@extend inside :is(), :where() and :has()",DIFFERENT CSS,core_functions/selector/extend/modern_pseudo/is.hrx::complex_target/compound_extender
+"@extend inside :is(), :where() and :has()",DIFFERENT CSS,core_functions/selector/extend/modern_pseudo/is.hrx::complex_target/list_extender
+"@extend inside :is(), :where() and :has()",DIFFERENT CSS,core_functions/selector/extend/modern_pseudo/is.hrx::complex_target/single_extender
+"@extend inside :is(), :where() and :has()",DIFFERENT CSS,core_functions/selector/extend/modern_pseudo/is.hrx::compound_target/complex_extender
+"@extend inside :is(), :where() and :has()",DIFFERENT CSS,core_functions/selector/extend/modern_pseudo/is.hrx::compound_target/compound_extender
+"@extend inside :is(), :where() and :has()",DIFFERENT CSS,core_functions/selector/extend/modern_pseudo/is.hrx::compound_target/list_extender
+"@extend inside :is(), :where() and :has()",DIFFERENT CSS,core_functions/selector/extend/modern_pseudo/is.hrx::compound_target/single_extender
+"@extend inside :is(), :where() and :has()",DIFFERENT CSS,core_functions/selector/extend/modern_pseudo/where.hrx::complex_target/complex_extender
+"@extend inside :is(), :where() and :has()",DIFFERENT CSS,core_functions/selector/extend/modern_pseudo/where.hrx::complex_target/compound_extender
+"@extend inside :is(), :where() and :has()",DIFFERENT CSS,core_functions/selector/extend/modern_pseudo/where.hrx::complex_target/list_extender
+"@extend inside :is(), :where() and :has()",DIFFERENT CSS,core_functions/selector/extend/modern_pseudo/where.hrx::complex_target/single_extender
+"@extend inside :is(), :where() and :has()",DIFFERENT CSS,core_functions/selector/extend/modern_pseudo/where.hrx::compound_target/complex_extender
+"@extend inside :is(), :where() and :has()",DIFFERENT CSS,core_functions/selector/extend/modern_pseudo/where.hrx::compound_target/compound_extender
+"@extend inside :is(), :where() and :has()",DIFFERENT CSS,core_functions/selector/extend/modern_pseudo/where.hrx::compound_target/list_extender
+"@extend inside :is(), :where() and :has()",DIFFERENT CSS,core_functions/selector/extend/modern_pseudo/where.hrx::compound_target/single_extender
+"@extend inside :is(), :where() and :has()",DIFFERENT CSS,core_functions/selector/extend/no_op.hrx::unification/subselector_of_target/is
+"@extend inside :is(), :where() and :has()",DIFFERENT CSS,core_functions/selector/extend/simple/pseudo/selector/idempotent/is.hrx::where_in_extender
+"@extend inside :is(), :where() and :has()",DIFFERENT CSS,core_functions/selector/extend/simple/pseudo/selector/idempotent/where.hrx::is_in_extender
+"@extend inside :is(), :where() and :has()",DIFFERENT CSS,core_functions/selector/replace/in_is.hrx::complex_target/complex_extender
+"@extend inside :is(), :where() and :has()",DIFFERENT CSS,core_functions/selector/replace/in_is.hrx::complex_target/list_extender
+"@extend inside :is(), :where() and :has()",DIFFERENT CSS,core_functions/selector/replace/in_is.hrx::compound_target/complex_extender
+"@extend inside :is(), :where() and :has()",DIFFERENT CSS,core_functions/selector/replace/in_is.hrx::compound_target/compound_extender
+"@extend inside :is(), :where() and :has()",DIFFERENT CSS,core_functions/selector/replace/in_is.hrx::compound_target/list_extender
+"@extend inside :is(), :where() and :has()",DIFFERENT CSS,core_functions/selector/replace/in_is.hrx::compound_target/single_extender
+"@extend inside :is(), :where() and :has()",DIFFERENT CSS,core_functions/selector/replace/in_is.hrx::simple_target/compound_extender
+"@extend inside :is(), :where() and :has()",DIFFERENT CSS,core_functions/selector/replace/in_is.hrx::simple_target/single_extender
+"@extend inside :is(), :where() and :has()",DIFFERENT CSS,core_functions/selector/replace/selector_pseudo.hrx::is
+"@extend inside :is(), :where() and :has()",DIFFERENT CSS,directives/extend/in_is/after_target.hrx::multiple_recursive
+"@extend inside :is(), :where() and :has()",DIFFERENT CSS,directives/extend/in_is/trim.hrx::multiple_options/is/nested/trimmable
+"@extend inside :is(), :where() and :has()",DIFFERENT CSS,directives/extend/in_is/trim.hrx::multiple_options/is/nested/untrimmable
+"@extend inside :is(), :where() and :has()",DIFFERENT CSS,directives/extend/in_is/trim.hrx::multiple_options/is/top_level
+"@extend inside :is(), :where() and :has()",DIFFERENT CSS,directives/extend/in_is/trim.hrx::multiple_options/where
+"@extend inside :is(), :where() and :has()",DIFFERENT CSS,directives/extend/in_is/trim.hrx::trimmable/sibling
+"@extend inside :is(), :where() and :has()",DIFFERENT CSS,directives/extend/in_is/trim.hrx::trimmable/super_selector_with_combinator
+"@extend inside :is(), :where() and :has()",DIFFERENT CSS,directives/extend/in_is/trim.hrx::trimmable/where/parent/sibling
+"@extend inside :is(), :where() and :has()",DIFFERENT CSS,directives/extend/in_is/trim.hrx::trimmable/where/parent/single
+"@extend inside :is(), :where() and :has()",DIFFERENT CSS,directives/extend/in_is/trim.hrx::untrimmable/preserves_source_specificity
+"@extend inside :is(), :where() and :has()",DIFFERENT CSS,libsass-closed-issues/issue_2055.hrx::root
+"@extend inside :is(), :where() and :has()",refused,directives/extend/in_is/trim.hrx::trimmable/where/grandparent/sibling
+"@extend inside :is(), :where() and :has()",refused,directives/extend/in_is/trim.hrx::trimmable/where/grandparent/single
+Arguments after a rest argument,ACCEPTS INVALID INPUT,callable/arguments/function.hrx::error/splat/before_named
+Arguments after a rest argument,ACCEPTS INVALID INPUT,callable/arguments/function.hrx::error/splat/before_positional
+Arguments after a rest argument,ACCEPTS INVALID INPUT,callable/arguments/mixin.hrx::error/splat/before_named
+Arguments after a rest argument,ACCEPTS INVALID INPUT,callable/arguments/mixin.hrx::error/splat/before_positional
+"Color functions removed (red(), lighten() ...)",ACCEPTS INVALID INPUT,core_functions/color/alpha.hrx::error/filter
+"Color functions removed (red(), lighten() ...)",ACCEPTS INVALID INPUT,core_functions/color/alpha.hrx::error/opacity/number
+"Color functions removed (red(), lighten() ...)",ACCEPTS INVALID INPUT,core_functions/color/obsolete.hrx::error/blackness
+"Color functions removed (red(), lighten() ...)",ACCEPTS INVALID INPUT,core_functions/color/obsolete.hrx::error/blue
+"Color functions removed (red(), lighten() ...)",ACCEPTS INVALID INPUT,core_functions/color/obsolete.hrx::error/green
+"Color functions removed (red(), lighten() ...)",ACCEPTS INVALID INPUT,core_functions/color/obsolete.hrx::error/hue
+"Color functions removed (red(), lighten() ...)",ACCEPTS INVALID INPUT,core_functions/color/obsolete.hrx::error/lightness
+"Color functions removed (red(), lighten() ...)",ACCEPTS INVALID INPUT,core_functions/color/obsolete.hrx::error/red
+"Color functions removed (red(), lighten() ...)",ACCEPTS INVALID INPUT,core_functions/color/obsolete.hrx::error/saturation
+"Color functions removed (red(), lighten() ...)",ACCEPTS INVALID INPUT,core_functions/color/obsolete.hrx::error/whiteness
+"Color functions removed (red(), lighten() ...)",ACCEPTS INVALID INPUT,libsass-closed-issues/issue_1132.hrx::root
+"Color functions removed (red(), lighten() ...)",ACCEPTS INVALID INPUT,libsass-closed-issues/issue_86.hrx::root
+"Color functions removed (red(), lighten() ...)",ACCEPTS INVALID INPUT,non_conformant/basic/22_colors_with_alpha.hrx::root
+"Color functions removed (red(), lighten() ...)",ACCEPTS INVALID INPUT,non_conformant/scss/alpha.hrx::root
+"Color functions removed (red(), lighten() ...)",DIFFERENT CSS,core_functions/color/color/alpha.hrx::named
+"Color functions removed (red(), lighten() ...)",DIFFERENT CSS,core_functions/color/color/alpha.hrx::none/slash/alpha
+"Color functions removed (red(), lighten() ...)",DIFFERENT CSS,core_functions/color/color/alpha.hrx::none/slash/blue
+"Color functions removed (red(), lighten() ...)",DIFFERENT CSS,core_functions/color/color/alpha.hrx::opaque
+"Color functions removed (red(), lighten() ...)",DIFFERENT CSS,core_functions/color/color/alpha.hrx::partial
+"Color functions removed (red(), lighten() ...)",DIFFERENT CSS,core_functions/color/color/alpha.hrx::percent
+"Color functions removed (red(), lighten() ...)",DIFFERENT CSS,core_functions/color/color/alpha.hrx::relative_color/slash
+"Color functions removed (red(), lighten() ...)",DIFFERENT CSS,core_functions/color/color/alpha.hrx::transparent
+"Color functions removed (red(), lighten() ...)",DIFFERENT CSS,core_functions/color/obsolete.hrx::adjust_hue
+"Color functions removed (red(), lighten() ...)",DIFFERENT CSS,core_functions/color/obsolete.hrx::blue
+"Color functions removed (red(), lighten() ...)",DIFFERENT CSS,core_functions/color/obsolete.hrx::darken
+"Color functions removed (red(), lighten() ...)",DIFFERENT CSS,core_functions/color/obsolete.hrx::green
+"Color functions removed (red(), lighten() ...)",DIFFERENT CSS,core_functions/color/obsolete.hrx::hue
+"Color functions removed (red(), lighten() ...)",DIFFERENT CSS,core_functions/color/obsolete.hrx::lighten
+"Color functions removed (red(), lighten() ...)",DIFFERENT CSS,core_functions/color/obsolete.hrx::lightness
+"Color functions removed (red(), lighten() ...)",DIFFERENT CSS,core_functions/color/obsolete.hrx::red
+"Color functions removed (red(), lighten() ...)",DIFFERENT CSS,core_functions/color/obsolete.hrx::saturation
+"Color functions removed (red(), lighten() ...)",OTHER ERROR,core_functions/color/alpha.hrx::error/too_few_args
+"Color functions removed (red(), lighten() ...)",OTHER WARNINGS,core_functions/global/color/alpha.hrx::color
+"Color functions removed (red(), lighten() ...)",OTHER WARNINGS,core_functions/global/color/alpha.hrx::error/quoted_string
+"Color functions removed (red(), lighten() ...)",OTHER WARNINGS,core_functions/global/color/alpha.hrx::error/unquoted_string/no_equals
+"Color functions removed (red(), lighten() ...)",OTHER WARNINGS,core_functions/global/color/alpha.hrx::error/unquoted_string/non_identifier_before_equals
+"Color functions removed (red(), lighten() ...)",REJECTS VALID INPUT,core_functions/color/obsolete.hrx::fade-in
+"Color functions removed (red(), lighten() ...)",REJECTS VALID INPUT,core_functions/color/obsolete.hrx::fade-out
+"Color functions removed (red(), lighten() ...)",REJECTS VALID INPUT,core_functions/color/obsolete.hrx::opacify
+"Color functions removed (red(), lighten() ...)",REJECTS VALID INPUT,core_functions/color/obsolete.hrx::transparentize
+"Color functions removed (red(), lighten() ...)",REJECTS VALID INPUT,libsass-closed-issues/issue_151.hrx::root
+"Color functions removed (red(), lighten() ...)",REJECTS VALID INPUT,libsass-closed-issues/issue_1715.hrx::root
+Error texts for invalid selectors,OTHER ERROR,core_functions/meta/load/error/from_other.hrx::runtime
+Error texts for invalid selectors,OTHER ERROR,core_functions/meta/load/error/from_other.hrx::syntax
+Error texts for invalid selectors,OTHER ERROR,core_functions/meta/load/error/load.hrx::loop
+Error texts for invalid selectors,OTHER ERROR,core_functions/meta/load/error/with.hrx::conflict
+Error texts for invalid selectors,OTHER ERROR,core_functions/meta/load_css/error/from_other.hrx::extend
+Error texts for invalid selectors,OTHER ERROR,core_functions/meta/load_css/error/from_other.hrx::runtime
+Error texts for invalid selectors,OTHER ERROR,core_functions/meta/load_css/error/from_other.hrx::syntax
+Error texts for invalid selectors,OTHER ERROR,core_functions/meta/load_css/error/load.hrx::loop
+Error texts for invalid selectors,OTHER ERROR,core_functions/meta/load_css/error/load.hrx::nested/with_use
+Error texts for invalid selectors,OTHER ERROR,core_functions/meta/load_css/error/load.hrx::nested/without_use
+Error texts for invalid selectors,OTHER ERROR,core_functions/meta/load_css/error/load.hrx::top_level_include_declaration
+Error texts for invalid selectors,OTHER ERROR,core_functions/meta/load_css/error/with/conflict.hrx::root
+Error texts for invalid selectors,OTHER ERROR,core_functions/selector/append.hrx::error/invalid
+Error texts for invalid selectors,OTHER ERROR,core_functions/selector/append.hrx::error/parent
+Error texts for invalid selectors,OTHER ERROR,core_functions/selector/extend/error.hrx::extendee/invalid
+Error texts for invalid selectors,OTHER ERROR,core_functions/selector/extend/error.hrx::extendee/parent
+Error texts for invalid selectors,OTHER ERROR,core_functions/selector/extend/error.hrx::extender/invalid
+Error texts for invalid selectors,OTHER ERROR,core_functions/selector/extend/error.hrx::extender/parent
+Error texts for invalid selectors,OTHER ERROR,core_functions/selector/extend/error.hrx::selector/invalid
+Error texts for invalid selectors,OTHER ERROR,core_functions/selector/extend/error.hrx::selector/parent
+Error texts for invalid selectors,OTHER ERROR,core_functions/selector/is_superselector/error.hrx::sub/invalid
+Error texts for invalid selectors,OTHER ERROR,core_functions/selector/is_superselector/error.hrx::sub/parent
+Error texts for invalid selectors,OTHER ERROR,core_functions/selector/is_superselector/error.hrx::super/invalid
+Error texts for invalid selectors,OTHER ERROR,core_functions/selector/is_superselector/error.hrx::super/parent
+Error texts for invalid selectors,OTHER ERROR,core_functions/selector/nest/error.hrx::invalid/initial
+Error texts for invalid selectors,OTHER ERROR,core_functions/selector/nest/error.hrx::invalid/later
+Error texts for invalid selectors,OTHER ERROR,core_functions/selector/nest/error.hrx::parent/first_arg_suffix
+Error texts for invalid selectors,OTHER ERROR,core_functions/selector/nest/error.hrx::parent/non_initial
+Error texts for invalid selectors,OTHER ERROR,core_functions/selector/nest/error.hrx::parent/prefix
+Error texts for invalid selectors,OTHER ERROR,core_functions/selector/parse/error.hrx::parent
+Error texts for invalid selectors,OTHER ERROR,core_functions/selector/parse/error.hrx::parse/extra
+Error texts for invalid selectors,OTHER ERROR,core_functions/selector/parse/error.hrx::parse/invalid
+Error texts for invalid selectors,OTHER ERROR,core_functions/selector/parse/error.hrx::slash_list/in_comma_list
+Error texts for invalid selectors,OTHER ERROR,core_functions/selector/parse/error.hrx::slash_list/top_level
+Error texts for invalid selectors,OTHER ERROR,core_functions/selector/replace/error.hrx::extendee/invalid
+Error texts for invalid selectors,OTHER ERROR,core_functions/selector/replace/error.hrx::extendee/parent
+Error texts for invalid selectors,OTHER ERROR,core_functions/selector/replace/error.hrx::extender/invalid
+Error texts for invalid selectors,OTHER ERROR,core_functions/selector/replace/error.hrx::extender/parent
+Error texts for invalid selectors,OTHER ERROR,core_functions/selector/replace/error.hrx::selector/invalid
+Error texts for invalid selectors,OTHER ERROR,core_functions/selector/replace/error.hrx::selector/parent
+Error texts for invalid selectors,OTHER ERROR,core_functions/selector/unify/error.hrx::selector1/invalid
+Error texts for invalid selectors,OTHER ERROR,core_functions/selector/unify/error.hrx::selector1/parent
+Error texts for invalid selectors,OTHER ERROR,core_functions/selector/unify/error.hrx::selector2/invalid
+Error texts for invalid selectors,OTHER ERROR,core_functions/selector/unify/error.hrx::selector2/parent
+Error texts for invalid selectors,OTHER ERROR,libsass-closed-issues/issue_2779.hrx::root
+No setting of private variables with `with`,ACCEPTS INVALID INPUT,core_functions/meta/load/error/with.hrx::private/different
+No setting of private variables with `with`,ACCEPTS INVALID INPUT,core_functions/meta/load/error/with.hrx::private/matching/dash
+No setting of private variables with `with`,ACCEPTS INVALID INPUT,core_functions/meta/load/error/with.hrx::private/matching/underscore
+No setting of private variables with `with`,ACCEPTS INVALID INPUT,core_functions/meta/load_css/error/with/private.hrx::different
+No setting of private variables with `with`,ACCEPTS INVALID INPUT,core_functions/meta/load_css/error/with/private.hrx::matching/dash
+No setting of private variables with `with`,ACCEPTS INVALID INPUT,core_functions/meta/load_css/error/with/private.hrx::matching/underscore
+No setting of private variables with `with`,ACCEPTS INVALID INPUT,directives/forward/error/with.hrx::private/different
+No setting of private variables with `with`,ACCEPTS INVALID INPUT,directives/forward/error/with.hrx::private/matching/dash
+No setting of private variables with `with`,ACCEPTS INVALID INPUT,directives/forward/error/with.hrx::private/matching/underscore
+No setting of private variables with `with`,ACCEPTS INVALID INPUT,directives/use/error/with/private.hrx::different
+No setting of private variables with `with`,ACCEPTS INVALID INPUT,directives/use/error/with/private.hrx::matching/dash
+No setting of private variables with `with`,ACCEPTS INVALID INPUT,directives/use/error/with/private.hrx::matching/underscore
+Numbers without a unit in hsl() and hwb(),ACCEPTS INVALID INPUT,core_functions/color/adjust/error/units/hsl.hrx::alpha/unknown
+Numbers without a unit in hsl() and hwb(),ACCEPTS INVALID INPUT,core_functions/color/adjust/error/units/hsl.hrx::lightness/unknown
+Numbers without a unit in hsl() and hwb(),ACCEPTS INVALID INPUT,core_functions/color/adjust/error/units/hsl.hrx::saturation/unknown
+Numbers without a unit in hsl() and hwb(),ACCEPTS INVALID INPUT,core_functions/color/change/error/units/hsl.hrx::lightness/unknown
+Numbers without a unit in hsl() and hwb(),ACCEPTS INVALID INPUT,core_functions/color/change/error/units/hsl.hrx::saturation/unknown
+Numbers without a unit in hsl() and hwb(),ACCEPTS INVALID INPUT,core_functions/color/hsl/error/three_args.hrx::units/lightness/unitless
+Numbers without a unit in hsl() and hwb(),ACCEPTS INVALID INPUT,core_functions/color/hsl/error/three_args.hrx::units/saturation/unitless
+Numbers without a unit in hsl() and hwb(),OTHER ERROR,core_functions/color/adjust/error/units/hwb.hrx::wrong/blackness
+Numbers without a unit in hsl() and hwb(),OTHER ERROR,core_functions/color/adjust/error/units/hwb.hrx::wrong/whiteness
+Numbers without a unit in hsl() and hwb(),OTHER ERROR,core_functions/color/change/error/units/hwb.hrx::wrong/blackness
+Numbers without a unit in hsl() and hwb(),OTHER ERROR,core_functions/color/change/error/units/hwb.hrx::wrong/whiteness
+Numbers without a unit in hsl() and hwb(),OTHER ERROR,core_functions/color/hwb/error/four_args.hrx::blackness/unit/wrong
+Numbers without a unit in hsl() and hwb(),OTHER ERROR,core_functions/color/hwb/error/four_args.hrx::whiteness/unit/wrong
+Numbers without a unit in hsl() and hwb(),OTHER ERROR,core_functions/color/hwb/error/one_arg.hrx::blackness/unit/wrong
+Numbers without a unit in hsl() and hwb(),OTHER ERROR,core_functions/color/hwb/error/one_arg.hrx::whiteness/unit/wrong
+Numbers without a unit in hsl() and hwb(),OTHER WARNINGS,core_functions/color/adjust/units.hrx::lightness/unitless
+Numbers without a unit in hsl() and hwb(),OTHER WARNINGS,core_functions/color/adjust/units.hrx::saturation/unitless
+Numbers without a unit in hsl() and hwb(),OTHER WARNINGS,core_functions/color/change/hsl.hrx::lightness/unitless
+Numbers without a unit in hsl() and hwb(),OTHER WARNINGS,core_functions/color/change/hsl.hrx::saturation/unitless
+Numbers without a unit in hsl() and hwb(),OTHER WARNINGS,core_functions/color/hsl/one_arg/no_alpha.hrx::in_gamut/lightness/unitless
+Numbers without a unit in hsl() and hwb(),OTHER WARNINGS,core_functions/color/hsl/one_arg/no_alpha.hrx::in_gamut/saturation/unitless
+Numbers without a unit in hsl() and hwb(),REJECTS VALID INPUT,core_functions/color/adjust/hwb.hrx::blackness/unitless
+Numbers without a unit in hsl() and hwb(),REJECTS VALID INPUT,core_functions/color/adjust/hwb.hrx::whiteness/unitless
+Numbers without a unit in hsl() and hwb(),REJECTS VALID INPUT,core_functions/color/change/hwb.hrx::blackness/unitless
+Numbers without a unit in hsl() and hwb(),REJECTS VALID INPUT,core_functions/color/change/hwb.hrx::whiteness/unitless
+Numbers without a unit in hsl() and hwb(),REJECTS VALID INPUT,core_functions/color/hwb/four_args.hrx::blackness/unitless
+Numbers without a unit in hsl() and hwb(),REJECTS VALID INPUT,core_functions/color/hwb/four_args.hrx::whiteness/unitless
+Numbers without a unit in hsl() and hwb(),REJECTS VALID INPUT,core_functions/color/hwb/one_arg.hrx::blackness/unitless
+Numbers without a unit in hsl() and hwb(),REJECTS VALID INPUT,core_functions/color/hwb/one_arg.hrx::whiteness/unitless
+One !default and one !global at most,ACCEPTS INVALID INPUT,libsass-closed-issues/issue_759.hrx::root
+One !default and one !global at most,ACCEPTS INVALID INPUT,variables/double_flag.hrx::default
+One !default and one !global at most,ACCEPTS INVALID INPUT,variables/double_flag.hrx::global
+"Two selectors without a space, several or lone combinators",ACCEPTS INVALID INPUT,core_functions/selector/append.hrx::error/combinator/multiple/final_trailing
+"Two selectors without a space, several or lone combinators",ACCEPTS INVALID INPUT,core_functions/selector/append.hrx::error/combinator/multiple/initial_leading
+"Two selectors without a space, several or lone combinators",ACCEPTS INVALID INPUT,core_functions/selector/append.hrx::error/combinator/multiple/middle
+"Two selectors without a space, several or lone combinators",ACCEPTS INVALID INPUT,core_functions/selector/extend/error.hrx::extender/combinator_only
+"Two selectors without a space, several or lone combinators",ACCEPTS INVALID INPUT,core_functions/selector/extend/error.hrx::extender/leading_combinator
+"Two selectors without a space, several or lone combinators",ACCEPTS INVALID INPUT,core_functions/selector/extend/error.hrx::extender/trailing_combinator
+"Two selectors without a space, several or lone combinators",ACCEPTS INVALID INPUT,core_functions/selector/extend/error.hrx::selector/combinator_only
+"Two selectors without a space, several or lone combinators",ACCEPTS INVALID INPUT,core_functions/selector/extend/error.hrx::selector/trailing_combinator
+"Two selectors without a space, several or lone combinators",ACCEPTS INVALID INPUT,core_functions/selector/is_superselector/error.hrx::sub/leading_combinator
+"Two selectors without a space, several or lone combinators",ACCEPTS INVALID INPUT,core_functions/selector/is_superselector/error.hrx::sub/trailing_combinator
+"Two selectors without a space, several or lone combinators",ACCEPTS INVALID INPUT,core_functions/selector/is_superselector/error.hrx::super/leading_combinator
+"Two selectors without a space, several or lone combinators",ACCEPTS INVALID INPUT,core_functions/selector/is_superselector/error.hrx::super/trailing_combinator
+"Two selectors without a space, several or lone combinators",ACCEPTS INVALID INPUT,core_functions/selector/nest/error.hrx::combinator/leading_and_trailing
+"Two selectors without a space, several or lone combinators",ACCEPTS INVALID INPUT,css/selector/combinator/error.hrx::adjacent/function
+"Two selectors without a space, several or lone combinators",ACCEPTS INVALID INPUT,css/selector/combinator/error.hrx::adjacent/stylesheet
+"Two selectors without a space, several or lone combinators",ACCEPTS INVALID INPUT,css/selector/combinator/error.hrx::leading/multiple/direct
+"Two selectors without a space, several or lone combinators",ACCEPTS INVALID INPUT,css/selector/combinator/error.hrx::leading/multiple/nested
+"Two selectors without a space, several or lone combinators",ACCEPTS INVALID INPUT,css/selector/combinator/error.hrx::leading/single/direct
+"Two selectors without a space, several or lone combinators",ACCEPTS INVALID INPUT,css/selector/combinator/error.hrx::leading/single/nested
+"Two selectors without a space, several or lone combinators",ACCEPTS INVALID INPUT,css/selector/combinator/error.hrx::middle/multiple/direct
+"Two selectors without a space, several or lone combinators",ACCEPTS INVALID INPUT,css/selector/combinator/error.hrx::middle/multiple/nested
+"Two selectors without a space, several or lone combinators",ACCEPTS INVALID INPUT,css/selector/combinator/error.hrx::newline/child/before
+"Two selectors without a space, several or lone combinators",ACCEPTS INVALID INPUT,css/selector/combinator/error.hrx::newline/next_sibling/before
+"Two selectors without a space, several or lone combinators",ACCEPTS INVALID INPUT,css/selector/combinator/error.hrx::newline/subsequent_sibling/before
+"Two selectors without a space, several or lone combinators",ACCEPTS INVALID INPUT,css/selector/combinator/error.hrx::only_one_bogus
+"Two selectors without a space, several or lone combinators",ACCEPTS INVALID INPUT,css/selector/combinator/error.hrx::selector_pseudo/has/multiple
+"Two selectors without a space, several or lone combinators",ACCEPTS INVALID INPUT,css/selector/combinator/error.hrx::selector_pseudo/has/trailing
+"Two selectors without a space, several or lone combinators",ACCEPTS INVALID INPUT,css/selector/combinator/error.hrx::selector_pseudo/leading
+"Two selectors without a space, several or lone combinators",ACCEPTS INVALID INPUT,css/selector/combinator/error.hrx::selector_pseudo/trailing
+"Two selectors without a space, several or lone combinators",ACCEPTS INVALID INPUT,css/selector/combinator/error.hrx::trailing/multiple/direct
+"Two selectors without a space, several or lone combinators",ACCEPTS INVALID INPUT,css/selector/combinator/error.hrx::trailing/multiple/nested
+"Two selectors without a space, several or lone combinators",ACCEPTS INVALID INPUT,css/selector/combinator/error.hrx::trailing/single/direct
+"Two selectors without a space, several or lone combinators",ACCEPTS INVALID INPUT,css/selector/combinator/error.hrx::trailing/single/nested
+"Two selectors without a space, several or lone combinators",ACCEPTS INVALID INPUT,css/style_rule.hrx::error/commented_closing_comment_in_interpolation
+"Two selectors without a space, several or lone combinators",ACCEPTS INVALID INPUT,directives/extend/error.hrx::bogus/leading
+"Two selectors without a space, several or lone combinators",ACCEPTS INVALID INPUT,directives/extend/error.hrx::bogus/multi/leading
+"Two selectors without a space, several or lone combinators",ACCEPTS INVALID INPUT,directives/extend/error.hrx::bogus/multi/middle
+"Two selectors without a space, several or lone combinators",ACCEPTS INVALID INPUT,directives/extend/error.hrx::bogus/multi/trailing
+"Two selectors without a space, several or lone combinators",ACCEPTS INVALID INPUT,directives/extend/error.hrx::bogus/only
+"Two selectors without a space, several or lone combinators",ACCEPTS INVALID INPUT,directives/extend/error.hrx::bogus/trailing
+"Two selectors without a space, several or lone combinators",ACCEPTS INVALID INPUT,libsass-closed-issues/issue_439.hrx::root
+"Two selectors without a space, several or lone combinators",ACCEPTS INVALID INPUT,non_conformant/extend-tests/129_test_nested_extender_with_hacky_selector.hrx::root
+"Two selectors without a space, several or lone combinators",ACCEPTS INVALID INPUT,non_conformant/extend-tests/130_test_nested_extender_with_hacky_selector.hrx::root
+"Two selectors without a space, several or lone combinators",ACCEPTS INVALID INPUT,non_conformant/extend-tests/133_test_combinator_unification_for_hacky_combinators.hrx::root
+"Two selectors without a space, several or lone combinators",ACCEPTS INVALID INPUT,non_conformant/extend-tests/134_test_combinator_unification_for_hacky_combinators.hrx::root
+"Two selectors without a space, several or lone combinators",ACCEPTS INVALID INPUT,non_conformant/extend-tests/135_test_combinator_unification_for_hacky_combinators.hrx::root
+"Two selectors without a space, several or lone combinators",ACCEPTS INVALID INPUT,non_conformant/extend-tests/136_test_combinator_unification_for_hacky_combinators.hrx::root
+"Two selectors without a space, several or lone combinators",ACCEPTS INVALID INPUT,non_conformant/extend-tests/137_test_combinator_unification_for_hacky_combinators.hrx::root
+"Two selectors without a space, several or lone combinators",ACCEPTS INVALID INPUT,non_conformant/extend-tests/138_test_combinator_unification_for_hacky_combinators.hrx::root
+"Two selectors without a space, several or lone combinators",ACCEPTS INVALID INPUT,non_conformant/extend-tests/139_test_combinator_unification_for_hacky_combinators.hrx::root
+"Two selectors without a space, several or lone combinators",ACCEPTS INVALID INPUT,non_conformant/extend-tests/224_test_nested_selector_with_child_selector_hack_extendee.hrx::root
+"Two selectors without a space, several or lone combinators",ACCEPTS INVALID INPUT,non_conformant/extend-tests/225_test_nested_selector_with_child_selector_hack_extender.hrx::root
+"Two selectors without a space, several or lone combinators",ACCEPTS INVALID INPUT,non_conformant/extend-tests/226_test_nested_selector_with_child_selector_hack_extender_and_extendee.hrx::root
+"Two selectors without a space, several or lone combinators",ACCEPTS INVALID INPUT,non_conformant/extend-tests/227_test_nested_with_child_hack_extender_and_sibling_extendee.hrx::root
+"Two selectors without a space, several or lone combinators",ACCEPTS INVALID INPUT,non_conformant/extend-tests/228_test_nested_with_child_selector_hack_extender_extendee_newline.hrx::root
+"Two selectors without a space, several or lone combinators",ACCEPTS INVALID INPUT,non_conformant/sass/selectors.hrx::root
+"Two selectors without a space, several or lone combinators",ACCEPTS INVALID INPUT,non_conformant/scss/css_selector_hacks.hrx::root
+"Two selectors without a space, several or lone combinators",ACCEPTS INVALID INPUT,non_conformant/scss/weird-selectors.hrx::root
+"Two selectors without a space, several or lone combinators",OTHER ERROR,css/plain/error/statement/style_rule.hrx::leading_combinator/through_load_css
+"Two selectors without a space, several or lone combinators",OTHER WARNINGS,core_functions/selector/extend/complex/with_unification.hrx::leading_combinator/selector
+"Two selectors without a space, several or lone combinators",OTHER WARNINGS,core_functions/selector/extend/complex/without_unification.hrx::leading_combinator/selector
+"Two selectors without a space, several or lone combinators",OTHER WARNINGS,core_functions/selector/extend/error.hrx::extendee/combinator_only
+"Two selectors without a space, several or lone combinators",OTHER WARNINGS,core_functions/selector/extend/error.hrx::extendee/leading_combinator
+"Two selectors without a space, several or lone combinators",OTHER WARNINGS,core_functions/selector/extend/error.hrx::extendee/trailing_combinator
+"Two selectors without a space, several or lone combinators",OTHER WARNINGS,core_functions/selector/unify/complex/combinators/initial.hrx::only_one/selector1
+"Two selectors without a space, several or lone combinators",OTHER WARNINGS,core_functions/selector/unify/complex/combinators/initial.hrx::only_one/selector2
+"Two selectors without a space, several or lone combinators",OTHER WARNINGS,core_functions/selector/unify/complex/combinators/initial.hrx::same
+Wrong units are errors now,ACCEPTS INVALID INPUT,core_functions/color/adjust/error/units/hsl.hrx::hue/unknown
+Wrong units are errors now,ACCEPTS INVALID INPUT,core_functions/color/change/error/units/hsl.hrx::hue/unknown
+Wrong units are errors now,ACCEPTS INVALID INPUT,core_functions/color/change/error/units/no_space.hrx::alpha/unknown
+Wrong units are errors now,ACCEPTS INVALID INPUT,core_functions/color/hsl/error/three_args.hrx::units/hue/unknown
+Wrong units are errors now,ACCEPTS INVALID INPUT,core_functions/color/hsl/error/three_args.hrx::units/lightness/unknown
+Wrong units are errors now,ACCEPTS INVALID INPUT,core_functions/color/hsl/error/three_args.hrx::units/saturation/unknown
+Wrong units are errors now,ACCEPTS INVALID INPUT,core_functions/color/hwb/error/three_args.hrx::units/hue/non_angle
+Wrong units are errors now,ACCEPTS INVALID INPUT,core_functions/color/invert/error.hrx::units/legacy/weight/unitless
+Wrong units are errors now,ACCEPTS INVALID INPUT,core_functions/color/invert/error.hrx::units/legacy/weight/unknown
+Wrong units are errors now,ACCEPTS INVALID INPUT,core_functions/color/mix/error/units.hrx::weight/unitless
+Wrong units are errors now,ACCEPTS INVALID INPUT,core_functions/color/mix/error/units.hrx::weight/unknown
+Wrong units are errors now,ACCEPTS INVALID INPUT,core_functions/list/nth.hrx::error/units
+Wrong units are errors now,ACCEPTS INVALID INPUT,core_functions/list/set_nth.hrx::error/units
+Wrong units are errors now,DIFFERENT CSS,core_functions/color/adjust/units.hrx::alpha/percent
+Wrong units are errors now,DIFFERENT CSS,values/calculation/abs.hrx::percentage
+"meta.call() with a string, feature-exists()",ACCEPTS INVALID INPUT,core_functions/meta/call.hrx::error/string/built_in
+"meta.call() with a string, feature-exists()",ACCEPTS INVALID INPUT,core_functions/meta/call.hrx::error/string/local
+"meta.call() with a string, feature-exists()",ACCEPTS INVALID INPUT,core_functions/obsolete.hrx::meta/feature_exists
+"meta.call() with a string, feature-exists()",ACCEPTS INVALID INPUT,libsass-closed-issues/issue_1075.hrx::root
+"meta.call() with a string, feature-exists()",ACCEPTS INVALID INPUT,libsass-closed-issues/issue_1133/normal.hrx::root
+"meta.call() with a string, feature-exists()",ACCEPTS INVALID INPUT,libsass-closed-issues/issue_1133/vararg.hrx::root
+"meta.call() with a string, feature-exists()",ACCEPTS INVALID INPUT,libsass-closed-issues/issue_1305.hrx::root
+"meta.call() with a string, feature-exists()",ACCEPTS INVALID INPUT,libsass-closed-issues/issue_1417.hrx::root
+"meta.call() with a string, feature-exists()",ACCEPTS INVALID INPUT,libsass-closed-issues/issue_1488.hrx::root
+"meta.call() with a string, feature-exists()",ACCEPTS INVALID INPUT,libsass-closed-issues/issue_1566.hrx::root
+"meta.call() with a string, feature-exists()",ACCEPTS INVALID INPUT,libsass-closed-issues/issue_1579.hrx::root
+"meta.call() with a string, feature-exists()",ACCEPTS INVALID INPUT,libsass-closed-issues/issue_1622.hrx::root
+"meta.call() with a string, feature-exists()",ACCEPTS INVALID INPUT,libsass-closed-issues/issue_1634.hrx::root
+"meta.call() with a string, feature-exists()",ACCEPTS INVALID INPUT,libsass-closed-issues/issue_1645.hrx::root
+"meta.call() with a string, feature-exists()",ACCEPTS INVALID INPUT,libsass-closed-issues/issue_1706.hrx::root
+"meta.call() with a string, feature-exists()",ACCEPTS INVALID INPUT,libsass-closed-issues/issue_2472.hrx::root
+"meta.call() with a string, feature-exists()",ACCEPTS INVALID INPUT,libsass-closed-issues/issue_702.hrx::root
+"meta.call() with a string, feature-exists()",ACCEPTS INVALID INPUT,libsass/at-error/feature-test.hrx::root
+"meta.call() with a string, feature-exists()",ACCEPTS INVALID INPUT,libsass/variable-scoping/feature-test.hrx::root
+"meta.call() with a string, feature-exists()",DIFFERENT CSS,core_functions/global/obsolete.hrx::feature_exists
+"meta.call() with a string, feature-exists()",DIFFERENT CSS,non_conformant/basic/57_function_exists.hrx::root
+"meta.call() with a string, feature-exists()",OTHER WARNINGS,libsass-closed-issues/issue_1266/max.hrx::root
+"meta.call() with a string, feature-exists()",OTHER WARNINGS,libsass-closed-issues/issue_1266/min.hrx::root
+"meta.call() with a string, feature-exists()",OTHER WARNINGS,libsass-closed-issues/issue_1418/dynamic.hrx::root
+random() of CSS,DIFFERENT CSS,core_functions/math/random.hrx::units
+random() of CSS,OTHER ERROR,core_functions/global/math.hrx::random/error/named
+random() of CSS,REJECTS VALID INPUT,core_functions/global/math.hrx::random/four_args
+random() of CSS,REJECTS VALID INPUT,core_functions/global/math.hrx::random/three_args
+random() of CSS,REJECTS VALID INPUT,core_functions/global/math.hrx::random/two_args
+sass:meta returns names without quotes,DIFFERENT CSS,core_functions/meta/calc_name.hrx::calc
+sass:meta returns names without quotes,DIFFERENT CSS,core_functions/meta/calc_name.hrx::clamp
+sass:meta returns names without quotes,DIFFERENT CSS,core_functions/meta/calc_name.hrx::max
+sass:meta returns names without quotes,DIFFERENT CSS,core_functions/meta/calc_name.hrx::min
+sass:meta returns names without quotes,DIFFERENT CSS,core_functions/meta/calc_name.hrx::named
+sass:meta returns names without quotes,DIFFERENT CSS,core_functions/meta/load/live.hrx::root
+sass:meta returns names without quotes,DIFFERENT CSS,core_functions/meta/load/with.hrx::root
+sass:meta returns names without quotes,DIFFERENT CSS,core_functions/meta/module_functions.hrx::as
+sass:meta returns names without quotes,DIFFERENT CSS,core_functions/meta/module_functions.hrx::dash_sensitive
+sass:meta returns names without quotes,DIFFERENT CSS,core_functions/meta/module_functions.hrx::escape
+sass:meta returns names without quotes,DIFFERENT CSS,core_functions/meta/module_functions.hrx::module_value
+sass:meta returns names without quotes,DIFFERENT CSS,core_functions/meta/module_functions.hrx::multiple
+sass:meta returns names without quotes,DIFFERENT CSS,core_functions/meta/module_functions.hrx::named
+sass:meta returns names without quotes,DIFFERENT CSS,core_functions/meta/module_functions.hrx::through_forward/as
+sass:meta returns names without quotes,DIFFERENT CSS,core_functions/meta/module_functions.hrx::through_forward/bare
+sass:meta returns names without quotes,DIFFERENT CSS,core_functions/meta/module_functions.hrx::through_forward/hide
+sass:meta returns names without quotes,DIFFERENT CSS,core_functions/meta/module_functions.hrx::through_forward/show
+sass:meta returns names without quotes,DIFFERENT CSS,core_functions/meta/module_functions.hrx::through_import
+sass:meta returns names without quotes,DIFFERENT CSS,core_functions/meta/module_mixins.hrx::as
+sass:meta returns names without quotes,DIFFERENT CSS,core_functions/meta/module_mixins.hrx::dash_sensitive
+sass:meta returns names without quotes,DIFFERENT CSS,core_functions/meta/module_mixins.hrx::escape
+sass:meta returns names without quotes,DIFFERENT CSS,core_functions/meta/module_mixins.hrx::module_value
+sass:meta returns names without quotes,DIFFERENT CSS,core_functions/meta/module_mixins.hrx::multiple
+sass:meta returns names without quotes,DIFFERENT CSS,core_functions/meta/module_mixins.hrx::named
+sass:meta returns names without quotes,DIFFERENT CSS,core_functions/meta/module_mixins.hrx::through_forward/as
+sass:meta returns names without quotes,DIFFERENT CSS,core_functions/meta/module_mixins.hrx::through_forward/bare
+sass:meta returns names without quotes,DIFFERENT CSS,core_functions/meta/module_mixins.hrx::through_forward/hide
+sass:meta returns names without quotes,DIFFERENT CSS,core_functions/meta/module_mixins.hrx::through_forward/show
+sass:meta returns names without quotes,DIFFERENT CSS,core_functions/meta/module_mixins.hrx::through_import
+sass:meta returns names without quotes,DIFFERENT CSS,core_functions/meta/module_variables.hrx::as
+sass:meta returns names without quotes,DIFFERENT CSS,core_functions/meta/module_variables.hrx::dash_sensitive
+sass:meta returns names without quotes,DIFFERENT CSS,core_functions/meta/module_variables.hrx::escaped
+sass:meta returns names without quotes,DIFFERENT CSS,core_functions/meta/module_variables.hrx::module_value
+sass:meta returns names without quotes,DIFFERENT CSS,core_functions/meta/module_variables.hrx::multiple
+sass:meta returns names without quotes,DIFFERENT CSS,core_functions/meta/module_variables.hrx::named
+sass:meta returns names without quotes,DIFFERENT CSS,core_functions/meta/module_variables.hrx::through_forward/as
+sass:meta returns names without quotes,DIFFERENT CSS,core_functions/meta/module_variables.hrx::through_forward/bare
+sass:meta returns names without quotes,DIFFERENT CSS,core_functions/meta/module_variables.hrx::through_forward/hide
+sass:meta returns names without quotes,DIFFERENT CSS,core_functions/meta/module_variables.hrx::through_forward/show
+sass:meta returns names without quotes,DIFFERENT CSS,core_functions/meta/module_variables.hrx::through_import

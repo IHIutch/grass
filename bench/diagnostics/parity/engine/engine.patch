@@ -1,0 +1,499 @@
+diff --git a/bench/diagnostics/new-engine/src/engine/errors.rs b/bench/diagnostics/new-engine/src/engine/errors.rs
+index b90751d..a74914a 100644
+--- a/bench/diagnostics/new-engine/src/engine/errors.rs
++++ b/bench/diagnostics/new-engine/src/engine/errors.rs
+@@ -32,6 +32,15 @@ impl<'a> Engine<'a> {
+         self.style.error(&self.v, &self.files.sources, e, &self.trace(inner))
+     }
+ 
++    /// The same in parts.
++    pub fn parts(&self, e: &Error) -> (String, Option<crate::Spot>, String) {
++        let marks = e.marks.as_ref();
++        let inner = marks.filter(|_| !e.in_trace).map(|marks| &marks.place);
++        let sources = &self.files.sources;
++        let spot = marks.map(|marks| self.style.spot(&self.v, sources, &marks.place));
++        (e.message.clone(), spot, self.style.stack(&self.v, sources, &self.trace(inner)))
++    }
++
+     /// The message about an argument that is not a selector shows its text.
+     pub(super) fn in_argument(&self, mut e: Box<Error>) -> Box<Error> {
+         if let Some(Marks { place: place @ Place::Text { name: None, .. }, .. }) = &e.marks {
+diff --git a/bench/diagnostics/new-engine/src/engine/eval.rs b/bench/diagnostics/new-engine/src/engine/eval.rs
+index 8d31674..800e672 100644
+--- a/bench/diagnostics/new-engine/src/engine/eval.rs
++++ b/bench/diagnostics/new-engine/src/engine/eval.rs
+@@ -127,6 +127,7 @@ pub struct Engine<'a> {
+     pub(super) loops: Loops,
+     pub(super) run: Run,
+     pub(super) style: &'a Style,
++    pub(super) options: &'a Options<'a>,
+     pub(super) said: Said,
+     pub(super) origins: Origins,
+     pub(super) hosted: Hosted<'a>,
+@@ -182,6 +183,7 @@ impl<'a> Engine<'a> {
+                 keep_calculations: false,
+             },
+             style: &options.style,
++            options,
+             said: Said::new(options.messages),
+             origins: Origins::new(track),
+             hosted: Hosted::new(host),
+@@ -210,10 +212,13 @@ impl<'a> Engine<'a> {
+     }
+ 
+     pub(super) fn run(&mut self, entry: &str) -> R<(String, Option<Map>)> {
+-        if !self.files.has(entry) {
++        let path = if self.options.entry.is_some() {
++            self.files.entry(&mut self.v, entry)?
++        } else if self.files.has(entry) {
++            self.v.intern(entry)
++        } else {
+             return error(format!("no such file: {entry}"));
+-        }
+-        let path = self.v.intern(entry);
++        };
+         self.vars.enter_module(path, Config::default());
+         self.add_host_functions()?;
+         self.run.loading.push((path, None));
+diff --git a/bench/diagnostics/new-engine/src/engine/messages.rs b/bench/diagnostics/new-engine/src/engine/messages.rs
+index 066c1a6..67aa97c 100644
+--- a/bench/diagnostics/new-engine/src/engine/messages.rs
++++ b/bench/diagnostics/new-engine/src/engine/messages.rs
+@@ -11,7 +11,7 @@ use crate::values::deprecated::{Deprecation, adjacent_compounds, successor, use_
+ use crate::values::signatures;
+ use crate::values::*;
+ use crate::vars::Vars;
+-use crate::{Messages, restate};
++use crate::{Message, Messages, restate};
+ 
+ /// How many warnings of a kind there are before Dart Sass only counts them.
+ const LIMIT: u32 = 5;
+@@ -21,7 +21,7 @@ const GONE: u32 = NONE - 1;
+ 
+ /// What was said, and what a warning must not say again.
+ pub(super) struct Said {
+-    pub texts: Vec<String>,
++    pub texts: Vec<Message>,
+     /// The path, start, length and text of warnings, and a number for each. The
+     /// same place in two copies of a file is one place.
+     seen: Table<(u32, u32, u32, u64), u32>,
+@@ -49,7 +49,7 @@ pub(super) struct Say {
+     pub number: u32,
+     pub kind: Option<Deprecation>,
+     /// If there was a reason to make one.
+-    pub text: Option<String>,
++    pub text: Option<Message>,
+     /// Whether the result of a function brought it along.
+     pub repeated: bool,
+ }
+@@ -124,7 +124,7 @@ impl Said {
+             key.0 != path
+         });
+         for say in watch.iter_mut().flat_map(|w| w.said()) {
+-            let mentions = say.text.as_ref().is_some_and(|text| text.contains(shown));
++            let mentions = say.text.as_ref().is_some_and(|say| say.text.contains(shown));
+             if mentions || say.number < GONE && gone[say.number as usize] {
+                 say.number = GONE;
+             }
+@@ -153,17 +153,31 @@ impl Said {
+ impl Engine<'_> {
+     /// Everything that was said. At the end of a compile that is `done` it
+     /// also says how many warnings were left out.
+-    pub fn messages(&mut self, done: bool) -> Vec<String> {
++    pub fn messages(&mut self, done: bool) -> Vec<Message> {
+         let left_out: u32 = self.said.counts.iter().map(|n| n.saturating_sub(self.said.limit)).sum();
+         if done && left_out > 0 {
+-            self.said.texts.push(format!(
+-                "WARNING: {left_out} repetitive deprecation warnings omitted.\nRun in verbose mode to see all \
+-                 warnings.\n"
+-            ));
++            let message = format!(
++                "{left_out} repetitive deprecation warnings omitted.\nRun in verbose mode to see all warnings."
++            );
++            let text = format!("WARNING: {message}\n");
++            self.said.texts.push(Message { text, debug: false, deprecation: None, message, span: None, stack: None });
+         }
+         std::mem::take(&mut self.said.texts)
+     }
+ 
++    /// The URLs of the files that importers loaded.
++    pub fn loaded(&self) -> Vec<String> {
++        self.files.loaded.iter().map(|&path| crate::url::of_path(self.v.text(path))).collect()
++    }
++
++    /// Whether nobody wants to hear this about a place in the file `path`.
++    fn hushed(&self, kind: Option<Deprecation>, path: u32) -> bool {
++        kind.is_some_and(|kind| {
++            self.options.quiet_deps && self.files.is_dependency(path)
++                || self.options.silence.iter().any(|name| name == kind.name())
++        })
++    }
++
+     /// Notes the message `v` of the `@warn` at `at`.
+     pub(super) fn warn(&mut self, v: V, at: Span) {
+         let mut text = String::new();
+@@ -173,8 +187,10 @@ impl Engine<'_> {
+             _ => drop(self.v.write(&mut text, v, Form::Css, true)),
+         }
+         let trace = self.trace(Some(&Place::Source(at)));
++        let stack = Some(self.style.stack(&self.v, &self.files.sources, &trace));
+         let trace = self.style.trace(&self.v, &self.files.sources, &trace, "    ");
+-        self.say_always(format!("WARNING: {text}{trace}\n"));
++        let shown = format!("WARNING: {text}{trace}\n");
++        self.say_always(Message { text: shown, debug: false, deprecation: None, message: text, span: None, stack });
+     }
+ 
+     /// The same for a `@debug`.
+@@ -188,10 +204,12 @@ impl Engine<'_> {
+             }
+         };
+         let line = self.style.line(&self.v, &self.files.sources, at);
+-        self.say_always(format!("{line} DEBUG: {text}"));
++        let span = Some(self.style.spot(&self.v, &self.files.sources, &Place::Source(at)));
++        let shown = format!("{line} DEBUG: {text}");
++        self.say_always(Message { text: shown, debug: true, deprecation: None, message: text, span, stack: None });
+     }
+ 
+-    fn say_always(&mut self, text: String) {
++    fn say_always(&mut self, text: Message) {
+         if self.vars.recorder.on {
+             self.said.said.push(Say { number: NONE, kind: None, text: Some(text.clone()), repeated: false });
+         }
+@@ -207,7 +225,7 @@ impl Engine<'_> {
+             return;
+         };
+         let (path, _, start) = self.files.sources.find(span.0);
+-        if !self.v.tell {
++        if !self.v.tell || self.hushed(kind, path) {
+             return;
+         }
+         let new = self.said.count;
+@@ -230,8 +248,18 @@ impl Engine<'_> {
+         }
+         let Some(title) = self.title(kind) else { return };
+         let source = self.style.highlight(&self.v, &self.files.sources, &marks);
+-        let trace = self.style.trace(&self.v, &self.files.sources, &self.trace(Some(&marks.place)), "    ");
+-        let text = format!("{title}: {}\n\n{source}{trace}\n", text(self));
++        let trace = self.trace(Some(&marks.place));
++        let stack = Some(self.style.stack(&self.v, &self.files.sources, &trace));
++        let trace = self.style.trace(&self.v, &self.files.sources, &trace, "    ");
++        let message = text(self);
++        let text = Message {
++            text: format!("{title}: {message}\n\n{source}{trace}\n"),
++            debug: false,
++            deprecation: kind.map(|kind| kind.name()),
++            message,
++            span: Some(self.style.spot(&self.v, &self.files.sources, &marks.place)),
++            stack,
++        };
+         if let Some(say) = say {
+             self.said.said[say].text = Some(text.clone());
+         }
+@@ -252,6 +280,9 @@ impl Engine<'_> {
+     pub(super) fn say_adjacent(&mut self, text: u32, sel: Tpl, i: u32) {
+         for (apart, place) in self.sheet.take_adjacent() {
+             let (kind, message) = adjacent_compounds(&apart);
++            if self.hushed(kind, self.run.file) {
++                continue;
++            }
+             let title = self.title(kind);
+             self.said.said.push(Say { number: NONE, kind, text: None, repeated: false });
+             let Some(title) = title else { continue };
+@@ -260,7 +291,14 @@ impl Engine<'_> {
+             let (path, _, at) = self.files.sources.place(span.0);
+             let path = self.style.path(self.v.text(path));
+             let (line, column) = (at.line + 1, at.column + 1);
+-            let text = format!("{title} on line {line}, column {column} of {path}: \n{message}\n{source}\n");
++            let text = Message {
++                text: format!("{title} on line {line}, column {column} of {path}: \n{message}\n{source}\n"),
++                debug: false,
++                deprecation: kind.map(|kind| kind.name()),
++                message,
++                span: Some(self.style.spot(&self.v, &self.files.sources, &Place::Source(span))),
++                stack: None,
++            };
+             self.said.said.last_mut().unwrap().text = Some(text.clone());
+             self.said.texts.push(text);
+         }
+diff --git a/bench/diagnostics/new-engine/src/files.rs b/bench/diagnostics/new-engine/src/files.rs
+index f24a0f7..9b914fb 100644
+--- a/bench/diagnostics/new-engine/src/files.rs
++++ b/bench/diagnostics/new-engine/src/files.rs
+@@ -140,6 +140,8 @@ pub struct Files<'a> {
+     host: &'a Host<'a>,
+     /// The files that an importer of the host loaded, by path or URL.
+     hosted: Table<u32, Hosted<'a>>,
++    /// Their paths in the order in which they were loaded.
++    pub loaded: Vec<u32>,
+     /// Files that got another text since or are gone, by path.
+     edited: Table<u32, Option<&'a [u8]>>,
+     /// The names of all files if some are new or gone.
+@@ -205,6 +207,7 @@ impl<'a> Files<'a> {
+             from,
+             host,
+             hosted: Table::default(),
++            loaded: Vec::new(),
+             edited: Table::default(),
+             names: None,
+             known: None,
+@@ -260,7 +263,7 @@ impl<'a> Files<'a> {
+                 return Ok(v.intern(&found));
+             }
+         }
+-        for importer in 0..self.host.importers.len() {
++        for importer in 0..self.host.listed {
+             if let Some(found) = self.ask(v, importer, text, import, file)? {
+                 return Ok(found);
+             }
+@@ -291,7 +294,22 @@ impl<'a> Files<'a> {
+                 "An importer canonicalized {url} to {found}, which uses a scheme declared as non-canonical."
+             ));
+         }
+-        let path = if found.starts_with("file:///") { url::path(&found) } else { found.clone() };
++        self.take(v, importer, &found)
++    }
++
++    /// Whether a file came another way than the entry and what that loads.
++    pub fn is_dependency(&self, path: u32) -> bool {
++        self.importer_of(path).is_some_and(|importer| importer < self.host.listed)
++    }
++
++    /// Loads the entry from its importer.
++    pub fn entry(&mut self, v: &mut Values<'a>, url: &str) -> R<u32> {
++        Ok(self.take(v, self.host.listed, url)?.unwrap())
++    }
++
++    /// Loads the module with the URL `found`.
++    fn take(&mut self, v: &mut Values<'a>, importer: usize, found: &str) -> R<Option<u32>> {
++        let path = if found.starts_with("file:///") { url::path(found) } else { found.into() };
+         let path = v.intern(&path);
+         // One that was loaded from the disk is known too.
+         let is_known = match &self.known {
+@@ -299,7 +317,7 @@ impl<'a> Files<'a> {
+             None => self.sources.has(path),
+         };
+         if !self.hosted.contains_key(&path) && !is_known {
+-            let Some(loaded) = self.host.load(importer, &found).or_else(error)? else {
++            let Some(loaded) = self.host.load(importer, found).or_else(error)? else {
+                 return error("Can't find stylesheet to import.");
+             };
+             let used = self.known.as_ref().and_then(|known| known.used.get(&path));
+@@ -310,6 +328,7 @@ impl<'a> Files<'a> {
+                     v.text(text)
+                 }
+             };
++            self.loaded.push(path);
+             self.hosted.insert(path, Hosted { importer, text, loaded });
+         }
+         Ok(Some(path))
+@@ -344,6 +363,7 @@ impl<'a> Files<'a> {
+     pub fn start_over(&mut self) {
+         if !self.host.importers.is_empty() {
+             self.hosted.clear();
++            self.loaded.clear();
+             let known = self.known.as_mut().unwrap();
+             known.found.clear();
+             known.texts.clear();
+diff --git a/bench/diagnostics/new-engine/src/host.rs b/bench/diagnostics/new-engine/src/host.rs
+index 62e7ed8..cb15160 100644
+--- a/bench/diagnostics/new-engine/src/host.rs
++++ b/bench/diagnostics/new-engine/src/host.rs
+@@ -212,7 +212,9 @@ pub(crate) struct Host<'h> {
+     /// Tells apart the compiles of this process.
+     pub compile: Cell<usize>,
+     pub functions: &'h [(&'h str, &'h dyn Function)],
+-    pub importers: &'h [&'h dyn Importer],
++    /// Those that every load may ask, and then the one of the entry.
++    pub importers: Vec<&'h dyn Importer>,
++    pub listed: usize,
+     calls: RefCell<Vec<Call>>,
+     found: Answers<Question, String>,
+     loaded: Answers<String, Rc<Loaded>>,
+@@ -234,11 +236,14 @@ type Answers<Q, T> = RefCell<Table<Q, Result<Option<T>, String>>>;
+ type Question = (usize, String, bool, Option<String>);
+ 
+ impl<'h> Host<'h> {
+-    pub fn new(functions: &'h [(&'h str, &'h dyn Function)], importers: &'h [&'h dyn Importer]) -> Self {
++    pub fn new(options: &'h crate::Options<'h>) -> Self {
++        let (functions, listed) = (options.functions, options.importers.len());
++        let importers = options.importers.iter().copied().chain(options.entry).collect();
+         let host = Host {
+             compile: Cell::new(0),
+             functions,
+             importers,
++            listed,
+             calls: Default::default(),
+             found: Default::default(),
+             loaded: Default::default(),
+diff --git a/bench/diagnostics/new-engine/src/lib.rs b/bench/diagnostics/new-engine/src/lib.rs
+index 7f8e150..54aedb0 100644
+--- a/bench/diagnostics/new-engine/src/lib.rs
++++ b/bench/diagnostics/new-engine/src/lib.rs
+@@ -36,6 +36,37 @@ pub struct Options<'a> {
+     /// Asked in this order for what is not relative to a file, before the load
+     /// paths.
+     pub importers: &'a [&'a dyn host::Importer],
++    /// Loads the entry, and is asked first for what is relative to it.
++    pub entry: Option<&'a dyn host::Importer>,
++    /// Whether to leave out deprecation warnings about what other importers load.
++    pub quiet_deps: bool,
++    /// The names of deprecations to say nothing about.
++    pub silence: &'a [String],
++}
++
++/// A warning or a `@debug` message.
++#[derive(Clone, Debug)]
++pub struct Message {
++    /// As Dart Sass prints it.
++    pub text: String,
++    pub debug: bool,
++    pub deprecation: Option<&'static str>,
++    pub message: String,
++    pub span: Option<Spot>,
++    pub stack: Option<String>,
++}
++
++/// A piece of source. Offsets and columns count UTF-16 units.
++#[derive(Clone, Debug)]
++pub struct Spot {
++    /// None if it has no URL.
++    pub url: Option<String>,
++    /// The offset, the line and the column.
++    pub start: [usize; 3],
++    pub end: [usize; 3],
++    pub text: String,
++    /// The lines that it is in.
++    pub context: String,
+ }
+ 
+ /// Which warnings and `@debug` messages to collect.
+@@ -61,6 +92,9 @@ pub struct Output {
+     pub map: Option<SourceMap>,
+     /// In the order in which they came up, as Dart Sass prints them.
+     pub messages: Vec<String>,
++    pub said: Vec<Message>,
++    /// The URLs of the files that importers loaded.
++    pub loaded: Vec<String>,
+ }
+ 
+ /// Why there is no CSS.
+@@ -70,6 +104,10 @@ pub struct Failure {
+     pub unsupported: bool,
+     /// Those that came before.
+     pub messages: Vec<String>,
++    pub said: Vec<Message>,
++    pub message: String,
++    pub span: Option<Spot>,
++    pub stack: String,
+ }
+ 
+ /// What a compile that `watch` ran did.
+@@ -98,7 +136,7 @@ pub fn watch(
+     options: &Options,
+     next: &mut dyn FnMut(Result<Output, Failure>, Work) -> Option<Edits>,
+ ) {
+-    let host = host::Host::new(options.functions, options.importers);
++    let host = host::Host::new(options);
+     let mut track = if options.source_map { engine::Track::Rules } else { engine::Track::None };
+     // All that changed since the start.
+     let mut edits = Edits::new();
+@@ -122,8 +160,10 @@ pub fn watch(
+             }
+             let result = match done {
+                 Ok((css, map)) => {
+-                    let messages = engine.messages(true);
+-                    Ok(Output { css, map: map.map(|map| engine.source_map(map)), messages })
++                    let said = engine.messages(true);
++                    let messages = said.iter().map(|m| m.text.clone()).collect();
++                    let loaded = engine.loaded();
++                    Ok(Output { css, map: map.map(|map| engine.source_map(map)), messages, said, loaded })
+                 }
+                 // Only a compile without a recorder says what is wrong.
+                 Err(_) => {
+@@ -157,7 +197,7 @@ pub fn watch(
+ 
+ /// Compiles `entry` to CSS.
+ pub fn compile(tree: &FileTree, entry: &str, options: &Options) -> Result<Output, Failure> {
+-    let host = host::Host::new(options.functions, options.importers);
++    let host = host::Host::new(options);
+     compile_edited(tree, &Edits::new(), entry, options, &host)
+ }
+ 
+@@ -182,8 +222,10 @@ fn compile_edited(
+         }
+         let e = match result {
+             Ok((css, map)) => {
+-                let messages = engine.messages(true);
+-                return Ok(Output { css, map: map.map(|map| engine.source_map(map)), messages });
++                let said = engine.messages(true);
++                    let messages = said.iter().map(|m| m.text.clone()).collect();
++                    let loaded = engine.loaded();
++                return Ok(Output { css, map: map.map(|map| engine.source_map(map)), messages, said, loaded });
+             }
+             Err(e) => e,
+         };
+@@ -192,7 +234,10 @@ fn compile_edited(
+             clash = Some(e);
+             continue;
+         }
+-        let text = if e.unsupported { e.message } else { engine.describe(&e) };
+-        return Err(Failure { text, unsupported: e.unsupported, messages: engine.messages(false) });
++        let text = if e.unsupported { e.message.clone() } else { engine.describe(&e) };
++        let (message, span, stack) = engine.parts(&e);
++        let said = engine.messages(false);
++        let messages = said.iter().map(|m| m.text.clone()).collect();
++        return Err(Failure { text, unsupported: e.unsupported, messages, said, message, span, stack });
+     }
+ }
+diff --git a/bench/diagnostics/new-engine/src/report.rs b/bench/diagnostics/new-engine/src/report.rs
+index 7ab87a0..40ad482 100644
+--- a/bench/diagnostics/new-engine/src/report.rs
++++ b/bench/diagnostics/new-engine/src/report.rs
+@@ -200,7 +200,8 @@ impl Style {
+                 let (path, at) = match place {
+                     Place::Source(span) => {
+                         let (path, _, at) = sources.place(span.0);
+-                        (self.path(v.text(path)), at)
++                        let name = self.path(v.text(path));
++                        (if name.is_empty() { "-".to_owned() } else { name }, at)
+                     }
+                     Place::Text { name, text, start, .. } => {
+                         (name.filter(|name| !name.is_empty()).unwrap_or("-").to_owned(), Lines::new(text).at(*start))
+@@ -223,6 +224,37 @@ impl Style {
+         format!("{}:{}", self.path(v.text(path)), at.line + 1)
+     }
+ 
++    /// The same as a program reads it.
++    pub fn stack(&self, v: &Values, sources: &Sources, trace: &[(Place, String)]) -> String {
++        let text = self.trace(v, sources, trace, "");
++        text.strip_prefix('\n').map_or(String::new(), |text| format!("{text}\n"))
++    }
++
++    pub fn spot(&self, v: &Values, sources: &Sources, place: &Place) -> crate::Spot {
++        let (url, text, lines, start, end) = match place {
++            Place::Source(span) => {
++                let (path, text, start) = sources.find(span.0);
++                let (lines, path) = (sources.place(span.0).1, v.text(path));
++                let url = (!path.is_empty()).then(|| crate::url::of_path(path));
++                (url, text, lines, start, start + (span.1 - span.0) as usize)
++            }
++            Place::Text { name, text, start, end } => {
++                (name.map(str::to_owned), &text[..], Lines::new(text), *start, *end)
++            }
++        };
++        let (first, last) = (lines.at(start), lines.at(end));
++        let at = |offset: usize, at: At| [width(&text[..offset]), at.line, at.column];
++        let from = start - (text[..start].bytes().rev().take_while(|&b| b != b'\n').count());
++        let to = end + text[end..].find('\n').map_or(text.len() - end, |i| i + 1);
++        crate::Spot {
++            url,
++            start: at(start, first),
++            end: at(end, last),
++            text: text[start..end].to_owned(),
++            context: text[from..to].to_owned(),
++        }
++    }
++
+     /// An error with all that is known about where it comes from.
+     pub fn error(&self, v: &Values, sources: &Sources, error: &Error, trace: &[(Place, String)]) -> String {
+         let mut out = "Error: ".to_owned();
