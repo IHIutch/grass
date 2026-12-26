@@ -58,12 +58,12 @@ compiler.node.test.ts,Compilers that stay: initCompiler,failed,initCompiler,Comp
 compiler.node.test.ts,Compilers that stay: initAsyncCompiler,failed,initAsyncCompiler,AsyncCompiler compileStringAsync handles multiple concurrent compilations
 compiler.node.test.ts,Compilers that stay: initAsyncCompiler,failed,initAsyncCompiler,AsyncCompiler compileStringAsync throws after being disposed
 compiler.node.test.ts,Compilers that stay: initAsyncCompiler,failed,initAsyncCompiler,AsyncCompiler compileStringAsync waits for compilations to finish before disposing
-compiler.node.test.ts,Compilers that stay: initAsyncCompiler,passed,initAsyncCompiler,AsyncCompiler compileStringAsync succeeds after a compilation failure
+compiler.node.test.ts,Compilers that stay: initAsyncCompiler,passed,Exception initAsyncCompiler,AsyncCompiler compileStringAsync succeeds after a compilation failure
 compiler.node.test.ts,Compilers that stay: initAsyncCompiler,failed,initAsyncCompiler,AsyncCompiler errors if constructor invoked directly
 compiler.node.test.ts,Compilers that stay: initCompiler,failed,initCompiler,Compiler compile performs complete compilations
 compiler.node.test.ts,Compilers that stay: initCompiler,passed,initCompiler,Compiler compile performs compilations in callbacks
 compiler.node.test.ts,Compilers that stay: initCompiler,failed,initCompiler,Compiler compile throws after being disposed
-compiler.node.test.ts,Compilers that stay: initAsyncCompiler,failed,Exception initAsyncCompiler,AsyncCompiler compileAsync handles multiple concurrent compilations
+compiler.node.test.ts,Compilers that stay: initAsyncCompiler,failed,initAsyncCompiler,AsyncCompiler compileAsync handles multiple concurrent compilations
 compiler.node.test.ts,Compilers that stay: initAsyncCompiler,failed,initAsyncCompiler,AsyncCompiler compileAsync throws after being disposed
 compiler.node.test.ts,Compilers that stay: initAsyncCompiler,failed,initAsyncCompiler,AsyncCompiler compileAsync waits for compilations to finish before disposing
 compiler.test.ts,Compilers that stay: initCompiler,failed,initCompiler,Compiler compileString performs complete compilations
@@ -74,7 +74,7 @@ compiler.test.ts,Compilers that stay: initCompiler,failed,initCompiler,Compiler 
 compiler.test.ts,Compilers that stay: initAsyncCompiler,failed,initAsyncCompiler,AsyncCompiler compileStringAsync handles multiple concurrent compilations
 compiler.test.ts,Compilers that stay: initAsyncCompiler,failed,initAsyncCompiler,AsyncCompiler compileStringAsync throws after being disposed
 compiler.test.ts,Compilers that stay: initAsyncCompiler,failed,initAsyncCompiler,AsyncCompiler compileStringAsync waits for compilations to finish before disposing
-compiler.test.ts,Compilers that stay: initAsyncCompiler,passed,initAsyncCompiler,AsyncCompiler compileStringAsync succeeds after a compilation failure
+compiler.test.ts,Compilers that stay: initAsyncCompiler,passed,Exception initAsyncCompiler,AsyncCompiler compileStringAsync succeeds after a compilation failure
 compiler.test.ts,Compilers that stay: initAsyncCompiler,failed,initAsyncCompiler,AsyncCompiler errors if constructor invoked directly
 deprecations.node.test.ts,"Messages: silence, fatal and future",failed,,a warning from the JS API is emitted with no flags
 deprecations.node.test.ts,"Messages: silence, fatal and future",failed,,a warning from the JS API is not emitted when deprecation silenced
@@ -597,7 +597,7 @@ node-package-importer.node.test.ts,Importers: NodePackageImporter,failed,,Node P
 node-package-importer.node.test.ts,Importers: NodePackageImporter,failed,,Node Package Importer resolves from packages resolves in scoped package
 node-package-importer.node.test.ts,Importers: NodePackageImporter,failed,,Node Package Importer resolves from packages resolves from secondary @use in scoped packages
 node-package-importer.node.test.ts,Importers: NodePackageImporter,failed,Exception compileString,Node Package Importer resolves from packages fails if no match found
-node-package-importer.node.test.ts,Importers: NodePackageImporter,passed,compileString,Node Package Importer faked Node Package Importer fails
+node-package-importer.node.test.ts,Importers: NodePackageImporter,failed,,Node Package Importer faked Node Package Importer fails
 node-package-importer.node.test.ts,Importers: NodePackageImporter,failed,,Node Package Importer fails with invalid package.json exports
 node-package-importer.node.test.ts,Importers: NodePackageImporter,failed,,Node Package Importer compilation methods compile
 node-package-importer.node.test.ts,Importers: NodePackageImporter,failed,,Node Package Importer compilation methods compile with nested path
