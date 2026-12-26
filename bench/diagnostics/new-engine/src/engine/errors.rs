@@ -3,7 +3,7 @@
 
 use super::eval::*;
 use crate::program::*;
-use crate::report::{Call, Kind, Message, Spot};
+use crate::report::{Call, Kind, Message, Spot, Style};
 use crate::sheet::{Written, find_name};
 use crate::values::builtins::Builtin;
 use crate::values::signatures;
@@ -54,7 +54,9 @@ impl<'a> Engine<'a> {
         if let Some(marks @ Marks { place: place @ Place::Text { name: None, .. }, .. }) = &e.marks {
             let calls = vec![Call::at(&self.v, &self.files.sources, place, "root stylesheet".to_owned())];
             let shown = Message { kind: Kind::Error, message: e.message, spots: self.spots(marks), calls };
-            e.message = shown.text(self.style)["Error: ".len()..].to_owned();
+            // That never has colors.
+            let style = Style { color: false, ..self.style.clone() };
+            e.message = shown.text(&style)["Error: ".len()..].to_owned();
             e.marks = None;
         }
         e

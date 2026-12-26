@@ -70,9 +70,16 @@ pub struct Context {
 
 impl Context {
     /// The URL of the file that loads it, if that can matter: an importer may
-    /// answer differently for each file only if it asks for this.
+    /// answer differently for each file only if it asks for this. Then it is
+    /// asked again whenever something loads the same URL.
     pub fn containing_url(&self) -> Option<&str> {
         self.asked.set(true);
+        self.containing.as_deref()
+    }
+
+    /// The same for an importer that passes it on to another language at once.
+    /// It has to call `containing_url` too if someone looks at it there.
+    pub fn peek(&self) -> Option<&str> {
         self.containing.as_deref()
     }
 }
@@ -218,6 +225,8 @@ pub(crate) struct Host<'h> {
     pub listed: usize,
     calls: RefCell<Vec<Call>>,
     found: Answers<Question, String>,
+    looked: RefCell<Looked>,
+    loads: Cell<usize>,
     loaded: Answers<String, Rc<Loaded>>,
 }
 
@@ -230,11 +239,15 @@ struct Call {
     read: bool,
 }
 
-type Answers<Q, T> = RefCell<Table<Q, Result<Option<T>, String>>>;
+type Answer<T> = Result<Option<T>, String>;
+type Answers<Q, T> = RefCell<Table<Q, Answer<T>>>;
 
-/// The importer, the URL, whether it is for `@import`, and the file it is in if
-/// the importer looked at that.
-type Question = (usize, String, bool, Option<String>);
+/// The importer, the URL and whether it is for `@import`.
+type Question = (usize, String, bool);
+
+/// The answers of importers that looked at the file, which are for one load
+/// each. With the number of the load in this run that got it, or 0.
+type Looked = Table<(Question, String), Vec<(Answer<String>, usize)>>;
 
 impl<'h> Host<'h> {
     pub fn new(options: &Options<'h>) -> Self {
@@ -245,6 +258,8 @@ impl<'h> Host<'h> {
             listed: options.importers.len(),
             calls: Default::default(),
             found: Default::default(),
+            looked: Default::default(),
+            loads: Cell::new(0),
             loaded: Default::default(),
         };
         host.start();
@@ -257,6 +272,7 @@ impl<'h> Host<'h> {
         self.compile.set(COMPILES.fetch_add(1, Ordering::Relaxed));
         self.calls.borrow_mut().clear();
         self.found.borrow_mut().clear();
+        self.looked.borrow_mut().clear();
         self.loaded.borrow_mut().clear();
     }
 
@@ -273,6 +289,17 @@ impl<'h> Host<'h> {
         Some((result, read))
     }
 
+    /// How many loads there were in this run.
+    pub fn loads(&self) -> usize {
+        self.loads.get()
+    }
+
+    /// All loads after the first `loads` come again, and get the same answers.
+    pub fn again_after(&self, loads: usize) {
+        let mut looked = self.looked.borrow_mut();
+        looked.values_mut().flatten().filter(|answer| answer.1 > loads).for_each(|answer| answer.1 = 0);
+    }
+
     /// Asks an importer for the URL of a module.
     pub fn canonicalize(
         &self,
@@ -280,22 +307,31 @@ impl<'h> Host<'h> {
         url: &str,
         from_import: bool,
         containing: Option<&str>,
-    ) -> Result<Option<String>, String> {
-        let question = |file: Option<&str>| (importer, url.to_owned(), from_import, file.map(str::to_owned));
-        for file in [None, containing] {
-            if let Some(answer) = self.found.borrow().get(&question(file)) {
-                return answer.clone();
-            }
+    ) -> Answer<String> {
+        let load = self.loads.get() + 1;
+        self.loads.set(load);
+        let question = ((importer, url.to_owned(), from_import), containing.unwrap_or_default().to_owned());
+        let mut looked = self.looked.borrow_mut();
+        if let Some(answer) = looked.get_mut(&question).and_then(|all| all.iter_mut().find(|answer| answer.1 == 0)) {
+            answer.1 = load;
+            return answer.0.clone();
+        }
+        drop(looked);
+        if let Some(answer) = self.found.borrow().get(&question.0) {
+            return answer.clone();
         }
         let context = Context { from_import, containing: containing.map(str::to_owned), asked: Cell::new(false) };
         let answer = self.importers[importer].canonicalize(url, &context);
-        let file = containing.filter(|_| context.asked.get());
-        self.found.borrow_mut().insert(question(file), answer.clone());
+        if containing.is_some() && context.asked.get() {
+            self.looked.borrow_mut().entry(question).or_default().push((answer.clone(), load));
+        } else {
+            self.found.borrow_mut().insert(question.0, answer.clone());
+        }
         answer
     }
 
     /// Loads a module, once for each URL.
-    pub fn load(&self, importer: usize, url: &str) -> Result<Option<Rc<Loaded>>, String> {
+    pub fn load(&self, importer: usize, url: &str) -> Answer<Rc<Loaded>> {
         if let Some(loaded) = self.loaded.borrow().get(url) {
             return loaded.clone();
         }

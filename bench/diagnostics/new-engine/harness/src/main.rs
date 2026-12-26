@@ -166,7 +166,7 @@ impl Input {
     fn options(&self, directory: &Path, mode: Mode, compressed: bool) -> new_engine::Options<'_> {
         new_engine::Options {
             load_paths: &self.load_paths,
-            style: new_engine::Style { ascii: true, directory: directory.to_str().unwrap().to_owned() },
+            style: new_engine::Style { ascii: true, color: false, directory: directory.to_str().unwrap().to_owned() },
             messages: match mode {
                 Mode::Quiet => new_engine::Messages::None,
                 Mode::Messages | Mode::Map => new_engine::Messages::Some,

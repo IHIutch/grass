@@ -1318,3 +1318,544 @@ Remove this setting if you need to keep using this feature.
 @function same($x) { @return $x; }
 <===> fatal-in-a-module/path/_deep.scss
 d { e: 1px/2 + 1; f: green(red); }
+<===> color-warnings/options
+alertColor
+<===> color-warnings/input.scss
+@function half($x) { @return $x/2; }
+@mixin m { @warn "in a mixin"; a: half(4px); b: red(blue); [a]b { c: d } @content; }
+a { @include m { @debug "é"; } }
+	b > {	c: d; }
+<===> color-warnings/output.css
+a {
+  a: 2px;
+  b: 0;
+}
+a [a] b {
+  c: d;
+}
+<===> color-warnings/warning
+[33m[1mWarning[0m: in a mixin
+    input.scss 2:12  m()
+    input.scss 3:5   root stylesheet
+
+[33m[1mDeprecation Warning[0m [[34mslash-div[0m]: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.
+
+Recommendation: math.div($x, 2) or calc($x / 2)
+
+More info and automated migrator: https://sass-lang.com/d/slash-div
+
+[34m  ,[0m
+[34m1 |[0m @function half($x) { @return [31m$x/2[0m; }
+[34m  |[0m [31m                             ^^^^[0m
+[34m  '[0m
+    input.scss 1:30  half()
+    input.scss 2:35  m()
+    input.scss 3:5   root stylesheet
+
+[33m[1mDeprecation Warning[0m [[34mglobal-builtin[0m]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use color.red instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+[34m  ,[0m
+[34m2 |[0m @mixin m { @warn "in a mixin"; a: half(4px); b: [31mred(blue)[0m; [a]b { c: d } @content; }
+[34m  |[0m [31m                                                ^^^^^^^^^[0m
+[34m  '[0m
+    input.scss 2:49  m()
+    input.scss 3:5   root stylesheet
+
+[33m[1mDeprecation Warning[0m [[34mcolor-functions[0m]: red() is deprecated. Suggestion:
+
+color.channel($color, "red", $space: rgb)
+
+More info: https://sass-lang.com/d/color-functions
+
+[34m  ,[0m
+[34m2 |[0m @mixin m { @warn "in a mixin"; a: half(4px); b: [31mred(blue)[0m; [a]b { c: d } @content; }
+[34m  |[0m [31m                                                ^^^^^^^^^[0m
+[34m  '[0m
+    input.scss 2:49  m()
+    input.scss 3:5   root stylesheet
+
+[33m[1mDeprecation Warning[0m [[34madjacent-compounds[0m] on line 2, column 60 of input.scss: 
+Adjacent compound selectors must be separated by whitespace. This will be an error in Dart Sass 2.0.0. Suggestion:
+
+[a] b
+
+More info: https://sass-lang.com/d/adjacent-compounds
+[34m  ,[0m
+[34m2 |[0m @mixin m { @warn "in a mixin"; a: half(4px); b: red(blue); [31m[a]b[0m { c: d } @content; }
+[34m  |[0m [31m                                                           ^^^^[0m
+[34m  '[0m
+
+input.scss:3 [1mDebug[0m: é
+[33m[1mDeprecation Warning[0m [[34mbogus-combinators[0m]: The selector "b >" is only valid for nesting and shouldn't
+have children other than style rules. It will be omitted from the generated CSS.
+This will be an error in Dart Sass 2.0.0.
+
+More info: https://sass-lang.com/d/bogus-combinators
+
+[34m  ,[0m
+[34m4 |[0m     [31mb >[0m {    c: d; }
+[34m  |[0m [31m    ^^^[0m[31m invalid selector[0m
+[34m  |[0m [34m             ====[0m[34m this is not a style rule[0m
+[34m  '[0m
+    input.scss 4:2  root stylesheet
+
+<===> color-two-places/options
+alertColor
+<===> color-two-places/input.scss
+a { b: 1px + 1s; }
+.a > { &.b { c: d; } }
+<===> color-two-places/error
+Error: 1px and 1s have incompatible units.
+[34m  ,[0m
+[34m1 |[0m a { b: [31m1px + 1s[0m; }
+[34m  |[0m [31m       ^^^^^^^^[0m
+[34m  '[0m
+  input.scss 1:8  root stylesheet
+<===> color-two-places-near/options
+alertColor
+<===> color-two-places-near/input.scss
+.a > { &.b { c: d; } }
+<===> color-two-places-near/error
+Error: Selector ".a >" can't be used as a parent in a compound selector.
+[34m  ,[0m
+[34m1 |[0m [31m.a >[0m { &.b { c: d; } }
+[34m  |[0m [31m^^^^[0m[31m outer selector[0m
+[34m  |[0m [34m       =[0m[34m parent selector[0m
+[34m  '[0m
+  input.scss 1:1  root stylesheet
+<===> color-two-files/options
+alertColor
+<===> color-two-files/input.scss
+@use "one" as *;
+@use "two" as *;
+a { b: $x; }
+<===> color-two-files/error
+Error: This variable is available from multiple global modules.
+[34m  ,[0m
+[34m1 |[0m @use "one" as *;
+[34m  |[0m [34m===============[0m[34m includes variable[0m
+[34m2 |[0m @use "two" as *;
+[34m  |[0m [34m===============[0m[34m includes variable[0m
+[34m3 |[0m a { b: [31m$x[0m; }
+[34m  |[0m [31m       ^^[0m[31m variable use[0m
+[34m  '[0m
+  input.scss 3:8  root stylesheet
+<===> color-two-files/_one.scss
+$x: 1;
+<===> color-two-files/_two.scss
+$x: 2;
+<===> color-far-apart/options
+alertColor
+<===> color-far-apart/input.scss
+@mixin m($a) { b: $a }
+
+
+
+
+
+
+
+
+a { @include m; }
+<===> color-far-apart/error
+Error: Missing argument $a.
+[34m    ,[0m
+[34m1   |[0m @mixin m($a) { b: $a }
+[34m    |[0m [34m       =====[0m[34m declaration[0m
+[34m... |[0m
+[34m10  |[0m a { [31m@include m[0m; }
+[34m    |[0m [31m    ^^^^^^^^^^[0m[31m invocation[0m
+[34m    '[0m
+  input.scss 10:5  m()
+  input.scss 10:5  root stylesheet
+<===> color-several-lines/options
+alertColor
+<===> color-several-lines/input.scss
+a { b: 1px +
+  2px +
+	1s; c: d; }
+<===> color-several-lines/error
+Error: 3px and 1s have incompatible units.
+[34m  ,[0m
+[34m1 |[0m   a { b: [31m1px +[0m
+[34m  |[0m [31m,[0m[31m--------^[0m
+[34m2 |[0m [31m|[0m [31m  2px +[0m
+[34m3 |[0m [31m|[0m [31m    1s[0m; c: d; }
+[34m  |[0m [31m'[0m[31m------^[0m
+[34m  '[0m
+  input.scss 1:8  root stylesheet
+<===> color-several-whole-lines/options
+alertColor
+<===> color-several-whole-lines/input.scss
+a {
+  b: map-get(
+    a, b
+  )}
+<===> color-several-whole-lines/error
+Error: $map: a is not a map.
+[34m  ,[0m
+[34m2 |[0m     b: [31mmap-get([0m
+[34m  |[0m [31m,[0m[31m------^[0m
+[34m3 |[0m [31m|[0m [31m    a, b[0m
+[34m4 |[0m [31m|[0m [31m  )[0m}
+[34m  |[0m [31m'[0m[31m---^[0m
+[34m  '[0m
+  input.scss 2:6  root stylesheet
+<===> color-several-whole-lines/warning
+[33m[1mDeprecation Warning[0m [[34mglobal-builtin[0m]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use map.get instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+[34m  ,[0m
+[34m2 |[0m     b: [31mmap-get([0m
+[34m  |[0m [31m,[0m[31m------^[0m
+[34m3 |[0m [31m|[0m [31m    a, b[0m
+[34m4 |[0m [31m|[0m [31m  )[0m}
+[34m  |[0m [31m'[0m[31m---^[0m
+[34m  '[0m
+    input.scss 2:6  root stylesheet
+
+<===> color-several-lines-twice/options
+alertColor
+<===> color-several-lines-twice/input.scss
+$m: ((1 +
+  2): a, (2 +
+  1): b, c: d);
+<===> color-several-lines-twice/error
+Error: Duplicate key.
+[34m  ,[0m
+[34m1 |[0m    $m: ((1 +
+[34m  |[0m [34m,[0m[34m-[0m[34m------^[0m
+[34m2 |[0m [34m|[0m    2): a, [31m(2 +[0m
+[34m  |[0m [34m|[0m[31m,[0m[31m----------^[0m
+[34m  |[0m [34m'[0m[34m+[0m[34m----^[0m[34m first key[0m
+[34m3 |[0m  [31m|[0m [31m  1)[0m: b, c: d);
+[34m  |[0m  [31m'[0m[31m----^[0m[31m second key[0m
+[34m  '[0m
+  input.scss 2:10  root stylesheet
+<===> color-several-lines-twice-apart/options
+alertColor
+<===> color-several-lines-twice-apart/input.scss
+$m: (
+  (1 +
+  2): a,
+  d: e,
+  (2 +
+  1): b);
+<===> color-several-lines-twice-apart/error
+Error: Duplicate key.
+[34m    ,[0m
+[34m2   |[0m [34m/[0m   (1 +
+[34m3   |[0m [34m|[0m   2): a,
+[34m    |[0m [34m'[0m[34m----^[0m[34m first key[0m
+[34m... |[0m
+[34m5   |[0m [31m/[0m   [31m(2 +[0m
+[34m6   |[0m [31m|[0m [31m  1)[0m: b);
+[34m    |[0m [31m'[0m[31m----^[0m[31m second key[0m
+[34m    '[0m
+  input.scss 5:3  root stylesheet
+<===> color-several-lines-with-more/options
+alertColor
+<===> color-several-lines-with-more/input.scss
+@mixin m(
+  $a,
+  $b: 1) { c: d }
+a { @include m(
+  $c: 1
+); }
+<===> color-several-lines-with-more/error
+Error: Missing argument $a.
+[34m  ,[0m
+[34m1 |[0m   @mixin m(
+[34m  |[0m [34m,[0m[34m--------^[0m
+[34m2 |[0m [34m|[0m   $a,
+[34m3 |[0m [34m|[0m   $b: 1) { c: d }
+[34m  |[0m [34m'[0m[34m--------^[0m[34m declaration[0m
+[34m4 |[0m   a { [31m@include m([0m
+[34m  |[0m [31m,[0m[31m-----^[0m
+[34m5 |[0m [31m|[0m [31m  $c: 1[0m
+[34m6 |[0m [31m|[0m [31m)[0m; }
+[34m  |[0m [31m'[0m[31m-^[0m[31m invocation[0m
+[34m  '[0m
+  input.scss 4:5  m()
+  input.scss 4:5  root stylesheet
+<===> color-several-lines-around-one/options
+alertColor
+<===> color-several-lines-around-one/input.scss
+@mixin m($a,
+  $b) { c: d } a { @include m; }
+<===> color-several-lines-around-one/error
+Error: Missing argument $a.
+[34m  ,[0m
+[34m1 |[0m   @mixin m($a,
+[34m  |[0m [34m,[0m[34m--------^[0m
+[34m2 |[0m [34m|[0m   $b) { c: d } a { [31m@include m[0m; }
+[34m  |[0m [34m|[0m [31m                   ^^^^^^^^^^[0m[31m invocation[0m
+[34m  |[0m [34m'[0m[34m-----^[0m[34m declaration[0m
+[34m  '[0m
+  input.scss 2:20  m()
+  input.scss 2:20  root stylesheet
+<===> color-several-lines-at-once/options
+alertColor
+<===> color-several-lines-at-once/input.scss
+@mixin m($a,
+  $b) { c: d } a { @include m(1,
+ 2, 3); }
+<===> color-several-lines-at-once/error
+Error: Only 2 arguments allowed, but 3 were passed.
+[34m  ,[0m
+[34m1 |[0m    @mixin m($a,
+[34m  |[0m [34m,[0m[34m-[0m[34m--------^[0m
+[34m2 |[0m [34m|[0m    $b) { c: d } a { [31m@include m(1,[0m
+[34m  |[0m [34m|[0m[31m,[0m[31m--------------------^[0m
+[34m  |[0m [34m'[0m[34m+[0m[34m-----^[0m[34m declaration[0m
+[34m3 |[0m  [31m|[0m [31m 2, 3)[0m; }
+[34m  |[0m  [31m'[0m[31m------^[0m[31m invocation[0m
+[34m  '[0m
+  input.scss 2:20  m()
+  input.scss 2:20  root stylesheet
+<===> color-wide-characters/options
+alertColor
+<===> color-wide-characters/input.scss
+a { b: "😀é	"; c: "😀" + (a: b); d: "\t"; }
+<===> color-wide-characters/error
+Error: (a: b) isn't a valid CSS value.
+[34m  ,[0m
+[34m1 |[0m a { b: "😀é    "; c: [31m"😀" + (a: b)[0m; d: "\t"; }
+[34m  |[0m [31m                     ^^^^^^^^^^^^^[0m
+[34m  '[0m
+  input.scss 1:19  root stylesheet
+<===> color-in-an-argument/options
+alertColor
+<===> color-in-an-argument/input.scss
+a { b: selector-append(".c > ", ".d"); }
+<===> color-in-an-argument/error
+Error: Selector ".c >" can't be used as a parent in a compound selector.
+[34m  ,[0m
+[34m1 |[0m [31m.c >[0m 
+[34m  |[0m [31m^^^^[0m[31m outer selector[0m
+[34m  '[0m
+[34m  ,[0m[34m-->[0m input.scss
+[34m1 |[0m a { b: selector-append(".c > ", ".d"); }
+[34m  |[0m [34m       ==============================[0m[34m parent selector[0m
+[34m  '[0m
+  - 1:1  root stylesheet
+<===> color-in-an-argument/warning
+[33m[1mDeprecation Warning[0m [[34mglobal-builtin[0m]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use selector.append instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+[34m  ,[0m
+[34m1 |[0m a { b: [31mselector-append(".c > ", ".d")[0m; }
+[34m  |[0m [31m       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+[34m  '[0m
+    input.scss 1:8  root stylesheet
+
+<===> color-in-an-argument-with-a-bad-selector/options
+alertColor
+<===> color-in-an-argument-with-a-bad-selector/input.scss
+a { b: selector-append(".c {", ".d"); }
+<===> color-in-an-argument-with-a-bad-selector/error
+Error: expected selector.
+  ,
+1 | .c {
+  |    ^
+  '
+  - 1:4  root stylesheet
+[34m  ,[0m
+[34m1 |[0m a { b: [31mselector-append(".c {", ".d")[0m; }
+[34m  |[0m [31m       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+[34m  '[0m
+  input.scss 1:8  root stylesheet
+<===> color-in-an-argument-with-a-bad-selector/warning
+[33m[1mDeprecation Warning[0m [[34mglobal-builtin[0m]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use selector.append instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+[34m  ,[0m
+[34m1 |[0m a { b: [31mselector-append(".c {", ".d")[0m; }
+[34m  |[0m [31m       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+[34m  '[0m
+    input.scss 1:8  root stylesheet
+
+<===> color-no-place/options
+alertColor
+<===> color-no-place/input.scss
+@use "sass:nothing";
+<===> color-no-place/error
+Error: Can't find stylesheet to import.
+[34m  ,[0m
+[34m1 |[0m [31m@use "sass:nothing"[0m;
+[34m  |[0m [31m^^^^^^^^^^^^^^^^^^^[0m
+[34m  '[0m
+  input.scss 1:1  root stylesheet
+<===> color-error-in-a-module/options
+alertColor
+<===> color-error-in-a-module/input.scss
+@use "other";
+<===> color-error-in-a-module/error
+Error: Undefined variable.
+[34m  ,[0m
+[34m1 |[0m a { b: [31m$c[0m; }
+[34m  |[0m [31m       ^^[0m
+[34m  '[0m
+  _other.scss 1:8  @use
+  input.scss 1:1   root stylesheet
+<===> color-error-in-a-module/_other.scss
+a { b: $c; }
+<===> color-at-the-end/options
+alertColor
+<===> color-at-the-end/input.scss
+a { b: c
+<===> color-at-the-end/error
+Error: expected end of rule.
+[34m  ,[0m
+[34m1 |[0m a { b: c[31m[0m
+[34m  |[0m [31m        ^[0m
+[34m  '[0m
+  input.scss 1:9  root stylesheet
+<===> color-loop/options
+alertColor
+<===> color-loop/input.scss
+@import "input";
+<===> color-loop/error
+Error: This file is already being loaded.
+[34m  ,[0m
+[34m1 |[0m @import [31m"input"[0m;
+[34m  |[0m [31m        ^^^^^^^[0m
+[34m  '[0m
+  input.scss 1:9  root stylesheet
+<===> color-loop/warning
+[33m[1mDeprecation Warning[0m [[34mimport[0m]: Sass @import rules are deprecated and will be removed in Dart Sass 3.0.0.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+[34m  ,[0m
+[34m1 |[0m @import [31m"input"[0m;
+[34m  |[0m [31m        ^^^^^^^[0m
+[34m  '[0m
+    input.scss 1:9  root stylesheet
+
+<===> plain-several-lines-twice/input.scss
+$m: ((1 +
+  2): a, (2 +
+  1): b, c: d);
+<===> plain-several-lines-twice/error
+Error: Duplicate key.
+  ,
+1 |    $m: ((1 +
+  | ,-------^
+2 | |    2): a, (2 +
+  | |,----------^
+  | '+----^ first key
+3 |  |   1): b, c: d);
+  |  '----^ second key
+  '
+  input.scss 2:10  root stylesheet
+<===> plain-several-lines-twice-apart/input.scss
+$m: (
+  (1 +
+  2): a,
+  d: e,
+  (2 +
+  1): b);
+<===> plain-several-lines-twice-apart/error
+Error: Duplicate key.
+    ,
+2   | /   (1 +
+3   | |   2): a,
+    | '----^ first key
+... |
+5   | /   (2 +
+6   | |   1): b);
+    | '----^ second key
+    '
+  input.scss 5:3  root stylesheet
+<===> plain-several-lines-with-more/input.scss
+@mixin m(
+  $a,
+  $b: 1) { c: d }
+a { @include m(
+  $c: 1
+); }
+<===> plain-several-lines-with-more/error
+Error: Missing argument $a.
+  ,
+1 |   @mixin m(
+  | ,--------^
+2 | |   $a,
+3 | |   $b: 1) { c: d }
+  | '--------^ declaration
+4 |   a { @include m(
+  | ,-----^
+5 | |   $c: 1
+6 | | ); }
+  | '-^ invocation
+  '
+  input.scss 4:5  m()
+  input.scss 4:5  root stylesheet
+<===> plain-several-lines-around-one/input.scss
+@mixin m($a,
+  $b) { c: d } a { @include m; }
+<===> plain-several-lines-around-one/error
+Error: Missing argument $a.
+  ,
+1 |   @mixin m($a,
+  | ,--------^
+2 | |   $b) { c: d } a { @include m; }
+  | |                    ^^^^^^^^^^ invocation
+  | '-----^ declaration
+  '
+  input.scss 2:20  m()
+  input.scss 2:20  root stylesheet
+<===> plain-several-lines-at-once/input.scss
+@mixin m($a,
+  $b) { c: d } a { @include m(1,
+ 2, 3); }
+<===> plain-several-lines-at-once/error
+Error: Only 2 arguments allowed, but 3 were passed.
+  ,
+1 |    @mixin m($a,
+  | ,---------^
+2 | |    $b) { c: d } a { @include m(1,
+  | |,--------------------^
+  | '+-----^ declaration
+3 |  |  2, 3); }
+  |  '------^ invocation
+  '
+  input.scss 2:20  m()
+  input.scss 2:20  root stylesheet
+<===> plain-wide-characters/input.scss
+a { b: "😀é	"; c: "😀" + (a: b); d: "\t"; }
+<===> plain-wide-characters/error
+Error: (a: b) isn't a valid CSS value.
+  ,
+1 | a { b: "😀é    "; c: "😀" + (a: b); d: "\t"; }
+  |                      ^^^^^^^^^^^^^
+  '
+  input.scss 1:19  root stylesheet
+<===> color-fatal/options
+alertColor
+fatalDeprecations slash-div
+<===> color-fatal/input.scss
+a { b: 1/2 + 1; }
+<===> color-fatal/error
+Error: Using / for division outside of calc() is deprecated and will be removed in Dart Sass 2.0.0.
+
+Recommendation: math.div(1, 2) or calc(1 / 2)
+
+More info and automated migrator: https://sass-lang.com/d/slash-div
+
+This is only an error because you've set the slash-div deprecation to be fatal.
+Remove this setting if you need to keep using this feature.
+[34m  ,[0m
+[34m1 |[0m a { b: [31m1/2[0m + 1; }
+[34m  |[0m [31m       ^^^[0m
+[34m  '[0m
+  input.scss 1:8  root stylesheet

@@ -1547,7 +1547,7 @@ impl<'a> Parser<'_, 'a> {
         let here = *self.open.last().unwrap();
         let found = self.files.find(self.v, here, url, true);
         if self.files.known.is_some() {
-            self.inlined.push(self.files.inlined(self.v, here, url));
+            self.inlined.push(self.files.inlined(self.v, here, url, &found));
         }
         let (path, quiet) = found?;
         file.path = path;

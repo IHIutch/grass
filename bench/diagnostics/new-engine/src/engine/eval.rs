@@ -235,6 +235,7 @@ impl<'a> Engine<'a> {
     }
 
     pub(super) fn run(&mut self, entry: &str) -> R<(String, Option<Map>)> {
+        self.files.host.again_after(0);
         let path = self.files.entry(&mut self.v, entry)?;
         self.vars.enter_module(path, Config::default());
         self.add_host_functions()?;

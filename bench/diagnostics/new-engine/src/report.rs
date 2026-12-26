@@ -73,9 +73,14 @@ impl Message {
             Kind::Error => return format!("Error: {message}\n{source}{}", trace("  ")),
             Kind::Debug => {
                 let Spot { url, start, .. } = &self.spots[0];
-                return format!("{}:{} DEBUG: {message}", style.name(url), start.line + 1);
+                let title = if style.color { "\x1b[1mDebug\x1b[0m" } else { "DEBUG" };
+                return format!("{}:{} {title}: {message}", style.name(url), start.line + 1);
             }
+            Kind::Warning if style.color => "\x1b[33m\x1b[1mWarning\x1b[0m".to_owned(),
             Kind::Warning => "WARNING".to_owned(),
+            Kind::Deprecation(name) if style.color => {
+                format!("\x1b[33m\x1b[1mDeprecation Warning\x1b[0m [\x1b[34m{name}\x1b[0m]")
+            }
             Kind::Deprecation(name) => format!("DEPRECATION WARNING [{name}]"),
         };
         match self.spots.first() {
@@ -211,6 +216,8 @@ const ASCII: Glyphs = Glyphs {
 pub struct Style {
     /// Draw with ASCII characters only.
     pub ascii: bool,
+    /// Use the colors of a terminal.
+    pub color: bool,
     /// The directory that paths are shown relative to.
     pub directory: String,
 }
@@ -237,8 +244,12 @@ struct Line {
     highlights: Vec<usize>,
 }
 
+const RED: Option<&str> = Some("\x1b[31m");
+const BLUE: Option<&str> = Some("\x1b[34m");
+
 struct Drawing<'a> {
     glyphs: &'a Glyphs,
+    color: bool,
     names: Vec<Option<String>>,
     highlights: Vec<Highlight>,
     /// Width of the line numbers.
@@ -308,6 +319,7 @@ impl Style {
         let columns = lines.iter().map(|l| l.highlights.iter().filter(|&&h| highlights[h].multiline()).count()).max();
         let mut drawing = Drawing {
             glyphs: if self.ascii { &ASCII } else { &UNICODE },
+            color: self.color,
             names: spots.iter().map(|spot| spot.url.as_ref().map(|_| self.name(&spot.url))).collect(),
             highlights,
             margin: 1 + digits.max(if gaps { 3 } else { 0 }),
@@ -354,7 +366,7 @@ impl Drawing<'_> {
             // the start.
             for &h in line.highlights.iter().rev() {
                 let start = self.highlights[h].start;
-                let blank = || line.text.chars().take(start.column).all(|c| c == ' ' || c == '\t');
+                let blank = || until(&line.text, start.column).chars().all(|c| c == ' ' || c == '\t');
                 if self.highlights[h].multiline() && start.line == line.number && blank() {
                     *columns.iter_mut().find(|c| c.is_none()).unwrap() = Some(h);
                 }
@@ -365,10 +377,18 @@ impl Drawing<'_> {
             if !columns.is_empty() {
                 self.out.push(' ');
             }
-            self.out.push_str(&line.text.replace('\t', "    "));
-            self.out.push('\n');
-            // The indicator of the primary place comes first.
+            // The primary place has a color in the text too, and its indicator
+            // comes first.
             let primary = line.highlights.iter().filter(|&&h| self.highlights[h].primary);
+            let (from, to) = primary.clone().next().map_or((0, 0), |&h| {
+                let Highlight { start, end, .. } = self.highlights[h];
+                let from = if start.line == line.number { until(&line.text, start.column).len() } else { 0 };
+                (from, if end.line == line.number { until(&line.text, end.column).len() } else { line.text.len() })
+            });
+            let [before, text, after] =
+                [&line.text[..from], &line.text[from..to], &line.text[to..]].map(|text| text.replace('\t', "    "));
+            let color = primary.clone().next().and(RED);
+            self.out += &[before, self.painted(color, &text), after, "\n".to_owned()].concat();
             let others = line.highlights.iter().filter(|&&h| !self.highlights[h].primary);
             for h in primary.chain(others).copied().collect::<Vec<_>>() {
                 self.indicator(line, h, &mut columns);
@@ -378,13 +398,24 @@ impl Drawing<'_> {
     }
 
     fn margin(&mut self, text: &str, end: &str) {
-        self.out.push_str(&format!("{text:<width$}{end}", width = self.margin));
+        self.out += &self.painted(BLUE, &format!("{text:<width$}{end}", width = self.margin));
+    }
+
+    fn painted(&self, color: Option<&str>, text: &str) -> String {
+        match color {
+            Some(color) if self.color => format!("{color}{text}\x1b[0m"),
+            _ => text.to_owned(),
+        }
+    }
+
+    fn color_of(&self, h: usize) -> Option<&'static str> {
+        if self.highlights[h].primary { RED } else { BLUE }
     }
 
     fn file_start(&mut self, file: usize) {
         match &self.names[file] {
             Some(name) if self.several => {
-                let line = format!("{} {name}", self.glyphs.horizontal.repeat(2) + ">");
+                let line = self.painted(BLUE, &(self.glyphs.horizontal.repeat(2) + ">")) + " " + name;
                 self.margin("", self.glyphs.top_left);
                 self.out.push_str(&line);
             }
@@ -397,97 +428,101 @@ impl Drawing<'_> {
     /// about, from which a line goes to the right.
     fn columns(&mut self, line: &Line, columns: &Columns, current: Option<usize>) {
         let g = self.glyphs;
-        let mut opened = false;
+        // The color of the first highlight that starts in this line.
+        let (mut found, mut opened) = (false, None);
         for &column in columns {
-            let part = match column {
-                Some(h) if current == Some(h) && self.highlights[h].start.line == line.number => g.top_left,
-                Some(h) if current == Some(h) => g.bottom_left,
-                None => " ",
-                Some(h) => {
-                    let h = &self.highlights[h];
-                    let vertical = if opened { g.cross } else { g.vertical };
-                    if current.is_some() {
-                        vertical
-                    } else if h.start.line == line.number {
-                        g.opens[usize::from(std::mem::replace(&mut opened, true))]
-                    } else if h.end.line == line.number && h.end.column == width(&line.text) && h.label.is_none() {
-                        g.closes
-                    } else {
-                        vertical
-                    }
-                }
+            let Some(h) = column else {
+                let line = current.filter(|_| found).map_or(opened, |h| self.color_of(h));
+                self.out += &self.painted(line, if line.is_some() { g.horizontal } else { " " });
+                continue;
             };
-            self.out.push_str(part);
+            let Highlight { start, end, ref label, .. } = self.highlights[h];
+            let (mut color, starts) = (self.color_of(h), start.line == line.number);
+            let vertical = if opened.is_some() { g.cross } else { g.vertical };
+            let part = if current == Some(h) {
+                found = true;
+                (if starts { g.top_left } else { g.bottom_left }).to_owned()
+            } else if let Some(current) = current {
+                color = if found { self.color_of(current) } else { color };
+                (if found { g.cross } else { vertical }).to_owned()
+            } else if starts {
+                let part = self.painted(opened, g.opens[usize::from(opened.is_some())]);
+                opened = opened.or(color);
+                part
+            } else if end.line == line.number && end.column == width(&line.text) {
+                (if label.is_none() { g.closes } else { vertical }).to_owned()
+            } else {
+                self.painted(opened, vertical)
+            };
+            self.out += &self.painted(color, &part);
         }
     }
 
     /// What goes below a line to show where a highlight is, starts or ends.
     fn indicator(&mut self, line: &Line, h: usize, columns: &mut Columns) {
-        let Highlight { start, end, primary, .. } = self.highlights[h];
+        let Highlight { start, end, primary, ref label, .. } = self.highlights[h];
         let one_line = !self.highlights[h].multiline();
-        let tabs = |to: usize| line.text.chars().take(to).filter(|&c| c == '\t').count() * 3;
-        if one_line {
-            self.margin("", self.glyphs.vertical);
-            self.out.push(' ');
-            self.columns(line, columns, Some(h));
-            if !columns.is_empty() {
-                self.out.push(' ');
-            }
-            let (from, to) = (start.column + tabs(start.column), end.column + tabs(end.column));
-            self.out.push_str(&" ".repeat(from));
-            let length = (to - from).max(1);
-            self.out.push_str(&if primary { "^" } else { self.glyphs.bold }.repeat(length));
-            self.label(h, columns, from + length);
-        } else if start.line == line.number {
-            if columns.contains(&Some(h)) {
+        let (starts, whole) = (start.line == line.number, end.column == width(&line.text));
+        let at = columns.iter().position(|&c| c == Some(h));
+        if !one_line {
+            if starts && at.is_none() {
+                *columns.iter_mut().find(|c| c.is_none()).unwrap() = Some(h);
+            } else if starts || end.line != line.number {
+                return;
+            } else if whole && label.is_none() {
+                columns[at.unwrap()] = None;
                 return;
             }
-            *columns.iter_mut().find(|c| c.is_none()).unwrap() = Some(h);
-            self.margin("", self.glyphs.vertical);
-            self.out.push(' ');
-            self.columns(line, columns, Some(h));
-            self.arrow(start.column + tabs(start.column));
-            self.out.push('\n');
-        } else if end.line == line.number {
-            let whole = end.column == width(&line.text);
-            let at = columns.iter().position(|&c| c == Some(h)).unwrap();
-            if whole && self.highlights[h].label.is_none() {
-                columns[at] = None;
-                return;
-            }
-            self.margin("", self.glyphs.vertical);
-            self.out.push(' ');
-            self.columns(line, columns, Some(h));
-            let length = if whole {
-                self.out.push_str(&self.glyphs.horizontal.repeat(3));
-                3
-            } else {
-                let column = end.column.saturating_sub(1);
-                self.arrow(column + tabs(column + 1))
-            };
-            self.label(h, columns, length);
-            columns[at] = None;
         }
-    }
-
-    fn arrow(&mut self, column: usize) -> usize {
-        self.out.push_str(&self.glyphs.horizontal.repeat(column + 1));
-        self.out.push('^');
-        column + 2
+        let tabs = |to: usize| until(&line.text, to).matches('\t').count() * 3;
+        let arrow = |column: usize| self.glyphs.horizontal.repeat(column + 1) + "^";
+        let mark = if one_line {
+            let (from, to) = (start.column + tabs(start.column), end.column + tabs(end.column));
+            " ".repeat(from) + &if primary { "^" } else { self.glyphs.bold }.repeat((to - from).max(1))
+        } else if starts {
+            arrow(start.column + tabs(start.column))
+        } else if whole {
+            self.glyphs.horizontal.repeat(3)
+        } else {
+            let column = end.column.saturating_sub(1);
+            arrow(column + tabs(column + 1))
+        };
+        self.margin("", self.glyphs.vertical);
+        self.out.push(' ');
+        self.columns(line, columns, Some(h));
+        if one_line && !columns.is_empty() {
+            self.out.push(' ');
+        }
+        self.out += &self.painted(self.color_of(h), &mark);
+        if one_line || !starts {
+            self.label(h, columns, mark.chars().count());
+            at.into_iter().for_each(|at| columns[at] = None);
+        }
+        self.out.push('\n');
     }
 
     fn label(&mut self, h: usize, columns: &Columns, underline: usize) {
-        let Some(label) = self.highlights[h].label.clone() else {
-            self.out.push('\n');
-            return;
-        };
-        for (i, text) in label.split('\n').enumerate() {
+        let label = self.highlights[h].label.clone();
+        for (i, text) in label.iter().flat_map(|label| label.split('\n')).enumerate() {
             if i > 0 {
+                self.out.push('\n');
                 self.margin("", self.glyphs.vertical);
                 self.out.push(' ');
-                self.out.push_str(&" ".repeat(columns.len() + underline));
+                let bar = |c: &Option<usize>| if c.is_none_or(|c| c == h) { " " } else { self.glyphs.vertical };
+                self.out += &(columns.iter().map(bar).collect::<String>() + &" ".repeat(underline));
             }
-            self.out.push_str(&format!(" {text}\n"));
+            self.out += &self.painted(self.color_of(h), &format!(" {text}"));
         }
     }
+}
+
+/// What stands before a column.
+fn until(text: &str, column: usize) -> &str {
+    let mut left = column;
+    let end = text.char_indices().find(|(_, c)| {
+        let units = left;
+        left = left.saturating_sub(c.len_utf16());
+        units == 0
+    });
+    &text[..end.map_or(text.len(), |(i, _)| i)]
 }

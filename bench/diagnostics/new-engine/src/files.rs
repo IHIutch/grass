@@ -139,7 +139,7 @@ pub struct Files<'a> {
     quiet_deps: bool,
     /// The file that last loaded another one, and its directory.
     from: (u32, String),
-    host: &'a Host<'a>,
+    pub host: &'a Host<'a>,
     /// The files that an importer of the host loaded, by path or URL.
     hosted: Table<u32, Hosted<'a>>,
     /// Files that got another text since or are gone, by path.
@@ -155,7 +155,7 @@ pub struct Files<'a> {
 /// importers.
 #[derive(Default)]
 pub struct Known<'a> {
-    /// What `Files::find` returned.
+    /// What `Files::find` returned, unless there are importers.
     found: Table<(u32, u32, bool), Found>,
     texts: Table<u32, Option<&'a str>>,
     /// The text that each file had when it was used last, and the files that got
@@ -244,7 +244,7 @@ impl<'a> Files<'a> {
             return Ok(found);
         }
         let found = self.look_for(v, from, url, import)?;
-        if let Some(known) = &mut self.known {
+        if let Some(known) = self.known.as_mut().filter(|_| self.host.importers.is_empty()) {
             known.found.insert((from, url, import), found);
         }
         Ok(found)
@@ -369,9 +369,7 @@ impl<'a> Files<'a> {
     pub fn start_over(&mut self) {
         if !self.host.importers.is_empty() {
             self.hosted.clear();
-            let known = self.known.as_mut().unwrap();
-            known.found.clear();
-            known.texts.clear();
+            self.known.as_mut().unwrap().texts.clear();
         }
     }
 
@@ -405,9 +403,9 @@ impl<'a> Files<'a> {
         text
     }
 
-    /// What the `@import` of a `url` in a block leads to now.
-    pub fn inlined(&mut self, v: &mut Values<'a>, from: u32, url: u32) -> Inlined<'a> {
-        match self.find(v, from, url, true) {
+    /// What the `@import` of a `url` in a block led to.
+    pub fn inlined(&mut self, v: &mut Values<'a>, from: u32, url: u32, found: &R<Found>) -> Inlined<'a> {
+        match *found {
             Ok((path, quiet)) => {
                 Inlined { from, url, path, quiet, text: self.text(v, path), syntax: self.syntax(v, path) }
             }
@@ -417,7 +415,8 @@ impl<'a> Files<'a> {
 
     /// Whether it leads to the same as before.
     pub fn is_same(&mut self, v: &mut Values<'a>, before: &Inlined) -> bool {
-        let now = self.inlined(v, before.from, before.url);
+        let found = self.find(v, before.from, before.url, true);
+        let now = self.inlined(v, before.from, before.url, &found);
         now.path != NONE
             && (now.path, now.quiet, now.syntax) == (before.path, before.quiet, before.syntax)
             && same_text(now.text, before.text)

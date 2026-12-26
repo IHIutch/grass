@@ -349,10 +349,12 @@ impl<'a> Engine<'a> {
         if let (Some(number), Some(text)) = (known, text) {
             let source = &self.watch.as_ref().unwrap().sources[number];
             let same = source.outside == outside && source.syntax == syntax;
+            let loads = self.files.host.loads();
             if same && self.parse_region(number, text, env, imported) {
                 self.forget_changed();
                 return Ok(number);
             }
+            self.files.host.again_after(loads);
         }
         let file = self.files.open(&mut self.v, path, quiet)?;
         let copy = self.files.sources.last_copy();

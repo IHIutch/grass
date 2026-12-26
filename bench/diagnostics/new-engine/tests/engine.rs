@@ -48,7 +48,7 @@ fn says(source: &str, messages: Messages) -> Vec<String> {
 fn says_in_full(source: &str, messages: Messages) -> Vec<String> {
     let mut tree = FileTree::default();
     tree.insert("/a.scss".to_owned(), source.as_bytes().to_vec());
-    let style = Style { ascii: true, directory: "/".to_owned() };
+    let style = Style { ascii: true, directory: "/".to_owned(), ..Style::default() };
     let options = Options { messages, style, ..Options::default() };
     let messages = compile(&tree, "/a.scss", &options).map_or_else(|e| e.messages, |output| output.messages);
     messages.iter().map(|m| m.text(&options.style)).collect()
@@ -87,7 +87,7 @@ fn answers_as_dart_sass() {
                 quiet_deps: given.contains("quietDeps"),
                 silence: &names("silenceDeprecations "),
                 fatal: &names("fatalDeprecations "),
-                style: Style { ascii: true, directory: "/".to_owned() },
+                style: Style { ascii: true, color: given.contains("alertColor"), directory: "/".to_owned() },
                 compressed: folder.ends_with("compressed"),
                 ..Options::default()
             };
@@ -1351,7 +1351,7 @@ fn session(
     edits: &[Edits],
     host: &Host,
 ) -> Vec<(Option<&'static str>, usize)> {
-    let style = Style { ascii: true, directory: "/".to_owned() };
+    let style = Style { ascii: true, directory: "/".to_owned(), ..Style::default() };
     let options = &Options { messages: Messages::Some, style, ..*options };
     let show = |result: Result<new_engine::Output, new_engine::Failure>| match result {
         Ok(o) => (o.css, o.messages, o.map.map(|m| (m.sources, m.mappings)), o.loaded, host.asked.take()),
@@ -2113,6 +2113,62 @@ fn takes_the_entry_from_an_importer() {
             host.now.set(now + 1);
             (now + 1 < entries.len()).then(Vec::new)
         });
+    }
+}
+
+/// An importer that looks at the file is asked again for each load. The answers
+/// are those of Dart Sass 1.109.0, where one of two importers looks, or none.
+#[test]
+fn asks_importers_as_often_as_dart_sass() {
+    struct Half<'t> {
+        number: usize,
+        looks: bool,
+        files: &'t [(&'t str, &'t str)],
+        asked: &'t RefCell<Vec<String>>,
+    }
+    impl Importer for Half<'_> {
+        fn canonicalize(&self, url: &str, context: &Context) -> Result<Option<String>, String> {
+            // As if the answer said so.
+            let from = context.peek().unwrap_or("null").to_owned();
+            let from = if self.looks { format!(" from {from}") } else { String::new() };
+            if self.looks {
+                context.containing_url();
+            }
+            self.asked.borrow_mut().push(format!("{} {url}{from}", self.number));
+            let name = url.trim_start_matches("x:");
+            Ok(self.files.iter().any(|f| f.0 == name).then(|| format!("x:{name}")))
+        }
+        fn load(&self, url: &str) -> Result<Option<Loaded>, String> {
+            self.asked.borrow_mut().push(format!("{} load {url}", self.number));
+            let text = self.files.iter().find(|f| url[2..] == *f.0).unwrap().1.to_owned();
+            Ok(Some(Loaded { text, syntax: Syntax::Scss, source_map_url: None }))
+        }
+    }
+    let first = [("a", "@forward 'b'; @forward 'c';")];
+    let second = [("b", "@use 'c'; b { c: d; }"), ("c", "c { d: e; }")];
+    let start = "@use 'sass:meta';\n@use 'a';\n@use 'c';\n@import 'b', 'b';\n\
+                 @for $i from 1 through 2 {\n  @include meta.load-css('c');\n}\n";
+    let expected = [
+        "2 x:a; 0 a; 0 load x:a; 0 x:b; 0 b; 1 b; 1 load x:b; 1 x:c; 1 load x:c; 0 x:c; 0 c; 1 c; 2 x:c; 2 x:b; 0 b; 1 b",
+        "2 x:a; 0 a from x:main; 0 load x:a; 0 x:b from null; 0 b from x:a; 1 b; 1 load x:b; 1 x:c; 1 load x:c; 0 x:c from null; 0 c from x:a; 1 c; 2 x:c; 0 c from x:main; 2 x:b; 0 b from x:main; 1 b; 0 b from x:main; 0 c from x:main; 0 c from x:main",
+        "2 x:a; 0 a; 0 load x:a; 0 x:b; 0 b; 1 b from x:a; 1 load x:b; 1 x:c from null; 1 load x:c; 0 x:c; 0 c; 1 c from x:a; 2 x:c; 1 c from x:main; 2 x:b; 0 b; 1 b from x:main; 1 b from x:main; 1 c from x:main; 1 c from x:main",
+    ];
+    let tree = FileTree::default();
+    // An error makes the engine compile once more, with the same answers.
+    for (text, fails) in [(start.to_owned(), false), (format!("{start}a {{ b: 1px + 1s; }}"), true)] {
+        for (looks, expected) in expected.into_iter().enumerate() {
+            let (asked, main) = (RefCell::default(), [("main", &text[..])]);
+            let half = |number: usize, files| Half { number, looks: looks == number + 1, files, asked: &asked };
+            let [first, second, entry] = [half(0, &first[..]), half(1, &second), half(2, &main)];
+            let options = Options { entry: Some(&entry), importers: &[&first, &second], ..Options::default() };
+            let mut times = 0;
+            new_engine::watch(&tree, "x:main", &options, &mut |result, _| {
+                assert_eq!(result.is_err(), fails);
+                assert_eq!(asked.take().join("; "), format!("2 load x:main; {expected}"));
+                times += 1;
+                (times < 3).then(Vec::new)
+            });
+        }
     }
 }
 
