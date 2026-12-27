@@ -238,12 +238,13 @@ impl Remote<'_> {
         answer
     }
 
-    fn on_disk(&self, path: &Path, context: &Context) -> Answered<Option<String>> {
-        let found = self.shared.disk.find(path, context.from_import);
+    fn on_disk(&self, path: &Path, context: &Context, lower: bool) -> Answered<Option<String>> {
+        let disk = &self.shared.disk;
+        let found = disk.find(path, context.from_import);
         if !matches!(found, Ok(Some(_))) {
             self.shared.seen.borrow_mut().1.push(system::written(path));
         }
-        Ok(found?.map(|path| disk::url_of(&path)))
+        Ok(found?.map(|path| disk::url_of(&if lower { disk::lower(&path) } else { disk.canonical(&path) })))
     }
 }
 
@@ -290,19 +291,16 @@ impl Remote<'_> {
                 self.find(&url, context)
             }
             ("importer", _) => Ok(self.ask("canonicalize", url, Some(context))?.found),
-            ("finder" | "disk" | "here", Some("file")) => self.on_disk(&disk::path_of(url), context),
+            ("finder" | "disk" | "here", Some("file")) => self.on_disk(&disk::path_of(url), context, false),
             ("finder", _) => match self.ask("findFileUrl", url, Some(context))? {
                 Answer { found, exact: Some(true), .. } => Ok(found),
                 Answer { found: None, .. } => Ok(None),
                 Answer { found: Some(found), exact, .. } => {
-                    let found = self.on_disk(&disk::path_of(&found), context)?;
-                    let lower =
-                        |url: String| disk::url_of(disk::path_of(&url).to_string_lossy().to_lowercase().as_ref());
-                    Ok(if exact.is_some() && system::is_windows() { found.map(lower) } else { found })
+                    self.on_disk(&disk::path_of(&found), context, exact.is_some() && system::is_windows())
                 }
             },
             ("disk" | "here", None) => match &self.way.directory {
-                Some(directory) => self.on_disk(&Path::new(directory).join(disk::path_of(url)), context),
+                Some(directory) => self.on_disk(&Path::new(directory).join(disk::path_of(url)), context, false),
                 None => Ok(None),
             },
             _ => Ok(None),

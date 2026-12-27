@@ -72,6 +72,16 @@ fn normal(path: &Path) -> PathBuf {
     out
 }
 
+fn absolute(path: &Path) -> PathBuf {
+    normal(&std::path::absolute(path).unwrap_or_else(|_| path.to_owned()))
+}
+
+/// The path that Dart Sass gives a file of a package on Windows, if none of its
+/// `package.json` names it.
+pub fn lower(path: &Path) -> PathBuf {
+    absolute(path).to_string_lossy().to_lowercase().into()
+}
+
 /// A path as Dart Sass shows it: seen from the current directory if that has
 /// fewer parts.
 pub fn shown(path: &Path) -> String {
@@ -128,7 +138,7 @@ impl Disk {
     /// The path that Dart Sass gives a file: absolute, with its real name on
     /// systems that don't tell apart upper and lower case, but through links.
     pub fn canonical(&self, path: &Path) -> PathBuf {
-        let path = normal(&std::path::absolute(path).unwrap_or_else(|_| path.to_owned()));
+        let path = absolute(path);
         if !system::is_blind() {
             return path;
         }
@@ -183,7 +193,7 @@ impl Disk {
             let all: String = found.iter().map(|path| format!("\n  {}", shown(path))).collect();
             return Err(format!("It's not clear which file to import. Found:{all}"));
         }
-        Ok(found.pop().map(|found| self.canonical(&found)))
+        Ok(found.pop())
     }
 }
 
