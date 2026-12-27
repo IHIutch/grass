@@ -96,8 +96,11 @@ async function build(project) {
   return result;
 }
 
-const get = ({port}, url, accept = '*/*') =>
-  fetch(`http://127.0.0.1:${port}${url}`, {headers: {accept}}).then(async r => `${r.status} ${await r.text()}`);
+const get = ({port}, url, accept = '*/*') => {
+  const ask = () => fetch(`http://127.0.0.1:${port}${url}`, {headers: {accept}});
+  // On a slow computer a compile with `sass` takes longer than the server keeps a connection.
+  return ask().catch(ask).then(async r => `${r.status} ${await r.text()}`);
+};
 const styles = [
   ['/src/main.scss', 'text/css,*/*;q=0.1'],
   ['/src/main.scss?import'],
