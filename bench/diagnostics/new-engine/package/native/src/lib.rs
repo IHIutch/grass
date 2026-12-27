@@ -158,8 +158,9 @@ struct Answer {
     source_map_url: Option<String>,
     /// Whether an importer looked at the containing URL.
     looked: bool,
-    /// Whether `findFileUrl` gave the file itself, not what could lack an ending.
-    exact: bool,
+    /// Whether `findFileUrl` gave the file itself. Otherwise it could lack an ending,
+    /// and false says that Dart Sass changes the file to lower case on Windows.
+    exact: Option<bool>,
     /// For each list of arguments whether a function looked at the names, and its
     /// result.
     values: Option<Vec<Part>>,
@@ -167,7 +168,7 @@ struct Answer {
 
 impl Answer {
     fn new((error, found, language, source_map_url, looked, values, exact): Given) -> Answered<Self> {
-        let (looked, exact) = (looked == Some(true), exact == Some(true));
+        let looked = looked == Some(true);
         let syntax = syntax(language.as_deref());
         error.map_or(Ok(Answer { found, syntax, source_map_url, looked, exact, values }), Err)
     }
@@ -291,8 +292,14 @@ impl Remote<'_> {
             ("importer", _) => Ok(self.ask("canonicalize", url, Some(context))?.found),
             ("finder" | "disk" | "here", Some("file")) => self.on_disk(&disk::path_of(url), context),
             ("finder", _) => match self.ask("findFileUrl", url, Some(context))? {
-                Answer { found: Some(found), exact: false, .. } => self.on_disk(&disk::path_of(&found), context),
-                Answer { found, .. } => Ok(found),
+                Answer { found, exact: Some(true), .. } => Ok(found),
+                Answer { found: None, .. } => Ok(None),
+                Answer { found: Some(found), exact, .. } => {
+                    let found = self.on_disk(&disk::path_of(&found), context)?;
+                    let lower =
+                        |url: String| disk::url_of(disk::path_of(&url).to_string_lossy().to_lowercase().as_ref());
+                    Ok(if exact.is_some() && system::is_windows() { found.map(lower) } else { found })
+                }
             },
             ("disk" | "here", None) => match &self.way.directory {
                 Some(directory) => self.on_disk(&Path::new(directory).join(disk::path_of(url)), context),

@@ -84,7 +84,7 @@ function exportOf(variant, exports, root) {
     return main == null || !isValid ? undefined : targetOf(main, root);
   }
   if (!hasPaths) return undefined;
-  const wanted = `./${encodeURI(variant).replaceAll('?', '%3F').replaceAll('#', '%23')}`;
+  const wanted = `./${encodeURI(variant.replaceAll(path.sep, '/')).replaceAll('?', '%3F').replaceAll('#', '%23')}`;
   if (exports[wanted] != null && !wanted.includes('*')) return targetOf(exports[wanted], root);
   const patterns = Object.keys(exports).filter(key => key.split('*').length === 2);
   for (const pattern of patterns.sort(byLength)) {
@@ -135,16 +135,18 @@ function manifestOf(root, name) {
   throw `Failed to parse ${file} for "pkg:${name}": it is not an object.`;
 }
 
-/** A file that a package names, or its version for `@import`. */
+/** A file that a package names, or its version for `@import`. Dart Sass changes it to lower case on Windows. */
 function exact(file, fromImport) {
   const end = path.extname(file);
   const special = `${file.slice(0, -end.length)}.import${end}`;
-  return {url: pathToFileURL(fromImport && isFile(special) ? special : file).href, isExact: true};
+  const found = fromImport && isFile(special) ? special : file;
+  return {url: pathToFileURL(process.platform === 'win32' ? found.toLowerCase() : found).href, isExact: true};
 }
 
 /**
  * The URL of the file that a `pkg:` URL stands for. If it isn't exact, it can lack
- * an extension like a path in `@use`. `from` gives the URL of the stylesheet.
+ * an extension like a path in `@use`, and with `false` it gets lower case on Windows
+ * too. `from` gives the URL of the stylesheet.
  */
 function findInPackages(importer, {url, fromImport}, from) {
   if (!url.startsWith('pkg:')) return {};
@@ -160,7 +162,7 @@ function findInPackages(importer, {url, fromImport}, from) {
   const parts = whole.split('/').filter(part => part !== '');
   let name = decodeURIComponent(parts.shift());
   if (name.startsWith('@') && parts.length > 0) name += `/${parts.shift()}`;
-  const subpath = parts.length > 0 ? decodeURIComponent(parts.join('/')) : undefined;
+  const subpath = parts.length > 0 ? decodeURIComponent(parts.join('/')).replaceAll('/', path.sep) : undefined;
   if (/^\.|[\\%]|^@[^/]*$/.test(name)) return {};
   const root = rootOf(name, directory);
   if (root === undefined) return {};
@@ -175,7 +177,7 @@ function findInPackages(importer, {url, fromImport}, from) {
   if (subpath !== undefined) return {url: pathToFileURL(path.join(root, subpath)).href};
   const field = [manifest.sass, manifest.style].find(value => typeof value === 'string' && isStylesheet(value));
   if (field !== undefined) return exact(path.join(root, field), fromImport);
-  return {url: pathToFileURL(path.join(root, 'index')).href};
+  return {url: pathToFileURL(path.join(root, 'index')).href, isExact: false};
 }
 
 module.exports = {NodePackageImporter, findInPackages};

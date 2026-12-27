@@ -76,6 +76,10 @@ pub fn directory() -> PathBuf {
     on_disk("directory", Path::new("")).unwrap_or_default()
 }
 
+pub fn is_windows() -> bool {
+    SYSTEM.get().0
+}
+
 pub fn is_blind() -> bool {
     SYSTEM.get().1
 }
@@ -83,7 +87,7 @@ pub fn is_blind() -> bool {
 /// A path as people read it. That of a file on Windows is `/C:/a` here.
 pub fn written(path: &Path) -> String {
     let path = path.to_string_lossy();
-    if SYSTEM.get().0 { path.strip_prefix('/').unwrap_or(&path).replace('/', "\\") } else { path.into_owned() }
+    if is_windows() { path.strip_prefix('/').unwrap_or(&path).replace('/', "\\") } else { path.into_owned() }
 }
 
 struct Line {

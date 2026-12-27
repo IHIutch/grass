@@ -6,7 +6,7 @@
 pub type Entries = Vec<(String, Option<bool>)>;
 
 #[cfg(target_arch = "wasm32")]
-pub use crate::wasm::{directory, entries, is_blind, is_dir, is_file, read, written};
+pub use crate::wasm::{directory, entries, is_blind, is_dir, is_file, is_windows, read, written};
 
 #[cfg(not(target_arch = "wasm32"))]
 pub use native::*;
@@ -16,6 +16,10 @@ mod native {
     use super::Entries;
     use std::io::ErrorKind;
     use std::path::{Path, PathBuf};
+
+    pub fn is_windows() -> bool {
+        cfg!(windows)
+    }
 
     /// Whether names that differ in upper and lower case mean the same file.
     pub fn is_blind() -> bool {
@@ -52,11 +56,19 @@ mod native {
         path.to_string_lossy().into_owned()
     }
 
-    /// What an error of the system says in Dart Sass.
+    /// What an error of the system says in Node.js, and so in Dart Sass. Windows has
+    /// words of its own for it.
     fn describe(e: &std::io::Error) -> String {
-        let text = e.to_string();
-        let text = text.split(" (os error").next().unwrap_or_default();
-        text.chars().take(1).flat_map(char::to_lowercase).chain(text.chars().skip(1)).collect()
+        match e.raw_os_error() {
+            Some(2 | 3 | 123) if is_windows() => "no such file or directory".to_owned(),
+            Some(5) if is_windows() => "operation not permitted".to_owned(),
+            Some(32 | 33) if is_windows() => "resource busy or locked".to_owned(),
+            _ => {
+                let text = e.to_string();
+                let text = text.split(" (os error").next().unwrap_or_default();
+                text.chars().take(1).flat_map(char::to_lowercase).chain(text.chars().skip(1)).collect()
+            }
+        }
     }
 
     /// The text of a file, with a character of its own for what is not UTF-8.
