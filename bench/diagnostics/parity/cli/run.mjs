@@ -48,8 +48,8 @@ const put = (dir, files) => {
   }
 };
 
-const inFolder = async work => {
-  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'sass-cli-')));
+const inFolder = async (work, place = os.tmpdir()) => {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(place, 'sass-cli-')));
   put(dir, folder);
   try {
     return await work(dir);
@@ -66,6 +66,8 @@ const clean = (dir, text) =>
     .flatMap(name => [name, encodeURI(name), encodeURIComponent(name)])
     .reduce((text, name) => text.replaceAll(name, 'DIR'), text)
     .replaceAll(path.basename(dir), 'DIR')
+    // Node.js 26 writes a file on a drive that doesn't exist now in one way, now in the other.
+    .replaceAll('b:\\c', 'b:c')
     .replace(/^\[\d{4}-\d\d-\d\d \d\d:\d\d(:\d\d)?\] /gm, '[TIME] ');
 
 const list = dir =>
@@ -184,7 +186,8 @@ const runWatched = it =>
     kill(running.child);
     await running.done;
     return results;
-  });
+    // Dart Sass doesn't notice edits in a folder that Windows gave a short name.
+  }, fs.realpathSync.native(os.tmpdir()));
 
 const jobs = [
   ...watched.map(it => [it, () => runWatched(it)]),
