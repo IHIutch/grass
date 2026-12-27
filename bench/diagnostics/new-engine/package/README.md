@@ -4,6 +4,9 @@ What someone gets who writes `"sass": "file:sass-1.109.0.tgz"` in their `package
 1.109.0 with this engine: native in Node.js, and in WebAssembly in browsers and Cloudflare Workers. A research package,
 with the native part for one system at a time. It is not published.
 
+Vite uses `sass-embedded` instead of this package, without saying so, if any package brings it into `node_modules`.
+`npm ls sass-embedded` shows whether one does.
+
 | File | What it does |
 |---|---|
 | [native](native/src) | The engine for JavaScript. `node.rs` is the addon for Node.js, made with [NAPI-RS](https://napi.rs/): a thread for each compile. `wasm.rs` is the border of the WebAssembly |
