@@ -162,19 +162,21 @@ const programs = {
     (await Promise.all(all)).forEach(({css}, i) => assert.equal(css, '.i {\\n  v: ' + i + ';\\n}\\n\\n.fn {\\n  v: ' + i + ';\\n}'));
     await compiler.dispose();
   })`,
-  '200 compilers': `main(async () => {
+  // On Linux the memory can still grow by 40% after the first 20, but never does after 100.
+  // If each ended thread kept some, it would double here.
+  '300 compilers': `main(async () => {
     const text = '@for $i from 1 through 1000 { .a-#{$i} { width: 1px * $i; } }';
-    let after20;
-    for (let i = 1; i <= 200; i++) {
+    let after100;
+    for (let i = 1; i <= 300; i++) {
       const [compiler, now] = [await sass.initAsyncCompiler(), sass.initCompiler()];
       for (let j = 0; j < 3; j++) await compiler.compileStringAsync(text + '.b{c:' + j + '}');
       for (let j = 0; j < 3; j++) now.compileString(text + '.b{c:' + j + '}');
       await compiler.dispose();
       now.dispose();
-      if (i === 20) after20 = (gc(), process.memoryUsage.rss());
+      if (i === 100) after100 = (gc(), process.memoryUsage.rss());
     }
     gc();
-    const more = process.memoryUsage.rss() / after20 - 1;
+    const more = process.memoryUsage.rss() / after100 - 1;
     assert(more < 0.2, 'takes ' + Math.round(more * 100) + '% more');
   })`,
 };
@@ -186,7 +188,7 @@ function run(name) {
     let printed = '';
     child.stdout.on('data', data => (printed += data));
     child.stderr.on('data', data => (printed += data));
-    const timer = setTimeout(() => child.kill('SIGKILL'), 20_000);
+    const timer = setTimeout(() => child.kill('SIGKILL'), 60_000);
     child.on('close', (got, signal) => {
       clearTimeout(timer);
       const isRight = got === code && printed.startsWith('done\n') && (code !== 0 || printed === 'done\n');
