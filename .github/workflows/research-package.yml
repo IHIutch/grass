@@ -50,8 +50,10 @@ jobs:
               (.name as $name | $only | [scan("[^, ]+")] | any(. as $one |
                 ($name | startswith($one)) or ($builds and ($one | startswith($name)))))))'
           }
+          # GitHub often has no Mac with an Apple chip for 15 minutes and then gives up, so
+          # an Intel Mac builds for both.
           builds='[
-            {"name": "macos", "runner": "macos-15"},
+            {"name": "macos", "runner": "macos-15-intel"},
             {"name": "linux-x64", "runner": "ubuntu-latest", "processor": "x86_64",
               "gnu": "quay.io/pypa/manylinux2014_x86_64@sha256:f81113e126974508e12937930bb5a5bcee46584068c63bad39b0c2f55b9ed302",
               "musl": "quay.io/pypa/musllinux_1_2_x86_64@sha256:5fdd4aec2d1a380ca260a4de3be54caefd5630548d7c1cf1fdeec3d9226d9d7e"},
@@ -65,7 +67,7 @@ jobs:
             "newest": "node:26.15.1-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33"'
           tests='[
             {"name": "macos-arm64", "runner": "macos-15", "processor": "arm64"},
-            {"name": "macos-x64", "runner": "macos-15", "processor": "x64"},
+            {"name": "macos-x64", "runner": "macos-15-intel", "processor": "x64"},
             {"name": "linux-x64", "runner": "ubuntu-latest", '$debian'},
             {"name": "linux-x64-musl", "runner": "ubuntu-latest", '$alpine'},
             {"name": "linux-arm64", "runner": "ubuntu-24.04-arm", '$debian'},
