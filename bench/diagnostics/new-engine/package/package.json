@@ -20,5 +20,5 @@
       "default": "./browser.mjs"
     }
   },
-  "files": ["*.cjs", "*.mjs", "sass.js", "lib", "types", "engine.node", "engine.wasm"]
+  "files": ["*.cjs", "*.mjs", "sass.js", "lib", "types", "engine.*.node", "engine.wasm"]
 }

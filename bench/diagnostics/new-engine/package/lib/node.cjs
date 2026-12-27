@@ -1,14 +1,23 @@
 // What the package takes from Node.js.
+const fs = require('node:fs');
 const path = require('node:path');
 const {inspect} = require('node:util');
+const isNative = require('./engine.cjs') !== undefined;
 const {NodePackageImporter, findInPackages} = require('./packages.cjs');
-const {runSync, runAsync} = require('./run.cjs');
-const {Sessions} = require('./sessions.cjs');
 
 // Tells tests what each compile did. It costs nothing if nobody listens.
 const channel = require('node:diagnostics_channel').channel('sass:compile');
 
-Object.assign(require('./platform.cjs'), {
+/** Compiles in WebAssembly, where no addon loads. */
+function inWasm() {
+  const disk = require('./disk.cjs');
+  let engine;
+  const now = () => (engine ??= new WebAssembly.Module(fs.readFileSync(path.join(__dirname, '../engine.wasm'))));
+  const absolute = file => disk.inside(platform.absolute(file));
+  return {...require('./wasm.cjs')({now, later: async () => now()}, disk), absolute};
+}
+
+const platform = {
   hasDisk: true,
   absolute: file => (path.isAbsolute(file) ? file : process.cwd() + path.sep + file),
   /** The current directory, which messages show paths from. */
@@ -20,7 +29,5 @@ Object.assign(require('./platform.cjs'), {
   publish: done => channel.publish(done),
   NodePackageImporter,
   findInPackages,
-  runSync,
-  runAsync,
-  Sessions,
-});
+};
+Object.assign(require('./platform.cjs'), platform, isNative ? require('./run.cjs') : inWasm());

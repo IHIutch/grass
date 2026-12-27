@@ -1,9 +1,9 @@
 //! Files as Sass finds them, and their URLs. Paths have the form of the system.
 
+use crate::system;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::ffi::OsStr;
-use std::io::ErrorKind;
 use std::path::{Component, Path, PathBuf};
 use std::sync::Mutex;
 
@@ -25,14 +25,7 @@ struct Name {
 
 fn names(directory: &Path) -> Option<Names> {
     let mut names = Names::new();
-    let entries = match std::fs::read_dir(directory) {
-        Err(e) if e.kind() != ErrorKind::NotFound => return None,
-        entries => entries,
-    };
-    for entry in entries.into_iter().flatten().flatten() {
-        let Ok(name) = entry.file_name().into_string() else { continue };
-        let kind = entry.file_type().ok().filter(|kind| kind.is_file() || kind.is_dir());
-        let is_file = kind.map(|kind| kind.is_file());
+    for (name, is_file) in system::entries(directory)? {
         names.entry(name.to_ascii_lowercase()).or_default().push(Name { name, is_file });
     }
     Some(names)
@@ -82,20 +75,13 @@ fn normal(path: &Path) -> PathBuf {
 /// fewer parts.
 pub fn shown(path: &Path) -> String {
     let path = normal(path);
-    let from = std::env::current_dir().unwrap_or_default();
+    let from = system::directory();
     let shared = path.components().zip(from.components()).take_while(|(a, b)| a == b).count();
     let up = from.components().count() - shared;
     let rest = path.components().skip(shared);
     let relative: PathBuf = std::iter::repeat_n(Component::ParentDir, up).chain(rest).collect();
     let shorter = shared > 0 && relative.components().count() <= path.components().count();
-    if shorter { relative } else { path }.to_string_lossy().into_owned()
-}
-
-/// What an error of the system says in Dart Sass.
-pub fn describe(e: &std::io::Error) -> String {
-    let text = e.to_string();
-    let text = text.split(" (os error").next().unwrap_or_default();
-    text.chars().take(1).flat_map(char::to_lowercase).chain(text.chars().skip(1)).collect()
+    system::written(&if shorter { relative } else { path })
 }
 
 pub const NOT_TEXT: &str = "Invalid UTF-8.";
@@ -103,8 +89,8 @@ pub const NOT_TEXT: &str = "Invalid UTF-8.";
 /// The text of a file. Dart Sass takes the character for what is not UTF-8 as a
 /// sign of it.
 pub fn read(path: &Path) -> Result<String, String> {
-    let text = std::fs::read(path).map_err(|e| describe(&e))?;
-    String::from_utf8(text).ok().filter(|text| !text.contains('\u{fffd}')).ok_or_else(|| NOT_TEXT.to_owned())
+    let text = system::read(path)?;
+    if text.contains('\u{fffd}') { Err(NOT_TEXT.to_owned()) } else { Ok(text) }
 }
 
 type Found = Result<Option<PathBuf>, String>;
@@ -129,20 +115,20 @@ impl Disk {
         };
         // The system may take other names for the same.
         if !name.is_ascii() || name.contains('~') {
-            return path.is_file();
+            return system::is_file(path);
         }
         let known = self.with_names(directory, |names| match names.as_ref()?.get(&name.to_ascii_lowercase()) {
             None => Some(false),
             Some(same) => same.iter().find(|same| same.name == name).and_then(|same| same.is_file),
         });
-        known.unwrap_or_else(|| path.is_file())
+        known.unwrap_or_else(|| system::is_file(path))
     }
 
     /// The path that Dart Sass gives a file: absolute, with its real name on
     /// systems that don't tell apart upper and lower case, but through links.
     pub fn canonical(&self, path: &Path) -> PathBuf {
         let path = normal(&std::path::absolute(path).unwrap_or_else(|_| path.to_owned()));
-        if !cfg!(any(windows, target_os = "macos")) {
+        if !system::is_blind() {
             return path;
         }
         let (Some(directory), Some(name)) = (path.parent(), path.file_name().and_then(OsStr::to_str)) else {
@@ -166,7 +152,7 @@ impl Disk {
             };
         }
         match self.without_ending(path, import)? {
-            None if path.is_dir() => self.without_ending(&path.join("index"), import),
+            None if system::is_dir(path) => self.without_ending(&path.join("index"), import),
             found => Ok(found),
         }
     }

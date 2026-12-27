@@ -19,9 +19,5 @@ module.exports = engine =>
     show: String,
     publish() {},
     NodePackageImporter,
-    // Compiles that follow each other share nothing yet.
-    Sessions: class {
-      close() {}
-    },
     ...wasm(engine),
   });

@@ -1,5 +1,5 @@
 // Threads that a compiler keeps, each with what its last compile did.
-const {Thread, tidy} = require('../engine.node');
+const {Thread, tidy} = require('./engine.cjs');
 
 // How many megabytes the sessions of a compiler may take together. One takes
 // about 1 MB and 20 times the size of its files and its CSS, so this is enough for

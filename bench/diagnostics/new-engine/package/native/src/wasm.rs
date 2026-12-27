@@ -1,20 +1,25 @@
 //! The border to JavaScript elsewhere. An instance runs one compile at a time. A text
 //! of JSON goes over through `TEXT`: JavaScript asks for its place and fills it.
 
+use crate::system::Entries;
 use crate::{Answer, Answered, Done, Given, Question, Settings, Style, Syntax, run, syntax};
 use serde::{Deserialize, Serialize};
 use std::cell::{Cell, RefCell};
 use std::hash::RandomState;
+use std::path::{Path, PathBuf};
 
 thread_local! {
     static TEXT: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
+    /// Whether the system is Windows, and whether it takes `a` and `A` for the same file.
+    static SYSTEM: Cell<(bool, bool)> = const { Cell::new((false, false)) };
 }
 
-// SAFETY: lib/wasm.cjs has both. They only read what is there, and `ask` calls `space`.
+// SAFETY: lib/wasm.cjs has both. They only read what is there, and the first two call `space`.
 #[link(wasm_import_module = "host")]
 unsafe extern "C" {
     /// Returns when the answer is in `TEXT`.
     safe fn ask(text: *const u8, length: usize);
+    safe fn disk(text: *const u8, length: usize);
     safe fn done(text: *const u8, length: usize);
 }
 
@@ -28,19 +33,57 @@ pub extern "C" fn space(length: usize) -> *mut u8 {
 }
 
 /// WebAssembly knows nothing random, but Sass has `random()`. This moves the start of
-/// what the standard library uses instead.
+/// what the standard library uses instead. The rest is for `SYSTEM`.
 #[no_mangle]
-pub extern "C" fn vary(times: u32) {
+pub extern "C" fn vary(times: u32, is_windows: bool, is_blind: bool) {
+    SYSTEM.set((is_windows, is_blind));
     (0..times).for_each(|_| _ = std::hint::black_box(RandomState::new()));
 }
 
-fn read<T: for<'t> Deserialize<'t>>() -> Result<T, String> {
+fn given<T: for<'t> Deserialize<'t>>() -> Result<T, String> {
     serde_json::from_slice(&TEXT.take()).map_err(|e| e.to_string())
 }
 
 fn write(value: &impl Serialize, to: extern "C" fn(*const u8, usize)) {
     let text = serde_json::to_vec(value).unwrap_or_default();
     to(text.as_ptr(), text.len());
+}
+
+/// Asks lib/disk.cjs.
+fn on_disk<T: for<'t> Deserialize<'t>>(question: &str, path: &Path) -> Result<T, String> {
+    write(&(question, path.to_str()), disk);
+    given()
+}
+
+pub fn entries(directory: &Path) -> Option<Entries> {
+    on_disk("names", directory).unwrap_or_default()
+}
+
+pub fn is_file(path: &Path) -> bool {
+    on_disk("isFile", path).unwrap_or_default()
+}
+
+pub fn is_dir(path: &Path) -> bool {
+    on_disk("isDirectory", path).unwrap_or_default()
+}
+
+pub fn read(path: &Path) -> Result<String, String> {
+    let (error, text): (Option<String>, Option<String>) = on_disk("read", path)?;
+    text.ok_or_else(|| error.unwrap_or_default())
+}
+
+pub fn directory() -> PathBuf {
+    on_disk("directory", Path::new("")).unwrap_or_default()
+}
+
+pub fn is_blind() -> bool {
+    SYSTEM.get().1
+}
+
+/// A path as people read it. That of a file on Windows is `/C:/a` here.
+pub fn written(path: &Path) -> String {
+    let path = path.to_string_lossy();
+    if SYSTEM.get().0 { path.strip_prefix('/').unwrap_or(&path).replace('/', "\\") } else { path.into_owned() }
 }
 
 struct Line {
@@ -54,7 +97,7 @@ impl crate::Line for Line {
 
     fn ask(&self, question: Question) -> Answered<Answer> {
         write(&question, ask);
-        read::<Given>().and_then(Answer::new)
+        given::<Given>().and_then(Answer::new)
     }
 
     fn finish(&self, result: Done) {
@@ -66,8 +109,9 @@ impl crate::Line for Line {
 /// the result.
 #[no_mangle]
 pub extern "C" fn compile() {
-    let (settings, text, language) = read::<(Settings, String, String)>().expect("lib/wasm.cjs wrote it");
-    let entry = Cell::new(Some((Some(text), syntax(Some(&language)))));
+    let (settings, text, language) =
+        given::<(Settings, Option<String>, Option<String>)>().expect("lib/wasm.cjs wrote it");
+    let entry = Cell::new(Some((text, syntax(language.as_deref()))));
     run(settings, Box::new(Line { entry }), false);
 }
 

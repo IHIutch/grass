@@ -2,7 +2,7 @@
 const {AsyncResource} = require('node:async_hooks');
 const {availableParallelism} = require('node:os');
 const {ask} = require('./answers.cjs');
-const {open} = require('./sessions.cjs');
+const {Sessions, open} = require('./sessions.cjs');
 
 const begin = (compile, sessions) => sessions?.take(compile) ?? open(compile, false);
 
@@ -82,4 +82,4 @@ function runAsync(compile, sessions) {
   });
 }
 
-module.exports = {runSync, runAsync};
+module.exports = {runSync, runAsync, Sessions};

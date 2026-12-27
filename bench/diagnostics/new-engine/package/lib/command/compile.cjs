@@ -30,7 +30,7 @@ function prepare(options, entry) {
   const compile = readOptions(entry, {...options.api, importers, logger}, false);
   if (entry.text !== undefined && !entry.path) {
     // Only this finds files in the working directory, which is deprecated.
-    compile.settings.importers.splice(-1, 1, {kind: 'here', schemes: [], directory: process.cwd()});
+    compile.settings.importers.splice(-1, 1, {kind: 'here', schemes: [], directory: platform.absolute('.')});
   }
   return {compile, said};
 }

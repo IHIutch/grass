@@ -20,9 +20,10 @@ class Instance {
   #compile;
   #ask;
   #done;
-  /** With `canWait`, `run` gives a promise, and so may its `ask`. */
-  constructor(engine, canWait, seed = randomSeed()) {
+  /** With `canWait`, `run` gives a promise, and so may its `ask`. `disk` is that of Node.js. */
+  constructor(engine, disk, canWait, seed = randomSeed()) {
     const host = {
+      disk: (at, length) => this.#write(disk.answer(...this.#read(at, length))),
       ask: (at, length) => {
         const question = this.#read(at, length);
         question.values &&= question.values.map(written);
@@ -35,7 +36,7 @@ class Instance {
     this.#exports = new WebAssembly.Instance(engine, {host}).exports;
     const {compile, vary} = this.#exports;
     this.#compile = canWait ? WebAssembly.promising(compile) : compile;
-    vary(seed);
+    vary(seed, disk?.isWindows, disk?.isBlind);
   }
   #read(at, length) {
     return JSON.parse(decoder.decode(new Uint8Array(this.#exports.memory.buffer, at, length)));
@@ -68,16 +69,21 @@ const keyOf = ({kind, number, url, fromImport, containing}) =>
 
 // What someone gets after a bug in the engine, or if a stylesheet needs more
 // stack than there is. That instance is lost, and the next compile gets another.
-const crashed = {failed: 'The compiler crashed.', said: [], loaded: []};
+const crashed = {failed: 'The compiler crashed.', said: [], loaded: [], missed: []};
 
-/** `engine` gives the `WebAssembly.Module`, `now()` or `later()`. */
-module.exports = engine => {
+// Compiles that follow each other share nothing yet.
+class Sessions {
+  close() {}
+}
+
+/** `engine` gives the `WebAssembly.Module`, `now()` or `later()`. For `disk` see disk.cjs. */
+module.exports = (engine, disk) => {
   // One that has nothing to do, for each kind.
   const idle = new Map();
   const take = (module, canWait) => {
     const instance = idle.get(canWait);
     idle.delete(canWait);
-    return instance ?? new Instance(module, canWait);
+    return instance ?? new Instance(module, disk, canWait);
   };
 
   function runSync(compile) {
@@ -127,7 +133,7 @@ module.exports = engine => {
     for (;;) {
       const missing = [];
       const times = new Map();
-      const done = new Instance(module, false, seed).run(compile, question => {
+      const done = new Instance(module, disk, false, seed).run(compile, question => {
         const isCall = question.kind === 'call';
         // Without all files, a function could get the wrong values.
         if (isCall && missing.length > 0) return listed('not yet');
@@ -154,5 +160,5 @@ module.exports = engine => {
     return run(compile, module).catch(() => crashed);
   }
 
-  return {runSync, runAsync};
+  return {runSync, runAsync, Sessions};
 };

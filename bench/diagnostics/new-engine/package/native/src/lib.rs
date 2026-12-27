@@ -5,6 +5,7 @@
 mod disk;
 #[cfg(not(target_arch = "wasm32"))]
 mod node;
+mod system;
 mod values;
 #[cfg(target_arch = "wasm32")]
 mod wasm;
@@ -239,7 +240,7 @@ impl Remote<'_> {
     fn on_disk(&self, path: &Path, context: &Context) -> Answered<Option<String>> {
         let found = self.shared.disk.find(path, context.from_import);
         if !matches!(found, Ok(Some(_))) {
-            self.shared.seen.borrow_mut().1.push(path.to_string_lossy().into_owned());
+            self.shared.seen.borrow_mut().1.push(system::written(path));
         }
         Ok(found?.map(|path| disk::url_of(&path)))
     }
@@ -444,7 +445,7 @@ fn done(result: Result<Output, Failure>, work: Work, settings: &Settings, shared
 
 /// What Dart Sass says about an entry that is not UTF-8.
 fn not_text(path: &Path) -> Message {
-    let text = std::fs::read(path).map_or_else(|_| String::new(), |text| String::from_utf8_lossy(&text).into_owned());
+    let text = system::read(path).unwrap_or_default();
     let before = &text[..text.find('\u{fffd}').unwrap_or(0)];
     let line = before.rfind('\n').map_or(0, |end| end + 1);
     let width = |text: &str| text.encode_utf16().count();
