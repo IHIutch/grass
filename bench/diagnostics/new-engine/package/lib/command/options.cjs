@@ -253,8 +253,9 @@ function parse(args) {
 
 /** What `--help` prints. */
 function usage() {
-  const text = fs.readFileSync(path.join(__dirname, 'usage.txt'), 'utf8').trimEnd();
-  return process.stdout.isTTY ? text.replace(/^(━+ )(.*?)( ━+)$/gm, '$1\x1b[1m$2\x1b[0m$3') : text;
+  let text = fs.readFileSync(path.join(__dirname, 'usage.txt'), 'utf8').trimEnd();
+  if (process.stdout.isTTY) text = text.replace(/^(━+ )(.*?)( ━+)$/gm, '$1\x1b[1m$2\x1b[0m$3');
+  return process.platform === 'win32' ? text.replaceAll('━', '=') : text;
 }
 
 module.exports = {UsageError, parse, usage, isDirectory, isStylesheet, isWithin, outputIn};

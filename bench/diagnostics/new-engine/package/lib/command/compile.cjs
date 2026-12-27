@@ -17,7 +17,8 @@ function shown(file) {
 /** The URL of a relative or an absolute path. A colon in the first part would end a scheme. */
 function urlOf(file) {
   const url = encodeURI(file.replaceAll(path.sep, '/')).replace(/[?#]/g, encodeURIComponent);
-  if (path.isAbsolute(file)) return `file://${url}`;
+  // Those of Windows start with `C:/`, or `//` for another computer.
+  if (path.isAbsolute(file)) return `file:${url.startsWith('//') ? '' : url.startsWith('/') ? '//' : '///'}${url}`;
   return url.replace(/^[^/]*/, first => first.replaceAll(':', '%3A'));
 }
 
@@ -78,7 +79,12 @@ function isOutdated({error, unread, loaded}, destination) {
 
 /** A CSS file gets the time when its compile started, so that a later edit is newer. */
 function write(file, text, started) {
-  fs.mkdirSync(path.dirname(file), {recursive: true});
+  try {
+    fs.mkdirSync(path.dirname(file), {recursive: true});
+  } catch (error) {
+    // On a drive that doesn't exist, the file is what the error should be about.
+    if (error.code !== 'ENOENT') throw error;
+  }
   fs.writeFileSync(file, text);
   try {
     fs.utimesSync(file, started, started);
@@ -147,10 +153,16 @@ function put(text, destination, started) {
 
 const paint = (options, code, text) => (options.color ? `\x1b[${code}m${text}\x1b[0m` : text);
 
+/** A path from the current directory, unless the file is on another drive. */
+function near(file) {
+  const way = path.relative('', file);
+  return path.isAbsolute(way) ? file : way;
+}
+
 /** Writes the result of a compile. Returns the text of an error and its exit code. */
 function finish(options, {source, destination}, {started, done, said}) {
   said.forEach(text => process.stderr.write(`${text}\n`));
-  if (done.unread) return [66, `Error reading ${path.relative('', source)}: ${done.unread.at(-1)}.`];
+  if (done.unread) return [66, `Error reading ${near(source)}: ${done.unread.at(-1)}.`];
   try {
     if (done.error) {
       if (options.errorCss) put(errorCss(done.plain), destination, started);
@@ -161,7 +173,7 @@ function finish(options, {source, destination}, {started, done, said}) {
   } catch (error) {
     if (!error.syscall) throw error;
     const what = error.message.replace(/^\w+: /, '').replace(/, \w+( '.*')?$/s, '');
-    return [66, `Error reading ${path.relative('', error.path ?? destination)}: ${what}.`];
+    return [66, `Error reading ${near(error.path ?? destination)}: ${what}.`];
   }
   if (!options.quiet && (options.update || options.watch)) {
     const now = new Date();
