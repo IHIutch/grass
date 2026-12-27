@@ -12,7 +12,7 @@ import {isDeepStrictEqual} from 'node:util';
 const require = createRequire(import.meta.url);
 const sass = require(path.resolve(process.argv[2]));
 const ours = require(path.resolve(process.argv[3] ?? path.join(import.meta.dirname, '..')));
-const directory = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'edits-'));
+const directory = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'edits~'));
 process.on('exit', () => {
   // Windows keeps the directory that a program is in.
   process.chdir('/');

@@ -312,7 +312,7 @@ impl Remote<'_> {
 
 impl Importer for Remote<'_> {
     fn canonicalize(&self, url: &str, context: &Context) -> Answered<Option<String>> {
-        let found = self.find(url, context)?;
+        let found = self.find(url, context)?.map(|found| new_engine::usual_url(&found));
         found.iter().for_each(|found| self.name(url, context.from_import, found));
         Ok(found)
     }

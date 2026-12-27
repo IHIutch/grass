@@ -15,7 +15,8 @@ const packages = [path.resolve(process.argv[2]), ours].map(directory => require(
 /** What differs on purpose or can't be the same yet, with the reason. */
 const known = JSON.parse(fs.readFileSync(new URL('known.json', import.meta.url), 'utf8'));
 
-const directory = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'same-'));
+// With `~`, which Node.js writes as `%7E` in a URL. Dart Sass doesn't.
+const directory = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'same~'));
 process.on('exit', () => {
   // Windows keeps the directory that a program is in.
   process.chdir('/');
