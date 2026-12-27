@@ -111,6 +111,11 @@ jobs:
         run: |
           rustup toolchain install "$RUST" --profile minimal
           "$PACKAGE/build.sh" x86_64-pc-windows-msvc
+      - name: Build WebAssembly
+        if: steps.built.outputs.cache-hit != 'true' && matrix.name == 'linux-x64'
+        run: |
+          rustup toolchain install "$RUST" --profile minimal --target wasm32-unknown-unknown
+          "$PACKAGE/build.sh" wasm
       # In images with an old C library. Newer ones than those run the addon too.
       - name: Build for Linux
         if: steps.built.outputs.cache-hit != 'true' && matrix.gnu
@@ -122,11 +127,6 @@ jobs:
             docker run --rm -v "$PWD:/src" -v "$HOME/.rustup/toolchains/$RUST-$target:/rust:ro" -e CARGO_HOME=/tmp/cargo \
               "$image" bash -c 'PATH=/rust/bin:$PATH "/src/$0/build.sh" "$1"' "$PACKAGE" "$target"
           done
-      - name: Build WebAssembly
-        if: steps.built.outputs.cache-hit != 'true' && matrix.name == 'linux-x64'
-        run: |
-          rustup toolchain install "$RUST" --profile minimal --target wasm32-unknown-unknown
-          CARGO_TARGET_DIR="$RUNNER_TEMP/target" "$PACKAGE/build.sh" wasm
       # As in release_napi.yml.
       - name: Check what the addons need
         if: steps.built.outputs.cache-hit != 'true' && matrix.gnu
@@ -233,14 +233,14 @@ jobs:
         if: ${{ !cancelled() && matrix.newest }}
         run: '"$PACKAGE/test/in-linux.sh" ${{ matrix.newest }} "$PARITY_WORK" packed/sass-*.tgz'
 
-      - name: sass-spec
+      - name: sass-spec, the fifteen projects, the tests and Clippy
         if: matrix.engine
         run: |
-          rustup toolchain install "$RUST" --profile minimal
-          "$PACKAGE/../gates/spec.sh"
-      - name: Fifteen projects
+          rustup toolchain install "$RUST" --profile minimal --component clippy
+          "$PACKAGE/../gates/corpus.sh" "$RUNNER_TEMP/corpus"
+          "$PACKAGE/../gates/all.sh" "$RUNNER_TEMP/corpus"
+      - name: Fifteen projects with the package
         if: ${{ !cancelled() && matrix.engine }}
         run: |
-          "$PACKAGE/../gates/corpus.sh" "$RUNNER_TEMP/corpus"
           mkdir "$RUNNER_TEMP/installed" && npm install --silent --prefix "$RUNNER_TEMP/installed" ./packed/sass-*.tgz
           node "$PACKAGE/test/projects.mjs" "$PARITY_WORK/dart/node_modules/sass" "$RUNNER_TEMP/corpus" "$RUNNER_TEMP/installed/node_modules/sass"
