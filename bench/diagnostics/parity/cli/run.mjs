@@ -217,6 +217,13 @@ if (save) {
   let same = 0;
   const names = Object.keys(expected).filter(name => name in all || (!only && !(name in all)));
   for (const name of names) {
+    // With `--poll` it depends on the time whether Dart Sass deletes the CSS of a file that got another name.
+    if (name.endsWith('--poll: rename a file')) {
+      for (const one of [all[name], expected[name]].filter(Boolean)) {
+        one.stdout = one.stdout.replace(/^Deleted .*\n/gm, '');
+        one.files = Object.fromEntries(Object.entries(one.files).filter(([, text]) => text !== null));
+      }
+    }
     // A slow system can report one change as two, and then the file is compiled twice.
     const once = text => [...new Set(parts(text))].join('');
     if (name.startsWith('--watch') && all[name] && all[name].stdout !== expected[name].stdout) {
