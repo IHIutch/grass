@@ -118,8 +118,10 @@ for (const [name, files] of Object.entries(edits)) {
         work = undefined;
         const got = await look(options => run(compiler[method].bind(compiler), options, ours));
         if (work && !work.whole && work.statements) rebuilds++;
-        // An error of the file system says less later.
-        const isSame = isDeepStrictEqual(got, expected) || (got.error && expected.error?.endsWith(`main.scss: ${got.error}`));
+        // An error of the file system says less later. Dart Sass can say more, as it knows the
+        // long name of a folder from before the file was gone.
+        const isShorter = expected.error?.endsWith(`main.scss: ${got.error?.replace('main.scss: ', '')}`);
+        const isSame = isDeepStrictEqual(got, expected) || isShorter;
         if (isSame) same++;
         else if (wrong++ < 10) console.log(`## ${name}, ${how}, ${method}\n  ${JSON.stringify(expected)}\n  ${JSON.stringify(got)}`);
       }
