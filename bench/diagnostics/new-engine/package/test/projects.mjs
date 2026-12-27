@@ -1,6 +1,7 @@
 // Compiles the fifteen projects with `compile()` and `loadPaths`, with Dart Sass
 // and with this package, and compares all of the result and what they print:
-//   node test/projects.mjs DIRECTORY_OF_SASS CORPUS
+//   node test/projects.mjs DIRECTORY_OF_SASS CORPUS [PACKAGE]
+// `../../gates/corpus.sh` fetches the projects.
 import {spawnSync} from 'node:child_process';
 import fs from 'node:fs';
 import {createRequire} from 'node:module';
@@ -23,11 +24,11 @@ function one([directory, entry, load]) {
   process.stdout.write(JSON.stringify(all));
 }
 
-function compare([sass, corpus]) {
+function compare([sass, corpus, installed = here('..')]) {
   const lines = fs.readFileSync(here('../../gates/projects.txt'), 'utf8').split('\n');
   for (const line of lines.filter(line => /^\S/.test(line))) {
     const [name, folder, entry, load] = line.split(' ');
-    const [theirs, ours] = [sass, here('..')].map(directory => {
+    const [theirs, ours] = [sass, installed].map(directory => {
       const args = [here('projects.mjs'), '--one', path.resolve(directory), entry, load];
       const done = spawnSync(process.execPath, args, {encoding: 'utf8', cwd: path.join(corpus, folder), maxBuffer: 2 ** 30});
       if (done.status !== 0) throw new Error(`${name}\n${done.stderr}`);

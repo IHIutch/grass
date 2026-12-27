@@ -8,7 +8,7 @@ set -e
 cd "$(dirname "$0")"
 export PATH=$HOME/.cargo/bin:$PATH
 case ${1:-} in
-  wasm | *-*-*) targets=$1; shift ;;
+  wasm | *-*-*) targets=$1 only=1; shift ;;
   *) targets="$(rustc -vV | sed -n 's/^host: //p') wasm" ;;
 esac
 
@@ -40,4 +40,4 @@ for target in $targets; do
   unset file end flags
 done
 # What npm installs next to the package for others.
-[ -d node_modules ] || npm install --silent --no-package-lock --no-audit --no-fund
+[ -n "${only:-}" ] || [ -d node_modules ] || npm install --silent --no-package-lock --no-audit --no-fund

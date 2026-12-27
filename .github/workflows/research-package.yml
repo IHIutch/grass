@@ -1,0 +1,246 @@
+# Builds the package `sass` around the new engine for all systems, and checks the one
+# packed file on each of them. It never publishes: it only keeps the file for a week.
+# See bench/diagnostics/new-engine/package/README.md.
+#
+# `[only: windows, linux-x64]` in the message of the last commit runs these systems only,
+# with the addons of an earlier run for the others.
+name: Research package
+
+on:
+  push:
+    branches: [research/every-system]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: research-package
+  cancel-in-progress: true
+
+env:
+  RUST: "1.101.0"
+  # Without this, cargo also installs what only the checks of the engine need.
+  RUSTUP_TOOLCHAIN: "1.101.0"
+  OLDEST_NODE: "20.19.0"
+  NEWEST_NODE: "26.15.1"
+  PACKAGE: bench/diagnostics/new-engine/package
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  choose:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      builds: ${{ steps.choose.outputs.builds }}
+      tests: ${{ steps.choose.outputs.tests }}
+      sources: ${{ steps.choose.outputs.sources }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - id: choose
+        env:
+          MESSAGE: ${{ github.event.head_commit.message }}
+        run: |
+          only=$(sed -n 's/.*\[only: *\([^]]*\)\].*/\1/p' <<< "$MESSAGE")
+          # An entry of the list is the start of a name. For a test it needs the addon of its system.
+          pick() {
+            jq -c --arg only "$only" --argjson builds "$1" 'map(select($only == "" or
+              (.name as $name | $only | [scan("[^, ]+")] | any(. as $one |
+                ($name | startswith($one)) or ($builds and ($one | startswith($name)))))))'
+          }
+          builds='[
+            {"name": "macos", "runner": "macos-15"},
+            {"name": "linux-x64", "runner": "ubuntu-latest", "processor": "x86_64",
+              "gnu": "quay.io/pypa/manylinux2014_x86_64@sha256:f81113e126974508e12937930bb5a5bcee46584068c63bad39b0c2f55b9ed302",
+              "musl": "quay.io/pypa/musllinux_1_2_x86_64@sha256:5fdd4aec2d1a380ca260a4de3be54caefd5630548d7c1cf1fdeec3d9226d9d7e"},
+            {"name": "linux-arm64", "runner": "ubuntu-24.04-arm", "processor": "aarch64",
+              "gnu": "quay.io/pypa/manylinux2014_aarch64@sha256:e4d7d26b1d37a6b0d7a81375578c40f30caeed714f4c4e4ef0d2bce2468dc8db",
+              "musl": "quay.io/pypa/musllinux_1_2_aarch64@sha256:7181a1cba349a129528a5c38e6a5444c433817d136af19be11bd634b7a2fbdf6"},
+            {"name": "windows", "runner": "windows-latest"}]'
+          debian='"oldest": "node:20.19.0-bullseye@sha256:592d1ea2f45d8c96067f81d3a4a6f0d36349c5dab97c14357333e74bf31f1a7d",
+            "newest": "node:26.15.1-bookworm@sha256:46b1474ea201f33d5e7e48161021d9951de265d886ec0e638ebfb430ac3e84be"'
+          alpine='"oldest": "node:20.19.0-alpine@sha256:8bda036ddd59ea51a23bc1a1035d3b5c614e72c01366d989f4120e8adca196d4",
+            "newest": "node:26.15.1-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33"'
+          tests='[
+            {"name": "macos-arm64", "runner": "macos-15", "processor": "arm64"},
+            {"name": "macos-x64", "runner": "macos-15", "processor": "x64"},
+            {"name": "linux-x64", "runner": "ubuntu-latest", '$debian'},
+            {"name": "linux-x64-musl", "runner": "ubuntu-latest", '$alpine'},
+            {"name": "linux-arm64", "runner": "ubuntu-24.04-arm", '$debian'},
+            {"name": "linux-arm64-musl", "runner": "ubuntu-24.04-arm", '$alpine'},
+            {"name": "windows-x64", "runner": "windows-latest", "processor": "x64"},
+            {"name": "linux-x64-wasm", "runner": "ubuntu-latest", "processor": "x64", "wasm": "--wasm"},
+            {"name": "windows-x64-wasm", "runner": "windows-latest", "processor": "x64", "wasm": "--wasm"},
+            {"name": "linux-x64-engine", "runner": "ubuntu-latest", "engine": true}]'
+          # All that goes into an addon. The same sources need no new build.
+          sources=$(git ls-tree HEAD "$PACKAGE"/{native,build.sh} bench/diagnostics/new-engine/{src,Cargo.toml} | git hash-object --stdin)
+          {
+            echo "builds=$(pick true <<< "$builds")"
+            echo "tests=$(pick false <<< "$tests")"
+            echo "sources=$RUST-$sources"
+          } | tee -a "$GITHUB_OUTPUT"
+
+  build:
+    needs: choose
+    if: needs.choose.outputs.builds != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.choose.outputs.builds) }}
+    name: build ${{ matrix.name }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - id: built
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: built
+          key: sass-addons-${{ matrix.name }}-${{ needs.choose.outputs.sources }}
+          enableCrossOsArchive: true
+      - name: Build for macOS
+        if: steps.built.outputs.cache-hit != 'true' && matrix.name == 'macos'
+        run: |
+          rustup toolchain install "$RUST" --profile minimal --target aarch64-apple-darwin,x86_64-apple-darwin
+          for target in aarch64-apple-darwin x86_64-apple-darwin; do "$PACKAGE/build.sh" "$target"; done
+      - name: Build for Windows
+        if: steps.built.outputs.cache-hit != 'true' && matrix.name == 'windows'
+        run: |
+          rustup toolchain install "$RUST" --profile minimal
+          "$PACKAGE/build.sh" x86_64-pc-windows-msvc
+      # In images with an old C library. Newer ones than those run the addon too.
+      - name: Build for Linux
+        if: steps.built.outputs.cache-hit != 'true' && matrix.gnu
+        run: |
+          for library in gnu musl; do
+            target=${{ matrix.processor }}-unknown-linux-$library
+            [ $library = gnu ] && image=${{ matrix.gnu }} || image=${{ matrix.musl }}
+            rustup toolchain install "$RUST-$target" --profile minimal --force-non-host
+            docker run --rm -v "$PWD:/src" -v "$HOME/.rustup/toolchains/$RUST-$target:/rust:ro" -e CARGO_HOME=/tmp/cargo \
+              "$image" bash -c 'PATH=/rust/bin:$PATH "/src/$0/build.sh" "$1"' "$PACKAGE" "$target"
+          done
+      - name: Build WebAssembly
+        if: steps.built.outputs.cache-hit != 'true' && matrix.name == 'linux-x64'
+        run: |
+          rustup toolchain install "$RUST" --profile minimal --target wasm32-unknown-unknown
+          CARGO_TARGET_DIR="$RUNNER_TEMP/target" "$PACKAGE/build.sh" wasm
+      # As in release_napi.yml.
+      - name: Check what the addons need
+        if: steps.built.outputs.cache-hit != 'true' && matrix.gnu
+        working-directory: ${{ env.PACKAGE }}
+        run: |
+          for file in engine.linux-*.node; do
+            echo "== $file"
+            readelf -d "$file" | grep NEEDED
+            if [[ $file == *-musl.node ]]; then
+              if readelf -d "$file" | grep -E 'ld-linux|libc\.so\.6'; then exit 1; fi
+              continue
+            fi
+            newest=$(objdump -T "$file" | grep -oE 'GLIBC_[0-9.]+' | sort -Vu | tail -1)
+            echo "$newest"
+            [ "$(printf '%s\nGLIBC_2.17\n' "$newest" | sort -V | tail -1)" = GLIBC_2.17 ]
+            loose=$(objdump -T "$file" | awk '/\*UND\*/ && !/ w / && !/\(|GLIBC|GCC/ {print $NF}' | grep -Ev '^(napi_|node_api_)' || true)
+            [ -z "$loose" ] || { echo "Without a version: $loose"; exit 1; }
+          done
+      - if: steps.built.outputs.cache-hit != 'true'
+        run: mkdir -p built && mv "$PACKAGE"/engine.* built/ && ls -l built
+
+  pack:
+    needs: [choose, build]
+    if: ${{ !cancelled() && needs.choose.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      # Each unpacks its files into the same folder.
+      - uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with: {path: built, key: "sass-addons-macos-${{ needs.choose.outputs.sources }}", enableCrossOsArchive: true}
+      - uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with: {path: built, key: "sass-addons-linux-x64-${{ needs.choose.outputs.sources }}", enableCrossOsArchive: true}
+      - uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with: {path: built, key: "sass-addons-linux-arm64-${{ needs.choose.outputs.sources }}", enableCrossOsArchive: true}
+      - uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with: {path: built, key: "sass-addons-windows-${{ needs.choose.outputs.sources }}", enableCrossOsArchive: true}
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: ${{ env.NEWEST_NODE }}
+      - name: Pack
+        run: |
+          mv built/* "$PACKAGE" && cd "$PACKAGE"
+          if strings -a engine.* | grep -E '/Users/|/home/|/root/|[A-Z]:\\Users\\'; then echo "A path of a computer"; exit 1; fi
+          npm pack --pack-destination "$RUNNER_TEMP"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: package
+          path: ${{ runner.temp }}/sass-*.tgz
+          retention-days: 7
+          if-no-files-found: error
+      # Files for tests can lack a system, but not one that a run without `[only: …]` made.
+      - name: Check that it has all systems
+        if: ${{ !contains(github.event.head_commit.message, '[only:') }}
+        run: |
+          cd "$PACKAGE" && ls -l engine.*
+          for name in darwin-{arm64,x64} linux-{x64,arm64}{,-musl} win32-x64; do [ -f "engine.$name.node" ]; done
+          [ -f engine.wasm ]
+
+  test:
+    needs: [choose, pack]
+    if: ${{ !cancelled() && needs.pack.result != 'skipped' && needs.choose.outputs.tests != '[]' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.choose.outputs.tests) }}
+    name: test ${{ matrix.name }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps:
+      - run: |
+          git config --global core.autocrlf false
+          echo "PARITY_WORK=$RUNNER_TEMP/parity" >> "$GITHUB_ENV"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: package
+          path: packed
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        if: ${{ !matrix.oldest }}
+        with:
+          node-version: ${{ matrix.engine && env.NEWEST_NODE || env.OLDEST_NODE }}
+          architecture: ${{ matrix.processor }}
+      - name: Fetch what the checks need
+        if: ${{ !matrix.oldest }}
+        run: bench/diagnostics/parity/setup.sh
+
+      - name: With the oldest Node.js
+        if: matrix.processor
+        run: node "$PACKAGE/test/installed.mjs" packed/sass-*.tgz ${{ matrix.wasm }}
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        if: ${{ !cancelled() && matrix.processor }}
+        with:
+          node-version: ${{ env.NEWEST_NODE }}
+          architecture: ${{ matrix.processor }}
+      - name: With the newest Node.js
+        if: ${{ !cancelled() && matrix.processor }}
+        run: node "$PACKAGE/test/installed.mjs" packed/sass-*.tgz ${{ matrix.wasm }}
+
+      - name: With the oldest Node.js, on an old Linux
+        if: matrix.oldest
+        run: '"$PACKAGE/test/in-linux.sh" ${{ matrix.oldest }} "$PARITY_WORK" packed/sass-*.tgz'
+      - name: With the newest Node.js, on Linux
+        if: ${{ !cancelled() && matrix.newest }}
+        run: '"$PACKAGE/test/in-linux.sh" ${{ matrix.newest }} "$PARITY_WORK" packed/sass-*.tgz'
+
+      - name: sass-spec
+        if: matrix.engine
+        run: |
+          rustup toolchain install "$RUST" --profile minimal
+          "$PACKAGE/../gates/spec.sh"
+      - name: Fifteen projects
+        if: ${{ !cancelled() && matrix.engine }}
+        run: |
+          "$PACKAGE/../gates/corpus.sh" "$RUNNER_TEMP/corpus"
+          mkdir "$RUNNER_TEMP/installed" && npm install --silent --prefix "$RUNNER_TEMP/installed" ./packed/sass-*.tgz
+          node "$PACKAGE/test/projects.mjs" "$PARITY_WORK/dart/node_modules/sass" "$RUNNER_TEMP/corpus" "$RUNNER_TEMP/installed/node_modules/sass"

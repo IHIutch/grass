@@ -12,5 +12,7 @@ if [ ! -d target/sass-spec ]; then
     git -C target/sass-spec fetch -q --depth 1 https://github.com/sass/sass-spec.git $version &&
     git -C target/sass-spec checkout -q FETCH_HEAD || exit 1
 fi
+# Only macOS has it.
+command -v lockf > /dev/null || lockf() { "${@:3}"; }
 lockf -k /tmp/grass-heavy.lock "$HOME/.cargo/bin/cargo" build -q --profile spec -p harness &&
 exec target/spec/compare spec --root target/sass-spec/spec --entry "${1:-}" --a "${2:-wrong}"
