@@ -6,6 +6,7 @@ async function main() {
   const options = parse(process.argv.slice(2));
   // NAME stands for the name that this compiler gets, as in `info`.
   if (options.version) return console.log('1.109.0 compiled with NAME');
+  if (options.interactive) return require('./lib/command/interactive.cjs').interact(options);
   options.check();
   if (options.watch) return require('./lib/command/watch.cjs').watch(options);
   await require('./lib/command/compile.cjs').compileAll(options, [...options.sources.values()], options.update);
