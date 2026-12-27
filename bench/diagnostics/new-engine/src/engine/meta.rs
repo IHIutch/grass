@@ -174,7 +174,7 @@ impl<'a> Engine<'a> {
                         Some(f) => f,
                         None => {
                             let name = resolved(self.v.text(id)).expect("it is one");
-                            let lower = name.to_ascii_lowercase();
+                            let lower = name.to_ascii_lowercase().replace('_', "-");
                             if BUILTINS.iter().any(|b| b.name == lower && b.calc.is_some_and(|kind| !kind.legacy())) {
                                 return error_at("Rest arguments can't be used with calculations.", Marks::at(at));
                             }

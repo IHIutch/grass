@@ -1052,18 +1052,27 @@ impl<'a> Parser<'_, 'a> {
             let name = self.tpl(&[name]);
             return Ok(self.css_call(name, args));
         }
-        let sym = self.v.symbol(text);
+        let (name, sym) = self.names_of_call(name);
+        // Those of Sass go by this one, however the call spells them.
+        let usual = self.v.text(sym);
         let module = self.module;
         let slot = self.vars.slot(module, Member::Function, sym);
-        let mut call = Call { quick: quick_for(text, &args), ..self.call_to(name, sym, slot, args) };
-        if self.v.tell && successor(text).is_some() {
+        let mut call = Call { quick: quick_for(usual, &args), ..self.call_to(name, sym, slot, args) };
+        if self.v.tell && successor(usual).is_some() {
             call.fresh = true;
             call.then = std::mem::replace(&mut call.quick, Quick::No);
         }
         let call = self.push_call(call);
         self.may_be_local(call, Member::Function, sym);
-        self.note_in_sight(call, text);
+        self.note_in_sight(call, usual);
         Ok(self.push(Expr::Call(call)))
+    }
+
+    /// What a call of the function `name` prints if CSS has that, and the name
+    /// to look for. `calc-size()` is printed with `-` even if written with `_`.
+    pub(super) fn names_of_call(&mut self, name: u32) -> (u32, u32) {
+        let sym = self.v.symbol_of(name);
+        (if self.v.text(sym).eq_ignore_ascii_case("calc-size") { sym } else { name }, sym)
     }
 
     /// A function of CSS with a syntax of its own.

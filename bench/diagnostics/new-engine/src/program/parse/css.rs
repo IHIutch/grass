@@ -46,7 +46,9 @@ impl<'a> Parser<'_, 'a> {
         if lower == "if" {
             return self.if_branches();
         }
-        let calculation = BUILTINS.iter().find(|b| b.calc.is_some() && b.name == lower);
+        let (id, sym) = self.names_of_call(id);
+        let usual = self.v.text(sym).to_ascii_lowercase();
+        let calculation = BUILTINS.iter().find(|b| b.calc.is_some() && b.name == usual);
         let was_calc = std::mem::replace(&mut self.in_calc, calculation.is_some());
         let args = self.css_arguments()?;
         self.in_calc = was_calc;

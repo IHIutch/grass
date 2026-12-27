@@ -7105,3 +7105,361 @@ More info: https://sass-lang.com/d/adjacent-compounds
   '
     input.scss 5:36  root stylesheet
 
+<===> built-in-functions-with-underscores/input.scss
+// `_` and `-` are the same in names, also in these.
+@use "sass:meta"; $g: 1;
+@function f($v) { @return variable_exists("v") variable_exists("w") global_variable_exists(g); }
+@mixin m { b: content_exists(); @content; }
+a {
+  b: str_slice("abc", 1, 2) map_get((a: 1), a) type_of(1) to_upper-case(b) scale_color(red, $lightness: 10%) fade_in(#0008, .2);
+  c: f(1) feature_exists(at-error) ie_hex_str(red); @include m; @include m { c: d; }
+  @function own() { @return 1; } @mixin mine { b: c; }
+  d: function_exists("own") mixin_exists("mine") call(get_function("own")) meta.inspect(get_mixin("mine"));
+  e: call(meta.get_function("map_keys"), (a: 1));
+  @each $i in 1 2 { f: str_length("abc") variable_exists("i"); }
+  g: calc_size(auto, 1px + 2px) CALC_SIZE(auto, 1px) not_known(1) Str_Length(b);
+}
+@supports (a: calc_size(auto, 1px)) { a { b: c; } }
+<===> built-in-functions-with-underscores/output.css
+a {
+  b: "ab" 1 number B rgb(100%, 10%, 10%) rgba(0, 0, 0, 0.7333333333);
+  c: true false true true #FFFF0000;
+  b: false;
+  b: true;
+  c: d;
+  d: true true 1 get-mixin("mine");
+  e: a;
+  f: 3 true;
+  f: 3 true;
+  g: calc-size(auto, 3px) calc-size(auto, 1px) not_known(1) Str_Length(b);
+}
+
+@supports (a: calc-size(auto, 1px)) {
+  a {
+    b: c;
+  }
+}
+<===> built-in-functions-with-underscores/warning
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use string.slice instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+6 |   b: str_slice("abc", 1, 2) map_get((a: 1), a) type_of(1) to_upper-case(b) scale_color(red, $lightness: 10%) fade_in(#0008, .2);
+  |      ^^^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 6:6  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use map.get instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+6 |   b: str_slice("abc", 1, 2) map_get((a: 1), a) type_of(1) to_upper-case(b) scale_color(red, $lightness: 10%) fade_in(#0008, .2);
+  |                             ^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 6:29  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use meta.type-of instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+6 |   b: str_slice("abc", 1, 2) map_get((a: 1), a) type_of(1) to_upper-case(b) scale_color(red, $lightness: 10%) fade_in(#0008, .2);
+  |                                                ^^^^^^^^^^
+  '
+    input.scss 6:48  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use string.to-upper-case instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+6 |   b: str_slice("abc", 1, 2) map_get((a: 1), a) type_of(1) to_upper-case(b) scale_color(red, $lightness: 10%) fade_in(#0008, .2);
+  |                                                           ^^^^^^^^^^^^^^^^
+  '
+    input.scss 6:59  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use color.scale instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+6 |   b: str_slice("abc", 1, 2) map_get((a: 1), a) type_of(1) to_upper-case(b) scale_color(red, $lightness: 10%) fade_in(#0008, .2);
+  |                                                                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 6:76  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use color.adjust instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+6 |   b: str_slice("abc", 1, 2) map_get((a: 1), a) type_of(1) to_upper-case(b) scale_color(red, $lightness: 10%) fade_in(#0008, .2);
+  |                                                                                                              ^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 6:110  root stylesheet
+
+DEPRECATION WARNING [color-functions]: fade-in() is deprecated. Suggestions:
+
+color.scale($color, $alpha: 42.8571428571%)
+color.adjust($color, $alpha: 0.2)
+
+More info: https://sass-lang.com/d/color-functions
+
+  ,
+6 |   b: str_slice("abc", 1, 2) map_get((a: 1), a) type_of(1) to_upper-case(b) scale_color(red, $lightness: 10%) fade_in(#0008, .2);
+  |                                                                                                              ^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 6:110  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use meta.variable-exists instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+3 | @function f($v) { @return variable_exists("v") variable_exists("w") global_variable_exists(g); }
+  |                           ^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 3:27  f()
+    input.scss 7:6   root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use meta.variable-exists instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+3 | @function f($v) { @return variable_exists("v") variable_exists("w") global_variable_exists(g); }
+  |                                                ^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 3:48  f()
+    input.scss 7:6   root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use meta.global-variable-exists instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+3 | @function f($v) { @return variable_exists("v") variable_exists("w") global_variable_exists(g); }
+  |                                                                     ^^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 3:69  f()
+    input.scss 7:6   root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use meta.feature-exists instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+7 |   c: f(1) feature_exists(at-error) ie_hex_str(red); @include m; @include m { c: d; }
+  |           ^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 7:11  root stylesheet
+
+DEPRECATION WARNING [feature-exists]: The feature-exists() function is deprecated.
+
+More info: https://sass-lang.com/d/feature-exists
+
+  ,
+7 |   c: f(1) feature_exists(at-error) ie_hex_str(red); @include m; @include m { c: d; }
+  |           ^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 7:11  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use meta.content-exists instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+4 | @mixin m { b: content_exists(); @content; }
+  |               ^^^^^^^^^^^^^^^^
+  '
+    input.scss 4:15  m()
+    input.scss 7:53  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use meta.function-exists instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+9 |   d: function_exists("own") mixin_exists("mine") call(get_function("own")) meta.inspect(get_mixin("mine"));
+  |      ^^^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 9:6  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use meta.mixin-exists instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+9 |   d: function_exists("own") mixin_exists("mine") call(get_function("own")) meta.inspect(get_mixin("mine"));
+  |                             ^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 9:29  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use meta.get-function instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+9 |   d: function_exists("own") mixin_exists("mine") call(get_function("own")) meta.inspect(get_mixin("mine"));
+  |                                                       ^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 9:55  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use meta.call instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+9 |   d: function_exists("own") mixin_exists("mine") call(get_function("own")) meta.inspect(get_mixin("mine"));
+  |                                                  ^^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 9:50  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use meta.get-mixin instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+9 |   d: function_exists("own") mixin_exists("mine") call(get_function("own")) meta.inspect(get_mixin("mine"));
+  |                                                                                         ^^^^^^^^^^^^^^^^^
+  '
+    input.scss 9:89  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use meta.call instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+   ,
+10 |   e: call(meta.get_function("map_keys"), (a: 1));
+   |      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   '
+    input.scss 10:6  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use map.keys instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+   ,
+10 |   e: call(meta.get_function("map_keys"), (a: 1));
+   |      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   '
+    input.scss 10:6  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use string.length instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+   ,
+11 |   @each $i in 1 2 { f: str_length("abc") variable_exists("i"); }
+   |                        ^^^^^^^^^^^^^^^^^
+   '
+    input.scss 11:24  root stylesheet
+
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use meta.variable-exists instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+   ,
+11 |   @each $i in 1 2 { f: str_length("abc") variable_exists("i"); }
+   |                                          ^^^^^^^^^^^^^^^^^^^^
+   '
+    input.scss 11:42  root stylesheet
+
+<===> own-function-with-underscores/input.scss
+@use "sass:string" as *; @use "sass:map" as *;
+@function str_slice($a...) { @return own; } @function map-get($a...) { @return own; }
+a { b: str_slice(1) str-slice(1) map_get(1) to_upper_case(b) has_key((a: 1), a); }
+<===> own-function-with-underscores/output.css
+a {
+  b: own own own B true;
+}
+<===> fatal-built-in-function-with-underscores/options
+fatalDeprecations global-builtin
+<===> fatal-built-in-function-with-underscores/input.scss
+a { b: str_slice("abc", 1, 2); }
+<===> fatal-built-in-function-with-underscores/error
+Error: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use string.slice instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+This is only an error because you've set the global-builtin deprecation to be fatal.
+Remove this setting if you need to keep using this feature.
+  ,
+1 | a { b: str_slice("abc", 1, 2); }
+  |        ^^^^^^^^^^^^^^^^^^^^^^
+  '
+  input.scss 1:8  root stylesheet
+<===> calc-size-with-an-underscore/input.css
+a { b: calc_size(auto, 1px + 2px); c: str_length(a); }
+<===> calc-size-with-an-underscore/output.css
+a {
+  b: calc-size(auto, 3px);
+  c: str_length(a);
+}
+<===> calc-size-by-reference/input.scss
+a { b: call("calc_size", auto, 1px); }
+<===> calc-size-by-reference/error
+Error: Rest arguments can't be used with calculations.
+  ,
+1 | a { b: call("calc_size", auto, 1px); }
+  |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+  input.scss 1:8  root stylesheet
+<===> calc-size-by-reference/warning
+DEPRECATION WARNING [global-builtin]: Global built-in functions are deprecated and will be removed in Dart Sass 3.0.0.
+Use meta.call instead.
+
+More info and automated migrator: https://sass-lang.com/d/import
+
+  ,
+1 | a { b: call("calc_size", auto, 1px); }
+  |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 1:8  root stylesheet
+
+DEPRECATION WARNING [call-string]: Passing a string to call() is deprecated and will be illegal in Dart Sass 2.0.0.
+
+Recommendation: call(get-function("calc_size"))
+
+  ,
+1 | a { b: call("calc_size", auto, 1px); }
+  |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  '
+    input.scss 1:8  root stylesheet
+
+<===> misfit-with-underscores/input.scss
+a { b: str_slice("abc", 1, 2, 3); }
+<===> misfit-with-underscores/error
+Error: Only 3 arguments allowed, but 4 were passed.
+  ,--> input.scss
+1 | a { b: str_slice("abc", 1, 2, 3); }
+  |        ^^^^^^^^^^^^^^^^^^^^^^^^^ invocation
+  '
+  ,--> sass:string
+1 | @function slice($string, $start-at, $end-at: -1) {
+  |           ====================================== declaration
+  '
+  input.scss 1:8  root stylesheet
