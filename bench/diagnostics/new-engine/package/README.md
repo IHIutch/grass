@@ -44,7 +44,8 @@ One package has all: seven addons of 2.3 to 2.6 MB and the WebAssembly. It has 9
 
 **In WebAssembly all works, also files on disk, but an edit costs a whole compile**, and all compiles share one core.
 Nothing says so. With the environment variable `SASS_SHOW_ENGINE=1`, the package prints what it runs with. On Windows it
-can't read from network drives (`\\server\folder`) there.
+can't read from network drives (`\\server\folder`) there, and at most 16 compiles run at the same time, since each needs
+10 to 20 MB. More of them wait.
 
 [The workflow](../../../../.github/workflows/research-package.yml) builds all of it on GitHub and checks the packed file on each
 system, with the oldest and the newest Node.js. It starts with a push to the branch that its first lines name, and with nothing else:

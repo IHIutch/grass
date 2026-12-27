@@ -162,6 +162,11 @@ const programs = {
     (await Promise.all(all)).forEach(({css}, i) => assert.equal(css, '.i {\\n  v: ' + i + ';\\n}\\n\\n.fn {\\n  v: ' + i + ';\\n}'));
     await compiler.dispose();
   })`,
+  'many importers that compile something themselves': `main(async () => {
+    const load = async () => ({contents: (await sass.compileStringAsync('@use "y"', memory({load: async () => (await pause(1), {contents: 'x{y:z}', syntax: 'scss'})}))).css, syntax: 'scss'});
+    const all = Array.from({length: 40}, () => sass.compileStringAsync('@use "x"', memory({load})));
+    (await Promise.all(all)).forEach(({css}) => assert.match(css, /y: z/));
+  })`,
   // The memory grows in steps, on Linux once by 34% from 100 to 300, and then stays or
   // shrinks. With 150 KB more for each compiler it grows by 50 to 75% here.
   '900 compilers': `main(async () => {

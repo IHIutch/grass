@@ -78,19 +78,35 @@ class Sessions {
 
 /** `engine` gives the `WebAssembly.Module`, `now()` or `later()`. For `disk` see disk.cjs. */
 module.exports = (engine, disk) => {
-  // One that has nothing to do, for each kind.
-  const idle = new Map();
-  const take = (module, canWait) => {
-    const instance = idle.get(canWait);
-    idle.delete(canWait);
-    return instance ?? new Instance(module, disk, canWait);
+  // Windows sets aside all memory of an instance at once, at least 10 MB, and starts no
+  // program any more if too many wait. Other systems only do that for what is used.
+  const [most, kept] = disk?.isWindows ? [16, 16] : [Infinity, 1];
+  // Those that have nothing to do, for each kind.
+  const idle = {now: [], later: []};
+  const take = (module, kind) => idle[kind].pop() ?? new Instance(module, disk, kind === 'later');
+  const giveBack = (instance, kind) => {
+    if (idle[kind].length < kept) idle[kind].push(instance);
   };
 
+  let running = 0;
+  const waiting = new Set();
+  /** Waits until fewer run, but not for ever: they may wait for this one, if an importer compiles. */
+  const turn = () =>
+    new Promise(resolve => {
+      const go = () => {
+        clearTimeout(timer);
+        waiting.delete(go);
+        resolve();
+      };
+      const timer = setTimeout(go, 100 * Math.ceil((waiting.size + 1) / most));
+      waiting.add(go);
+    });
+
   function runSync(compile) {
-    const instance = take(engine.now(), false);
+    const instance = take(engine.now(), 'now');
     try {
       const done = instance.run(compile, question => answerTo(compile, question));
-      idle.set(false, instance);
+      giveBack(instance, 'now');
       return done;
     } catch {
       return crashed;
@@ -99,9 +115,9 @@ module.exports = (engine, disk) => {
 
   /** While a compile waits for a promise, the browser keeps its stack. */
   async function runAndWait(compile, module) {
-    const instance = take(module, true);
+    const instance = take(module, 'later');
     const done = await instance.run(compile, question => answerTo(compile, question));
-    idle.set(true, instance);
+    giveBack(instance, 'later');
     return done;
   }
 
@@ -157,7 +173,16 @@ module.exports = (engine, disk) => {
   async function runAsync(compile) {
     const module = await engine.later();
     const run = typeof WebAssembly.Suspending === 'function' ? runAndWait : runAgain;
-    return run(compile, module).catch(() => crashed);
+    if (running >= most) await turn();
+    running++;
+    try {
+      return await run(compile, module);
+    } catch {
+      return crashed;
+    } finally {
+      running--;
+      waiting.values().next().value?.();
+    }
   }
 
   return {runSync, runAsync, Sessions};
