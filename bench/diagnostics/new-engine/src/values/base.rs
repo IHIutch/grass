@@ -444,9 +444,10 @@ impl<'a> Strs<'a> {
     }
 }
 
-/// A column that a large project does not outgrow at once.
+/// A column that a large project does not outgrow at once. WebAssembly takes the memory
+/// for all of it, used or not.
 pub fn room<T>() -> Vec<T> {
-    Vec::with_capacity(1 << 15)
+    Vec::with_capacity(1 << if cfg!(target_arch = "wasm32") { 10 } else { 15 })
 }
 
 /// The number for an id, NONE if it has none yet.
