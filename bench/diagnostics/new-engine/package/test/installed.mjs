@@ -67,6 +67,7 @@ const checks = {
   api: async () => {
     const file = path.join(root, 'api.csv');
     const {printed} = await node(path.join(parity, 'js-api/run.mjs'), ours, '--failures', '--csv', file);
+    if (!fs.existsSync(file)) return {code: 1, printed};
     const failed = file => fs.readFileSync(file, 'utf8').split('\n').filter(line => line.includes(',failed,'));
     const known = new Set(failed(path.join(parity, 'js-api/results/package.csv')));
     const all = failed(file);
