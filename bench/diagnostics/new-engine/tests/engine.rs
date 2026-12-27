@@ -2321,3 +2321,18 @@ fn gives_messages_and_errors_in_parts() {
     let expected = expected.map(|(kind, message, spots, stack)| (kind, message.to_owned(), spots, stack.to_owned()));
     assert_eq!(got, expected);
 }
+
+#[test]
+fn messages_show_paths_of_windows() {
+    let style = Style { directory: "/C:/Users/a".to_owned(), ..Style::default() };
+    for (path, expected) in [
+        ("/C:/Users/a/x.scss", "x.scss"),
+        ("/c:/users/A/b/x.scss", "b\\x.scss"),
+        ("/C:/Users/b/x.scss", "..\\b\\x.scss"),
+        // The whole path is shorter, or the only one.
+        ("/C:/x.scss", "C:\\x.scss"),
+        ("/D:/b/x.scss", "D:\\b\\x.scss"),
+    ] {
+        assert_eq!(style.path(path), expected);
+    }
+}

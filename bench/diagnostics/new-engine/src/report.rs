@@ -218,7 +218,7 @@ pub struct Style {
     pub ascii: bool,
     /// Use the colors of a terminal.
     pub color: bool,
-    /// The directory that paths are shown relative to.
+    /// The directory that paths are shown relative to. On Windows it is like `/C:/a`.
     pub directory: String,
 }
 
@@ -275,9 +275,16 @@ impl Style {
         }
         let from: Vec<&str> = self.directory.split('/').filter(|p| !p.is_empty()).collect();
         let to: Vec<&str> = path.split('/').filter(|p| !p.is_empty()).collect();
-        let same = from.iter().zip(&to).take_while(|(a, b)| a == b).count();
+        // Windows has `/C:/a` for `C:\a`, and takes `a` and `A` for the same.
+        let is_windows = from.first().is_some_and(|drive| drive.ends_with(':'));
+        let is_same = |a: &str, b: &str| a == b || is_windows && a.eq_ignore_ascii_case(b);
+        let same = from.iter().zip(&to).take_while(|(a, b)| is_same(a, b)).count();
         let relative: Vec<&str> =
             std::iter::repeat_n("..", from.len() - same).chain(to[same..].iter().copied()).collect();
+        if is_windows {
+            // There is no way to another drive.
+            return if same == 0 || relative.len() > to.len() { to } else { relative }.join("\\");
+        }
         // The root counts as a part of the full path.
         if relative.len() > to.len() + 1 { path.to_owned() } else { relative.join("/") }
     }
