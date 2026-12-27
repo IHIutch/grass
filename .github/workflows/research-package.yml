@@ -44,10 +44,11 @@ jobs:
           MESSAGE: ${{ github.event.head_commit.message }}
         run: |
           only=$(sed -n 's/.*\[only: *\([^]]*\)\].*/\1/p' <<< "$MESSAGE")
-          # An entry of the list is the start of a name. For a test it needs the addon of its system.
+          # An entry of the list is the start of a name. For a test it needs the addon of its
+          # system, and WebAssembly, which `linux-x64` builds.
           pick() {
             jq -c --arg only "$only" --argjson builds "$1" 'map(select($only == "" or
-              (.name as $name | $only | [scan("[^, ]+")] | any(. as $one |
+              ($builds and .name == "linux-x64") or (.name as $name | $only | [scan("[^, ]+")] | any(. as $one |
                 ($name | startswith($one)) or ($builds and ($one | startswith($name)))))))'
           }
           # GitHub often has no Mac with an Apple chip for 15 minutes and then gives up, so
