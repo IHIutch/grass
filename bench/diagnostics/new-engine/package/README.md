@@ -1,8 +1,8 @@
 # The npm package around the engine
 
 What someone gets who writes `"sass": "file:sass-1.109.0.tgz"` in their `package.json`: the JavaScript API and the command
-`sass` of Dart Sass 1.109.0 with this engine: native in Node.js, and in WebAssembly in browsers and Cloudflare Workers. A research package,
-with the native part for one system at a time. It is not published.
+`sass` of Dart Sass 1.109.0 with this engine: native in Node.js, and in WebAssembly in browsers, Cloudflare Workers and on systems
+without a native build. A research package. It is not published.
 
 Vite uses `sass-embedded` instead of this package, without saying so, if any package brings it into `node_modules`.
 `npm ls sass-embedded` shows whether one does.
@@ -10,6 +10,8 @@ Vite uses `sass-embedded` instead of this package, without saying so, if any pac
 | File | What it does |
 |---|---|
 | [native](native/src) | The engine for JavaScript. `node.rs` is the addon for Node.js, made with [NAPI-RS](https://napi.rs/): a thread for each compile. `wasm.rs` is the border of the WebAssembly |
+| [lib/engine.cjs](lib/engine.cjs) | Loads the addon for the system |
+| [lib/disk.cjs](lib/disk.cjs) | Reads files for the WebAssembly in Node.js. The addon has [system.rs](native/src/system.rs) for that |
 | [index.cjs](index.cjs), [index.mjs](index.mjs) | What Node.js loads |
 | [browser.mjs](browser.mjs), [workers.mjs](workers.mjs) | What browsers and Cloudflare Workers load |
 | [lib/api.cjs](lib/api.cjs) | The functions and classes of the API |
@@ -27,6 +29,35 @@ Vite uses `sass-embedded` instead of this package, without saying so, if any pac
 | [types](types) | The types of `sass`, without what is missing here |
 
 What is missing throws an error that names it: `new SassFunction()`, and the old API with `render`, `renderSync` and `types`.
+
+## Systems
+
+One package has all: seven addons of 2.3 to 2.6 MB and the WebAssembly. It has 9.4 MB to download and 19 MB unpacked, where `sass` has 5.9 MB unpacked.
+
+| | Processor | What it needs |
+|---|---|---|
+| macOS | arm64, x64 | |
+| Linux with glibc | x64, arm64 | glibc 2.17 of 2012; Node.js itself needs a newer one |
+| Linux with musl, such as Alpine | x64, arm64 | `libgcc`, which Node.js needs too |
+| Windows | x64 | No library of Microsoft |
+| All others with Node.js, such as Windows on ARM | | The WebAssembly takes over, also if an addon doesn't load |
+
+**In WebAssembly all works, also files on disk, but an edit costs a whole compile**, and all compiles share one core.
+Nothing says so. With the environment variable `SASS_SHOW_ENGINE=1`, the package prints what it runs with. On Windows it
+can't read from network drives (`\\server\folder`) there.
+
+[The workflow](../../../../.github/workflows/research-package.yml) builds all of it on GitHub and checks the packed file on each
+system, with the oldest and the newest Node.js. It starts with a push to the branch that its first lines name, and with nothing else:
+
+```bash
+git push origin research/every-system   # all systems
+git commit -m 'Fix paths
+
+[only: windows]'                        # only those whose names start so; several with commas
+gh run download RUN --name package      # the packed file, for a week
+```
+
+The addons stay in the cache of GitHub, so a run only builds again if [native](native), `build.sh` or the engine changed.
 
 ## The command `sass`
 
@@ -153,12 +184,15 @@ With Bootstrap 5.3.9 on one Apple computer with 10 cores, medians, without profi
 ## Commands
 
 ```bash
-./build.sh                                    # engine.node for this system, and engine.wasm; needs `rustup`
+./build.sh                                    # the addon for this system, and engine.wasm; needs `rustup`
+./build.sh x86_64-apple-darwin                # the addon for another system, or `wasm`
+node test/installed.mjs PACKAGE.tgz           # what the workflow runs: installs it, then most checks below; --wasm without addons
+test/in-linux.sh node:26-alpine WORK PACKAGE.tgz # the same in a container
 node test/same.mjs DIRECTORY_OF_SASS          # about 2,500 cases with Dart Sass and with this package
 node test/edits.mjs DIRECTORY_OF_SASS         # edits on disk, with compilers that stay
 node test/life.mjs 20                         # programs that end, fail or wait while threads work
 node test/beside.mjs DIRECTORY_OF_GRASS       # next to another addon with mimalloc, `ihiutch-grass@0.15.0`
-node test/projects.mjs DIRECTORY_OF_SASS CORPUS # the fifteen projects of the engine
+node test/projects.mjs DIRECTORY_OF_SASS CORPUS # the fifteen projects of the engine; ../gates/corpus.sh fetches them
 node test/same.mjs DIRECTORY_OF_SASS ./test/wasm.cjs # the same in WebAssembly, in Node.js
 node test/memory.mjs DIRECTORY_OF_SASS CORPUS # three projects and 66 cases without files, in WebAssembly in Node.js
 tsc --noEmit --strict --module nodenext --target esnext --typeRoots none test/types.mts

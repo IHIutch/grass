@@ -236,7 +236,7 @@ error says that valid Sass is not supported, so the user looks at it again befor
 
 ## What this could not check
 
-- Windows and Linux. Everything ran on one Mac.
+- Windows and Linux. Everything ran on one Mac. [The package](../new-engine/package/README.md#systems) is checked there now.
 - Next.js, Angular and gulp-sass were read, not run. Parcel, Gatsby and esbuild were only checked for the versions they
   accept.
 - Real projects. The one here is small, though it has all of Bootstrap.
@@ -254,6 +254,7 @@ command; those that time something or build take the lock that other checks use.
 ../new-engine/package/build.sh                    # the npm package, which is PACKAGE_DIR; needs `rustup`
 node js-api/run.mjs PACKAGE_DIR [--failures]      # the score of any package with the API of `sass`
 node cli/run.mjs PROGRAM [ARGUMENT...]            # the situations of the command line, for any program
+node cli/run.mjs --save --expected FILE PROGRAM   # what a program does on Windows, to compare another with it there
 lockf -k /tmp/grass-heavy.lock node cli/times.mjs [PROGRAM...] # Bootstrap to a file, and an edit with `--watch`
 node tools/record.mjs && node tools/summarize.mjs # what Vite and webpack call
 dart-sass-2/run.sh                                # sass-spec of 2.3.0 on the engine
