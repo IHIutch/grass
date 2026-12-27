@@ -22,6 +22,12 @@ pub use files::FileTree;
 pub use report::{Call, Kind, Message, Point, Spot, Style};
 use std::sync::Arc;
 
+/// A URL in the form in which importers get it, also that of the entry. A wrong one
+/// stays as it is, and a compile says what is wrong.
+pub fn usual_url(url: &str) -> String {
+    url::normal(url).map_or_else(|_| url.to_owned(), |url| url.into_owned())
+}
+
 #[derive(Default)]
 pub struct Options<'a> {
     pub load_paths: &'a [String],

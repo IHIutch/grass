@@ -24,6 +24,14 @@ const questions = {
       return error.code === 'ENOENT' ? [] : null;
     }
   },
+  /** The name of a file that Windows also has a short one for, such as `PROGRA~1`. */
+  longName(file) {
+    try {
+      return isWindows ? path.basename(fs.realpathSync.native(outside(file))) : null;
+    } catch {
+      return null;
+    }
+  },
   isFile: file => fs.statSync(outside(file), {throwIfNoEntry: false})?.isFile() ?? false,
   isDirectory: file => fs.statSync(outside(file), {throwIfNoEntry: false})?.isDirectory() ?? false,
   /** An error, or the text with a character of its own for what is not UTF-8. */

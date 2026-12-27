@@ -6,7 +6,7 @@
 pub type Entries = Vec<(String, Option<bool>)>;
 
 #[cfg(target_arch = "wasm32")]
-pub use crate::wasm::{directory, entries, is_blind, is_dir, is_file, is_windows, read, written};
+pub use crate::wasm::{directory, entries, is_blind, is_dir, is_file, is_windows, long_name, read, written};
 
 #[cfg(not(target_arch = "wasm32"))]
 pub use native::*;
@@ -45,6 +45,12 @@ mod native {
 
     pub fn is_dir(path: &Path) -> bool {
         path.is_dir()
+    }
+
+    /// The name of a file that Windows also has a short one for.
+    pub fn long_name(path: &Path) -> Option<String> {
+        let path = if is_windows() { std::fs::canonicalize(path).ok()? } else { return None };
+        path.file_name()?.to_str().map(str::to_owned)
     }
 
     pub fn directory() -> PathBuf {

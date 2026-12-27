@@ -32,11 +32,12 @@ fn names(directory: &Path) -> Option<Names> {
 }
 
 /// How the file system writes a name, if there is only one that is the same but
-/// for upper and lower case.
-fn real_name<'n>(names: &'n Option<Names>, name: &'n str) -> &'n str {
+/// for upper and lower case. Windows also has short names, such as `PROGRA~1`.
+fn real_name(names: &Option<Names>, directory: &Path, name: &str) -> String {
     match names.as_ref().and_then(|names| names.get(&name.to_ascii_lowercase())).map(Vec::as_slice) {
-        Some([one]) => &one.name,
-        _ => name,
+        Some([one]) => one.name.clone(),
+        None if name.contains('~') => system::long_name(&directory.join(name)).unwrap_or_else(|| name.to_owned()),
+        _ => name.to_owned(),
     }
 }
 
@@ -53,7 +54,7 @@ fn real_directory(path: &Path) -> PathBuf {
         return real.clone();
     }
     let parent = real_directory(parent);
-    let real = parent.join(real_name(&names(&parent), name));
+    let real = parent.join(real_name(&names(&parent), &parent, name));
     known().get_or_insert_default().insert(path.to_owned(), real.clone());
     real
 }
@@ -135,7 +136,7 @@ impl Disk {
             return path;
         };
         let directory = real_directory(directory);
-        let name = self.with_names(&directory, |names| real_name(names, name).to_owned());
+        let name = self.with_names(&directory, |names| real_name(names, &directory, name));
         directory.join(name)
     }
 

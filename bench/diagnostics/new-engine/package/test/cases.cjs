@@ -98,6 +98,11 @@ module.exports = directory => {
     text(`@use "${url('b')}"`, options);
   }
   text('@use "b"', {url: url('q.scss').href});
+  // Node.js writes `%7E` for it, and Dart Sass the character.
+  for (const source of ['@use "b"', 'a{b: $c}']) {
+    text(source, {url: url('~q.scss'), sourceMap: true});
+    text(source, {url: new URL('u:a%7Eb'), importer: own({canonicalize: () => null})});
+  }
   text('@use "b"', {url: url('q.scss'), importers: [own({canonicalize: () => null})]});
   for (const [name, path] of [['SASS_PATH', 'two:Case'], ['no SASS_PATH', '']]) {
     add(name, sass => {

@@ -59,6 +59,10 @@ pub fn entries(directory: &Path) -> Option<Entries> {
     on_disk("names", directory).unwrap_or_default()
 }
 
+pub fn long_name(path: &Path) -> Option<String> {
+    on_disk("longName", path).unwrap_or_default()
+}
+
 pub fn is_file(path: &Path) -> bool {
     on_disk("isFile", path).unwrap_or_default()
 }

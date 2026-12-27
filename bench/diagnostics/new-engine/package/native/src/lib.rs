@@ -522,9 +522,10 @@ fn run(mut settings: Settings, line: Box<dyn Line>, keep: bool) {
     let disk = Disk::default();
     let file = settings.file.take().map(PathBuf::from);
     let path = file.as_ref().map(|file| disk.canonical(file));
-    if let Some(path) = &path {
-        settings.url = disk::url_of(path);
-    }
+    settings.url = match &path {
+        Some(path) => disk::url_of(path),
+        None => new_engine::usual_url(&settings.url),
+    };
     let texts = settings.include_sources.then(Default::default);
     let entry = RefCell::new((String::new(), Syntax::Scss));
     let url = settings.url.clone();
