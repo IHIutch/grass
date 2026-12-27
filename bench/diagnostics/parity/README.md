@@ -31,7 +31,7 @@ scratch copy and gave what Dart Sass gives.
 | 8 | `quietDeps` and `silenceDeprecations`. Projects with Bootstrap set both | engine | small | **An addition**, since the engine counts repeated warnings and stops at five | Tried with Bootstrap |
 | 9 | Source maps, also with the text of the sources | JavaScript layer | small | There, except for the text, which the package adds | Tried: 3 of 3 tests |
 | 10 | Fast rebuilds: a kept session for each entry | JavaScript layer | small | There, if the package can tell which session a compile belongs to | Tried, see [Kept sessions](#kept-sessions) |
-| 11 | The command line `sass`, with `--watch` | command line | medium to large | Compiles and rebuilds only | [163 situations](#the-command-line) written down |
+| 11 | The command line `sass`, with `--watch` | command line | medium to large | Compiles and rebuilds only | [165 situations](#the-command-line) written down |
 | 12 | Functions in JavaScript and Sass values: `sassOptions.functions` | JavaScript layer | large | There, for functions that answer at once. A promise can wait as in 2 | Not tried. 2,500 of the 3,099 tests, 2,191 of them about colors |
 | 13 | `pkg:` URLs, `NodePackageImporter` | JavaScript layer | medium | There, as an importer | Not tried. 103 tests |
 | 14 | `verbose`, `charset`, `fatalDeprecations`, `futureDeprecations`, the list of deprecations | engine and JavaScript layer | small | `verbose` is there. **An addition** for a fatal deprecation, which has to stop the compile where it happens | `verbose` and `charset` tried, the others not |
@@ -95,7 +95,7 @@ Two decisions for the user:
    `sass-embedded` is separate from its compiler and has the MIT license: 6,500 lines, which pass 3,082 tests and fail
    none. Most of the 2,500 tests of values and functions would come with it.
    *Large.*
-4. **The command line**, measured by the 163 situations. *Medium to large.*
+4. **The command line**, measured by the 165 situations. *Medium to large.*
 5. **WebAssembly for all other platforms**. *Medium.*
 
 Before a release the user looks again at the valid Sass that is refused. Dart Sass 2 can wait for the signs below.
@@ -200,9 +200,9 @@ out. None of it needs more from the engine than the list above.
 
 ## The command line
 
-`cli/run.mjs` runs a program in 163 situations, which cover all 50 flags of `sass --help`: exit codes, what it prints
+`cli/run.mjs` runs a program in 165 situations, which cover all 50 flags of `sass --help`: exit codes, what it prints
 and which files it writes. [cli/expected.json](cli/expected.json) has what Dart Sass does. The program of `sass-embedded` matches
-151, `sass` 2.3.0 matches 145.
+151 and `sass` 2.3.0 matches 145 of the first 163.
 
 Easy to miss: an error of usage goes to standard output with exit code 64, one in Sass gives 65, and a missing file 66.
 After an error the CSS file shows the error, and with `--no-error-css` the old CSS file is deleted. Dart Sass warns about

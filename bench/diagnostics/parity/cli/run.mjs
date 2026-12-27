@@ -104,6 +104,7 @@ const start = (dir, args, env = {}) => {
 const once = (dir, it, args) => async before => {
   const running = start(dir, args, it.env);
   running.child.stdin.on('error', () => {});
+  if (it.close) running.child[it.close].destroy();
   running.child.stdin.end(it.stdin ?? '');
   const timer = setTimeout(() => kill(running.child), 20_000);
   const exit = await running.done;

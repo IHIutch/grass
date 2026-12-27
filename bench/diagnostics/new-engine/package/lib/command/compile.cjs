@@ -136,8 +136,13 @@ body::before {
 }`;
 
 function put(text, destination, started) {
-  if (destination !== undefined) write(destination, `${text}\n`, started);
-  else if (text !== '') process.stdout.write(`${text}\n`);
+  if (destination !== undefined) return write(destination, `${text}\n`, started);
+  if (text === '') return;
+  // Whoever reads this may stop early, like `head`. Other messages fail then, as in `sass`.
+  process.stdout.once('error', error => {
+    if (error.code !== 'EPIPE') throw error;
+  });
+  process.stdout.write(`${text}\n`);
 }
 
 const paint = (options, code, text) => (options.color ? `\x1b[${code}m${text}\x1b[0m` : text);

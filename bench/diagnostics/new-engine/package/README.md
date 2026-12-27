@@ -31,7 +31,7 @@ What is missing throws an error that names it: `new SassFunction()`, and the old
 ## The command `sass`
 
 `npx sass`, or `sass` in a script of `package.json`, takes the same flags as that of the package `sass`, prints the same and
-writes the same files: [163 of 163 situations](../../parity/README.md#the-command-line), which cover all 50 flags. [sass.js](sass.js) starts it, and
+writes the same files: [165 of 165 situations](../../parity/README.md#the-command-line), which cover all 50 flags. [sass.js](sass.js) starts it, and
 [lib/command](lib/command) has the rest. Medians on the same computer, with the start of Node.js:
 
 | | This package | `sass` | `sass-embedded` |
@@ -163,7 +163,7 @@ node test/same.mjs DIRECTORY_OF_SASS ./test/wasm.cjs # the same in WebAssembly, 
 node test/memory.mjs DIRECTORY_OF_SASS CORPUS # three projects and 66 cases without files, in WebAssembly in Node.js
 tsc --noEmit --strict --module nodenext --target esnext --typeRoots none test/types.mts
 node ../../parity/js-api/run.mjs "$PWD"       # the tests of the API in sass-spec
-node ../../parity/cli/run.mjs ./sass.js       # the 163 situations of the command, 35 s
+node ../../parity/cli/run.mjs ./sass.js       # the 165 situations of the command, 35 s
 node ../../parity/cli/times.mjs ./sass.js     # times of the command; without a program, of `sass` and `sass-embedded`
 npm pack --pack-destination /tmp && node ../../parity/tools/use.mjs sass /tmp/sass-1.109.0.tgz # Vite, installed
 node ../../parity/tools/use.mjs --functions sass /tmp/sass-1.109.0.tgz # the same with functions and pkg:

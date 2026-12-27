@@ -1245,5 +1245,17 @@
   "stdout": "--watch is not allowed with --stdin.\n\nUsage: sass <input.scss> [output.css]\n       sass <input.scss>:<output.css> <input/>:<output/> <dir/>\n\n━━━ Input and Output ━━━━━━━━━━━━━━━━━━━\n    --[no-]stdin               Read the stylesheet from stdin.\n    --[no-]indented            Use the indented syntax for input from stdin.\n-I, --load-path=<PATH>         A path to use when resolving imports.\n                               May be passed multiple times.\n-p, --pkg-importer=<TYPE>      Built-in importer(s) to use for pkg: URLs.\n\n          [node]               Load files like Node.js package resolution.\n\n-s, --style=<NAME>             Output style.\n                               [expanded (default), compressed]\n    --[no-]charset             Emit a @charset or BOM for CSS with non-ASCII characters.\n                               (defaults to on)\n    --[no-]error-css           When an error occurs, emit a stylesheet describing it.\n                               Defaults to true when compiling to a file.\n    --update                   Only compile out-of-date stylesheets.\n\n━━━ Source Maps ━━━━━━━━━━━━━━━━━━━━━━━━\n    --[no-]source-map          Whether to generate source maps.\n                               (defaults to on)\n    --source-map-urls          How to link from source maps to source files.\n                               [relative (default), absolute]\n    --[no-]embed-sources       Embed source file contents in source maps.\n    --[no-]embed-source-map    Embed source map contents in CSS.\n\n━━━ Warnings ━━━━━━━━━━━━━━━━━━━━━━━━━━━\n-q, --[no-]quiet               Don't print warnings.\n    --[no-]quiet-deps          Don't print compiler warnings from dependencies.\n                               Stylesheets imported through load paths count as dependencies.\n    --[no-]verbose             Print all deprecation warnings even when they're repetitive.\n    --fatal-deprecation        Deprecations to treat as errors. You may also pass a Sass\n                               version to include any behavior deprecated in or before it,\n                               or -{deprecation} to exclude a deprecation that would be included\n                               by version. See https://sass-lang.com/documentation/breaking-changes\n                               for a complete list.\n    --silence-deprecation      Deprecations to ignore.\n    --future-deprecation       Opt in to a deprecation early.\n\n━━━ Other ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n-w, --watch                    Watch stylesheets and recompile when they change.\n    --[no-]poll                Manually check for changes rather than using a native watcher.\n                               Only valid with --watch.\n    --[no-]stop-on-error       Don't compile more files once an error is encountered.\n-i, --interactive              Run an interactive SassScript shell.\n-c, --[no-]color               Whether to use terminal colors for messages.\n    --[no-]unicode             Whether to use Unicode characters for messages.\n    --[no-]trace               Print full Dart stack traces for exceptions.\n-h, --help                     Print this usage information.\n    --version                  Print the version of Dart Sass.\n",
   "stderr": "",
   "files": {}
+ },
+ "output that nobody reads": {
+  "exit": 0,
+  "stdout": "",
+  "stderr": "",
+  "files": {}
+ },
+ "messages that nobody reads": {
+  "exit": 1,
+  "stdout": ".w {\n  width: 1px;\n}\n",
+  "stderr": "",
+  "files": {}
  }
 }

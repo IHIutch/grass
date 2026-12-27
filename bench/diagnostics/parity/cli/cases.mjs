@@ -1,6 +1,6 @@
 // What to run in the prepared folder. Each case names the flag or the situation
 // that it is about. `files` come on top of the folder, `then` are more calls in
-// the same folder.
+// the same folder. `close` is what nobody reads.
 
 const repeated = Array.from({length: 7}, (_, i) => `.r${i} { width: (${i}px / 2); }`).join('\n');
 
@@ -58,6 +58,8 @@ export const cases = [
   w('- with an output', {stdin}, '-', 'out.css'),
   w('-:output', {stdin}, '-:out.css'),
   c('output exists', 'src/a.scss', 'src/plain.css'),
+  w('output that nobody reads', {close: 'stdout'}, 'src/a.scss'),
+  w('messages that nobody reads', {close: 'stderr'}, 'other/warn.scss'),
   c('the output is a folder', 'src/a.scss', 'lib'),
   // Wrong calls.
   c('no arguments'),
