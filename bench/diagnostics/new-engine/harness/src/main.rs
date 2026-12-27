@@ -61,6 +61,7 @@ impl grass_compiler::Fs for MemFs {
 }
 
 /// What macOS has counted for this process so far.
+#[cfg(target_os = "macos")]
 fn usage() -> libc::rusage_info_v4 {
     // SAFETY: the struct is plain data that the call fills in.
     unsafe {
@@ -69,6 +70,20 @@ fn usage() -> libc::rusage_info_v4 {
         assert_eq!(libc::proc_pid_rusage(libc::getpid(), libc::RUSAGE_INFO_V4, out), 0, "no counters");
         info
     }
+}
+
+#[cfg(not(target_os = "macos"))]
+struct Usage {
+    ri_instructions: u64,
+    ri_cycles: u64,
+    ri_phys_footprint: u64,
+    ri_lifetime_max_phys_footprint: u64,
+}
+
+/// Other systems can compare results, but not count.
+#[cfg(not(target_os = "macos"))]
+fn usage() -> Usage {
+    panic!("only macOS counts instructions and memory")
 }
 
 /// How often this process touched memory that it did not have yet, and how long
@@ -84,7 +99,7 @@ fn page_faults() -> [i64; 2] {
 
 /// Ends a process that a bug makes take all memory.
 fn takes_too_much() -> bool {
-    usage().ri_phys_footprint > 6 << 30
+    cfg!(target_os = "macos") && usage().ri_phys_footprint > 6 << 30
 }
 
 fn watch_memory() {

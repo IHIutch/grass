@@ -79,7 +79,7 @@ const plain = ({root, port}, text) =>
     .replace(/[\d.]+ ?m?s\b/g, 'TIME')
     .replace(/\bt=\d+/g, 't=0')
     .replace(/(?<=hmr update ).*/g, names => names.split(', ').sort().join(', '))
-    .replace(/(\n|\\n|") *at [^\n]*?(?:node_modules[\\/]+sass|node:async_hooks)[^\n]*?:\d+:\d+\)?(?=\n|\\n|"|$)/g, '$1')
+    .replace(/(?:\n|\\n|(?<=")) *at [^\n]*?(?:(?:node_modules[\\/]+sass|node:async_hooks)[^\n]*?:\d+:\d+|wasm:[^\n]*?:0x[\da-f]+|new Promise \(<anonymous>)\)?(?=\n|\\n|"|$)/g, '')
     .replace(/(\\n)+(?=")/g, '');
 const messages = (project, text) =>
   [...new Set(plain(project, text).split(/\n(?=TIME )/).map(part => part.trim()))].filter(Boolean).sort().join('\n\n');
