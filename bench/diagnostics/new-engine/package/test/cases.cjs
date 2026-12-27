@@ -211,7 +211,7 @@ module.exports = directory => {
     for (const source of sources.map(url => (url.startsWith('@') ? url : `@use "${url}" as q`))) {
       add(`package ${name} ${source}`, sass => {
         const logger = sass.Logger.silent;
-        const importers = [new sass.NodePackageImporter(root)];
+        const importers = [new sass.NodePackageImporter(path.normalize(root))];
         const run = (more = {}) => sass.compileString(source, {importers, logger, ...more});
         return run(files);
       });

@@ -16,7 +16,11 @@ const packages = [path.resolve(process.argv[2]), ours].map(directory => require(
 const known = JSON.parse(fs.readFileSync(new URL('known.json', import.meta.url), 'utf8'));
 
 const directory = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'same-'));
-process.on('exit', () => fs.rmSync(directory, {recursive: true}));
+process.on('exit', () => {
+  // Windows keeps the directory that a program is in.
+  process.chdir('/');
+  fs.rmSync(directory, {recursive: true});
+});
 for (const [file, text] of Object.entries(cases.files)) {
   fs.mkdirSync(path.dirname(path.join(directory, file)), {recursive: true});
   fs.writeFileSync(path.join(directory, file), text);

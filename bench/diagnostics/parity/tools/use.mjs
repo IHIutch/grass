@@ -73,13 +73,13 @@ const plain = ({root, port}, text) =>
   [root.replaceAll('\\', '\\\\\\\\'), root.replaceAll('\\', '\\\\'), root, root.replaceAll('\\', '/')]
     .reduce((text, name) => text.replaceAll(name, 'ROOT'), text)
     // A slow computer makes Vite say what took how long.
-    .replace(/^\[PLUGIN_TIMINGS\].*\n(?:[ \t]+.*\n?)*/gm, '')
+    .replace(/^\[PLUGIN_TIMINGS\][^]*#bundlertimings\s*/m, '')
     .replaceAll(`:${port}`, ':PORT')
     .replace(/\d+:\d+:\d+ [AP]M/g, 'TIME')
     .replace(/[\d.]+ ?m?s\b/g, 'TIME')
     .replace(/\bt=\d+/g, 't=0')
     .replace(/(?<=hmr update ).*/g, names => names.split(', ').sort().join(', '))
-    .replace(/(\n|\\n|") *at [^\n]*?(?:node_modules\/sass|node:async_hooks)[^\n]*?:\d+:\d+\)?(?=\n|\\n|"|$)/g, '$1')
+    .replace(/(\n|\\n|") *at [^\n]*?(?:node_modules[\\/]+sass|node:async_hooks)[^\n]*?:\d+:\d+\)?(?=\n|\\n|"|$)/g, '$1')
     .replace(/(\\n)+(?=")/g, '');
 const messages = (project, text) =>
   [...new Set(plain(project, text).split(/\n(?=TIME )/).map(part => part.trim()))].filter(Boolean).sort().join('\n\n');

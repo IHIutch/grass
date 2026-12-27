@@ -99,7 +99,7 @@ async function runAll(names) {
     console.log(`${code === 0 ? 'ok   ' : 'FAILS'} ${name}, ${seconds} s: ${last}`);
     if (code === 0) continue;
     process.exitCode = 1;
-    console.log(printed.trim().slice(-8000).replace(/^/gm, '    '));
+    console.log(printed.trim().slice(-30_000).replace(/^/gm, '    '));
   }
 }
 // Those with Vite take as long as all others together.
