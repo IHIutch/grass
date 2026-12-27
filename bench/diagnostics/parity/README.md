@@ -6,7 +6,7 @@ sass-spec. What had to be tried was tried in a scratch copy with a patch.
 
 **Since plan 020 the engine has what this asks of it**, except for the valid Sass that it refuses, and since plan 021
 [the npm package](../new-engine/package) does needs 1, 2, 4 to 10, 14 and 15, and since plan 022 also
-12 and 13. The patch and the scratch package are gone. The text and the tables below still say what was measured with
+12 and 13, and since plan 025 also 11, [the command `sass`](../new-engine/package#the-command-sass). The patch and the scratch package are gone. The text and the tables below still say what was measured with
 them, and what was missing then. The last scratch package is in commit `92dffa71`.
 
 **The design of the engine can stay.** Vite 8.4.6 and webpack 5 with sass-loader 17.2.0 already build and serve
@@ -254,6 +254,7 @@ command; those that time something or build take the lock that other checks use.
 ../new-engine/package/build.sh                    # the npm package, which is PACKAGE_DIR; needs `rustup`
 node js-api/run.mjs PACKAGE_DIR [--failures]      # the score of any package with the API of `sass`
 node cli/run.mjs PROGRAM [ARGUMENT...]            # the situations of the command line, for any program
+lockf -k /tmp/grass-heavy.lock node cli/times.mjs [PROGRAM...] # Bootstrap to a file, and an edit with `--watch`
 node tools/record.mjs && node tools/summarize.mjs # what Vite and webpack call
 dart-sass-2/run.sh                                # sass-spec of 2.3.0 on the engine
 node dart-sass-2/npm.mjs                          # downloads, and which versions the tools accept

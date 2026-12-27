@@ -1,7 +1,7 @@
 # The npm package around the engine
 
-What someone gets who writes `"sass": "file:sass-1.109.0.tgz"` in their `package.json`: the JavaScript API of Dart Sass
-1.109.0 with this engine: native in Node.js, and in WebAssembly in browsers and Cloudflare Workers. A research package,
+What someone gets who writes `"sass": "file:sass-1.109.0.tgz"` in their `package.json`: the JavaScript API and the command
+`sass` of Dart Sass 1.109.0 with this engine: native in Node.js, and in WebAssembly in browsers and Cloudflare Workers. A research package,
 with the native part for one system at a time. It is not published.
 
 Vite uses `sass-embedded` instead of this package, without saying so, if any package brings it into `node_modules`.
@@ -27,6 +27,34 @@ Vite uses `sass-embedded` instead of this package, without saying so, if any pac
 | [types](types) | The types of `sass`, without what is missing here |
 
 What is missing throws an error that names it: `new SassFunction()`, and the old API with `render`, `renderSync` and `types`.
+
+## The command `sass`
+
+`npx sass`, or `sass` in a script of `package.json`, takes the same flags as that of the package `sass`, prints the same and
+writes the same files: [163 of 163 situations](../../parity/README.md#the-command-line), which cover all 50 flags. [sass.js](sass.js) starts it, and
+[lib/command](lib/command) has the rest. Medians on the same computer, with the start of Node.js:
+
+| | This package | `sass` | `sass-embedded` |
+|---|---:|---:|---:|
+| `sass --version` | 25 ms | 127 ms | 49 ms |
+| Bootstrap to a file, with a source map | 45 ms | 619 ms | 218 ms |
+| An edit with `--watch`, from writing the file until the CSS is written | 43 ms | 330 ms | 224 ms |
+
+- **Entries compile at the same time**, and what they print comes in their order.
+- **`--watch` waits 25 ms after an edit**, in case more files follow. It has a compiler for all entries, so an edit only costs a rebuild.
+- **`--watch` uses [chokidar](https://github.com/paulmillr/chokidar)**, which is loaded only then. `sass` uses `@parcel/watcher`
+  instead if npm installed that, and then doesn't see edits of files behind symbolic links.
+- **A file with an old date counts as an edit** if it is moved to where a stylesheet looks for it. `sass` compares dates and
+  leaves the old CSS.
+- **`--update` compiles to learn which files an entry loads**, and drops the CSS if none is newer.
+
+What is not the same as with `sass`:
+
+- `--trace` is accepted, but adds nothing to an error.
+- With `--indented` and a file that ends in `.scss`, the warnings `fs-importer-cwd` are missing. With `--stdin` one can come twice.
+- An error about a loaded file that isn't UTF-8 shows the place that loads it, not the place in the file.
+- After an error, `--update` only knows the files up to that error. If a later one changes, it doesn't print the same error again.
+- `--interactive` prints the prompt after a result instead of before, and words a few errors in another way.
 
 ## In browsers and Cloudflare Workers
 
@@ -135,6 +163,8 @@ node test/same.mjs DIRECTORY_OF_SASS ./test/wasm.cjs # the same in WebAssembly, 
 node test/memory.mjs DIRECTORY_OF_SASS CORPUS # three projects and 66 cases without files, in WebAssembly in Node.js
 tsc --noEmit --strict --module nodenext --target esnext --typeRoots none test/types.mts
 node ../../parity/js-api/run.mjs "$PWD"       # the tests of the API in sass-spec
+node ../../parity/cli/run.mjs ./sass.js       # the 163 situations of the command, 35 s
+node ../../parity/cli/times.mjs ./sass.js     # times of the command; without a program, of `sass` and `sass-embedded`
 npm pack --pack-destination /tmp && node ../../parity/tools/use.mjs sass /tmp/sass-1.109.0.tgz # Vite, installed
 node ../../parity/tools/use.mjs --functions sass /tmp/sass-1.109.0.tgz # the same with functions and pkg:
 node test/places/run.mjs TOOLS CORPUS /tmp/sass-1.109.0.tgz # in browsers, a Worker and Node.js; --times for times
