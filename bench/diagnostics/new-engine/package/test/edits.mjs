@@ -1,6 +1,6 @@
 // Edits files on disk and compiles after each edit, with compilers that stay and
 // with Dart Sass, which has to give the same:
-//   node test/edits.mjs DIRECTORY_OF_SASS
+//   node test/edits.mjs DIRECTORY_OF_SASS [PACKAGE]
 import {subscribe} from 'node:diagnostics_channel';
 import fs from 'node:fs';
 import {createRequire} from 'node:module';
@@ -11,7 +11,7 @@ import {isDeepStrictEqual} from 'node:util';
 
 const require = createRequire(import.meta.url);
 const sass = require(path.resolve(process.argv[2]));
-const ours = require('../index.cjs');
+const ours = require(path.resolve(process.argv[3] ?? path.join(import.meta.dirname, '..')));
 const directory = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'edits-'));
 process.on('exit', () => fs.rmSync(directory, {recursive: true}));
 process.chdir(directory);

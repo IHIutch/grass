@@ -1,10 +1,11 @@
 // Runs a program like `sass` in a prepared folder, and compares its exit code,
 // what it prints and the files it writes with what Dart Sass 1.109.0 does.
 //
-// usage: node run.mjs [--save] [--only TEXT] [--csv FILE] PROGRAM [ARGUMENT...]
+// usage: node run.mjs [--save] [--expected FILE] [--only TEXT] [--csv FILE] PROGRAM [ARGUMENT...]
 //
-// --save stores the results as the expected ones.
-import {spawn} from 'node:child_process';
+// --save stores the results as the expected ones. Those in expected.json are from
+// macOS. On Windows many paths look different, so there `sass` has to make others.
+import {spawn, spawnSync} from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -16,14 +17,16 @@ const flag = (name, takes) => {
   const at = args.indexOf(name);
   return at < 0 ? undefined : args.splice(at, takes ? 2 : 1)[takes ? 1 : 0];
 };
-const [save, only, csv] = [flag('--save'), flag('--only', true), flag('--csv', true)];
+const [save, only, csv, other] = [flag('--save'), flag('--only', true), flag('--csv', true), flag('--expected', true)];
 const program = args.map(arg => (fs.existsSync(arg) ? path.resolve(arg) : arg));
-const expectedFile = path.join(path.dirname(fileURLToPath(import.meta.url)), 'expected.json');
+const expectedFile = other ?? path.join(path.dirname(fileURLToPath(import.meta.url)), 'expected.json');
+const isWindows = process.platform === 'win32';
 const expected = fs.existsSync(expectedFile) ? JSON.parse(fs.readFileSync(expectedFile, 'utf8')) : {};
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const children = new Set();
 // The whole group, because a program may only start another one.
 const kill = child => {
+  if (isWindows) return spawnSync('taskkill', ['/pid', String(child.pid), '/t', '/f'], {stdio: 'ignore'});
   try {
     process.kill(-child.pid, 'SIGKILL');
   } catch {
@@ -57,9 +60,10 @@ const inFolder = async work => {
 
 /** Without what differs in each run: the folder and the time. */
 const clean = (dir, text) =>
-  text
-    .replaceAll(dir, 'DIR')
-    .replaceAll(encodeURIComponent(dir), 'DIR')
+  // On Windows a path also comes in JSON and with other slashes.
+  [JSON.stringify(dir).slice(1, -1), dir, dir.replaceAll(path.sep, '/')]
+    .flatMap(name => [name, encodeURI(name), encodeURIComponent(name)])
+    .reduce((text, name) => text.replaceAll(name, 'DIR'), text)
     .replace(/^\[\d{4}-\d\d-\d\d \d\d:\d\d(:\d\d)?\] /gm, '[TIME] ');
 
 const list = dir =>
@@ -86,7 +90,7 @@ const start = (dir, args, env = {}) => {
   const child = spawn(program[0], [...program.slice(1), ...args.map(arg => arg.replace('DIR', dir))], {
     cwd: dir,
     env: {...process.env, ...env},
-    detached: true,
+    detached: !isWindows,
   });
   children.add(child);
   const it = {child, stdout: '', stderr: ''};

@@ -33,7 +33,7 @@ fs.mkdirSync(suite);
 for (const name of ['js-api-spec', 'tsconfig.json', 'package.json']) {
   fs.cpSync(path.join(pinned, name), path.join(suite, name), {recursive: true});
 }
-fs.symlinkSync(path.join(pinned, 'node_modules'), path.join(suite, 'node_modules'));
+fs.symlinkSync(path.join(pinned, 'node_modules'), path.join(suite, 'node_modules'), 'junction');
 
 // As in js-api-spec.ts, "sass" is a package that hands on the exports of the
 // given one. Here it also notes which were used, and the options.
@@ -53,16 +53,19 @@ for (const key of Object.keys(real)) {
 
 const files = fs
   .readdirSync(path.join(suite, 'js-api-spec'), {recursive: true})
+  .map(name => name.replaceAll(path.sep, '/'))
   .filter(name => name.endsWith('.test.ts') && !name.startsWith('node_modules') && name.includes(only ?? ''))
   .sort();
 const results = new Map();
 const queue = [...files];
+// Node.js 20 can't strip types and doesn't know this.
+const plain = process.features.typescript ? ['--no-experimental-strip-types'] : [];
 const runNext = async () => {
   for (let file; (file = queue.shift()); ) {
     const out = path.join(dir, file.replaceAll('/', '~') + '.jsonl');
     const child = spawn(
       process.execPath,
-      [...process.execArgv, '--no-experimental-strip-types', path.join(here, 'worker.cjs'), suite, sass, file, out],
+      [...process.execArgv, ...plain, path.join(here, 'worker.cjs'), suite, sass, file, out],
       {stdio: ['ignore', 'pipe', 'pipe']},
     );
     let printed = '';

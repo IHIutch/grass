@@ -41,7 +41,9 @@ async function install(name, port) {
   }
   write(root, files);
   fs.writeFileSync(file, JSON.stringify({...all, devDependencies: {[key]: value}}, null, 2));
-  await promisify(execFile)('npm', ['install', '--prefer-offline', '--no-audit', '--no-fund', '--silent'], {cwd: root});
+  // On Windows `npm` is a script, which needs a shell.
+  const npm = ['install', '--prefer-offline', '--no-audit', '--no-fund', '--silent'];
+  await promisify(execFile)('npm', npm, {cwd: root, shell: process.platform === 'win32'});
   return {root, port};
 }
 
@@ -67,8 +69,11 @@ function run({root}, ...args) {
  * where that calls the functions.
  */
 const plain = ({root, port}, text) =>
-  text
-    .replaceAll(root, 'ROOT')
+  // On Windows a path also comes in JSON, once or twice, and with other slashes.
+  [root.replaceAll('\\', '\\\\\\\\'), root.replaceAll('\\', '\\\\'), root, root.replaceAll('\\', '/')]
+    .reduce((text, name) => text.replaceAll(name, 'ROOT'), text)
+    // A slow computer makes Vite say what took how long.
+    .replace(/^\[PLUGIN_TIMINGS\].*\n(?:[ \t]+.*\n?)*/gm, '')
     .replaceAll(`:${port}`, ':PORT')
     .replace(/\d+:\d+:\d+ [AP]M/g, 'TIME')
     .replace(/[\d.]+ ?m?s\b/g, 'TIME')
