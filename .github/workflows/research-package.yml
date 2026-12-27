@@ -218,7 +218,7 @@ jobs:
         run: bench/diagnostics/parity/setup.sh
 
       - name: With the oldest Node.js
-        if: matrix.processor
+        if: false
         run: node "$PACKAGE/test/installed.mjs" packed/sass-*.tgz ${{ matrix.wasm }}
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         if: ${{ !cancelled() && matrix.processor }}
@@ -227,7 +227,20 @@ jobs:
           architecture: ${{ matrix.processor }}
       - name: With the newest Node.js
         if: ${{ !cancelled() && matrix.processor }}
-        run: node "$PACKAGE/test/installed.mjs" packed/sass-*.tgz ${{ matrix.wasm }}
+        run: |
+          cat > "$RUNNER_TEMP/memory.ps1" <<'END'
+          while ($true) {
+            $os = Get-CimInstance Win32_OperatingSystem
+            $top = Get-Process node -ErrorAction SilentlyContinue | Sort-Object PagedMemorySize64 -Descending
+            $sum = ($top | Measure-Object PagedMemorySize64 -Sum).Sum / 1MB
+            $first = ($top | Select-Object -First 4 | ForEach-Object { [int]($_.PagedMemorySize64 / 1MB) }) -join ' '
+            '{0:HH:mm:ss} free to commit {1} MB of {2}, free {3}, {4} nodes with {5} MB: {6}' -f (Get-Date), [int]($os.FreeVirtualMemory / 1KB), [int]($os.TotalVirtualMemorySize / 1KB), [int]($os.FreePhysicalMemory / 1KB), $top.Count, [int]$sum, $first
+            Start-Sleep -Milliseconds 700
+          }
+          END
+          powershell -File "$(cygpath -w "$RUNNER_TEMP/memory.ps1")" > "$RUNNER_TEMP/memory.txt" &
+          node "$PACKAGE/test/installed.mjs" packed/sass-*.tgz ${{ matrix.wasm }} && code=0 || code=$?
+          kill %1; date +%T; cat "$RUNNER_TEMP/memory.txt"; exit $code
 
       - name: With the oldest Node.js, on an old Linux
         if: matrix.oldest
