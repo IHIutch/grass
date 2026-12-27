@@ -32,7 +32,7 @@ What is missing throws an error that names it: `new SassFunction()`, and the old
 
 ## Systems
 
-One package has all: seven addons of 2.3 to 2.6 MB and the WebAssembly. It has 9.4 MB to download and 19 MB unpacked, where `sass` has 5.9 MB unpacked.
+One package has all: seven addons of 2.3 to 2.9 MB and the WebAssembly. It has 9.4 MB to download and 19 MB unpacked, where `sass` has 5.9 MB unpacked.
 
 | | Processor | What it needs |
 |---|---|---|
