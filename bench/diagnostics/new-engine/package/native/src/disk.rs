@@ -33,11 +33,13 @@ fn names(directory: &Path) -> Option<Names> {
 
 /// How the file system writes a name, if there is only one that is the same but
 /// for upper and lower case. Windows also has short names, such as `PROGRA~1`.
-fn real_name(names: &Option<Names>, directory: &Path, name: &str) -> String {
+/// None if it isn't there.
+fn real_name(names: &Option<Names>, directory: &Path, name: &str) -> Option<String> {
     match names.as_ref().and_then(|names| names.get(&name.to_ascii_lowercase())).map(Vec::as_slice) {
-        Some([one]) => one.name.clone(),
-        None if name.contains('~') => system::long_name(&directory.join(name)).unwrap_or_else(|| name.to_owned()),
-        _ => name.to_owned(),
+        Some([one]) => Some(one.name.clone()),
+        Some(_) => Some(name.to_owned()),
+        None if name.contains('~') => system::long_name(&directory.join(name)),
+        None => None,
     }
 }
 
@@ -54,7 +56,7 @@ fn real_directory(path: &Path) -> PathBuf {
         return real.clone();
     }
     let parent = real_directory(parent);
-    let real = parent.join(real_name(&names(&parent), &parent, name));
+    let real = parent.join(real_name(&names(&parent), &parent, name).as_deref().unwrap_or(name));
     known().get_or_insert_default().insert(path.to_owned(), real.clone());
     real
 }
@@ -136,7 +138,8 @@ impl Disk {
     }
 
     /// The path that Dart Sass gives a file: absolute, with its real name on
-    /// systems that don't tell apart upper and lower case, but through links.
+    /// systems that don't tell apart upper and lower case, but through links. One
+    /// that doesn't exist stays as it is.
     pub fn canonical(&self, path: &Path) -> PathBuf {
         let path = absolute(path);
         if !system::is_blind() {
@@ -146,8 +149,11 @@ impl Disk {
             return path;
         };
         let directory = real_directory(directory);
-        let name = self.with_names(&directory, |names| real_name(names, &directory, name));
-        directory.join(name)
+        match self.with_names(&directory, |names| real_name(names, &directory, name)) {
+            Some(name) => directory.join(name),
+            None if system::is_file(&path) => directory.join(name),
+            None => with_large_drive(&path),
+        }
     }
 
     /// The file that a path means, which may lack an ending and a `_`.
@@ -194,6 +200,15 @@ impl Disk {
             return Err(format!("It's not clear which file to import. Found:{all}"));
         }
         Ok(found.pop())
+    }
+}
+
+/// `C:\a` for `c:\a`, and in WebAssembly `/C:/a` for `/c:/a`.
+fn with_large_drive(path: &Path) -> PathBuf {
+    let text = path.to_string_lossy();
+    match text.find(':') {
+        Some(at) if at < 3 && system::is_windows() => (text[..at].to_ascii_uppercase() + &text[at..]).into(),
+        _ => path.to_owned(),
     }
 }
 

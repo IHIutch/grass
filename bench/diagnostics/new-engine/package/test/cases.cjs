@@ -79,6 +79,7 @@ module.exports = directory => {
   for (const path of ['nope.scss', 'a.scss', 'A.scss', 'bad.scss', 'use-bad.scss', 'char.scss', '_hidden.scss', 'crlf.scss']) file(path);
   for (const path of ['two/../a.scss', 'two/../nope.scss', 'nope.scss']) file(`${directory}/${path}`);
   file('../nope.scss');
+  file('TWO/nope.scss');
   for (const path of ['parts/_lines.sass', 'parts/only.css', 'sp ace/_f é.scss']) file(path, {sourceMap: true});
   file('a.scss', {sourceMap: true, sourceMapIncludeSources: true});
   text('@use "nope"', here);
