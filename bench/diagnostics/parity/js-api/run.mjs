@@ -26,9 +26,12 @@ const pinned = fs.realpathSync(path.join(work, 'sass-spec'));
 const definitions = path.join(work, 'sass');
 
 // A copy of the suite, so that several packages can run at the same time.
-const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'js-api-')));
+// In Windows a path is only long enough for all if it starts with a short one, and
+// the temporary folder can have another name than Sass gives it.
+const place = process.platform === 'win32' ? path.join(work, 'js-') : path.join(os.tmpdir(), 'js-api-');
+const dir = fs.realpathSync(fs.mkdtempSync(place));
 process.on('exit', () => fs.rmSync(dir, {recursive: true, force: true}));
-const suite = path.join(dir, 'suite');
+const suite = path.join(dir, 's');
 fs.mkdirSync(suite);
 for (const name of ['js-api-spec', 'tsconfig.json', 'package.json']) {
   fs.cpSync(path.join(pinned, name), path.join(suite, name), {recursive: true});

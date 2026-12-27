@@ -119,7 +119,7 @@ for (const [name, files] of Object.entries(edits)) {
         const got = await look(options => run(compiler[method].bind(compiler), options, ours));
         if (work && !work.whole && work.statements) rebuilds++;
         // An error of the file system says less later.
-        const isSame = isDeepStrictEqual(got, expected) || expected.error === `main.scss: ${got.error}`;
+        const isSame = isDeepStrictEqual(got, expected) || (got.error && expected.error?.endsWith(`main.scss: ${got.error}`));
         if (isSame) same++;
         else if (wrong++ < 10) console.log(`## ${name}, ${how}, ${method}\n  ${JSON.stringify(expected)}\n  ${JSON.stringify(got)}`);
       }

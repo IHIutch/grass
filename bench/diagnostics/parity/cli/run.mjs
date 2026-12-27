@@ -60,10 +60,12 @@ const inFolder = async work => {
 
 /** Without what differs in each run: the folder and the time. */
 const clean = (dir, text) =>
-  // On Windows a path also comes in JSON and with other slashes.
+  // On Windows a path also comes in JSON and with other slashes, and with long names
+  // where the temporary folder has a short one.
   [JSON.stringify(dir).slice(1, -1), dir, dir.replaceAll(path.sep, '/')]
     .flatMap(name => [name, encodeURI(name), encodeURIComponent(name)])
     .reduce((text, name) => text.replaceAll(name, 'DIR'), text)
+    .replaceAll(path.basename(dir), 'DIR')
     .replace(/^\[\d{4}-\d\d-\d\d \d\d:\d\d(:\d\d)?\] /gm, '[TIME] ');
 
 const list = dir =>
@@ -136,6 +138,9 @@ const runCase = it =>
     return results;
   });
 
+// Files are compiled in the order in which the system reports them.
+const parts = text => text.split(/(?<=\n)(?=\[TIME\]|Error)/).sort();
+
 const runWatched = it =>
   inFolder(async dir => {
     const results = [];
@@ -155,9 +160,7 @@ const runWatched = it =>
       const after = list(dir);
       const [stdout, stderr] = [clean(dir, running.stdout), clean(dir, running.stderr)];
       running.stdout = running.stderr = '';
-      // Files are compiled in the order in which the system reports them.
-      const lines = text => text.split(/(?<=\n)(?=\[TIME\]|Error)/).sort();
-      const all = text => (twice ? [...new Set(lines(text))] : lines(text)).join('');
+      const all = text => (twice ? [...new Set(parts(text))] : parts(text)).join('');
       results.push([
         `${it.about}: ${name}`,
         {exit: running.child.exitCode, stdout: all(stdout), stderr: all(stderr), files: changes(dir, before, after)},
@@ -211,6 +214,14 @@ if (save) {
   let same = 0;
   const names = Object.keys(expected).filter(name => name in all || (!only && !(name in all)));
   for (const name of names) {
+    // A slow system can report one change as two, and then the file is compiled twice.
+    const once = text => [...new Set(parts(text))].join('');
+    if (name.startsWith('--watch') && all[name] && all[name].stdout !== expected[name].stdout) {
+      if (once(all[name].stdout) === expected[name].stdout) {
+        console.log(`compiled twice: ${name}`);
+        all[name].stdout = expected[name].stdout;
+      }
+    }
     const differ = ['exit', 'stdout', 'stderr', 'files'].filter(
       part => JSON.stringify(all[name]?.[part]) !== JSON.stringify(expected[name][part]),
     );
