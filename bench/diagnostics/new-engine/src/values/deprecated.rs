@@ -20,6 +20,7 @@ pub enum Deprecation {
     DuplicateVarFlags,
     Elseif,
     FeatureExists,
+    FsImporterCwd,
     FunctionUnits,
     GlobalBuiltin,
     IfFunction,
@@ -36,7 +37,7 @@ pub enum Deprecation {
 
 impl Deprecation {
     /// In the order from above.
-    pub const NAMES: [&str; 22] = [
+    pub const NAMES: [&str; 23] = [
         "abs-percent",
         "adjacent-compounds",
         "bogus-combinators",
@@ -47,6 +48,7 @@ impl Deprecation {
         "duplicate-var-flags",
         "elseif",
         "feature-exists",
+        "fs-importer-cwd",
         "function-units",
         "global-builtin",
         "if-function",

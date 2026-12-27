@@ -296,6 +296,12 @@ impl<'a> Files<'a> {
         self.hosted.get(&path).map(|h| h.importer)
     }
 
+    /// Whether it is deprecated that the file `from` found this one.
+    pub fn is_from_working_directory(&self, v: &Values, from: u32, path: u32) -> bool {
+        let importer = self.importer_of(path).filter(|_| v.text(from).is_empty());
+        importer.is_some_and(|importer| self.host.importers[importer].is_working_directory())
+    }
+
     /// Asks an importer of the host for the module that `url` names in `file`,
     /// and loads it.
     fn ask(&mut self, v: &mut Values<'a>, importer: usize, url: &str, import: bool, file: &str) -> R<Option<u32>> {

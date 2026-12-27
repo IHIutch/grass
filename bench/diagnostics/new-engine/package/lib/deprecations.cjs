@@ -129,4 +129,4 @@ function readDeprecations(options, warn) {
   return {fatal: [...fatal], silence: [...silence]};
 }
 
-module.exports = {Version, deprecations, readDeprecations};
+module.exports = {Version, deprecations, select, readDeprecations};

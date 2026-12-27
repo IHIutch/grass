@@ -404,6 +404,7 @@ impl<'a> Engine<'a> {
     fn resolve(&mut self, from: u32, url: u32, import: bool) -> R<(u32, bool)> {
         let found = self.files.find(&mut self.v, from, url, import);
         let (path, quiet) = found.map_err(|e| self.at_load(e))?;
+        self.warn_about_directory(from, path)?;
         let by = self.run.frames[self.run.frames.len() - 1].at;
         Ok((path, quiet || self.said.quiet_deps && self.files.sources.is_quiet(by.0)))
     }
@@ -419,6 +420,7 @@ impl<'a> Engine<'a> {
         if let Some(e) = failed {
             return Err(self.at_load(e));
         }
+        self.warn_about_directory(self.run.file, path)?;
         let notices = std::mem::take(&mut self.ast.inlines[id as usize].notices);
         let said = self.say_notices(&notices);
         if self.watch.is_some() {

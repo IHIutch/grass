@@ -98,11 +98,13 @@ pub fn describe(e: &std::io::Error) -> String {
     text.chars().take(1).flat_map(char::to_lowercase).chain(text.chars().skip(1)).collect()
 }
 
+pub const NOT_TEXT: &str = "Invalid UTF-8.";
+
 /// The text of a file. Dart Sass takes the character for what is not UTF-8 as a
 /// sign of it.
 pub fn read(path: &Path) -> Result<String, String> {
     let text = std::fs::read(path).map_err(|e| describe(&e))?;
-    String::from_utf8(text).ok().filter(|text| !text.contains('\u{fffd}')).ok_or_else(|| "Invalid UTF-8.".to_owned())
+    String::from_utf8(text).ok().filter(|text| !text.contains('\u{fffd}')).ok_or_else(|| NOT_TEXT.to_owned())
 }
 
 type Found = Result<Option<PathBuf>, String>;

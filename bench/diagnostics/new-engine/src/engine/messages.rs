@@ -194,6 +194,19 @@ impl Engine<'_> {
         std::mem::take(&mut self.said.texts)
     }
 
+    /// Warns if the last load found its file only in the working directory.
+    pub(super) fn warn_about_directory(&mut self, from: u32, path: u32) -> R<()> {
+        if !self.files.is_from_working_directory(&self.v, from, path) {
+            return Ok(());
+        }
+        let at = self.run.frames[self.run.frames.len() - 1].at;
+        self.say(Some(Deprecation::FsImporterCwd), Marks::at(at), 0, |_| {
+            "Using the current working directory as an implicit load path is deprecated. Either add it as an \
+             explicit load path or importer, or load this stylesheet from a different URL."
+                .to_owned()
+        })
+    }
+
     /// Notes the message `v` of the `@warn` at `at`.
     pub(super) fn warn(&mut self, v: V, at: Span) {
         let mut text = String::new();

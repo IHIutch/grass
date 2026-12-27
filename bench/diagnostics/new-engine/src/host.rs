@@ -39,6 +39,12 @@ pub trait Importer {
     fn is_non_canonical(&self, _scheme: &str) -> bool {
         false
     }
+
+    /// Whether it finds what an entry without a URL loads only because it looks
+    /// in the working directory, which is deprecated.
+    fn is_working_directory(&self) -> bool {
+        false
+    }
 }
 
 /// The source of a module.

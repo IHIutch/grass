@@ -5,7 +5,8 @@
   "description": "The JavaScript API of Dart Sass on another compiler. A research package that is not published.",
   "license": "MIT",
   "engines": {"node": ">=20.19.0"},
-  "dependencies": {"colorjs.io": "^0.7.0", "immutable": "^5.1.5"},
+  "bin": {"sass": "sass.js"},
+  "dependencies": {"chokidar": "^5.0.0", "colorjs.io": "^0.7.0", "immutable": "^5.1.5"},
   "main": "index.cjs",
   "types": "types/index.d.ts",
   "exports": {
@@ -19,5 +20,5 @@
       "default": "./browser.mjs"
     }
   },
-  "files": ["*.cjs", "*.mjs", "lib", "types", "engine.node", "engine.wasm"]
+  "files": ["*.cjs", "*.mjs", "sass.js", "lib", "types", "engine.node", "engine.wasm"]
 }

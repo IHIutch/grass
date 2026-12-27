@@ -60,7 +60,8 @@ pub struct Settings {
 /// How to find modules.
 #[derive(Clone)]
 pub struct Way {
-    /// `importer`, `finder`, `disk` or `nothing`.
+    /// `importer`, `finder`, `disk`, `nothing`, or `here` for the disk from the
+    /// working directory on, which is deprecated.
     pub kind: String,
     /// The schemes that an importer never returns.
     pub schemes: Vec<String>,
@@ -117,6 +118,10 @@ pub struct Done {
     pub loaded: Vec<String>,
     pub said: Vec<Said>,
     pub error: Option<Said>,
+    /// The text of the error without color, and that in ASCII.
+    pub plain: Option<Vec<String>>,
+    /// The paths where a file was looked for in vain.
+    pub missed: Vec<String>,
     /// The file that could not be read, and why.
     pub unread: Option<Vec<String>>,
     /// What else is wrong if it is not the stylesheet.
@@ -185,6 +190,8 @@ struct Shared {
     /// The texts of files by what the source map calls them, if it holds them.
     texts: Option<RefCell<HashMap<String, String>>>,
     size: Cell<usize>,
+    /// The URLs of files that were loaded from the disk, and the paths where none was.
+    seen: RefCell<(Vec<String>, Vec<String>)>,
     /// What the stack of a message calls a file if a stylesheet loaded it by a URL
     /// with another scheme, such as `pkg:`, and the length of the path there.
     names: RefCell<HashMap<String, (usize, String)>>,
@@ -230,8 +237,11 @@ impl Remote<'_> {
     }
 
     fn on_disk(&self, path: &Path, context: &Context) -> Answered<Option<String>> {
-        let found = self.shared.disk.find(path, context.from_import)?;
-        Ok(found.map(|path| disk::url_of(&path)))
+        let found = self.shared.disk.find(path, context.from_import);
+        if !matches!(found, Ok(Some(_))) {
+            self.shared.seen.borrow_mut().1.push(path.to_string_lossy().into_owned());
+        }
+        Ok(found?.map(|path| disk::url_of(&path)))
     }
 }
 
@@ -278,12 +288,12 @@ impl Remote<'_> {
                 self.find(&url, context)
             }
             ("importer", _) => Ok(self.ask("canonicalize", url, Some(context))?.found),
-            ("finder" | "disk", Some("file")) => self.on_disk(&disk::path_of(url), context),
+            ("finder" | "disk" | "here", Some("file")) => self.on_disk(&disk::path_of(url), context),
             ("finder", _) => match self.ask("findFileUrl", url, Some(context))? {
                 Answer { found: Some(found), exact: false, .. } => self.on_disk(&disk::path_of(&found), context),
                 Answer { found, .. } => Ok(found),
             },
-            ("disk", None) => match &self.way.directory {
+            ("disk" | "here", None) => match &self.way.directory {
                 Some(directory) => self.on_disk(&Path::new(directory).join(disk::path_of(url)), context),
                 None => Ok(None),
             },
@@ -310,6 +320,7 @@ impl Importer for Remote<'_> {
             Loaded { text, syntax: answer.syntax, source_map_url: answer.source_map_url }
         } else {
             let path = disk::path_of(url);
+            self.shared.seen.borrow_mut().0.push(url.to_owned());
             Loaded { text: disk::read(&path)?, syntax: syntax_of(&path), source_map_url: own }
         };
         self.shared.size.set(self.shared.size.get() + loaded.text.len());
@@ -324,6 +335,10 @@ impl Importer for Remote<'_> {
             "finder" => scheme != "file",
             _ => self.way.schemes.iter().any(|s| s == scheme),
         }
+    }
+
+    fn is_working_directory(&self) -> bool {
+        self.way.kind == "here"
     }
 }
 
@@ -411,13 +426,35 @@ fn done(result: Result<Output, Failure>, work: Work, settings: &Settings, shared
             Done { failed: Some(failed), said: all(messages), ..Done::default() }
         }
         Err(Failure { error, messages }) => {
-            Done { error: Some(said(error, shared, style, true)), said: all(messages), ..Done::default() }
+            let plain = |ascii| said(error.clone(), shared, &Style { color: false, ascii, ..style.clone() }, true).text;
+            let plain = Some(vec![plain(style.ascii), plain(true)]);
+            // Those of the entry and of all files on disk that it got to.
+            let loaded = Some(settings.url.clone()).filter(|url| !url.is_empty());
+            let loaded = loaded.into_iter().chain(shared.seen.borrow().0.iter().cloned()).collect();
+            let error = Some(said(error, shared, style, true));
+            Done { error, plain, loaded, said: all(messages), ..Done::default() }
         }
     };
     done.size = (shared.size.get() + done.css.as_ref().map_or(0, String::len)) as u32;
+    done.missed = shared.seen.borrow().1.clone();
     done.whole = work.whole.map(str::to_owned);
     [done.statements, done.ran] = [work.statements as u32, work.ran as u32];
     done
+}
+
+/// What Dart Sass says about an entry that is not UTF-8.
+fn not_text(path: &Path) -> Message {
+    let text = std::fs::read(path).map_or_else(|_| String::new(), |text| String::from_utf8_lossy(&text).into_owned());
+    let before = &text[..text.find('\u{fffd}').unwrap_or(0)];
+    let line = before.rfind('\n').map_or(0, |end| end + 1);
+    let width = |text: &str| text.encode_utf16().count();
+    let [offset, column] = [width(before), width(&before[line..])];
+    let at = new_engine::Point { offset, line: before.matches('\n').count(), column };
+    let (url, member) = (Some(disk::url_of(path)), "root stylesheet".to_owned());
+    let context = text[line..].split_inclusive('\n').next().unwrap_or_default().to_owned();
+    let calls = vec![new_engine::Call { url: url.clone(), line: at.line + 1, column: column + 1, member }];
+    let spots = vec![Spot { url, start: at, end: at, text: String::new(), context, label: None }];
+    Message { kind: Kind::Error, message: disk::NOT_TEXT.to_owned(), spots, calls }
 }
 
 /// Moves the first line of a map one column to the left. Only the first number
@@ -491,11 +528,13 @@ fn run(mut settings: Settings, line: Box<dyn Line>, keep: bool) {
         entry,
         texts,
         size: Cell::new(0),
+        seen: Default::default(),
         names: Default::default(),
         looked: Default::default(),
         entry_importer,
         references: Default::default(),
     };
+    let style = Style { ascii: settings.ascii, color: settings.color, directory: settings.directory.clone() };
     // Waits for the next compile, and reads what does not come from JavaScript.
     let next = || loop {
         let Some((text, syntax)) = shared.line.next() else { return false };
@@ -503,6 +542,7 @@ fn run(mut settings: Settings, line: Box<dyn Line>, keep: bool) {
         shared.size.set(0);
         shared.references.borrow_mut().clear();
         shared.names.borrow_mut().clear();
+        *shared.seen.borrow_mut() = Default::default();
         shared.looked.borrow_mut().clear();
         shared.texts.iter().for_each(|texts| texts.borrow_mut().clear());
         let unread = match (text, &path) {
@@ -514,6 +554,14 @@ fn run(mut settings: Settings, line: Box<dyn Line>, keep: bool) {
                 Ok(text) => {
                     *shared.entry.borrow_mut() = (text, syntax_of(path));
                     return true;
+                }
+                Err(e) if e == disk::NOT_TEXT => {
+                    let failure = Failure { error: not_text(path), messages: Vec::new() };
+                    shared.line.finish(done(Err(failure), Work::default(), &settings, &shared, &style));
+                    if !keep {
+                        return false;
+                    }
+                    continue;
                 }
                 Err(e) => vec![disk::shown(path), e],
             },
@@ -539,7 +587,7 @@ fn run(mut settings: Settings, line: Box<dyn Line>, keep: bool) {
         [&settings.silence, &settings.fatal].map(|names| names.iter().map(String::as_str).collect::<Vec<_>>());
     let options = Options {
         compressed: settings.compressed,
-        style: Style { ascii: settings.ascii, color: settings.color, directory: settings.directory.clone() },
+        style: style.clone(),
         messages: match (settings.quiet, settings.verbose) {
             (true, _) => Messages::None,
             (_, true) => Messages::All,
